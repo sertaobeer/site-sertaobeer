@@ -6,7 +6,8 @@
 // - Mesma API da versão Python (conferencia.py), então a tela (index.html, app.js, estilo.css) é a mesma.
 
 const ID_TURNO = /^t-\d{4}-\d{2}-\d{2}$/;
-const DURACAO_SESSAO_MS = 16 * 3600 * 1000;
+// fica conectado até clicar em Sair/Trocar usuário: 90 dias, renovados sozinhos a cada dia de uso
+const DURACAO_SESSAO_MS = 90 * 24 * 3600 * 1000;
 const ITERACOES = 20000; // PBKDF2; menor que na versão Python para caber no limite de CPU do plano gratuito
 
 const FORMAS_PADRAO = [
@@ -224,6 +225,10 @@ async function sessaoAtual(db, req) {
   if (!s || s.expira_em < agora()) {
     if (s) await db.prepare("DELETE FROM sessoes WHERE token=?").bind(token).run();
     throw new Erro(401, "sessão expirada");
+  }
+  // renova no máximo 1 vez por dia (só grava se faltar menos de 89 dias)
+  if (s.expira_em < depoisDe(DURACAO_SESSAO_MS - 24 * 3600 * 1000)) {
+    await db.prepare("UPDATE sessoes SET expira_em=? WHERE token=?").bind(depoisDe(DURACAO_SESSAO_MS), token).run();
   }
   let admin = !!s.admin;
   if (s.func_id) {
