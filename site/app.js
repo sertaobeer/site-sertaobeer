@@ -1,0 +1,7789 @@
+/*
+ * Conferência de Caixa · Sertão Beer — programação da tela
+ *
+ * Partes deste arquivo (procure pelos títulos entre linhas tracejadas, como "---------- cálculo ----------"):
+ *   cálculo       : esperado x lançado por motoboy, gaveta e situação do turno (função calc)
+ *   render        : monta a tela a partir dos dados (função render)
+ *   gravação      : envia o que foi digitado para o servidor (setEntrada)
+ *   importação    : lê o Excel do Zé e separa os pedidos por turno (importar, parsePlanilha, parseHistorico)
+ *   ajustes       : horário de corte, tolerância, seu nome, backup
+ *   csv           : gera a planilha da conferência do turno
+ *   eventos       : cliques, digitação e arrastar arquivo
+ *   login/equipe  : entrada com nome e PIN, troca de usuário, cadastro da equipe (administrador)
+ *   início        : carregamento e atualização automática a cada 10 segundos
+ */
+(function () {
+  const S = {
+    online: false,
+    sessao: "",
+    usuario: null, // { nome, admin }
+    equipe: [],
+    versao: 0,
+    hist: {},
+    turnos: {},
+    sel: null,
+    cfg: { corte: 6, tol: 0.5 },
+    filtro: { q: "", pg: "", ent: "", st: "" },
+    verTodos: false,
+    pending: false,
+  };
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) =>
+    String(s ?? "").replace(
+      /[&<>"']/g,
+      (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+    );
+  const brl = (v) =>
+    v == null || isNaN(v)
+      ? "—"
+      : "R$ " + Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const sgn = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + brl(Math.abs(v)).replace("R$ ", "R$ ");
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const PG = {
+    pix: "Online Pix",
+    nubank: "Online Nubank",
+    credito_online: "Online Crédito",
+    cartao: "Cartão na entrega",
+    dinheiro: "Dinheiro na entrega",
+    outro: "Outro",
+  };
+  const ONLINE = ["pix", "nubank", "credito_online"];
+  // Formas de pagamento do balcão e do iFood (o administrador muda em Equipe e ajustes)
+  const FORMAS_PADRAO = [
+    { id: "din", nome: "Dinheiro", tipo: "dinheiro", ativo: true },
+    { id: "deb", nome: "Débito", tipo: "maquininha", ativo: true },
+    { id: "cre", nome: "Crédito", tipo: "maquininha", ativo: true },
+    { id: "pix", nome: "Pix", tipo: "maquininha", ativo: true },
+    { id: "vale", nome: "Vale-refeição / alimentação", tipo: "maquininha", ativo: true },
+    { id: "pixconta", nome: "Pix direto na conta", tipo: "outro", ativo: true },
+    { id: "fiado", nome: "Fiado / a receber", tipo: "outro", ativo: true },
+    { id: "app", nome: "Pago no app (online)", tipo: "online", ativo: true },
+  ];
+  const TIPOS = {
+    dinheiro: "Dinheiro · entra na gaveta",
+    maquininha: "Maquininha · confere com a Stone",
+    online: "Online · vem por repasse",
+    outro: "Outro · só registra",
+  };
+  const formas = () => (S.cfg.formas && S.cfg.formas.length ? S.cfg.formas : FORMAS_PADRAO);
+  // formas que a loja não usa: só aparecem num dia antigo que já tenha valor nelas
+  const FORMAS_FORA = ["vale", "pixconta", "fiado"];
+  const usaForma = (f, vals) => !FORMAS_FORA.includes(f.id) || (vals || {})[f.id] != null;
+  const rotForma = (f) => (f.id === "pix" ? "Pix" : f.nome);
+  // vendas só do balcão (sem os pedidos do Zé): um campo só, o total
+  const LOJA = [["total", "Total das vendas do balcão"]];
+  // Maquininhas Stone do balcão (o administrador renomeia em Equipe e ajustes → Maquininhas do balcão)
+  const MAQS_PADRAO = [1, 2, 3, 4].map((i) => ({ id: "m" + i, nome: "Maquininha " + i, ativo: true }));
+  const maqs = () => (S.cfg.maquininhas && S.cfg.maquininhas.length ? S.cfg.maquininhas : MAQS_PADRAO);
+  const nomeMaq = (id) => (maqs().find((m) => m.id === id) || MAQS_PADRAO.find((m) => m.id === id) || { nome: id }).nome;
+  const nomeForma = (id) => (formas().find((f) => f.id === id) || FORMAS_PADRAO.find((f) => f.id === id) || { nome: id }).nome;
+  // Maquininha do motoboy: débito, crédito e Pix separados; "car" guarda a soma
+  const MAQ = [
+    ["deb", "Débito"],
+    ["cre", "Crédito"],
+    ["pix", "Pix"],
+  ];
+  function carInf(inf) {
+    const v = MAQ.map(([f]) => inf[f]).filter((x) => x != null);
+    return v.length ? r2(v.reduce((a, b) => a + b, 0)) : inf.car != null ? inf.car : null;
+  }
+  function porTipo(vals) {
+    const o = { dinheiro: 0, maquininha: 0, online: 0, outro: 0, n: 0, temDin: false };
+    for (const [id, v] of Object.entries(vals || {})) {
+      if (v == null) continue;
+      const fm = formas().find((f) => f.id === id) || FORMAS_PADRAO.find((f) => f.id === id);
+      const tp = fm ? fm.tipo : "outro";
+      o[tp] += v;
+      o.n++;
+      if (tp === "dinheiro") o.temDin = true;
+    }
+    for (const k of Object.keys(TIPOS)) o[k] = r2(o[k]);
+    o.total = r2(o.dinheiro + o.maquininha + o.online + o.outro);
+    return o;
+  }
+  function pgCode(s) {
+    s = String(s || "").toLowerCase();
+    if (s.includes("pix")) return "pix";
+    if (s.includes("nubank")) return "nubank";
+    if (s.includes("online") && s.includes("cr")) return "credito_online";
+    if (s.includes("cart")) return "cartao";
+    if (s.includes("dinheiro")) return "dinheiro";
+    return "outro";
+  }
+  function parseMoney(s) {
+    if (s == null) return null;
+    s = String(s).trim();
+    if (!s) return null;
+    s = s.replace(/[R$\s]/g, "");
+    if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
+    const v = parseFloat(s);
+    return isNaN(v) ? null : r2(v);
+  }
+  const fmtIn = (v) =>
+    v == null
+      ? ""
+      : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function nomeEnt(e) {
+    if (!e) return "Sem entregador";
+    const loc = e.split("@")[0];
+    const p = loc.split(/[._\d]+/).filter(Boolean)[0] || loc;
+    return p.charAt(0).toUpperCase() + p.slice(1);
+  }
+  function dLabel(id) {
+    const [y, m, d] = id.slice(2).split("-");
+    const dt = new Date(+y, +m - 1, +d);
+    const nx = new Date(+y, +m - 1, +d + 1);
+    const wd = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"][dt.getDay()];
+    return {
+      curto: `${d}/${m}`,
+      wd,
+      prox: `${String(nx.getDate()).padStart(2, "0")}/${String(nx.getMonth() + 1).padStart(2, "0")}`,
+      ano: y,
+    };
+  }
+  function msg(html, kind) {
+    const el = $("#msg");
+    clearTimeout(S.msgTimer);
+    el.innerHTML = html ? `<div class="banner ${kind || ""}">${html}<button class="banner-x" type="button" data-msg-x title="Fechar aviso" aria-label="Fechar aviso">×</button></div>` : "";
+    // aviso verde (deu certo) sem botão some sozinho depois de 20 segundos
+    if (html && kind === "ok" && !/<button/i.test(html)) S.msgTimer = setTimeout(() => { if ($("#msg") === el) el.innerHTML = ""; }, 20000);
+  }
+  async function api(met, url, body) {
+    const r = await fetch(url, {
+      method: met,
+      headers: { "Content-Type": "application/json", "X-Sessao": encodeURIComponent(S.sessao || "") },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401 && url !== "/api/login") {
+      const e = new Error(j.erro || "faça login");
+      e.sessao = true;
+      throw e;
+    }
+    if (!r.ok) throw new Error(j.erro || "erro " + r.status);
+    if (j && j.versao) S.versao = j.versao;
+    return j;
+  }
+
+  /* ---------- cálculo ---------- */
+  const NAO_CONTA = /cancel|devolv|estorn|recus|rejeit|n[ãa]o entreg|expirad|desconsiderad/i;
+  const entregue = (p) => !p.x && !NAO_CONTA.test(p.st || "") && (!p.st || /^\s*entregue/i.test(p.st));
+  const hojeISO = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  const situacao = (p) => (p.x ? "Excluído da conta" : (p.st && String(p.st).trim()) || "Entregue");
+  const pillSit = (p) => (entregue(p) ? "p-ok" : p.x || /cancel/i.test(p.st) ? "p-dif" : "p-pend");
+  function calc(t) {
+    const todos = t.pedidos || [];
+    const ped = todos.filter(entregue);
+    const fora = todos.filter((p) => !entregue(p));
+    const e = t.entradas || {};
+    const ents = {};
+    const tot = { n: ped.length, total: 0, online: 0, entrega: 0 };
+    const pg = {};
+    const alerts = [];
+    let madr = 0,
+      mism = 0,
+      semEnt = 0,
+      retir = 0;
+    for (const p of ped) {
+      tot.total += p.t;
+      pg[p.p] = pg[p.p] || { n: 0, v: 0 };
+      pg[p.p].n++;
+      pg[p.p].v += p.t;
+      if (ONLINE.includes(p.p)) tot.online += p.t;
+      else tot.entrega += p.t;
+      const h = +p.dt.slice(11, 13);
+      if (h < S.cfg.corte) madr++;
+      if (Math.abs(p.s - p.d + p.f - p.t) > 0.01) mism++;
+      if (!p.e) {
+        retir++;
+        if (!ONLINE.includes(p.p)) semEnt++;
+        continue;
+      }
+      const x = (ents[p.e] = ents[p.e] || { n: 0, din: 0, car: 0, on: 0 });
+      x.n++;
+      if (p.p === "dinheiro") x.din += p.t;
+      else if (p.p === "cartao") x.car += p.t;
+      else x.on += p.t;
+    }
+    const tol = S.cfg.tol;
+    const linhas = [];
+    let preench = 0,
+      precisa = 0,
+      comDif = false,
+      dinEntregueTot = 0;
+    for (const [k, x] of Object.entries(ents).sort((a, b) => b[1].n - a[1].n)) {
+      const inf = (e.entregadores || {})[k] || {};
+      const ic = carInf(inf);
+      // Pedido "pago na entrega" pode ser pago na maquininha ou em dinheiro/Pix na mão do motoboy:
+      // o que ele traz (dinheiro + Stone) é comparado com tudo que o Zé diz que foi pago na entrega.
+      const esp = r2(x.din + x.car);
+      const lancou = inf.din != null || ic != null;
+      const rec = lancou ? r2((inf.din || 0) + (ic || 0)) : null;
+      const dT = lancou ? r2(rec - esp) : null;
+      if (esp > 0) {
+        precisa++;
+        if (lancou) preench++;
+      }
+      if (dT != null && Math.abs(dT) > tol) comDif = true;
+      dinEntregueTot += inf.din != null ? inf.din : x.din;
+      linhas.push({ k, x, inf, ic, esp, rec, dT });
+    }
+    const g = e.gaveta || {};
+    // saídas do caixa: cada sangria do Linx explicada (recolhimento ou despesa paga, com destino)
+    const saidas = Array.isArray(e.saidas) ? e.saidas : [];
+    const somaSaidas = r2(saidas.reduce((a, x) => a + (x.valor || 0), 0));
+    const sangriaUsada = g.sangria != null ? g.sangria : saidas.length ? somaSaidas : 0;
+    const semDestino = g.sangria != null && (g.sangria > 0 || saidas.length) ? r2(g.sangria - somaSaidas) : null;
+    const bal = e.balcao || {};
+    const ifd = e.ifood || {};
+    const bT = porTipo(bal.vendas);
+    const iT = porTipo(ifd.vendas);
+    // turnos antigos tinham só o campo "balcão em dinheiro" dentro da gaveta
+    const balDin = bT.temDin ? bT.dinheiro : g.balcao || 0;
+    // Stone do balcão: soma das maquininhas (turnos antigos tinham um campo só, "maquininha")
+    const mv = Object.values(bal.maqs || {}).filter((v) => v != null);
+    // vendas importadas da Stone substituem o total digitado das maquininhas
+    const stoneImp = e.stone && e.stone.total != null ? e.stone : null;
+    const balStone = stoneImp ? stoneImp.total : mv.length ? r2(mv.reduce((a, b) => a + b, 0)) : bal.maquininha != null ? bal.maquininha : null;
+    const linxDesc = bal.descontos != null ? bal.descontos : null;
+    const linxZeQtd = bal.zeQtd != null ? bal.zeQtd : null;
+    const lojaV = bal.loja || {};
+    // "total" é o campo atual; din/pix/deb/cre vieram da versão de um dia (18/11) e ainda são somados se existirem
+    const lojaKs = lojaV.total != null ? ["total"] : ["din", "pix", "deb", "cre"].filter((k) => lojaV[k] != null);
+    const loja = lojaKs.length ? { vals: lojaV, total: r2(lojaKs.reduce((a, k) => a + lojaV[k], 0)) } : null;
+    // Como o Linx registra: a forma "Zé Delivery" só tem os pedidos do Zé pagos pelo app.
+    // Os pagos na entrega entram nas formas Dinheiro, Débito, Crédito e Pix, junto com o balcão.
+    // Por isso: cartão/Pix do Linx = Stones do balcão + Stones dos motoboys; dinheiro do Linx já inclui o dos motoboys.
+    const motoStoneLanc = linhas.some((l) => l.ic != null);
+    const motoStone = r2(linhas.reduce((a, l) => a + (l.ic || 0), 0));
+    const totStone = balStone == null && !motoStoneLanc ? null : r2((balStone || 0) + motoStone);
+    const balMaqEsp = r2(bT.maquininha + iT.maquininha);
+    // baixa = diferença já explicada, aceita por um administrador com motivo (fica registrada)
+    const bx = (k) => {
+      const b = k === "ze" ? e.zeBaixa : (e.baixas || {})[k];
+      return b && b.valor != null ? b : null;
+    };
+    const maqBaixa = bx("maq");
+    const balMaqDifBruto = totStone != null && bT.n ? r2(totStone - balMaqEsp) : null;
+    const balMaqDif = balMaqDifBruto != null ? r2(balMaqDifBruto - (maqBaixa ? maqBaixa.valor : 0)) : null;
+    if (balMaqDif != null && Math.abs(balMaqDif) > tol) comDif = true;
+    const linxZe = bal.ze != null ? bal.ze : null;
+    const zeBaixa = bx("ze");
+    // iFood pago no app que a loja lançou no Linx como "Zé Delivery": o valor que o cliente pagou, sem cancelados.
+    // Desde a v2026.12.07b vem marcado por padrão (a loja sempre lança assim); só fica de fora se alguém desmarcar.
+    // Turno já fechado continua como foi fechado (só conta se estava marcado).
+    const ifNoLinx = e.ifoodNoLinx === true || (e.ifoodNoLinx == null && t.status !== "fechado");
+    const ifLinx = ifNoLinx
+      ? r2((t.ifoodPedidos || []).filter((p) => !p.cancel && p.cod === "app").reduce((a, p) => a + (p.pg != null ? p.pg : p.v || 0), 0))
+      : 0;
+    const ifLinxSemPg = ifNoLinx ? (t.ifoodPedidos || []).filter((p) => !p.cancel && p.cod === "app" && p.pg == null).length : 0;
+    const zeDifBruto = linxZe != null ? r2(linxZe - tot.online - ifLinx) : null;
+    const zeDif = zeDifBruto != null ? r2(zeDifBruto - (zeBaixa ? zeBaixa.valor : 0)) : null;
+    if (zeDif != null && Math.abs(zeDif) > tol) comDif = true;
+    const linxDin = bT.temDin; // dinheiro do Linx lançado = já inclui o dinheiro dos motoboys
+    const gBaixa = bx("gaveta");
+    let gEsp = null,
+      gDif = null,
+      gDifBruto = null;
+    if (g.saldoInicial != null) {
+      gEsp = r2((g.saldoInicial || 0) + (linxDin ? 0 : dinEntregueTot) + balDin + iT.dinheiro - sangriaUsada);
+      if (g.contagem != null) {
+        gDifBruto = r2(g.contagem - gEsp);
+        gDif = r2(gDifBruto - (gBaixa ? gBaixa.valor : 0));
+      }
+    }
+    if (gDif != null && Math.abs(gDif) > tol) comDif = true;
+    const tudo = preench === precisa && gDif != null;
+    let status = "pend";
+    if (t.status === "fechado") status = "fech";
+    else if (comDif) status = "dif";
+    else if (tudo) status = "ok";
+    else if (preench > 0 || g.saldoInicial != null || bT.n || iT.n || linxZe != null) status = "parcial";
+    if (semDestino != null && semDestino > tol)
+      alerts.push({ k: "", t: `${brl(semDestino)} da sangria do Linx estão sem destino informado. Lance em "Saídas do caixa" para onde foi esse dinheiro.` });
+    if (semDestino != null && semDestino < -tol)
+      alerts.push({ k: "", t: `As saídas lançadas passam ${brl(-semDestino)} da sangria do Linx. Confira se alguma saída foi lançada duas vezes ou se falta sangria no Linx.` });
+    if (fora.length) {
+      const cc = fora.filter((p) => p.p === "cartao").length;
+      alerts.push({
+        k: "",
+        t: `${fora.length} pedido(s) cancelados ou expirados ficaram fora da conta${cc ? `; ${cc} era(m) no cartão: confira se não houve cobrança na maquininha` : ""}.`,
+      });
+    }
+    if (madr)
+      alerts.push({
+        k: "info",
+        t: `${madr} pedido(s) feitos depois da meia-noite (antes das ${String(S.cfg.corte).padStart(2, "0")}:00) entraram neste turno.`,
+      });
+    if (mism)
+      alerts.push({
+        k: "",
+        t: `${mism} pedido(s) com total diferente de subtotal − desconto + frete. Veja na lista de pedidos (marcados com !).`,
+      });
+    if (semEnt)
+      alerts.push({
+        k: "",
+        t: `${semEnt} pedido(s) pagos na entrega (cartão ou dinheiro) sem entregador. Descubra quem levou.`,
+      });
+    if (todos.length && t.data && t.data < hojeISO()) {
+      const ult = todos.reduce((a, p) => (p.dt > a ? p.dt : a), "");
+      const h = +ult.slice(11, 13);
+      if (ult.slice(0, 10) === t.data && h >= S.cfg.corte && h < 18)
+        alerts.push({
+          k: "",
+          t: `O último pedido deste turno é das ${ult.slice(11, 16)}. Se a loja funcionou depois disso, o relatório importado está incompleto: importe um relatório mais recente do Zé ou adicione os pedidos que faltam.`,
+        });
+    }
+    // mesmo cliente, mesmo valor, com poucos minutos de diferença: costuma ser pedido feito duas vezes e um cancelado
+    const contam = ped.filter(entregue).sort((a, b) => (a.dt < b.dt ? -1 : 1));
+    for (let i = 0; i < contam.length; i++)
+      for (let j = i + 1; j < contam.length; j++) {
+        const a = contam[i],
+          b = contam[j];
+        const min = (new Date(b.dt) - new Date(a.dt)) / 60000;
+        if (min > 15) break;
+        if (a.cl && a.cl.toLowerCase() === (b.cl || "").toLowerCase() && Math.abs(a.t - b.t) < 0.005)
+          alerts.push({ k: "", t: `Possível pedido em dobro: ${nfPed(a.n)} e ${nfPed(b.n)} (${a.cl}, ${brl(a.t)}, ${a.dt.slice(11, 16)} e ${b.dt.slice(11, 16)}). Confira no portal do Zé se um foi cancelado; se foi, receba os pedidos de novo ou clique em Excluir.` });
+      }
+    if (ped.length && ped.every((p) => +p.dt.slice(11, 13) < S.cfg.corte))
+      alerts.push({
+        k: "",
+        t: "Este turno só tem pedidos da madrugada. O relatório importado provavelmente começa depois do início do turno; importe o dia anterior para completar.",
+      });
+    // balcão pelo Linx = tudo do Linx fora a linha Zé − pedidos do Zé pagos na entrega
+    const lojaLinx = bT.n ? r2(bT.total - tot.entrega) : null;
+    const lojaDif = loja && lojaLinx != null ? r2(loja.total - lojaLinx) : null;
+    return { loja, lojaLinx, lojaDif, stoneImp, linxDesc, linxZeQtd, maqBaixa, balMaqDifBruto, gBaixa, gDifBruto, tot, pg, linhas, retir, g, gEsp, gDif, status, alerts, bal, ifd, bT, iT, balDin, balStone, balMaqEsp, balMaqDif, dinMot: r2(dinEntregueTot), motoStone, totStone, linxZe, ifNoLinx, ifLinx, ifLinxSemPg, zeDif, zeDifBruto, zeBaixa, linxDin, saidas, somaSaidas, semDestino };
+  }
+  const PILL = {
+    pend: ["p-pend", "Pendente"],
+    parcial: ["p-parcial", "Em conferência"],
+    dif: ["p-dif", "Com diferença"],
+    ok: ["p-ok", "Conferido"],
+    fech: ["p-fech", "Fechado"],
+  };
+  function dcls(v) {
+    if (v == null) return "d-na";
+    if (Math.abs(v) <= S.cfg.tol) return "d-ok";
+    return v < 0 ? "d-bad" : "d-sob";
+  }
+  function dtxt(v) {
+    if (v == null) return "—";
+    if (Math.abs(v) <= S.cfg.tol) return v === 0 ? "OK" : "OK (" + sgn(v) + ")";
+    return (v < 0 ? "Falta " : "Sobra ") + brl(Math.abs(v));
+  }
+
+  /* ---------- render ---------- */
+  function render() {
+    renderBase();
+    atualizaFontes();
+    pintaMarcas();
+    atualizaFC();
+    atualizaLembrete();
+    pintaStoneStatus();
+  }
+  // A partir das 22h (até o corte da madrugada), lembra de fazer o "Fechar o caixa" antes de fechar o Linx
+  function atualizaLembrete() {
+    const el = $("#lembrete");
+    if (!el) return;
+    const h = new Date().getHours();
+    const noite = h >= 22 || h < (S.cfg.corte || 0);
+    let mostrar = false;
+    if (S.usuario && S.online && noite) {
+      const t = S.turnos[turnoAgora()];
+      const c = t ? calc(t) : null;
+      const feito = t && (t.status === "fechado" || (c.g.contagem != null && c.linxZe != null));
+      mostrar = !feito;
+    }
+    el.hidden = !mostrar;
+    if (mostrar && !el.innerHTML)
+      el.innerHTML = `<span><b>Hora de fechar o caixa.</b> Antes de fechar o Linx, faça o Fechar o caixa de hoje.</span><button class="btn small primary" type="button" data-act="fechar-caixa">Fechar o caixa</button>`;
+  }
+  setInterval(atualizaLembrete, 60000);
+  function renderBase() {
+    const ae = document.activeElement;
+    // não redesenha enquanto alguém digita um valor (a tela de login não conta: ao entrar ela precisa sumir)
+    if (ae && ae.closest && ae.closest("#main") && !ae.closest("#f-login") && ae.matches("input, textarea, select")) {
+      S.pending = true;
+      return;
+    }
+    S.pending = false;
+    const ids = Object.keys(S.turnos).sort().reverse();
+    if (S.sel && !S.turnos[S.sel]) S.sel = null;
+    if (!S.sel && ids.length) S.sel = ids[0];
+    // o único movimento automático: ao trocar de turno, o conteúdo entra e a marca âmbar "enche"
+    const trocou = S.sel !== S.ultimoSel;
+    S.ultimoSel = S.sel;
+    const adm = !!(S.usuario && S.usuario.admin);
+    const painel = adm && S.view !== "turno" && ids.length > 0;
+    const caixaHome = !!S.usuario && !adm && S.view !== "turno";
+    document.body.classList.toggle("modo-caixa", caixaHome);
+    $("#turnos").innerHTML = ids.length
+      ? (adm
+          ? `<button class="tbtn tpainel" type="button" data-painel="1" aria-current="${painel}"><span class="d">Visão geral</span><span class="s">Últimos 7 dias</span></button>`
+          : `<button class="tbtn tpainel" type="button" data-painel="1" aria-current="false"><span class="d">‹ Caixa de hoje</span><span class="s">Voltar para a tela do caixa</span></button>`) +
+        '<div class="lbl">Turnos</div>' +
+        ids
+          .map((id) => {
+            const t = S.turnos[id];
+            const c = calc(t);
+            const L = dLabel(id);
+            const [pc, pl] = PILL[c.status];
+            const vd = vendasDia(c);
+            const nApps = c.tot.n + ((S.turnos[id].ifoodPedidos || []).filter((p) => !p.cancel).length);
+            return `<button class="tbtn${id === S.sel && trocou ? " agora" : ""}" type="button" data-t="${id}" aria-current="${!painel && id === S.sel}"><span class="d">${L.wd} ${L.curto}</span><span class="pill ${pc}">${pl}</span><span class="s" title="${vd.temLinx ? "Vendas do dia: Zé + iFood + balcão" : "Zé + iFood. O balcão entra quando o fechamento do Linx for lançado."}">${nApps} pedidos · ${brl(vd.total)}${vd.temLinx ? "" : " · sem balcão"}</span></button>`;
+          })
+          .join("")
+      : "";
+    const m = $("#main");
+    if (caixaHome) {
+      m.innerHTML = htmlCaixaSimples();
+      return;
+    }
+    if (painel) {
+      m.innerHTML = htmlPainel(ids);
+      return;
+    }
+    if (!ids.length) {
+      m.innerHTML = `<div class="empty"><h2>Nenhum turno ainda</h2>
+    <p>Traga os pedidos do portal do Zé para começar. Cada pedido entra no turno do dia em que foi feito; os da madrugada, antes do horário de corte, ficam no turno da noite anterior.</p>
+    <ol><li>Clique em <b>Receber pedidos</b> e instale o botão <b>Enviar ao caixa</b> na barra de favoritos (uma vez só).</li><li>No portal do Zé ou do iFood, abra a lista de pedidos do dia e clique no favorito.</li><li>Escolha o turno e lance os valores dos motoboys, do balcão, do iFood e da gaveta.</li></ol>
+    <div class="actions"><button class="btn primary" type="button" id="btn-receber-vazio">Receber pedidos</button><button class="btn" type="button" id="btn-colar-vazio">Colar do Zé</button><button class="btn" type="button" data-act="importar">Importar planilha</button></div></div>`;
+      return;
+    }
+    const t = S.turnos[S.sel];
+    const c = calc(t);
+    const L = dLabel(S.sel);
+    const fech = t.status === "fechado";
+    const dis = fech ? "disabled" : "";
+    const [pc, pl] = PILL[c.status];
+    const e = t.entradas || {};
+    const g = c.g;
+    const cards = `<div class="stats">
+    <div class="stat"><div class="k">Pedidos</div><div class="v">${c.tot.n}</div><div class="x">${c.retir} retiradas na loja</div></div>
+    <div class="stat"><div class="k">Faturamento Zé</div><div class="v">${brl(c.tot.total)}</div><div class="x">soma do turno</div></div>
+    <div class="stat"><div class="k">Pago na entrega</div><div class="v">${brl(c.tot.entrega)}</div><div class="x">cartão + dinheiro</div></div>
+    <div class="stat"><div class="k">Pago online</div><div class="v">${brl(c.tot.online)}</div><div class="x">${c.tot.total ? Math.round((c.tot.online / c.tot.total) * 100) : 0}% · vem por repasse</div></div></div>`;
+    const T = { esp: 0, din: 0, rec: 0, deb: 0, cre: 0, pix: 0 },
+      F = {};
+    const soma = (k, v) => {
+      if (v != null) {
+        T[k] += v;
+        F[k] = true;
+      }
+    };
+    const campoMoto = (k, f, l, v) =>
+      `<td class="r"><input class="money" inputmode="decimal" aria-label="${l} de ${esc(nomeEnt(k))}" id="${f}-${esc(k)}" data-ent="${esc(k)}" data-f="${f}" value="${fmtIn(v)}" placeholder="R$" ${dis}></td>`;
+    const rows = c.linhas
+      .map(({ k, x, inf, ic, esp, rec, dT }) => {
+        T.esp += esp;
+        soma("din", inf.din);
+        soma("rec", rec);
+        for (const [f] of MAQ) soma(f, inf[f]);
+        const legado = inf.car != null && !MAQ.some(([f]) => inf[f] != null);
+        return `<tr><td class="who" title="${esc(k)}">${esc(nomeEnt(k))}<small>${x.n} pedidos${x.car + x.din > 0 ? " · " + brl(esp) + " na entrega" : ""}</small></td>
+    <td class="r num gl"><b>${brl(esp)}</b></td>
+    ${campoMoto(k, "din", "Dinheiro ou Pix na mão entregue por", inf.din)}${MAQ.map(([f, l]) => campoMoto(k, f, l + " na maquininha", inf[f])).join("")}
+    <td class="r num gl"${legado ? ' title="Maquininha lançada como total, sem separar débito, crédito e Pix"' : ""}>${brl(rec)}</td><td class="r diff ${dcls(dT)}">${dtxt(dT)}</td></tr>`;
+      })
+      .join("");
+    const motoboys = c.linhas.length
+      ? `<div class="tablewrap"><table class="tab-moto"><thead><tr><th rowspan="2">Motoboy</th><th rowspan="2" class="r gl">Zé: pago na entrega</th><th rowspan="2" class="r">Dinheiro entregue</th><th colspan="3" class="grp">Maquininha Stone do motoboy</th><th rowspan="2" class="r gl">Recebido</th><th rowspan="2" class="r">Diferença</th></tr><tr><th class="r">Débito</th><th class="r">Crédito</th><th class="r">Pix</th></tr></thead>
+    <tbody>${rows}</tbody><tfoot><tr><td>Total</td><td class="r num gl">${brl(T.esp)}</td><td class="r num">${F.din ? brl(T.din) : "—"}</td>${MAQ.map(([f]) => `<td class="r num">${F[f] ? brl(T[f]) : "—"}</td>`).join("")}<td class="r num gl">${F.rec ? brl(T.rec) : "—"}</td><td class="r diff ${dcls(F.rec ? r2(T.rec - T.esp) : null)}">${F.rec ? dtxt(r2(T.rec - T.esp)) : ""}</td></tr></tfoot></table></div>`
+      : '<p class="lead">Nenhum pedido com entregador neste turno.</p>';
+    const gf = (f, l) =>
+      `<div class="field"><label for="g-${f}">${l}</label><input class="money" inputmode="decimal" id="g-${f}" data-g="${f}" value="${fmtIn(g[f])}" placeholder="R$" ${dis}></div>`;
+    const gaveta = `<div class="gaveta">${gf("saldoInicial", "Saldo inicial (troco)")}${gf("sangria", "Sangria no Linx (total)")}${gf("contagem", "Contagem cega da gaveta")}
+    ${
+      c.linxDin
+        ? `<div class="result"><span>Dinheiro no Linx (balcão + motoboys): <b>${brl(c.balDin)}</b></span><span>Dinheiro do iFood: <b>${brl(c.iT.dinheiro)}</b></span></div>
+    <div class="result"><span>Esperado na gaveta: <b>${brl(c.gEsp)}</b></span><span>Diferença: <b class="${dcls(c.gDif)}">${dtxt(c.gDif)}</b></span>${htmlBaixa("gaveta", c, dis)}</div></div>`
+        : `<div class="result"><span>Dinheiro dos motoboys (Zé): <b>${brl(c.dinMot)}</b></span><span>Dinheiro do balcão: <b>${brl(c.balDin)}</b>${g.balcao != null ? " (lançado no campo antigo)" : ""}</span><span>Dinheiro do iFood: <b>${brl(c.iT.dinheiro)}</b></span></div>
+    <div class="result"><span>Esperado na gaveta: <b>${brl(c.gEsp)}</b></span><span>Diferença: <b class="${dcls(c.gDif)}">${dtxt(c.gDif)}</b></span>${htmlBaixa("gaveta", c, dis)}</div></div>`
+    }`;
+    const camposForma = (vals, pref, filtro) =>
+      formas()
+        .filter((f) => (f.ativo !== false || (vals || {})[f.id] != null) && usaForma(f, vals) && filtro(f))
+        .map(
+          (f) =>
+            `<div class="field"><label for="${pref}-${esc(f.id)}">${esc(rotForma(f))}</label><input class="money" inputmode="decimal" id="${pref}-${esc(f.id)}" data-${pref}="${esc(f.id)}" value="${fmtIn((vals || {})[f.id])}" placeholder="R$" ${dis}></div>`,
+        )
+        .join("");
+    const bT = c.bT,
+      iT = c.iT;
+    const balcao = `<div class="gaveta"><div class="subt subt-acao"><span>Total de cada forma no fechamento do Linx</span>${dis ? "" : `<span class="acao-dir">${e && e.linx && e.linx.lidoEm ? `<span class="selo-lido">✓ Lido às ${horaLinx(e.linx.lidoEm)}</span>` : ""}<button class="btn small" type="button" data-act="puxar-linx" data-t="${S.sel}" title="Use depois de encerrar o caixa no Linx: o robô lê o fechamento e as sangrias">Puxar do Linx</button></span>`}</div>${camposForma(c.bal.vendas, "bal", (f) => f.tipo !== "online")}<div class="field"><label for="bal-ze">Zé Delivery</label><input class="money" inputmode="decimal" id="bal-ze" data-balze="1" value="${fmtIn(c.bal.ze)}" placeholder="R$" ${dis}></div><p class="subt">Vendas do balcão · só o que foi vendido na loja, sem os pedidos do Zé</p>${LOJA.map(([k, n]) => `<div class="field"><label for="loja-${k}">${n}</label><input class="money" inputmode="decimal" id="loja-${k}" data-loja="${k}" value="${fmtIn(c.loja ? c.loja.total : null)}" placeholder="R$" ${dis}></div>`).join("")}
+    <div class="subt subt-acao"><span>Maquininhas Stone · total do relatório de cada uma</span>${dis ? "" : '<span class="acao-dir"><button class="btn small" type="button" data-act="puxar-stone" title="O notebook com a extensão da Stone lê o total de cada maquininha">Puxar da Stone</button></span>'}</div>${c.stoneImp ? `<p class="auto-tag linha-inteira">Vendas da Stone importadas: <b>${brl(c.stoneImp.total)}</b> em ${c.stoneImp.n} vendas${c.stoneImp.arquivo ? " (" + esc(c.stoneImp.arquivo) + ")" : ""}. Esse total substitui os campos das maquininhas.${dis ? "" : ' <button class="link" type="button" data-act="stone-remover">Remover importação</button>'}</p>` : ""}${dis ? "" : '<p class="linha-inteira foot stone-status"></p>'}${htmlStoneRobo(e)}${maqs()
+      .filter((m) => m.ativo !== false || (c.bal.maqs || {})[m.id] != null)
+      .map(
+        (m) =>
+          `<div class="field"><label for="bmq-${esc(m.id)}">${esc(m.nome)}</label><input class="money" inputmode="decimal" id="bmq-${esc(m.id)}" data-bmq="${esc(m.id)}" value="${fmtIn((c.bal.maqs || {})[m.id])}" placeholder="R$" ${dis}></div>`,
+      )
+      .join("")}${
+      S.usuario && S.usuario.admin && !dis && maqs().length < 20
+        ? `<div class="field"><label aria-hidden="true">&nbsp;</label><button class="btn add-maq" type="button" data-act="add-maq">+ Adicionar maquininha</button></div>`
+        : ""
+    }
+    <div class="result"><span><b>1 · Zé pago pelo app</b></span><span>Zé Delivery no Linx: <b>${brl(c.linxZe)}</b></span><span>Pedidos do Zé pagos online: <b>${brl(c.tot.online)}</b></span>${c.ifNoLinx && c.ifLinx ? `<span>+ iFood lançado no Linx como Zé: <b>${brl(c.ifLinx)}</b></span>${c.ifLinxSemPg ? `<span class="d-bad" style="flex-basis:100%">${c.ifLinxSemPg} pedido(s) do iFood ainda estão sem o valor pago pelo cliente (o site está usando o líquido, que é menor). Envie a lista do iFood de novo, pelo "Enviar ao caixa", para trazer o valor certo.</span>` : ""}` : ""}<span>Diferença: <b class="${dcls(c.zeDif)}">${dtxt(c.zeDif)}</b></span>${htmlBaixa("ze", c, dis)}${(t.ifoodPedidos || []).some((p) => !p.cancel && p.cod === "app") || e.ifoodNoLinx ? `<label class="foot" style="flex-basis:100%;display:flex;gap:8px;align-items:center"><input type="checkbox" data-iflinx="1" ${c.ifNoLinx ? "checked" : ""} ${dis || (adm ? "" : "disabled")}> Os pedidos do iFood pagos no app foram lançados no Linx como Zé Delivery${adm ? "" : " <small>(só o administrador muda)</small>"}</label>` : ""}${diagnosticoZe(t, c) ? `<details class="diag-ze"><summary>Por que o Zé não bateu?</summary>${diagnosticoZe(t, c)}</details>` : ""}</div>
+    <div class="result"><span><b>2 · Cartão e Pix</b></span><span>No Linx: <b>${brl(bT.maquininha)}</b></span><span>+ cartão do iFood: <b>${brl(iT.maquininha)}</b></span><span>= esperado: <b>${brl(c.balMaqEsp)}</b></span><span>Stones do balcão: <b>${brl(c.balStone)}</b></span><span>+ Stones dos motoboys: <b>${brl(c.motoStone)}</b></span><span>= recebido: <b>${brl(c.totStone)}</b></span><span>Diferença: <b class="${dcls(c.balMaqDif)}">${dtxt(c.balMaqDif)}</b></span>${htmlBaixa("maq", c, dis)}</div>
+    <div class="result"><span><b>3 · Dinheiro</b></span><span>Dinheiro no Linx: <b>${brl(bT.dinheiro)}</b></span></div>
+    <div class="result"><span><b>4 · Vendas do balcão</b></span><span>Digitado: <b>${c.loja ? brl(c.loja.total) : "—"}</b></span><span>Pelo Linx (Linx sem o Zé − Zé pago na entrega): <b>${c.lojaLinx != null ? brl(c.lojaLinx) : "—"}</b></span>${c.lojaDif != null ? `<span>Diferença: <b class="${dcls(c.lojaDif)}">${dtxt(c.lojaDif)}</b></span>` : ""}</div></div>`;
+    // iFood: a loja só recebe pago no app; outras formas só aparecem em dia antigo que já tenha valor nelas
+    const ifood = `<div class="gaveta"><p class="subt">Total do iFood no portal (pago no app)</p>${camposForma(c.ifd.vendas, "ifd", (f) => f.tipo === "online" || (c.ifd.vendas || {})[f.id] != null)}
+    <div class="result"><span>Total iFood: <b>${brl(iT.total)}</b></span><span>Pago no app (repasse do iFood): <b>${brl(iT.online)}</b></span>${iT.dinheiro || iT.maquininha || iT.outro ? `<span>Outras formas (dias antigos): <b>${brl(r2(iT.dinheiro + iT.maquininha + iT.outro))}</b></span>` : ""}</div></div>`;
+    const on = ONLINE.filter((k) => c.pg[k])
+      .map(
+        (k) =>
+          `<tr><td>${PG[k]}</td><td class="r num">${c.pg[k].n}</td><td class="r num">${brl(c.pg[k].v)}</td></tr>`,
+      )
+      .join("");
+    const online = on
+      ? `<div class="tablewrap"><table><thead><tr><th>Forma</th><th class="r">Pedidos</th><th class="r">Valor</th></tr></thead><tbody>${on}</tbody><tfoot><tr><td>Total online</td><td></td><td class="r num">${brl(c.tot.online)}</td></tr></tfoot></table></div>`
+      : '<p class="lead">Sem pagamentos online neste turno.</p>';
+    const alerts = c.alerts.length
+      ? `<div class="alerts">${c.alerts.map((a) => `<div class="alert ${a.k}">${esc(a.t)}</div>`).join("")}</div>`
+      : '<p class="lead">Nada fora do padrão neste turno.</p>';
+    // pedidos
+    const f = S.filtro;
+    let ped = (t.pedidos || []).slice().sort((a, b) => (a.dt < b.dt ? -1 : 1));
+    if (f.pg) ped = ped.filter((p) => p.p === f.pg);
+    if (f.ent) ped = ped.filter((p) => (p.e || "-") === f.ent);
+    if (f.st) ped = ped.filter((p) => situacao(p) === f.st);
+    if (f.q) {
+      const q = f.q.toLowerCase();
+      ped = ped.filter(
+        (p) =>
+          String(p.n).includes(q.replace(/\s/g, "")) ||
+          (p.e || "").toLowerCase().includes(q) ||
+          (p.cl || "").toLowerCase().includes(q),
+      );
+    }
+    const stOpts = [...new Set((t.pedidos || []).map(situacao))]
+      .sort()
+      .map((k) => `<option value="${esc(k)}" ${f.st === k ? "selected" : ""}>${esc(k)}</option>`)
+      .join("");
+    // relatório do histórico não traz subtotal/desconto/frete: só mostra essas colunas quando há valor
+    const detalhe = (t.pedidos || []).some((p) => p.d || p.f || Math.abs(p.s - p.t) > 0.01);
+    const nTot = ped.length;
+    const lim = S.verTodos ? ped : ped.slice(0, 40);
+    const entOpts = [...new Set((t.pedidos || []).map((p) => p.e || "-"))]
+      .sort()
+      .map(
+        (k) =>
+          `<option value="${esc(k)}" ${f.ent === k ? "selected" : ""}>${esc(k === "-" ? "Sem entregador" : nomeEnt(k))}</option>`,
+      )
+      .join("");
+    const pgOpts = Object.keys(PG)
+      .filter((k) => c.pg[k])
+      .map((k) => `<option value="${k}" ${f.pg === k ? "selected" : ""}>${PG[k]}</option>`)
+      .join("");
+    const prow = lim
+      .map((p) => {
+        const bad = Math.abs(p.s - p.d + p.f - p.t) > 0.01;
+        const quemLevou = p.e ? esc(nomeEnt(p.e)) : /retirada/i.test(p.en || "") ? "Retirada na loja" : "Sem entregador";
+        const valores = detalhe
+          ? `<td class="r num">${brl(p.s)}</td><td class="r num">${p.d ? brl(p.d) : "—"}</td><td class="r num">${p.f ? brl(p.f) : "—"}</td>`
+          : "";
+        const acoes = fech
+          ? ""
+          : p.m
+            ? `<button class="btn small" type="button" data-ed-ped="${esc(p.n)}">Editar</button> <button class="btn small" type="button" data-rm-ped="${esc(p.n)}">Remover</button>`
+            : p.x
+              ? `<button class="btn small" type="button" data-vol-ped="${esc(p.n)}">Voltar a contar</button>`
+              : (p.ea || (entregue(p) && !p.e && (p.p === "cartao" || p.p === "dinheiro") && !/retirada/i.test(p.en || ""))
+                  ? `<button class="btn small" type="button" data-ed-ped="${esc(p.n)}">${p.e ? "Trocar entregador" : "Definir entregador"}</button> `
+                  : "") + (entregue(p) ? `<button class="btn small danger" type="button" data-ex-ped="${esc(p.n)}">Excluir</button>` : "");
+        const tagManual = p.m ? ` <span class="pill p-parcial" title="Lançado à mão${p.por ? " por " + esc(p.por) : ""}">manual</span>` : "";
+        const nfmt = String(p.n).length === 9 ? String(p.n).replace(/(\d{3})(\d{3})(\d{3})/, "$1 $2 $3") : esc(p.n);
+        const entrega = /retirada/i.test(p.en || "") ? "Retirada" : p.en ? esc(p.en) : p.e ? "Comum" : "—";
+        return `<tr${entregue(p) ? "" : ' class="fora"'}>
+          <td style="white-space:nowrap"><b class="mono">${nfmt}</b>${tagManual}<br><span class="foot mono">${p.dt.slice(8, 10)}/${p.dt.slice(5, 7)}/${p.dt.slice(0, 4)} - ${p.dt.slice(11, 16)}</span></td>
+          <td><b>${p.cl ? esc(p.cl) : '<span class="foot">—</span>'}</b></td>
+          <td><span class="pill ${pillSit(p)}">${esc(situacao(p))}</span><br><span class="foot">${p.x ? "por " + esc(p.x.por || "—") + (p.x.st ? " · no Zé: " + esc(p.x.st) : "") : quemLevou}</span></td>
+          <td>${entrega}</td>
+          <td>${PG[p.p] || esc(p.p)}</td>${valores}
+          <td class="r num">${bad ? '<span title="Total diferente de subtotal − desconto + frete" class="d-bad">! </span>' : ""}${brl(p.t)}</td>
+          ${fech ? "" : `<td class="r" style="white-space:nowrap">${acoes}</td>`}</tr>`;
+      })
+      .join("");
+    const quem = fech && t.fechadoPor ? ` por ${esc(t.fechadoPor)}` : "";
+    const aba = ["resumo", "saidas", "lancar", "pedidos"].includes(S.aba) ? S.aba : "resumo";
+    const ABAS = [
+      ["resumo", "Resumo"],
+      ["saidas", "Sangrias e despesas"],
+      ["lancar", "Lançar fechamento"],
+      ["pedidos", "Pedidos"],
+    ];
+    const abas = `<nav class="abas" role="tablist">${ABAS.map(([k, n]) => `<button type="button" role="tab" class="aba${k === aba ? " on" : ""}" aria-selected="${k === aba}" data-aba="${k}">${n}${k === "saidas" && c.semDestino != null && c.semDestino > (S.cfg.tol || 0) ? ' <span class="aba-alerta" title="Saída sem destino">!</span>' : ""}</button>`).join("")}</nav>`;
+    const conteudo = {
+      resumo: htmlResumo(t, c) + (e.obs ? `<p class="r-obs"><b>Observação:</b> ${esc(e.obs)}</p>` : "") + htmlSangriasSemana(S.sel),
+      saidas: `<section class="sec" id="sec-saidas"><h3>Saídas do caixa</h3><p class="lead">Tudo que saiu da gaveta: tipo, destino e comprovante. A soma tem que dar a sangria do Linx.</p>${htmlLinxSangrias(e, c.saidas || [], !!dis)}${htmlSaidas(c, dis)}</section>`,
+      lancar: `<section class="sec"><h3>Fechamento do Linx</h3><p class="lead">${e.linx ? "Os valores do Linx chegam sozinhos pelo robô. Confira e digite o total de cada maquininha Stone." : "Digite os valores do fechamento do Linx e o total de cada maquininha Stone."}</p>${htmlLinxFechamento(e)}${balcao}</section><section class="sec"><h3 class="com-selo">${selo("ifood")}iFood</h3>${e.ifood && e.ifood.recebidoEm ? `<p class="auto-tag">${selo("ifood")}Preenchido com ${e.ifood.auto || 0} pedido(s) recebidos do iFood em ${new Date(e.ifood.recebidoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}. Dá para corrigir qualquer valor à mão.</p>` : ""}${ifood}</section><section class="sec"><h3>Gaveta do caixa</h3>${gaveta}</section><section class="sec"><h3>Observações</h3><textarea id="obs" data-obs="1" rows="3" maxlength="5000" placeholder="Nenhuma observação" ${dis} style="width:100%;max-width:820px">${esc(e.obs || "")}</textarea></section><section class="sec"><h3>Alertas</h3>${alerts}</section><section class="sec"><details class="det-moto"><summary><h3 class="com-selo">${selo("ze")}Entregadores (opcional)</h3></summary>${motoboys}</details></section>`,
+      pedidos: `${cards}<section class="sec"><h3 class="com-selo">${selo("ze")}Pago online · conferir com o repasse do Zé</h3><p class="lead">Esse dinheiro não passa pela loja. Ele deve aparecer no repasse do Zé; a conferência automática entra quando tivermos o relatório de repasses.</p>${online}</section><section class="sec"><h3 class="com-selo">${selo("ze")}Pedidos do turno</h3>
+      <div class="toolbar"><input id="f-q" type="search" placeholder="Nº do pedido, cliente ou entregador" value="${esc(f.q)}" aria-label="Buscar pedido"><select id="f-pg" aria-label="Forma de pagamento"><option value="">Todas as formas</option>${pgOpts}</select><select id="f-ent" aria-label="Entregador"><option value="">Todos os entregadores</option>${entOpts}</select><select id="f-st" aria-label="Situação"><option value="">Todas as situações</option>${stOpts}</select><span class="foot">${nTot} pedido(s)</span>${fech ? "" : '<button class="btn small" type="button" data-act="novo-pedido">Adicionar pedido</button>'}</div>
+      <div class="tablewrap"><table><thead><tr><th>Pedido</th><th>Cliente</th><th>Status · entregador</th><th>Entrega</th><th>Pagamento</th>${detalhe ? '<th class="r">Subtotal</th><th class="r">Desconto</th><th class="r">Frete</th>' : ""}<th class="r">Valor</th>${fech ? "" : "<th></th>"}</tr></thead><tbody>${prow || `<tr><td colspan="10">Nenhum pedido com esse filtro.</td></tr>`}</tbody></table></div>
+      ${nTot > 40 && !S.verTodos ? `<div><button class="btn small" type="button" data-act="todos">Mostrar os ${nTot} pedidos</button></div>` : ""}
+      ${(t.pedidos || []).some((p) => p.m) ? '<p class="foot">Pedidos marcados como "manual" foram lançados à mão. Se um relatório do Zé importado depois trouxer o mesmo número, o pedido do relatório substitui o manual.</p>' : ""}
+      <p class="foot">Importado de ${esc(t.arquivo || "relatório do Zé")}${t.importadoEm ? " em " + new Date(t.importadoEm).toLocaleString("pt-BR") : ""}.</p></section>${htmlPedidosIfood(t)}<section class="sec"><h3>Histórico de alterações</h3><p class="lead">Quem lançou ou mudou cada valor deste turno, e quando.</p><div id="hist"><p class="lead">Carregando…</p></div></section>`,
+    }[aba];
+    m.innerHTML = `<div class="head"><div><h2>Turno de ${L.wd} ${L.curto}/${L.ano}</h2><div class="sub"><span class="pill ${pc}">${pl}</span></div></div>
+    <div class="actions">${S.usuario && S.usuario.admin ? `<button class="btn small" type="button" data-act="copiar-resumo" data-t="${S.sel}">Resumo do dia (WhatsApp)</button><button class="btn small" type="button" data-act="copiar-resumo" data-semana="1" data-t="${S.sel}">Resumo da semana (WhatsApp)</button>` : ""}<button class="btn small" type="button" data-act="csv">Baixar conferência (CSV)</button>${fech ? "" : `<button class="btn small" type="button" data-act="sangria-rapida">Registrar sangria</button><button class="btn small primary" type="button" data-act="fechar-caixa">Fechar o caixa</button>`}<button class="btn small" type="button" data-act="${fech ? "reabrir" : "fechar"}">${fech ? "Reabrir turno" : "Fechar turno"}</button></div></div>
+    ${fech ? `<div class="banner info">Turno fechado${quem}${t.fechadoEm ? " em " + new Date(t.fechadoEm).toLocaleString("pt-BR") : ""}. Reabra para corrigir algum valor.</div>` : ""}
+    ${abas}
+    <div class="aba-corpo${S.abaTroca || trocou ? " anima" : ""}">${conteudo}</div>`;
+    S.abaTroca = false;
+    m.classList.remove("entra");
+    if (trocou) {
+      void m.offsetWidth;
+      m.classList.add("entra");
+      contar(m);
+    }
+    loadHist(S.sel);
+  }
+  function baixar(nome, conteudo, tipo) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([conteudo], { type: tipo }));
+    a.download = nome;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(a.href);
+      a.remove();
+    }, 800);
+  }
+  function baixarBackup() {
+    const d = new Date();
+    baixar(
+      `backup-conferencia-${d.toISOString().slice(0, 10)}.json`,
+      JSON.stringify({ turnos: S.turnos, config: S.cfg }, null, 1),
+      "application/json",
+    );
+  }
+  /* ---------- login/equipe ---------- */
+  const campo = "width:100%;max-width:280px";
+  async function telaLogin(aviso) {
+    S.online = false;
+    S.turnos = {};
+    $("#turnos").innerHTML = "";
+    $("#cfg").hidden = true;
+    document.body.classList.remove("em-ajustes");
+    mostrarUsuario();
+    let lista = [];
+    try {
+      lista = await api("GET", "/api/equipe-publica");
+    } catch (_) {}
+    // a chave reserva ("Administrador") só aparece se ainda não há administrador cadastrado,
+    // ou se alguém clicar em "Acesso de emergência"
+    const temAdmin = lista.some((f) => f.admin);
+    const comReserva = !temAdmin || S.reserva;
+    const pessoas = lista.map((f) => ({ id: String(f.id), nome: f.nome }));
+    if (comReserva) pessoas.push({ id: "0", nome: "Administrador" });
+    const so1 = pessoas.length === 1;
+    const marcado = so1 ? "0" : pessoas.some((p) => p.id === S.ultimoQuem) ? S.ultimoQuem : "";
+    const chips = pessoas
+      .map(
+        (p) =>
+          `<button type="button" class="chip" data-quem="${esc(p.id)}" aria-pressed="${p.id === marcado ? "true" : "false"}">${esc(p.nome)}</button>`,
+      )
+      .join("");
+    const vazio = !lista.length
+      ? `<p class="lead">Nenhum funcionário cadastrado ainda. O administrador entra primeiro e cadastra a equipe no menu, em <b>Equipe e ajustes</b>.</p>`
+      : "";
+    $("#main").innerHTML = `<div class="entrada">
+      <section class="palco">
+        <p class="manuscrito" aria-hidden="true">caixa</p>
+        <h2>Onde o caixa do Zé e do iFood <em>fecha certo.</em></h2>
+        <p class="integra"><span class="pilha">${selo("ze")}${selo("ifood")}</span><span>Zé Delivery e iFood, num caixa só</span></p>
+      </section>
+      <form class="login" id="f-login" autocomplete="off">
+        <h3>Quem está usando agora?</h3>
+        <p class="lead">Escolha o seu nome e digite o seu PIN. Tudo o que você lançar fica registrado com o seu nome, a data e a hora.</p>
+        ${vazio}${aviso ? `<p class="aviso">${esc(aviso)}</p>` : ""}
+        <input type="hidden" id="l-quem" value="${marcado}">
+        <div class="nomes" role="group" aria-label="Seu nome">${chips}</div>
+        <div class="linha">
+          <label class="pin"><span class="sr">Seu PIN</span><input id="l-pin" type="password" inputmode="numeric" autocomplete="off" placeholder="Seu PIN"></label>
+          <button class="btn primary" type="submit">Entrar</button>
+        </div>
+        ${comReserva ? "" : `<button type="button" class="reserva" data-reserva>Acesso de emergência</button>`}
+      </form>
+    </div>`;
+    pintaMarcas();
+    setTimeout(() => {
+      const c = document.querySelector(".login .chip");
+      if (marcado !== "" && $("#l-pin")) $("#l-pin").focus();
+      else if (c) c.focus({ preventScroll: true });
+    }, 50);
+  }
+  function mostrarUsuario() {
+    const el = $("#quem");
+    const bt = $("#btn-sair");
+    if (!el || !bt) return;
+    if (S.usuario) {
+      el.innerHTML = `<span><b>${esc(S.usuario.nome)}</b></span>`;
+      el.title = S.usuario.admin ? "Usando agora · administrador" : "Usando agora";
+      el.hidden = false;
+      bt.hidden = false;
+    } else {
+      el.hidden = true;
+      bt.hidden = true;
+    }
+    $("#btn-importar").hidden = !S.usuario;
+    const admM = !!(S.usuario && S.usuario.admin);
+    $("#btn-novo-turno").hidden = !admM;
+    $("#btn-colar").hidden = !admM;
+    $("#btn-config").hidden = !admM;
+    $("#btn-importar").hidden = !admM;
+    $("#btn-online").hidden = !(S.usuario && S.usuario.admin);
+    if ($("#btn-resultados")) $("#btn-resultados").hidden = !admM;
+    if ($("#btn-lucro")) $("#btn-lucro").hidden = !admM;
+    $("#btn-notas-robo").hidden = true; // virou o "Lançar notas fiscais" (um caminho só para todo mundo)
+    const logado = !!S.usuario;
+    $("#btn-menu").hidden = !logado;
+    $("#btn-fontes").hidden = !logado;
+    $("#btn-receber").hidden = !logado;
+    $("#btn-sangrias").hidden = !admM;
+    if ($("#btn-devolucoes")) $("#btn-devolucoes").hidden = !admM;
+    if ($("#btn-gelar")) $("#btn-gelar").hidden = !logado;
+    if ($("#btn-conc-stone")) $("#btn-conc-stone").hidden = !(S.usuario && S.usuario.admin);
+    if ($("#btn-vasilhames")) $("#btn-vasilhames").hidden = !logado;
+    if ($("#btn-motoboys")) $("#btn-motoboys").hidden = !(S.usuario && S.usuario.admin);
+    $("#btn-fechar-caixa").hidden = !logado;
+    $("#btn-sangria-rapida").hidden = !logado;
+    $("#btn-produtos").hidden = !logado;
+    if ($("#btn-nota-foto")) $("#btn-nota-foto").hidden = !logado;
+    const mq = $("#menu-quem");
+    if (mq)
+      mq.innerHTML = logado
+        ? `<span class="av" aria-hidden="true">${esc((S.usuario.nome || "?").charAt(0).toUpperCase())}</span><span><b>${esc(S.usuario.nome)}</b><small>${S.usuario.admin ? "Administrador" : "Equipe do caixa"}</small></span>`
+        : "";
+    if (!logado) fecharMenu();
+  }
+  function guardarSessao() {
+    try {
+      if (S.sessao) localStorage.setItem("conf-sessao", JSON.stringify({ t: S.sessao, u: S.usuario }));
+      else localStorage.removeItem("conf-sessao");
+    } catch (_) {}
+  }
+  async function entrar(id, pin) {
+    try {
+      const r = await api("POST", "/api/login", { id, pin });
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      S.sessao = r.token;
+      S.usuario = { nome: r.nome, admin: r.admin };
+      S.view = "painel";
+      guardarSessao();
+      mostrarUsuario();
+      msg(`Olá, ${esc(r.nome)}. Na troca de turno, clique em <b>Trocar usuário</b> no alto da página.`, "ok");
+      await carregar();
+      if (r.admin) {
+        let eq = [];
+        try {
+          eq = await api("GET", "/api/equipe-publica");
+        } catch (_) {}
+        if (!eq.length)
+          msg(
+            `Nenhum funcionário cadastrado ainda. Cadastre a equipe para que cada um escolha o próprio nome na tela de entrada. <button class="btn small primary" type="button" data-act="abrir-equipe">Cadastrar funcionários</button>`,
+            "info",
+          );
+      }
+    } catch (err) {
+      telaLogin(err.message === "PIN incorreto" ? "PIN incorreto. Tente de novo." : err.message);
+    }
+  }
+  async function sair() {
+    try {
+      await api("POST", "/api/logout");
+    } catch (_) {}
+    S.sessao = "";
+    S.usuario = null;
+    S.roboChecado = false;
+    guardarSessao();
+    msg("");
+    telaLogin();
+  }
+  async function renderEquipe() {
+    const el = $("#equipe");
+    if (!el || !S.usuario || !S.usuario.admin) return;
+    try {
+      S.equipe = await api("GET", "/api/equipe");
+    } catch (err) {
+      el.innerHTML = `<p class="d-bad">${esc(err.message)}</p>`;
+      return;
+    }
+    const dt = (v) => (v ? new Date(v).toLocaleString("pt-BR") : "—");
+    const linhas = S.equipe
+      .map(
+        (f) => `<tr><td class="who">${esc(f.nome)}</td><td>${f.ativo ? '<span class="pill p-ok">Ativo</span>' : '<span class="pill p-pend">Desativado</span>'}</td>
+        <td>${f.admin ? '<span class="pill p-fech">Administrador</span>' : '<span class="foot">Funcionário</span>'}</td>
+        <td class="mono" style="white-space:nowrap">${dt(f.ultimo_acesso)}</td>
+        <td><div class="actions"><button class="btn small" type="button" data-eq-pin="${f.id}">Trocar PIN</button>
+        <button class="btn small" type="button" data-eq-admin="${f.id}" data-v="${f.admin ? 0 : 1}">${f.admin ? "Tirar administrador" : "Tornar administrador"}</button>
+        <button class="btn small" type="button" data-eq-ativo="${f.id}" data-v="${f.ativo ? 0 : 1}">${f.ativo ? "Desativar" : "Reativar"}</button>
+        <button class="btn small" type="button" data-eq-hist="${esc(f.nome)}">Ver o que fez</button>
+        ${f.lancou ? "" : `<button class="btn small" type="button" data-eq-excluir="${f.id}">Excluir</button>`}</div></td></tr>`,
+      )
+      .join("");
+    el.innerHTML = `<div class="tablewrap"><table><thead><tr><th>Funcionário</th><th>Situação</th><th>Acesso</th><th>Último acesso</th><th></th></tr></thead>
+      <tbody>${linhas || '<tr><td colspan="5">Nenhum funcionário cadastrado.</td></tr>'}</tbody></table></div>
+      <form class="toolbar" id="f-novo" autocomplete="off"><input id="n-nome" placeholder="Nome do funcionário" aria-label="Nome do funcionário" style="max-width:220px">
+      <input id="n-pin" type="password" placeholder="PIN (4 a 20)" aria-label="PIN do funcionário" style="max-width:150px" autocomplete="new-password">
+      <label class="foot" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="n-admin"> Administrador</label>
+      <button class="btn small primary" type="submit">Cadastrar</button></form>
+      <div id="eq-pin-form"></div>
+      <p class="foot">Administrador cadastra e desativa a equipe, muda formas de pagamento e maquininhas, confere o online e vê o histórico geral. "Excluir" só aparece para quem ainda não lançou nada nos turnos (por exemplo, cadastrado por engano). Quem já lançou valores só pode ser desativado, para não perder o registro de quem fez o quê.</p>`;
+  }
+  async function renderHistGeral(pessoa) {
+    const el = $("#hist-geral");
+    if (!el) return;
+    el.innerHTML = '<p class="lead">Carregando…</p>';
+    try {
+      const l = await api("GET", "/api/historico" + (pessoa ? "?pessoa=" + encodeURIComponent(pessoa) : ""));
+      const nomes = ["", "Administrador", ...S.equipe.map((f) => f.nome)];
+      const sel = `<div class="toolbar"><label class="foot" for="hg-pessoa">Pessoa</label><select id="hg-pessoa">${nomes
+        .map((n) => `<option value="${esc(n)}" ${n === (pessoa || "") ? "selected" : ""}>${n ? esc(n) : "Todas"}</option>`)
+        .join("")}</select><span class="foot">${l.length} registro(s), os mais recentes primeiro</span></div>`;
+      el.innerHTML =
+        sel +
+        (l.length
+          ? `<div class="tablewrap"><table><thead><tr><th>Quando</th><th>Quem</th><th>Turno</th><th>O quê</th><th>Detalhe</th></tr></thead><tbody>${l
+              .map(
+                (h) =>
+                  `<tr><td class="mono" style="white-space:nowrap">${esc(new Date(h.quando).toLocaleString("pt-BR"))}</td><td>${esc(h.usuario)}</td><td class="mono">${h.turno ? esc(dLabel(h.turno).curto) : "—"}</td><td>${esc(ACAO[h.acao] || h.acao)}</td><td class="foot">${esc(descreve(h))}</td></tr>`,
+              )
+              .join("")}</tbody></table></div>`
+          : '<p class="lead">Nenhum registro.</p>');
+    } catch (err) {
+      el.innerHTML = `<p class="d-bad">${esc(err.message)}</p>`;
+    }
+  }
+  const ACAO = {
+    lançamento: "Lançamento",
+    importar: "Importação",
+    "fechar turno": "Fechou o turno",
+    "reabrir turno": "Reabriu o turno",
+    "excluir turno": "Excluiu o turno",
+    "carga inicial": "Carga inicial",
+    entrou: "Entrou no sistema",
+    saiu: "Saiu do sistema",
+    ajustes: "Mudou os ajustes",
+    restaurar: "Restaurou backup",
+    "cadastrou funcionário": "Cadastrou funcionário",
+    "alterou funcionário": "Alterou funcionário",
+    "conferência do online": "Conferência do online",
+    "excluiu funcionário": "Excluiu funcionário",
+    "pedido manual": "Pedido",
+    "abriu turno": "Abriu o turno",
+    "importar ifood": "Pedidos do iFood",
+  };
+  function descreve(h) {
+    try {
+      const d = JSON.parse(h.detalhe || "null");
+      if (!d) return "";
+      if (d.pedidos != null) return `${d.pedidos} pedidos${d.arquivo ? " · " + d.arquivo : ""}`;
+      if (h.acao === "cadastrou funcionário" || h.acao === "excluiu funcionário") return d.nome || "";
+      if (h.acao === "pedido manual")
+        return d.acao === "entregador"
+          ? `Definiu o entregador do pedido ${d.n || ""}: ${d.e || "—"}`
+          : d.acao === "excluiu" || d.acao === "voltou"
+            ? `${d.acao === "excluiu" ? "Excluiu da conta" : "Voltou a contar"} o pedido ${d.n || ""}${d.cl ? " · " + d.cl : ""}${d.t != null ? " · " + brl(d.t) : ""}`
+            : `${d.acao === "removeu" ? "Removeu" : d.acao === "editou" ? "Editou" : "Adicionou"} o pedido ${d.n || ""}${d.cl ? " · " + d.cl : ""}${d.t != null ? " · " + brl(d.t) : ""}`;
+      if (h.acao === "alterou funcionário")
+        return `${d.nome || ""}${d.pin ? " · PIN trocado" : ""}${d.ativo === false ? " · desativado" : d.ativo === true ? " · reativado" : ""}`;
+      if (h.acao === "ajustes" && d.maquininhas)
+        return `maquininhas do balcão: ${d.maquininhas
+          .filter((m) => m.ativo !== false)
+          .map((m) => m.nome)
+          .join(", ")}`;
+      if (h.acao === "ajustes")
+        return d.formas
+          ? `formas de pagamento: ${d.formas
+              .filter((f) => f.ativo !== false)
+              .map((f) => f.nome)
+              .join(", ")}`
+          : `corte ${d.corte ?? "—"}h · tolerância ${brl(d.tol)}`;
+      const ent = d.entradas || {};
+      const out = [];
+      const vv = (x) => (x == null ? "apagado" : brl(x));
+      const fl = { din: "dinheiro", deb: "Stone débito", cre: "Stone crédito", pix: "Stone Pix", car: "Stone total" };
+      for (const [k, v] of Object.entries(ent.entregadores || {})) {
+        const separado = MAQ.some(([f]) => f in v);
+        for (const [f, x] of Object.entries(v)) {
+          if (f === "car" && separado) continue;
+          out.push(`${nomeEnt(k)} · ${fl[f] || f}: ${vv(x)}`);
+        }
+      }
+      for (const [id, x] of Object.entries((ent.balcao || {}).vendas || {})) out.push(`Balcão · ${nomeForma(id)}: ${vv(x)}`);
+      if (ent.balcao && "maquininha" in ent.balcao) out.push(`Balcão · maquininha Stone: ${vv(ent.balcao.maquininha)}`);
+      for (const [id, x] of Object.entries((ent.balcao || {}).maqs || {})) out.push(`Balcão · ${nomeMaq(id)}: ${vv(x)}`);
+      for (const [id, x] of Object.entries((ent.ifood || {}).vendas || {})) out.push(`iFood · ${nomeForma(id)}: ${vv(x)}`);
+      if ("obs" in ent) out.push(ent.obs ? `Observação: ${String(ent.obs).slice(0, 120)}` : "Observação apagada");
+      const gl = {
+        saldoInicial: "saldo inicial",
+        balcao: "balcão em dinheiro",
+        sangria: "sangrias",
+        contagem: "contagem",
+      };
+      for (const [f, x] of Object.entries(ent.gaveta || {}))
+        out.push(`Gaveta · ${gl[f] || f}: ${x == null ? "apagado" : brl(x)}`);
+      return out.join("; ");
+    } catch (_) {
+      return "";
+    }
+  }
+  async function loadHist(id) {
+    const el = $("#hist");
+    if (!el) return;
+    const key = id + ":" + S.versao;
+    if (S.hist[key]) {
+      el.innerHTML = S.hist[key];
+      return;
+    }
+    try {
+      const l = await api("GET", "/api/historico?turno=" + encodeURIComponent(id));
+      const html = l.length
+        ? `<div class="tablewrap"><table><thead><tr><th>Quando</th><th>Quem</th><th>O quê</th><th>Detalhe</th></tr></thead><tbody>${l
+            .slice(0, 60)
+            .map(
+              (h) =>
+                `<tr><td class="mono" style="white-space:nowrap">${esc(new Date(h.quando).toLocaleString("pt-BR"))}</td><td>${esc(h.usuario)}</td><td>${esc(ACAO[h.acao] || h.acao)}</td><td class="foot">${esc(descreve(h))}</td></tr>`,
+            )
+            .join("")}</tbody></table></div>`
+        : '<p class="lead">Nenhuma alteração registrada neste turno.</p>';
+      S.hist = { [key]: html };
+      if (S.sel === id) {
+        const e2 = $("#hist");
+        if (e2) e2.innerHTML = html;
+      }
+    } catch (_) {}
+  }
+
+  /* ---------- pedido manual ---------- */
+  const SITUACOES = ["Entregue", "Cancelado: usuário", "Cancelado: PDV", "Cancelado: entregador", "Expirado"];
+  function fecharModal() {
+    const m = $("#modal");
+    if (m) m.remove();
+    S.fs = null;
+  }
+  function abrirNovoPedido(nEdit) {
+    const id = S.sel;
+    const t = S.turnos[id];
+    if (!t || t.status === "fechado") return;
+    fecharModal();
+    const ex = nEdit != null ? (t.pedidos || []).find((x) => String(x.n) === String(nEdit)) : null;
+    if (nEdit != null && !ex) return;
+    const imp = ex && !ex.m; // veio do relatório do Zé: só o entregador muda
+    const emails = [...new Set(Object.values(S.turnos).flatMap((x) => (x.pedidos || []).map((p) => p.e).filter(Boolean)))].sort(
+      (a, b) => nomeEnt(a).localeCompare(nomeEnt(b)),
+    );
+    const L = dLabel(id);
+    const st = campo.replace("max-width:280px;", "");
+    const sel = (a, b) => (a === b ? " selected" : "");
+    const opt = (v, l, s) => `<option value="${esc(v)}"${s ? " selected" : ""}>${esc(l)}</option>`;
+    const dis = imp ? " disabled" : "";
+    const eAtual = ex ? (ex.e ? ex.e : /retirada/i.test(ex.en || "") ? "__ret" : "") : "";
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<form class="modal-box" id="f-pedido" autocomplete="off">
+      <input type="hidden" id="np-orig" value="${ex ? esc(ex.n) : ""}">
+      <h3>${ex ? (imp ? "Entregador do pedido " + esc(ex.n) : "Editar o pedido " + esc(ex.n)) : `Adicionar pedido ao turno de ${L.wd} ${L.curto}`}</h3>
+      <p class="foot">${
+        imp
+          ? "Este pedido veio do relatório do Zé, então só o entregador pode ser mudado aqui. A mudança fica no histórico com o seu nome e é mantida se o relatório for importado de novo."
+          : 'Use para uma venda que não veio no relatório do Zé. Ela fica marcada como "manual", com o seu nome, e entra na conferência como as outras.'
+      }</p>
+      <div class="mgrid">
+        <div class="field"><label for="np-n">Nº do pedido</label><input id="np-n" inputmode="numeric" style="${st}" value="${ex ? esc(ex.n) : ""}" required${dis}></div>
+        <div class="field"><label for="np-dt">Data e hora</label><input id="np-dt" type="datetime-local" value="${ex ? ex.dt.slice(0, 16) : id.slice(2) + "T12:00"}" style="${st}" required${dis}></div>
+        <div class="field"><label for="np-cl">Cliente</label><input id="np-cl" style="${st}" maxlength="60" value="${ex ? esc(ex.cl || "") : ""}"${dis}></div>
+        <div class="field"><label for="np-e">Entregador</label><select id="np-e" style="${st}">${opt("", "Sem entregador", eAtual === "")}${opt("__ret", "Retirada na loja", eAtual === "__ret")}${emails.map((e) => opt(e, nomeEnt(e), eAtual === e)).join("")}</select></div>
+        <div class="field"><label for="np-p">Pagamento</label><select id="np-p" style="${st}"${dis}>${Object.entries(PG)
+          .map(([k, v]) => `<option value="${k}"${sel(ex && ex.p, k)}>${esc(v)}</option>`)
+          .join("")}</select></div>
+        <div class="field"><label for="np-st">Situação</label><select id="np-st" style="${st}"${dis}>${[...new Set([...(ex ? [situacao(ex)] : []), ...SITUACOES])]
+          .map((s) => opt(s, s, ex && situacao(ex) === s))
+          .join("")}</select></div>
+        <div class="field"><label for="np-t">Valor total (R$)</label><input id="np-t" inputmode="decimal" placeholder="0,00" style="${st}" value="${ex ? fmtIn(ex.t) : ""}" required${dis}></div>
+      </div>
+      <p class="d-bad" id="np-erro"></p>
+      <div class="actions"><button class="btn" type="button" data-act="cancelar-pedido">Cancelar</button><button class="btn primary" type="submit">${ex ? "Salvar" : "Adicionar pedido"}</button></div>
+    </form>`;
+    document.body.appendChild(div);
+    (imp ? $("#np-e") : $("#np-n")).focus();
+  }
+  function salvarNovoPedido() {
+    const id = S.sel;
+    const t = S.turnos[id];
+    const erro = (x) => {
+      $("#np-erro").textContent = x;
+    };
+    if (!t || t.status === "fechado") return erro("Este turno está fechado. Reabra para mudar os pedidos.");
+    const orig = $("#np-orig").value;
+    const ex = orig ? (t.pedidos || []).find((x) => String(x.n) === orig) : null;
+    const ev = $("#np-e").value;
+    if (ex && !ex.m) {
+      // pedido do relatório: só o entregador
+      const novo = Object.assign({}, ex, {
+        e: ev === "__ret" ? "" : ev,
+        en: ev === "__ret" ? "Retirada" : /retirada/i.test(ex.en || "") ? "" : ex.en || "",
+        ea: true,
+      });
+      const pedidos = (t.pedidos || []).map((x) => (x === ex ? novo : x));
+      S.turnos[id] = Object.assign({}, t, { pedidos });
+      fecharModal();
+      render();
+      const quem = ev === "__ret" ? "Retirada na loja" : nomeEnt(ev);
+      msg(`Entregador do pedido ${esc(ex.n)}: ${esc(quem)}.`, "ok");
+      write(id, () => api("PATCH", "/api/turnos/" + id, { pedidos, manual: { acao: "entregador", n: ex.n, e: quem, t: ex.t } }));
+      return;
+    }
+    const n = $("#np-n").value.replace(/\s/g, "");
+    if (!/^\d{3,20}$/.test(n)) return erro("Digite o número do pedido, só com números.");
+    if ((t.pedidos || []).some((p) => String(p.n) === n && p !== ex)) return erro("Já existe um pedido com esse número neste turno.");
+    const dtv = $("#np-dt").value;
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(dtv)) return erro("Preencha a data e a hora do pedido.");
+    const dt = dtv + ":00";
+    if (turnoDe(dt) !== id) return erro(`Essa data e hora pertence ao turno de ${dLabel(turnoDe(dt)).curto}, não a este.`);
+    const total = parseMoney($("#np-t").value);
+    if (total == null || !(total > 0)) return erro("Digite o valor total do pedido.");
+    const ped = {
+      n,
+      dt,
+      e: ev === "__ret" ? "" : ev,
+      en: ev === "__ret" ? "Retirada" : "",
+      p: $("#np-p").value,
+      s: r2(total),
+      d: 0,
+      f: 0,
+      t: r2(total),
+      st: $("#np-st").value,
+      cl: $("#np-cl").value.trim().slice(0, 60),
+      m: true,
+      por: ex ? ex.por : S.usuario ? S.usuario.nome : "",
+      em: ex ? ex.em : new Date().toISOString(),
+    };
+    const pedidos = [...(t.pedidos || []).filter((x) => x !== ex), ped].sort((a, b) => (a.dt < b.dt ? -1 : 1));
+    S.turnos[id] = Object.assign({}, t, { pedidos });
+    fecharModal();
+    render();
+    msg(`Pedido ${esc(n)} ${ex ? "alterado" : "adicionado ao turno"}.`, "ok");
+    write(id, () =>
+      api("PATCH", "/api/turnos/" + id, { pedidos, manual: { acao: ex ? "editou" : "adicionou", n, t: ped.t, cl: ped.cl, p: ped.p } }),
+    );
+  }
+  /* ---------- conferência do online (repasses do Zé e do iFood) ---------- */
+  function vendasOnline(plat, de, ate) {
+    const tipos = {};
+    let total = 0,
+      n = 0,
+      taxasPl = 0,
+      liqPl = 0,
+      diasPl = 0;
+    for (const [id, t] of Object.entries(S.turnos)) {
+      const dia = id.slice(2);
+      if (dia < de || dia > ate) continue;
+      if (plat === "ze") {
+        for (const p of (t.pedidos || []).filter(entregue)) {
+          if (!ONLINE.includes(p.p)) continue;
+          tipos[PG[p.p]] = r2((tipos[PG[p.p]] || 0) + p.t);
+          total += p.t;
+          n++;
+        }
+      } else {
+        for (const [fid, v] of Object.entries(((t.entradas || {}).ifood || {}).vendas || {})) {
+          const fm = formas().find((f) => f.id === fid) || FORMAS_PADRAO.find((f) => f.id === fid);
+          if (v == null || !fm || fm.tipo !== "online") continue;
+          tipos[fm.nome] = r2((tipos[fm.nome] || 0) + v);
+          total += v;
+          n++;
+        }
+        const ii = (t.entradas || {}).ifood || {};
+        if (ii.taxasApp != null) {
+          taxasPl += ii.taxasApp;
+          liqPl += ii.liqApp || 0;
+          diasPl++;
+        }
+      }
+    }
+    return { tipos, total: r2(total), n, taxasPl: r2(taxasPl), liqPl: r2(liqPl), diasPl };
+  }
+  function salvarRepasses(l) {
+    S.cfg = Object.assign({}, S.cfg, { repasses: l });
+    write("config", () => api("PUT", "/api/config", { repasses: l }));
+  }
+  function abrirOnline() {
+    fecharModal();
+    const hoje = hojeISO();
+    const seg = new Date();
+    seg.setDate(seg.getDate() - ((seg.getDay() + 6) % 7) - 7);
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const de0 = iso(seg);
+    const ate0 = iso(new Date(seg.getTime() + 6 * 864e5));
+    const dd = (x) => x.slice(8, 10) + "/" + x.slice(5, 7);
+    const lista = (S.cfg.repasses || [])
+      .slice()
+      .sort((a, b) => (a.de < b.de ? 1 : -1))
+      .map((r) => {
+        const esp = r2((r.vendas || 0) - (r.taxas || 0));
+        const dif = r.recebido == null ? null : r2(r.recebido - esp);
+        return `<tr><td>${r.plataforma === "ze" ? "Zé Delivery" : "iFood"}</td><td class="num">${dd(r.de)} a ${dd(r.ate)}</td><td class="r num">${brl(r.vendas)}</td><td class="r num">${brl(r.taxas)}</td><td class="r num">${brl(r.recebido)}</td><td class="r diff ${dcls(dif)}">${dtxt(dif)}</td><td class="foot">${esc(r.por || "")}${r.obs ? " · " + esc(r.obs) : ""}</td><td><button class="btn small" type="button" data-rm-rep="${esc(r.id)}">Apagar</button></td></tr>`;
+      })
+      .join("");
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<form class="modal-box" id="f-online" autocomplete="off" style="max-width:920px">
+      <h3>Conferência do pagamento online</h3>
+      <p class="foot">O site soma as vendas pagas pelo app no período (Zé: Pix, Nubank e crédito online dos pedidos entregues; iFood: formas do tipo online lançadas nos turnos). Digite as taxas e o valor que caiu na conta, tirados do extrato de repasses da plataforma. Diferença = recebido − (vendas − taxas).</p>
+      <div class="mgrid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+        <div class="field"><label for="on-plat">Plataforma</label><select id="on-plat"><option value="ze">Zé Delivery</option><option value="ifood">iFood</option></select></div>
+        <div class="field"><label for="on-de">De</label><input id="on-de" type="date" value="${de0}" max="${hoje}"></div>
+        <div class="field"><label for="on-ate">Até</label><input id="on-ate" type="date" value="${ate0}" max="${hoje}"></div>
+        <div class="field"><label for="on-taxas">Taxas e comissões (R$)</label><input id="on-taxas" class="money" inputmode="decimal" placeholder="0,00"></div>
+        <div class="field"><label for="on-rec">Recebido na conta (R$)</label><input id="on-rec" class="money" inputmode="decimal" placeholder="0,00"></div>
+      </div>
+      <div class="field"><label for="on-obs">Observação</label><input id="on-obs" maxlength="300" placeholder="Ex.: repasse do dia 12/11, extrato do portal"></div>
+      <div class="result" id="on-res" style="border-top:0;padding-top:0"></div>
+      <div class="actions"><button class="btn" type="button" data-act="cancelar-pedido">Fechar</button><button class="btn primary" type="submit">Salvar conferência</button></div>
+      <div class="tablewrap"><table><thead><tr><th>Plataforma</th><th>Período</th><th class="r">Vendas online</th><th class="r">Taxas</th><th class="r">Recebido</th><th class="r">Diferença</th><th>Quem e observação</th><th></th></tr></thead>
+      <tbody>${lista || '<tr><td colspan="8" class="foot">Nenhuma conferência salva ainda.</td></tr>'}</tbody></table></div>
+    </form>`;
+    document.body.appendChild(div);
+    atualizaOnline();
+  }
+  function atualizaOnline() {
+    const el = $("#on-res");
+    if (!el) return;
+    const plat = $("#on-plat").value,
+      de = $("#on-de").value,
+      ate = $("#on-ate").value;
+    if (!de || !ate || ate < de) {
+      el.innerHTML = '<span class="d-bad">Escolha um período válido.</span>';
+      return;
+    }
+    const v = vendasOnline(plat, de, ate);
+    const txDig = parseMoney($("#on-taxas").value);
+    // sem taxas digitadas, usa as taxas da planilha do iFood (quando todos os turnos do período vieram dela)
+    const tx = txDig == null && plat === "ifood" && v.diasPl ? v.taxasPl : txDig || 0;
+    const rec = parseMoney($("#on-rec").value);
+    const esp = r2(v.total - tx);
+    const dif = rec == null ? null : r2(rec - esp);
+    const det = Object.entries(v.tipos)
+      .map(([k, x]) => `${esc(k)}: <b>${brl(x)}</b>`)
+      .join("</span><span>");
+    el.innerHTML = `<span>Vendas online no período: <b>${brl(v.total)}</b>${plat === "ze" ? ` (${v.n} pedidos)` : ""}</span>${det ? `<span>${det}</span>` : ""}${plat === "ifood" && v.diasPl ? `<span class="foot">Pela planilha do iFood (${v.diasPl} turno(s)): taxas e comissões ${brl(v.taxasPl)} · valor líquido ${brl(v.liqPl)}</span>` : ""}<span>Esperado na conta: <b>${brl(esp)}</b></span><span>Diferença: <b class="${dcls(dif)}">${dtxt(dif)}</b></span>${
+      v.n ? "" : '<span class="foot">Nenhuma venda online encontrada nesse período. Confira se os turnos foram importados.</span>'
+    }`;
+  }
+  function salvarOnline() {
+    const plat = $("#on-plat").value,
+      de = $("#on-de").value,
+      ate = $("#on-ate").value;
+    if (!de || !ate || ate < de) return msg("Escolha um período válido.");
+    const rec = parseMoney($("#on-rec").value);
+    if (rec == null) return msg("Digite o valor que caiu na conta.");
+    const v = vendasOnline(plat, de, ate);
+    const r = {
+      id: "r" + Date.now().toString(36),
+      plataforma: plat,
+      de,
+      ate,
+      vendas: v.total,
+      taxas: parseMoney($("#on-taxas").value) || 0,
+      recebido: rec,
+      obs: $("#on-obs").value.trim(),
+      por: S.usuario ? S.usuario.nome : "",
+      em: new Date().toISOString(),
+    };
+    salvarRepasses([...(S.cfg.repasses || []), r]);
+    msg("Conferência do online salva.", "ok");
+    abrirOnline();
+  }
+  function abrirNovoTurno() {
+    fecharModal();
+    const st = campo.replace("max-width:280px;", "");
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<form class="modal-box" id="f-turno" autocomplete="off">
+      <h3>Abrir um turno sem relatório do Zé</h3>
+      <p class="foot">Use quando precisar lançar o caixa de um dia cujo relatório do Zé ainda não foi importado. Quando o relatório chegar, é só importar: os pedidos entram neste mesmo turno e os valores lançados continuam.</p>
+      <div class="field"><label for="nt-d">Dia do turno</label><input id="nt-d" type="date" value="${hojeISO()}" style="${st}" required></div>
+      <p class="d-bad" id="nt-erro"></p>
+      <div class="actions"><button class="btn" type="button" data-act="cancelar-pedido">Cancelar</button><button class="btn primary" type="submit">Abrir turno</button></div>
+    </form>`;
+    document.body.appendChild(div);
+    $("#nt-d").focus();
+  }
+  async function salvarNovoTurno() {
+    const d = $("#nt-d").value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+      $("#nt-erro").textContent = "Escolha o dia.";
+      return;
+    }
+    const id = "t-" + d;
+    fecharModal();
+    if (!S.turnos[id]) {
+      const body = { data: d, pedidos: [], arquivo: null, importadoEm: null, status: "aberto", entradas: { entregadores: {}, gaveta: {} } };
+      S.turnos[id] = body;
+      await write(id, () => api("PUT", "/api/turnos/" + id, Object.assign({ manual: { acao: "abriu turno" } }, body)));
+      msg(`Turno de ${dLabel(id).curto} aberto.`, "ok");
+    } else msg(`O turno de ${dLabel(id).curto} já existe; ele foi selecionado.`, "info");
+    S.sel = id;
+    S.verTodos = false;
+    render();
+  }
+  function removerPedido(n) {
+    const id = S.sel;
+    const t = S.turnos[id];
+    const p = (t.pedidos || []).find((x) => String(x.n) === String(n));
+    if (!p || !p.m || t.status === "fechado") return;
+    if (!confirm(`Remover o pedido manual ${n}${p.cl ? " (" + p.cl + ")" : ""}, de ${brl(p.t)}?`)) return;
+    const pedidos = (t.pedidos || []).filter((x) => x !== p);
+    S.turnos[id] = Object.assign({}, t, { pedidos });
+    render();
+    msg(`Pedido ${esc(n)} removido.`, "ok");
+    write(id, () => api("PATCH", "/api/turnos/" + id, { pedidos, manual: { acao: "removeu", n: p.n, t: p.t, cl: p.cl } }));
+  }
+
+  // tira (ou devolve) um pedido da conta sem apagá-lo: fica na lista, riscado, e reimportar não o traz de volta
+  function excluirPedido(n, volta) {
+    const id = S.sel;
+    const t = S.turnos[id];
+    const p = (t.pedidos || []).find((x) => String(x.n) === String(n));
+    if (!p || t.status === "fechado") return;
+    const quem = `${nfPed(p.n)}${p.cl ? " (" + p.cl + ")" : ""}, de ${brl(p.t)}`;
+    if (volta) {
+      if (!confirm(`Voltar a contar o pedido ${quem}?`)) return;
+    } else if (!confirm(`Excluir o pedido ${quem} da conta do caixa?\n\nUse para pedido cancelado que o site mostra como entregue. Ele continua na lista, riscado, e não entra mais nos totais.`)) return;
+    const novo = Object.assign({}, p);
+    if (volta) delete novo.x;
+    else novo.x = { por: S.usuario ? S.usuario.nome : "", em: new Date().toISOString(), st: p.st || "" };
+    const pedidos = (t.pedidos || []).map((x) => (x === p ? novo : x));
+    S.turnos[id] = Object.assign({}, t, { pedidos });
+    render();
+    msg(volta ? `Pedido ${esc(nfPed(n))} voltou a contar.` : `Pedido ${esc(nfPed(n))} excluído da conta.`, "ok");
+    write(id, () => api("PATCH", "/api/turnos/" + id, { pedidos, manual: { acao: volta ? "voltou" : "excluiu", n: p.n, t: p.t, cl: p.cl } }));
+  }
+
+  /* ---------- conferência pedido por pedido: lançado no Linx, descontos e Stone ---------- */
+  // forma de pagamento que o pedido do Zé deve ter no Linx
+  function formaLinx(p) {
+    if (ONLINE.includes(p.p)) return "No Linx: Zé Delivery";
+    if (p.p === "dinheiro") return "No Linx: Dinheiro";
+    return "No Linx: como pagou (cartão, Pix ou dinheiro)";
+  }
+  const nfPed = (n) => (String(n).length === 9 ? String(n).replace(/(\d{3})(\d{3})(\d{3})/, "$1 $2 $3") : String(n));
+  function dicaDesconto(c) {
+    if (!(c.linxDesc > 0)) return "";
+    const z = c.zeDifBruto;
+    if (z != null && z < 0 && Math.abs(Math.abs(z) - c.linxDesc) <= Math.max(5, c.linxDesc * 0.05))
+      return `A falta do Zé (${brl(Math.abs(z))}) é quase igual aos descontos dados no Linx (${brl(c.linxDesc)}): provavelmente foi dado desconto em pedido do Zé pago pelo app.`;
+    return `Teve ${brl(c.linxDesc)} de desconto no Linx. Pedido do Zé pago pelo app não pode ter desconto no Linx.`;
+  }
+  // cruza os pedidos do Zé pagos na entrega com as vendas da Stone (mesmo valor, até 4h depois do pedido)
+  function cruzarStone(t, c) {
+    if (!c.stoneImp || !Array.isArray(c.stoneImp.trans)) return null;
+    const trans = c.stoneImp.trans.map((x) => ({ ...x, usada: false }));
+    const semPar = [];
+    for (const p of (t.pedidos || []).filter((p) => entregue(p) && p.p === "cartao").sort((a, b) => (a.dt < b.dt ? -1 : 1))) {
+      const ini = new Date(p.dt).getTime() - 30 * 60000,
+        fim = new Date(p.dt).getTime() + 4 * 3600000;
+      const x = trans.find((x) => !x.usada && Math.round(x.v * 100) === Math.round(p.t * 100) && (!x.dt || (new Date(x.dt).getTime() >= ini && new Date(x.dt).getTime() <= fim)));
+      if (x) x.usada = true;
+      else semPar.push(p);
+    }
+    return { semPar, comPar: (t.pedidos || []).filter((p) => entregue(p) && p.p === "cartao").length - semPar.length };
+  }
+
+  /* ---------- vendas da Stone (planilha do portal ou texto da página) ---------- */
+  const SEM_VENDA = /cancel|estorn|negad|recusad|n[ãa]o autoriz|desfeit|chargeback|contesta|falh/i;
+  function dataHoraStone(v, hora) {
+    let d = null;
+    if (v instanceof Date && !isNaN(v)) d = v;
+    else if (typeof v === "number" && v > 30000 && v < 80000) d = new Date(Math.round((v - 25569) * 86400000) + new Date().getTimezoneOffset() * 60000);
+    else if (v != null) {
+      const m = String(v).match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})(?:\D+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/) || String(v).match(/(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+      if (m) {
+        const iso = /^\d{4}/.test(m[1]);
+        const [y, mo, da] = iso ? [+m[1], +m[2], +m[3]] : [(m[3].length === 2 ? 2000 : 0) + +m[3], +m[2], +m[1]];
+        d = new Date(y, mo - 1, da, +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
+      }
+    }
+    if (!d) return null;
+    if (hora != null) {
+      const h = hora instanceof Date ? [hora.getHours(), hora.getMinutes()] : typeof hora === "number" ? [Math.floor(hora * 24), Math.round((hora * 1440) % 60)] : (String(hora).match(/(\d{1,2}):(\d{2})/) || []).slice(1).map(Number);
+      if (h.length === 2 && !isNaN(h[0])) d.setHours(h[0], h[1], 0);
+    }
+    const p2 = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}:00`;
+  }
+  function numStone(v) {
+    if (typeof v === "number") return v;
+    if (v == null) return null;
+    const t = String(v).replace(/R\$|\s/g, "");
+    if (!/\d/.test(t)) return null;
+    const n = /,\d{1,2}$/.test(t) ? parseFloat(t.replace(/\./g, "").replace(",", ".")) : parseFloat(t.replace(/,/g, ""));
+    return isNaN(n) ? null : n;
+  }
+  // planilha exportada do portal da Stone: procura as colunas pelo nome
+  function parseStonePlanilha(rows) {
+    const norm = (x) => String(x == null ? "" : x).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+    for (let hi = 0; hi < Math.min(rows.length, 20); hi++) {
+      const H = (rows[hi] || []).map(norm);
+      const achar = (re, nao) => H.findIndex((h) => re.test(h) && !(nao && nao.test(h)));
+      const ehStone = H.some((h) => /stonecode|stone|numero de serie|n.? de serie|serial|terminal|bandeira|nsu|autoriza|meio de captura/.test(h));
+      let cV = achar(/valor bruto/);
+      if (cV < 0) cV = achar(/^valor$|valor da venda|valor da transa|valor total|valor/, /liquid|taxa|desconto|tarifa|parcela|antecip|mdr/);
+      const cD = achar(/data e hora|data da venda|data da transa|^data|data/, /pagamento|recebimento|vencimento|previs|liquida|credito em/);
+      if (!ehStone || cV < 0 || cD < 0) continue;
+      const cH = achar(/^hora|hora da venda|horario/);
+      const cS = achar(/status|situa/);
+      const cT = achar(/tipo|produto|modalidade|forma/);
+      const cM = achar(/numero de serie|n.? de serie|serial|terminal|maquin/);
+      const out = [];
+      for (const r of rows.slice(hi + 1)) {
+        if (!r) continue;
+        const v = numStone(r[cV]);
+        const dt = dataHoraStone(r[cD], cH >= 0 ? r[cH] : null);
+        if (v == null || !dt || v <= 0) continue;
+        if (cS >= 0 && SEM_VENDA.test(String(r[cS] || ""))) continue;
+        out.push({ dt, v: r2(v), tp: cT >= 0 ? String(r[cT] || "").slice(0, 30) : "", m: cM >= 0 ? String(r[cM] || "").slice(0, 40) : "" });
+      }
+      if (out.length) return out;
+    }
+    return null;
+  }
+  // botão "Puxar da Stone": o site deixa um pedido; a extensão do computador da loja vê em até 1 minuto,
+  // lê a tela Vendas da Stone e manda as vendas. Aqui a tela espera a resposta e recarrega.
+  async function puxarStone() {
+    // o aviso fica ao lado do botão (e sobrevive quando a tela é redesenhada)
+    const status = (t, ruim) => {
+      S.stoneStatus = t ? { t, ruim: !!ruim } : null;
+      pintaStoneStatus();
+    };
+    if (S.stonePuxando) return;
+    S.stonePuxando = true;
+    const fimP = (t, ruim) => {
+      S.stonePuxando = false;
+      status(t, ruim);
+    };
+    const hm = (iso) => (iso ? String(iso).slice(11, 16) : "");
+    try {
+      const r = await api("POST", "/api/stone/pedir", {});
+      const em = r.pedido.em;
+      // o notebook com a extensão da Stone está ligado? se não, nem adianta esperar
+      const e0 = await api("GET", "/api/stone/estado").catch(() => null);
+      if (e0 && !(e0.visto && Date.parse(String(e0.agora) + "-03:00") - Date.parse(String(e0.visto.em) + "-03:00") < 4 * 60000))
+        return fimP(`O notebook com a extensão da Stone está desligado agora${e0.visto ? ` (último contato às ${hm(e0.visto.em)})` : ""}. Digite o total de cada maquininha: a Stone é lida sozinha de manhã e confere estes valores.`, true);
+      const inicio = Date.now();
+      let avisouParado = false;
+      status("Pedido enviado. Esperando o notebook ler a Stone (1 a 3 min)…");
+      while (Date.now() - inicio < 5 * 60000) {
+        await new Promise((ok) => setTimeout(ok, 5000));
+        const e = await api("GET", "/api/stone/estado").catch(() => null);
+        if (!e || !e.pedido || e.pedido.em !== em) continue;
+        const seg = Math.round((Date.now() - inicio) / 1000);
+        const vivo = e.visto && Date.parse(String(e.agora) + "-03:00") - Date.parse(String(e.visto.em) + "-03:00") < 4 * 60000;
+        if (!e.pedido.atendidoEm) {
+          if (seg > 100 && !vivo) {
+            avisouParado = true;
+            status(`O notebook com a extensão da Stone parou de responder${e.visto ? ` (último contato às ${hm(e.visto.em)})` : ""}. Continuo esperando…`, true);
+          } else if (!avisouParado) {
+            const an = e.andamento && e.andamento.em >= em ? e.andamento : null;
+            status(`Pedido enviado há ${seg} s. ${an ? "Notebook: " + esc(an.texto) + ` (às ${hm(an.em)})` : vivo ? "O notebook está ligado; esperando ele pegar o pedido…" : "Esperando o notebook…"}`);
+          }
+          continue;
+        }
+        const st = e.estado || {};
+        await carregar();
+        atualizaFC();
+        if (st.erro && st.erroEm && st.erroEm >= em) return fimP(`<b>A Stone não foi lida:</b> ${esc(st.erro)}`, true);
+        const t = S.turnos[S.sel];
+        const sr = t && t.entradas && t.entradas.stoneRobo;
+        return fimP(
+          `Stone lida às ${hm(st.em)}: ${st.vendas || 0} vendas na tela${st.turnos && st.turnos.length ? `, turnos ${st.turnos.map((d) => d.slice(8, 10) + "/" + d.slice(5, 7)).join(", ")}` : ", <b>nenhum turno completo</b>"}.${sr ? "" : " <b>Nada entrou neste turno</b>: clique na extensão → Copiar diagnóstico e mande ao Claude."}`,
+          !sr,
+        );
+      }
+      fimP("O notebook com a extensão da Stone não respondeu em 5 minutos. Digite o total de cada maquininha: a Stone é lida sozinha de manhã e confere estes valores.", true);
+    } catch (err) {
+      fimP("Não consegui pedir a leitura da Stone: " + esc(err.message || String(err)), true);
+    }
+  }
+  function pintaStoneStatus() {
+    const x = S.stoneStatus;
+    document.querySelectorAll(".stone-status").forEach((el) => {
+      el.innerHTML = x ? x.t : "";
+      el.classList.toggle("d-bad", !!(x && x.ruim));
+    });
+    document.querySelectorAll('[data-act="puxar-stone"]').forEach((b) => (b.disabled = !!S.stonePuxando));
+  }
+  // vendas das maquininhas lidas pela extensão da Stone (navegador da loja): aviso em cima dos campos
+  function htmlStoneRobo(e, curto) {
+    const sr = e && e.stoneRobo;
+    const st = S.roboStone;
+    const quando = (iso) => new Date(String(iso).replace(" ", "T") + "-03:00").toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    let h = "";
+    if (sr && sr.lidoEm) {
+      const mq = (e.balcao || {}).maqs || {};
+      // campos que a Stone não preencheu (alguém digitou ou o turno já estava fechado) e que não batem com a Stone
+      const dif = maqs().filter((m) => !(sr.gravou && sr.gravou[m.id] != null) && Math.abs((mq[m.id] || 0) - ((sr.tot || {})[m.id] || 0)) > 0.009);
+      const totS = Object.values(sr.tot || {}).reduce((a, b) => a + b, 0);
+      h += `<p class="auto-tag linha-inteira">Stone lida em ${quando(sr.lidoEm)}: <b>${brl(totS)}</b> em ${sr.vendas || 0} vendas aprovadas.${sr.depoisDeFechado ? " O turno já estava fechado: os campos não mudaram." : " O robô só preenche campo vazio."}${
+        dif.length ? ` <b>Diferente da Stone:</b> ${dif.map((m) => `${esc(m.nome)} (digitado ${brl(mq[m.id] || 0)}, Stone ${brl((sr.tot || {})[m.id] || 0)})`).join("; ")}.` : " Tudo bate com a Stone."
+      }</p>`;
+    }
+    if (st && st.erro && st.erroEm && (!st.em || st.erroEm > st.em)) {
+      const horas = (Date.now() - Date.parse(String(st.erroEm) + "-03:00")) / 3600000;
+      if (horas < 12) h += `<p class="d-bad foot linha-inteira"><b>A leitura da Stone parou</b> (${quando(st.erroEm)}): ${esc(st.erro)}${curto ? "" : " No notebook com a extensão, abra o portal da Stone, entre de novo e aprove no celular."}</p>`;
+    }
+    if (!curto && st && st.semMapa && Object.keys(st.semMapa).length)
+      h += `<p class="foot linha-inteira">Vendas na Stone de maquininha sem campo no site: ${Object.entries(st.semMapa).map(([k, v]) => `${esc(k)} (${brl(v)})`).join(", ")}. Confira a lista de maquininhas na extensão da Stone.</p>`;
+    return h;
+  }
+  // texto da página de vendas do portal (favorito "Enviar ao caixa"): cada venda tem data/hora e valor
+  function parseStoneTexto(txt) {
+    const L = String(txt || "").replace(/\u00a0/g, " ").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+    const out = [];
+    let cur = null;
+    const fecha = () => {
+      if (cur && cur.v != null && !cur.cancel) out.push({ dt: cur.dt, v: r2(cur.v), tp: cur.tp || "", m: "" });
+      cur = null;
+    };
+    for (const l of L) {
+      const md = l.match(/(\d{1,2}\/\d{1,2}\/\d{2,4})\D{1,6}(\d{1,2}:\d{2})/);
+      if (md) {
+        fecha();
+        cur = { dt: dataHoraStone(md[1] + " " + md[2]), v: null, cancel: false, tp: "" };
+      }
+      if (!cur) continue;
+      if (SEM_VENDA.test(l)) cur.cancel = true;
+      if (/d[ée]bito|cr[ée]dito|pix|voucher/i.test(l) && !cur.tp) cur.tp = (l.match(/d[ée]bito|cr[ée]dito|pix|voucher/i) || [""])[0];
+      const mv = l.match(/R\$\s*-?[\d.]+,\d{2}/);
+      if (mv && cur.v == null) cur.v = numStone(mv[0]);
+    }
+    fecha();
+    return out.filter((x) => x.dt);
+  }
+  function abrirStone(lista, origem) {
+    fecharModal();
+    const grupos = {};
+    for (const x of lista) (grupos[turnoDe(x.dt)] = grupos[turnoDe(x.dt)] || []).push(x);
+    const ids = Object.keys(grupos).sort();
+    const linhas = ids
+      .map((id) => {
+        const L = dLabel(id);
+        const t = S.turnos[id];
+        const tot = r2(grupos[id].reduce((a, x) => a + x.v, 0));
+        const obs = !t ? "turno não existe no site" : t.status === "fechado" ? "turno fechado: não muda" : t.entradas && t.entradas.stone ? "substitui a importação anterior" : "";
+        return `<tr><td>${L.wd} ${L.curto}</td><td class="r num">${grupos[id].length}</td><td class="r num">${brl(tot)}</td><td class="foot">${obs}</td></tr>`;
+      })
+      .join("");
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<form class="modal-box" id="f-stone" style="max-width:640px">
+      <h3>Vendas da Stone</h3>
+      <p class="foot">Li <b>${lista.length}</b> vendas aprovadas (canceladas e estornadas ficam de fora). Cada venda vai para o turno do horário dela, com o corte das ${S.cfg.corte || 0}h.</p>
+      <div class="tablewrap"><table><thead><tr><th>Turno</th><th class="r">Vendas</th><th class="r">Total</th><th></th></tr></thead><tbody>${linhas}</tbody></table></div>
+      <p class="foot">O total importado <b>substitui</b> os valores digitados nas maquininhas desses turnos. Confira se ele bate com o total do portal da Stone.</p>
+      <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Cancelar</button><button class="btn primary" type="submit">Importar</button></div>
+    </form>`;
+    document.body.appendChild(div);
+    $("#f-stone").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      let n = 0;
+      for (const id of ids) {
+        const t = S.turnos[id];
+        if (!t || t.status === "fechado") continue;
+        const tr = grupos[id];
+        setEntradas(id, [[["stone"], { total: r2(tr.reduce((a, x) => a + x.v, 0)), n: tr.length, trans: tr, arquivo: String(origem || "").slice(0, 80), em: new Date().toISOString(), por: (S.usuario && S.usuario.nome) || "" }]]);
+        n++;
+      }
+      fecharModal();
+      msg(n ? `Vendas da Stone importadas em ${n} turno(s).` : "Nenhum turno aberto recebeu as vendas.", n ? "ok" : "info");
+    });
+  }
+
+  /* ---------- tela do caixa (equipe) e visão geral (administradores) ---------- */
+  function vendasDia(c) {
+    const temLinx = c.bT.n > 0 || !!c.loja;
+    const balcao = c.loja ? c.loja.total : temLinx ? r2(c.bT.total - c.tot.entrega) : null;
+    return { temLinx, balcao, total: r2(c.tot.total + c.iT.total + (balcao || 0)) };
+  }
+  const difTxt = (v) => `${v > 0 ? "sobra" : "falta"} de ${brl(Math.abs(v))}`;
+  function pendencias(t, c) {
+    const tol = S.cfg.tol || 0;
+    const fora = (v) => v != null && Math.abs(v) > tol;
+    const p = [];
+    if (!c.bT.n) p.push(["pend", "falta o cupom do Linx"]);
+    if (fora(c.zeDif)) p.push(["bad", "Zé: " + difTxt(c.zeDif)]);
+    if (fora(c.balMaqDif)) p.push(["bad", "Cartão: " + difTxt(c.balMaqDif)]);
+    if (c.bT.n && c.g.contagem == null) p.push(["pend", "gaveta não contada"]);
+    if (fora(c.gDif)) p.push(["bad", "Gaveta: " + difTxt(c.gDif)]);
+    if (c.semDestino != null && c.semDestino > tol) p.push(["bad", `${brl(c.semDestino)} de sangria sem destino`]);
+    if (c.semDestino != null && c.semDestino < -tol) p.push(["bad", "saídas lançadas a mais"]);
+    return p;
+  }
+  function saidasPorTipo(c) {
+    let cofre = 0,
+      gasto = 0;
+    for (const x of c.saidas || []) (x.cat === "recolhimento" ? (cofre += x.valor) : (gasto += x.valor));
+    return { cofre: r2(cofre), gasto: r2(gasto) };
+  }
+  // ícones dos atalhos em quadradinhos da tela inicial
+  const IC_INI = {
+    lucro: '<path d="M3 20h18" /><path d="M6 16v-4M11 16V8M16 16v-6" /><path d="M5 9l5-4 4 3 5-4" />',
+    rec: '<path d="M4 13h4l2 3h4l2-3h4" /><path d="M5.5 6.5 4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5l-1.5-6.5A2 2 0 0 0 16.6 5H7.4a2 2 0 0 0-1.9 1.5Z" />',
+    ped: '<path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r="1.2" /><circle cx="4" cy="12" r="1.2" /><circle cx="4" cy="18" r="1.2" />',
+    res: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />',
+    sg: '<rect x="3" y="6" width="18" height="12" rx="2" /><path d="M12 9v6M9 12h6" />',
+    fc: '<rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h5M9 16.5l2 2 4-4" />',
+    lx: '<path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3" /><path d="M18 3v4h-4M6 21v-4h4" />',
+    prod: '<rect x="3" y="4" width="18" height="16" rx="2" /><path d="M12 4v16M3 10h18M6.5 14.5l1.5 1.5 2.5-3M14.5 15.5h4" />',
+    desp: '<rect x="3" y="6" width="18" height="12" rx="2" /><circle cx="12" cy="12" r="2.6" /><path d="M7 15.5h.01M17 8.5h.01" />',
+    onl: '<rect x="7" y="2.5" width="10" height="19" rx="2.2" /><path d="M10.5 18.5h3M9.5 9.5l2 2 3.5-3.5" />',
+    nf: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h4" />',
+    wpp: '<path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12Z" /><path d="M8.5 12h.01M12 12h.01M15.5 12h.01" />',
+    aj: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" />',
+  };
+  const cardIni = (attr, n, ic, tit, sub, cls) =>
+    `<button class="sx-card ${cls || ""}" type="button" ${attr}><span class="sx-n">${n}</span><span class="sx-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg></span><b>${tit}</b><small>${sub}</small></button>`;
+  // atalhos do administrador, no alto da Visão geral (a tela que abre logo depois de entrar)
+  function htmlAtalhosAdm() {
+    const id = turnoAgora();
+    const t = S.turnos[id];
+    const c = t ? calc(t) : null;
+    const e = (t && t.entradas) || {};
+    const nZe = c ? c.tot.n : 0;
+    const nIf = t ? (t.ifoodPedidos || []).filter((p) => !p.cancel).length : 0;
+    const ult = [t && t.importadoEm, e.ifood && e.ifood.recebidoEm].filter(Boolean).sort().pop();
+    const saidas = c ? c.saidas || [] : [];
+    const somaS = r2(saidas.reduce((a, x) => a + x.valor, 0));
+    const fechado = t && t.status === "fechado";
+    const feito = e.caixaFechadoPor;
+    const noite = new Date().getHours() >= 20 || new Date().getHours() < (S.cfg.corte || 0);
+    const ids = Object.keys(S.turnos).sort().reverse();
+    const subRec = nZe || nIf ? `Zé: ${nZe} · iFood: ${nIf}${ult ? ` · último às ${hhmm(ult)}` : ""}` : "Nenhum pedido recebido hoje";
+    const tolS = S.cfg.tol || 0;
+    const difAgora = !!(c && [c.gDif, c.balMaqDif, c.tot.n ? c.zeDif : null].some((v) => v != null && Math.abs(v) > tolS));
+    const subFc = fechado ? "Caixa conferido ✓" : feito ? (difAgora ? `⚠️ Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)}, mas tem diferença: abra e confira` : `Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)} ✓`) : noite ? "Hora de fechar: antes do Linx" : "No fim do dia, antes de fechar o Linx";
+    const lido = e.linx && e.linx.lidoEm;
+    return `<div class="sx-grade ini-grade">
+        ${cardIni('data-act="resultados"', "R$", IC_INI.lucro, "Resultado Zé e iFood", "Vendas, custos e quanto sobra · filtro por data", "destaque")}
+        ${cardIni('data-act="receber"', 1, IC_INI.rec, "Receber pedidos", subRec, !nZe ? "chama" : "")}
+        ${cardIni('data-ver="pedidos"', 2, IC_INI.ped, "Ver pedidos", nZe || nIf ? `${nZe + nIf} pedidos hoje` : "Aparecem depois de receber")}
+        ${cardIni('data-ver="resumo"', 3, IC_INI.res, "Resumo de hoje", "Conferência do turno, aba Resumo")}
+        ${cardIni('data-act="sangria-rapida"', 4, IC_INI.sg, "Registrar sangria", saidas.length ? `Hoje: ${brl(somaS)} em ${saidas.length} ${saidas.length === 1 ? "saída" : "saídas"}` : "Saiu dinheiro da gaveta? Registre na hora")}
+        ${cardIni('data-act="fechar-caixa"', 5, IC_INI.fc, "Fechar o caixa", subFc, feito && !fechado && difAgora ? "destaque" : fechado || feito ? "feito" : noite ? "destaque" : "")}
+        ${cardIni(`data-act="puxar-linx" data-t="${id}"`, 6, IC_INI.lx, "Puxar do Linx", lido ? `Lido às ${horaLinx(e.linx.lidoEm)} ✓` : "Depois de encerrar o caixa no Linx", lido ? "feito" : "")}
+        ${cardIni('data-act="produtos"', 7, IC_INI.prod, "Status dos produtos", "Zé × iFood: baixa a planilha")}
+        ${cardIni('data-act="sangrias"', 8, IC_INI.desp, "Sangrias e despesas", "Para onde foi o dinheiro")}
+        ${cardIni('data-act="online"', 9, IC_INI.onl, "Online", "Conferir repasses do app")}
+        ${cardIni('data-act="nota-foto"', 10, IC_INI.nf, "Lançar notas fiscais", "Foto da nota no grupo · o robô lança")}
+        ${ids.length ? cardIni(`data-act="copiar-resumo" data-semana="1" data-t="${ids[0]}"`, 11, IC_INI.wpp, "Resumo da semana", "Texto pronto para o WhatsApp") : ""}
+        ${cardIni('data-act="ajustes"', ids.length ? 12 : 11, IC_INI.aj, "Equipe e ajustes", "Pessoas, PINs, corte e backup")}
+      </div>`;
+  }
+  function htmlPainel(ids) {
+    const dias = ids.slice(0, 7).map((id) => {
+      const t = S.turnos[id];
+      const c = calc(t);
+      return { id, t, c, v: vendasDia(c), p: pendencias(t, c), s: saidasPorTipo(c) };
+    });
+    const soma = (f) => r2(dias.reduce((a, d) => a + f(d), 0));
+    const vendas = soma((d) => d.v.total);
+    const comVenda = dias.filter((d) => d.v.total > 0).length || 1;
+    const semDest = soma((d) => (d.c.semDestino > 0 ? d.c.semDestino : 0));
+    const pendentes = dias.filter((d) => d.p.length && d.t.status !== "fechado").length;
+    const max = Math.max(...dias.map((d) => d.v.total), 1);
+    const kpi = (rot, val, sub, cls) => `<div class="p-kpi ${cls || ""}"><span>${rot}</span><b>${val}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
+    const linhas = dias
+      .map((d) => {
+        const L = dLabel(d.id);
+        const [pc, pl] = PILL[d.c.status];
+        const chips = d.p.length ? d.p.map(([k, x]) => `<span class="r-st ${k}">${esc(x)}</span>`).join("") : '<span class="r-st ok">tudo certo</span>';
+        return `<button class="p-dia" type="button" data-t="${d.id}">
+          <span class="p-data"><b>${L.wd} ${L.curto}</b><span class="pill ${pc}">${pl}</span></span>
+          <span class="p-venda"><span class="r-barra"><i style="--p:${Math.max(2, Math.round((d.v.total / max) * 100))}%"></i></span><b>${brl(d.v.total)}</b>${d.v.temLinx ? "" : "<small>sem o balcão</small>"}</span>
+          <span class="p-saidas"><small>Cofre</small> ${brl(d.s.cofre)} <small>· Gasto</small> ${brl(d.s.gasto)}</span>
+          <span class="p-chips">${chips}</span>
+        </button>`;
+      })
+      .join("");
+    return `<div class="sx-topo ini-topo"><h2>Olá, ${esc((S.usuario && S.usuario.nome) || "")}</h2><p class="lead">O que você quer fazer agora?</p></div>
+      ${htmlAtalhosAdm()}
+      <div class="head"><div><h2>Visão geral</h2><div class="sub"><span>Últimos ${dias.length} dias. Clique num dia para abrir.</span></div></div></div>
+      <div class="p-kpis">
+        ${kpi("Vendas", brl(vendas), `média de ${brl(r2(vendas / comVenda))} por dia`)}
+        ${kpi("Depósito (cofre)", brl(soma((d) => d.s.cofre)), "dinheiro guardado, não gasto")}
+        ${kpi("Despesas pagas", brl(soma((d) => d.s.gasto)), "motoboys, compras, vales…")}
+        ${kpi("Sangria sem destino", brl(semDest), semDest > (S.cfg.tol || 0) ? "falta dizer para onde foi" : "tudo com destino", semDest > (S.cfg.tol || 0) ? "bad" : "ok")}
+        ${kpi("Dias com pendência", String(pendentes), pendentes ? "veja abaixo o que falta" : "nenhum", pendentes ? "bad" : "ok")}
+      </div>
+      ${htmlSangriasSemana(dias.length ? dias[0].id : null)}
+      <div class="p-lista">${linhas}</div>`;
+  }
+  // dados do dia e da semana para a equipe: só vendas e formas de pagamento, sem as diferenças da conferência
+  function htmlCaixaDados(id, t, c, soDia) {
+    const barra = (nome, sub, v, tot) =>
+      `<div class="r-linha"><div class="r-nome">${nome}${sub ? `<small>${sub}</small>` : ""}</div><div class="r-barra"><i style="--p:${tot > 0 && v > 0 ? Math.max(2, Math.round((v / tot) * 100)) : 0}%"></i></div><div class="r-v">${v == null ? "—" : brl(v)}</div></div>`;
+    let hoje = '<p class="foot">Ainda não chegou nenhum pedido hoje.</p>';
+    let pagou = '<p class="foot">Aparece quando os pedidos chegarem.</p>';
+    if (c) {
+      const v = vendasDia(c);
+      const nIf = (t.ifoodPedidos || []).filter((p) => !p.cancel).length;
+      const nPed = c.tot.n + nIf;
+      const Lx = quebraFormas(c.bal.vendas),
+        If = quebraFormas(c.ifd.vendas);
+      const online = r2(c.tot.online + If.online);
+      const ticket = nPed ? r2((c.tot.total + c.iT.total) / nPed) : 0;
+      hoje = `<div class="cx-num">${brl(v.total)}</div><p class="foot">${nPed} pedidos pelos apps${nPed ? ` · ticket médio ${brl(ticket)}` : ""}${v.temLinx ? "" : " · o balcão entra no fechamento"}</p>
+        ${barra(`${selo("ze")}Zé Delivery`, `${c.tot.n} pedidos`, c.tot.total, v.total)}
+        ${barra(`${selo("ifood")}iFood`, `${nIf} pedidos`, c.iT.total, v.total)}
+        ${barra(`<span class="tile tile-loja"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v9h16v-9M3 10l2-5h14l2 5M3 10h18M9 19v-5h6v5"/></svg></span>Balcão`, v.temLinx ? "compras na loja" : "no fechamento", v.balcao, v.total)}`;
+      const totP = r2(online + (v.temLinx ? Lx.cartao + Lx.pix + Lx.din + If.cartao + If.pix + If.din : c.tot.entrega));
+      pagou = v.temLinx
+        ? barra("Pago no app", "Zé e iFood", online, totP) + barra("Cartão", "", r2(Lx.cartao + If.cartao), totP) + barra("Pix", "", r2(Lx.pix + If.pix), totP) + barra("Dinheiro", "", r2(Lx.din + If.din), totP)
+        : barra("Pago no app", "Zé e iFood", online, totP) + barra("Pago na entrega", "Zé: cartão, Pix ou dinheiro", c.tot.entrega, totP) + '<p class="foot">Cartão, Pix e dinheiro do balcão aparecem depois do cupom do Linx.</p>';
+    }
+    const ids = Object.keys(S.turnos).sort().reverse().slice(0, 7).reverse();
+    const vals = ids.map((d) => ({ d, v: vendasDia(calc(S.turnos[d])).total }));
+    const max = Math.max(...vals.map((x) => x.v), 1);
+    const semana = vals.length
+      ? `<div class="cx-semana">${vals
+          .map(({ d, v }) => {
+            const L = dLabel(d);
+            return `<div class="cx-dia${d === id ? " hoje" : ""}"><span class="cx-dia-v">${v ? brl(v).replace("R$ ", "") : "—"}</span><span class="cx-dia-b"><i style="height:${v ? Math.max(3, Math.round((v / max) * 100)) : 0}%"></i></span><span class="cx-dia-l">${d === id ? "hoje" : L.wd}<small>${L.curto}</small></span></div>`;
+          })
+          .join("")}</div><p class="foot">Vendas de cada dia (Zé + iFood + balcão). Dias sem o fechamento do Linx aparecem sem o balcão.</p>`
+      : '<p class="foot">Sem dias anteriores ainda.</p>';
+    const dia = `<div class="cx-grid">
+        <section class="cx-card"><h3>Vendas de hoje</h3>${hoje}</section>
+        <section class="cx-card"><h3>Como os clientes pagaram</h3>${pagou}</section>
+      </div>`;
+    return soDia ? dia : `${dia}<section class="cx-card"><h3>Últimos 7 dias</h3>${semana}</section>`;
+  }
+  function htmlCaixa() {
+    const id = turnoAgora();
+    const t = S.turnos[id];
+    const c = t ? calc(t) : null;
+    const L = dLabel(id);
+    const tol = S.cfg.tol || 0;
+    const nZe = c ? c.tot.n : 0;
+    const nIf = t ? (t.ifoodPedidos || []).filter((p) => !p.cancel).length : 0;
+    const e = (t && t.entradas) || {};
+    const saidas = c ? c.saidas || [] : [];
+    const somaS = r2(saidas.reduce((a, x) => a + x.valor, 0));
+    const linxOk = c && c.bT.n && c.linxZe != null && c.g.saldoInicial != null && c.g.sangria != null;
+    const contou = c && c.g.contagem != null;
+    const fora = (v) => v != null && Math.abs(v) > tol;
+    const temDif = c && (fora(c.zeDif) || fora(c.balMaqDif) || fora(c.gDif) || (c.semDestino != null && Math.abs(c.semDestino) > tol));
+    const fechado = t && t.status === "fechado";
+    const estado = fechado ? ["ok", "Caixa fechado"] : linxOk && contou ? (temDif ? ["bad", "Com diferença"] : ["ok", "Tudo certo"]) : ["pend", "Ainda não feito"];
+    const ult = [t && t.importadoEm, e.ifood && e.ifood.recebidoEm].filter(Boolean).sort().pop();
+    const ic = {
+      rec: '<path d="M4 13h4l2 3h4l2-3h4" /><path d="M5.5 6.5 4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5l-1.5-6.5A2 2 0 0 0 16.6 5H7.4a2 2 0 0 0-1.9 1.5Z" />',
+      sg: '<rect x="3" y="6" width="18" height="12" rx="2" /><path d="M12 9v6M9 12h6" />',
+      fc: '<rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h5M9 16.5l2 2 4-4" />',
+      lx: '<path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3" /><path d="M18 3v4h-4M6 21v-4h4" />',
+    };
+    const tile = (act, icone, tit, sub, extra, tid) =>
+      `<button class="cx-tile ${extra || ""}" type="button" data-act="${act}"${tid ? ` data-t="${tid}"` : ""}><span class="cx-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${icone}</svg></span><b>${tit}</b><small>${sub}</small></button>`;
+    const passo = (feito, txt, det) => `<li class="${feito ? "ok" : ""}"><span class="cx-check" aria-hidden="true">${feito ? "✓" : ""}</span><span>${txt}${det ? `<small>${det}</small>` : ""}</span></li>`;
+    const noite = new Date().getHours() >= 20 || new Date().getHours() < (S.cfg.corte || 0);
+    return `<div class="cx">
+      <div class="cx-topo"><div><h2>Caixa de hoje</h2><p class="lead">${L.wd} ${L.curto} · Olá, ${esc((S.usuario && S.usuario.nome) || "")}.</p></div>
+        <nav class="cx-nav" aria-label="Ver mais"><button class="btn small" type="button" data-ver="pedidos">Pedidos de hoje</button><button class="btn small" type="button" data-ver="dias">Todos os dias</button></nav></div>
+      <div class="cx-tiles">
+        ${tile("receber", ic.rec, "Receber pedidos", `Zé: ${nZe} · iFood: ${nIf}${ult ? ` · último às ${hhmm(ult)}` : ""}`)}
+        ${tile("sangria-rapida", ic.sg, "Registrar sangria", saidas.length ? `Hoje: ${brl(somaS)} em ${saidas.length} ${saidas.length === 1 ? "saída" : "saídas"}` : "Cada dinheiro que sai da gaveta")}
+        ${tile("fechar-caixa", ic.fc, "Fechar o caixa", `<span class="r-st ${estado[0]}">${estado[1]}</span>`, noite && !fechado ? "destaque" : "")}
+        ${tile("puxar-linx", ic.lx, "Puxar do Linx", e.linx && e.linx.lidoEm ? `Lido às ${horaLinx(e.linx.lidoEm)} ✓` : "Depois de encerrar o caixa no Linx", "", id)}
+      </div>
+      ${htmlCaixaDados(id, t, c)}
+      <div class="cx-grid">
+        <section class="cx-card"><h3>Andamento de hoje</h3><ol class="cx-passos">
+          ${passo(nZe > 0, "Pedidos do Zé recebidos", nZe ? `${nZe} pedidos` : "use o Enviar ao caixa no portal do Zé")}
+          ${passo(nIf > 0, "Pedidos do iFood recebidos", nIf ? `${nIf} pedidos` : "se teve iFood hoje, envie pelo Portal do Parceiro")}
+          ${passo(saidas.length > 0 && !(c && c.semDestino != null && c.semDestino > tol), "Sangrias registradas", saidas.length ? `${saidas.length} ${saidas.length === 1 ? "saída" : "saídas"} · ${brl(somaS)}${c && c.semDestino > tol ? ` · faltam ${brl(c.semDestino)}` : ""}` : "nenhuma ainda")}
+          ${passo(!!linxOk, "Cupom do Linx lançado", linxOk ? "" : "no fim do dia, em Fechar o caixa")}
+          ${passo(!!contou, "Gaveta contada", contou ? "" : "no fim do dia, em Fechar o caixa")}
+          ${passo(!!(linxOk && contou && !temDif) || fechado, "Tudo conferido", linxOk && contou && temDif ? "tem diferença: abra o Fechar o caixa" : "")}
+        </ol></section>
+        <section class="cx-card"><h3>Saídas de hoje</h3>${
+          saidas.length
+            ? `<ul class="cx-saidas">${saidas
+                .slice()
+                .reverse()
+                .map((x) => `<li><span><b>${esc(nomeCat(x.cat))}</b><small>${x.em ? hhmm(x.em) : ""}${x.por ? " · " + esc(x.por) : ""}${x.desc ? " · " + esc(x.desc) : ""}</small></span><span class="cx-v">${brl(x.valor)}${x.foto ? ` <button class="link" type="button" data-foto="${esc(x.foto)}">foto</button>` : ""}</span></li>`)
+                .join("")}</ul>`
+            : '<p class="foot">Nenhuma saída registrada hoje. Saiu dinheiro da gaveta? Clique em <b>Registrar sangria</b>.</p>'
+        }</section>
+      </div>
+    </div>`;
+  }
+
+  /* ---------- modo simples da equipe do caixa: uma pergunta por tela ---------- */
+  // Passos do fechamento na mesma ordem do cupom "Informações do caixa" do Linx.
+  const PASSOS_FC = [
+    { k: "din", rot: "DINHEIRO", onde: "No cupom do Linx, em FORMAS DE PAGAMENTO, a linha <b>DINHEIRO</b>.", cam: ["balcao", "vendas", "din"] },
+    { k: "cre", rot: "CRÉDITO", onde: "No cupom, a linha <b>CRÉDITO</b>.", cam: ["balcao", "vendas", "cre"] },
+    { k: "deb", rot: "DÉBITO", onde: "No cupom, a linha <b>DÉBITO</b>.", cam: ["balcao", "vendas", "deb"] },
+    { k: "pix", rot: "PIX", onde: "No cupom, a linha <b>PIX</b>.", cam: ["balcao", "vendas", "pix"] },
+    { k: "ze", rot: "ZÉ DELIVERY", onde: "No cupom, a linha <b>ZÉ DELIVERY</b> (o valor em reais).", cam: ["balcao", "ze"] },
+    { k: "troco", rot: "TROCO INICIAL", onde: "No cupom, em CAIXA → Entradas, a linha <b>Troco inicial</b>.", cam: ["gaveta", "saldoInicial"] },
+    { k: "sang", rot: "SANGRIA", onde: "No cupom, em CAIXA → Saídas, a linha <b>Sangria dinheiro</b>.", cam: ["gaveta", "sangria"] },
+    { k: "maqs", rot: "MAQUININHAS", maqs: true },
+    { k: "loja", rot: "o TOTAL DO BALCÃO", onde: "O <b>total</b> do que foi vendido na loja, sem os pedidos do Zé.", cam: ["balcao", "loja", "total"] },
+    { k: "gaveta", rot: "GAVETA", onde: "Conte as notas e as moedas da gaveta <b>agora</b>, antes de olhar o sistema.", cam: ["gaveta", "contagem"], gaveta: true },
+  ];
+  const lerCam = (t, cam) => cam.reduce((o, k) => (o && o[k] !== undefined ? o[k] : undefined), (t && t.entradas) || {});
+  function abrirFechamentoSimples(i) {
+    fecharModal();
+    const id = turnoAgora();
+    S.fs = { id, i: i == null ? 0 : i };
+    garantirTurno(id).then(() => {
+      S.sel = id;
+      // se o Linx já foi puxado, os números do cupom já estão no site: só pergunta maquininhas e gaveta
+      const t0 = S.turnos[id];
+      const lido = !!(t0 && t0.entradas && t0.entradas.linx && t0.entradas.linx.lidoEm);
+      S.fs.lido = lido;
+      S.fs.passos = lido ? PASSOS_FC.filter((p) => p.maqs || p.gaveta) : PASSOS_FC;
+      desenhaFS();
+    });
+  }
+  function desenhaFS() {
+    const { id, i } = S.fs;
+    const t = S.turnos[id];
+    if (!t) return;
+    let m = $("#modal");
+    if (!m) {
+      m = document.createElement("div");
+      m.id = "modal";
+      m.className = "modal fs-modal";
+      document.body.appendChild(m);
+    }
+    const PF = S.fs.passos || PASSOS_FC;
+    const total = PF.length;
+    const barra = (n) => `<div class="fs-prog" aria-label="Passo ${n} de ${total}"><i style="width:${Math.round((n / total) * 100)}%"></i></div><p class="fs-passo">Passo ${n} de ${total}</p>`;
+    const nav = (prox, extra) =>
+      `<div class="fs-nav"><button class="btn fs-btn" type="button" data-fs="voltar">‹ Voltar</button>${extra || ""}<button class="btn primary fs-btn" type="button" data-fs="${prox}">Próximo ›</button></div>`;
+    let corpo = "";
+    if (i === 0) {
+      corpo = `<h3 class="fs-tit">Vamos fechar o caixa</h3>
+        ${S.fs.lido
+          ? `<p class="fs-txt">Os números do Linx já chegaram. ✓</p><p class="fs-txt">Agora o site só pergunta <b>2 coisas</b>:</p><ul class="fs-lista"><li>o <b>total do dia</b> de cada maquininha Stone;</li><li>o <b>dinheiro da gaveta</b> (conte as notas e moedas).</li></ul>`
+          : `<p class="fs-txt">Dica: aperte antes <b>Puxar do Linx</b>. Aí o site só pergunta as maquininhas e a gaveta.</p><p class="fs-txt">Sem isso, tenha em mãos o <b>cupom de fechamento</b> do Linx e o <b>total do dia</b> de cada maquininha. O site pergunta um número de cada vez.</p>`}
+        ${avisoZeAtrasado(t)}
+        <div class="fs-nav"><button class="btn fs-btn" type="button" data-act="fechar-modal">Agora não</button><button class="btn primary fs-btn" type="button" data-fs="prox">Começar ›</button></div>`;
+    } else if (i <= total) {
+      const p = PF[i - 1];
+      if (p.maqs) {
+        const ms = maqs().filter((x) => x.ativo !== false);
+        const vals = (t.entradas && t.entradas.balcao && t.entradas.balcao.maqs) || {};
+        corpo = `${barra(i)}<h3 class="fs-tit">Quanto deu cada <b>MAQUININHA</b>?</h3>
+          <p class="fs-onde">Em cada maquininha Stone, veja o <b>total do dia</b>. Inclua as que ficaram com os motoboys. Maquininha que não foi usada: deixe em branco.</p>
+          <div class="fs-maqs">${ms
+            .map((x) => `<label class="fs-maq"><span>${esc(x.nome)}</span><input class="money fs-in" inputmode="decimal" data-fsmaq="${esc(x.id)}" value="${fmtIn(vals[x.id])}" placeholder="R$ 0,00"></label>`)
+            .join("")}</div>
+          <p class="fs-soma">Total das maquininhas: <b id="fs-soma">${brl(r2(ms.reduce((a, x) => a + (vals[x.id] || 0), 0)))}</b></p>
+          ${nav("prox")}`;
+      } else if (p.loja) {
+        const vals = (t.entradas && t.entradas.balcao && t.entradas.balcao.loja) || {};
+        corpo = `${barra(i)}<h3 class="fs-tit">Quanto deram as <b>VENDAS DO BALCÃO</b>?</h3>
+          <p class="fs-onde">Só o que foi vendido <b>na loja</b>, sem os pedidos do Zé. Forma que não teve: deixe em branco.</p>
+          <div class="fs-maqs">${LOJA.map(([k, n]) => `<label class="fs-maq"><span>${n}</span><input class="money fs-in" inputmode="decimal" data-fsloja="${k}" value="${fmtIn(vals[k])}" placeholder="R$ 0,00"></label>`).join("")}</div>
+          <p class="fs-soma">Total do balcão: <b id="fs-soma-loja">${brl(r2(LOJA.reduce((a, [k]) => a + (vals[k] || 0), 0)))}</b></p>
+          ${nav("prox")}`;
+      } else {
+        const v = lerCam(t, p.cam);
+        corpo = `${barra(i)}<h3 class="fs-tit">${p.gaveta ? "Quanto dinheiro tem <b>na gaveta</b>?" : `Quanto deu <b>${p.rot}</b>?`}</h3>
+          <p class="fs-onde">${p.onde}</p>
+          <input id="fs-in" class="money fs-in fs-grande" inputmode="${p.inteiro ? "numeric" : "decimal"}" autocomplete="off" value="${v == null ? "" : p.inteiro ? v : fmtIn(v)}" placeholder="${p.inteiro ? "0" : "R$ 0,00"}">
+          <p class="fs-erro" id="fs-erro" hidden></p>
+          ${nav("prox", `<button class="btn fs-btn" type="button" data-fs="zero">${p.pular || (p.gaveta ? "Gaveta vazia" : "Não teve")}</button>`)}`;
+      }
+    } else {
+      corpo = htmlResultadoFS(t);
+    }
+    m.innerHTML = `<div class="modal-box fs-box" role="dialog" aria-label="Fechar o caixa">${corpo}</div>`;
+    const inp = $("#fs-in") || $(".fs-in");
+    if (inp) {
+      inp.focus();
+      inp.select && inp.select();
+    }
+  }
+  function htmlResultadoFS(t) {
+    const c = calc(t);
+    const tol = S.cfg.tol || 0;
+    const ok = (v) => v != null && Math.abs(v) <= tol;
+    const item = (bom, tit, txt, acao) => `<li class="${bom ? "ok" : "bad"}"><span class="fs-ic" aria-hidden="true">${bom ? "✓" : "!"}</span><span><b>${tit}</b>${txt ? `<small>${txt}</small>` : ""}${acao || ""}</span></li>`;
+    const lst = [];
+    const za = zeAtrasado(t);
+    if (za)
+      lst.push(item(false, "Pedidos do Zé: receba de novo", `${za.nunca ? "Ainda não foram recebidos." : `Recebidos às ${hhmm(za.em)}.`} Assim os pedidos cancelados saem da conta.`, '<button class="btn small" type="button" data-act="receber">Receber pedidos agora</button>'));
+    if (c.gDif != null)
+      lst.push(
+        ok(c.gDif)
+          ? item(true, "Dinheiro da gaveta: certo")
+          : item(false, `Dinheiro da gaveta: ${c.gDif > 0 ? "sobrando" : "faltando"} ${brl(Math.abs(c.gDif))}`, "Conte de novo com calma. Se continuar diferente, escreva abaixo o que pode ter acontecido.", `<button class="btn small" type="button" data-fs="ir" data-i="${(S.fs.passos || PASSOS_FC).length}">Contar de novo</button>`),
+      );
+    if (c.balMaqDif != null)
+      lst.push(
+        ok(c.balMaqDif)
+          ? item(true, "Cartão e Pix: certo")
+          : item(false, `Cartão e Pix: ${c.balMaqDif > 0 ? "maquininhas com" : "maquininhas com menos"} ${brl(Math.abs(c.balMaqDif))}${c.balMaqDif > 0 ? " a mais" : ""}`, "Confira o total de cada maquininha. Se estiver certo, alguma venda no cartão pode ter ido para o Linx como dinheiro (ou o contrário).", `<button class="btn small" type="button" data-fs="ir" data-i="${(S.fs.passos || PASSOS_FC).findIndex((p) => p.maqs) + 1}">Ver maquininhas</button>`),
+      );
+    if (c.linxZe != null) {
+      if (!c.tot.n)
+        lst.push(item(false, "Zé: os pedidos não foram recebidos", "Sem os pedidos do Zé o site não confere a linha Zé Delivery do Linx.", '<button class="btn small" type="button" data-act="receber">Receber pedidos agora</button>'));
+      else if (ok(c.zeDif)) lst.push(item(true, "Zé pago pelo app: certo"));
+      else
+        lst.push(
+          item(
+            false,
+            `Zé pago pelo app: ${c.zeDif < 0 ? "faltam" : "sobram"} ${brl(Math.abs(c.zeDif))} no Linx`,
+            c.zeDif < 0
+              ? "O Linx tem MENOS na forma Zé Delivery do que os pedidos pagos no app. Algum pedido não foi lançado no Linx, ou foi lançado como dinheiro, cartão ou Pix. Compare a lista abaixo com o Linx, lance o que faltar e aperte Puxar do Linx de novo."
+              : "O Linx tem MAIS na forma Zé Delivery do que os pedidos pagos no app: pedido lançado duas vezes, venda do balcão finalizada como Zé, ou pedido cancelado que ficou no Linx.",
+            (htmlMotivosLinx(t, c) || "") + (diagnosticoZe(t, c) ? `<details class="diag-ze"><summary>Ver mais pistas</summary>${diagnosticoZe(t, c)}</details>` : ""),
+          ),
+        );
+    }
+    const sd = c.semDestino;
+    if (c.g.sangria != null)
+      lst.push(
+        sd == null || Math.abs(sd) <= tol
+          ? item(true, "Sangrias: todas registradas")
+          : sd > 0
+            ? item(false, `Sangrias: faltam ${brl(sd)} sem destino`, "Registre para onde foi esse dinheiro.", '<button class="btn small" type="button" data-act="sangria-rapida">Registrar sangria</button>')
+            : item(false, "Sangrias: registradas a mais que no Linx", "Confira se alguma sangria foi registrada duas vezes."),
+      );
+    const tudo = lst.length && !lst.some((x) => x.startsWith('<li class="bad"'));
+    const e = t.entradas || {};
+    return `<div class="fs-fim">
+      <h3 class="fs-tit">${tudo ? "Tudo certo! ✓" : "Quase lá"}</h3>
+      <p class="fs-txt">${tudo ? "Pode confirmar o fechamento no Linx." : "Veja o que não bateu. Depois de conferir, pode fechar o Linx e avisar no grupo do caixa."}</p>
+      <ul class="fs-res">${lst.join("")}</ul>
+      ${tudo ? "" : `<label class="fs-obs"><span><b>Obrigatório:</b> escreva o que você conferiu e o que pode ter acontecido</span><textarea id="fs-obs" rows="3" maxlength="5000" placeholder="Ex.: procurei no Linx e faltou lançar 2 pedidos do Zé das 23h">${esc(e.obs || "")}</textarea></label><p class="fs-erro" id="fs-obs-erro" hidden></p>`}
+      <div class="fs-nav"><button class="btn fs-btn" type="button" data-fs="voltar">‹ Voltar</button><button class="btn primary fs-btn" type="button" data-fs="concluir">Concluir</button></div>
+    </div>`;
+  }
+  // salva o valor da tela atual e avança
+  function salvaFS(acao) {
+    const { id, i } = S.fs;
+    const p = (S.fs.passos || PASSOS_FC)[i - 1];
+    if (acao === "prox" && p && !p.maqs && !p.loja) {
+      const inp = $("#fs-in");
+      const txt = (inp.value || "").trim();
+      if (!txt) {
+        const er = $("#fs-erro");
+        er.hidden = false;
+        er.textContent = `Digite o valor ou toque em "${p.pular || (p.gaveta ? "Gaveta vazia" : "Não teve")}".`;
+        inp.focus();
+        return false;
+      }
+      const v = p.inteiro ? parseInt(txt.replace(/\D/g, ""), 10) : parseMoney(txt);
+      if (v == null || isNaN(v) || v < 0) {
+        const er = $("#fs-erro");
+        er.hidden = false;
+        er.textContent = "Esse valor não parece certo. Digite só números, por exemplo 655,77.";
+        inp.focus();
+        return false;
+      }
+      setEntradas(id, [[p.cam, v]]);
+    }
+    if (acao === "zero" && p) setEntradas(id, [[p.cam, p.pular ? null : 0]]);
+    if (p && p.loja) {
+      const muda = [...document.querySelectorAll("[data-fsloja]")].map((el) => [["balcao", "loja", el.dataset.fsloja], el.value.trim() ? parseMoney(el.value) : null]);
+      if (muda.length) setEntradas(id, muda);
+    }
+    if (p && p.maqs) {
+      const muda = [...document.querySelectorAll("[data-fsmaq]")].map((el) => [["balcao", "maqs", el.dataset.fsmaq], el.value.trim() ? parseMoney(el.value) : null]);
+      if (muda.length) setEntradas(id, muda);
+    }
+    return true;
+  }
+  async function cliqueFS(b) {
+    const a = b.dataset.fs;
+    if (a === "voltar") {
+      S.fs.i = Math.max(0, S.fs.i - 1);
+      return desenhaFS();
+    }
+    if (a === "ir") {
+      S.fs.i = +b.dataset.i;
+      return desenhaFS();
+    }
+    if (a === "concluir") {
+      const t = S.turnos[S.fs.id];
+      const obs = $("#fs-obs");
+      // com diferença, não conclui sem explicação (à noite, cansado, a pessoa tende a só fechar)
+      if (obs && obs.value.trim().length < 10) {
+        const er = $("#fs-obs-erro");
+        if (er) {
+          er.hidden = false;
+          er.textContent = "Tem diferença no caixa. Escreva o que você conferiu (pelo menos uma frase) para concluir.";
+        }
+        obs.focus();
+        return;
+      }
+      const cc = t ? calc(t) : null;
+      const tolC = S.cfg.tol || 0;
+      const pend = cc ? [["gaveta", cc.gDif], ["maquininhas", cc.balMaqDif], ["ze", cc.tot.n ? cc.zeDif : null]].filter(([, v]) => v != null && Math.abs(v) > tolC).map(([k, v]) => ({ k, v })) : [];
+      const mud = [[["caixaFechadoPor"], { por: (S.usuario && S.usuario.nome) || "", em: new Date().toISOString(), pend }]];
+      if (obs) mud.push([["obs"], obs.value.trim().slice(0, 5000)]);
+      if (t) setEntradas(S.fs.id, mud);
+      S.fs = null;
+      fecharModal();
+      msg("Fechamento registrado. Agora confirme o Linx, aperte Puxar do Linx, lance as sangrias e copie a Mensagem do fechamento.", "ok");
+      return;
+    }
+    if (!salvaFS(a)) return;
+    S.fs.i += 1;
+    desenhaFS();
+  }
+  // sangria em tela simples: tipo em botões grandes, valor, detalhes opcionais
+  function abrirSangriaSimples() {
+    fecharModal();
+    const id = turnoAgora();
+    S.fcAlvo = id;
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal fs-modal";
+    div.innerHTML = `<form class="modal-box fs-box" id="f-sr" autocomplete="off">
+      <h3 class="fs-tit">Registrar sangria</h3>
+      <p class="fs-onde">Para onde foi o dinheiro?</p>
+      <input type="hidden" id="sr-cat" value="">
+      <div class="fs-tipos">${CAT_SAIDA.map(([k, n]) => `<button class="fs-tipo" type="button" data-srcat="${k}">${esc(n)}</button>`).join("")}</div>
+      <p class="fs-onde">Quanto?</p>
+      <input id="sr-valor" class="money fs-in fs-grande" inputmode="decimal" placeholder="R$ 0,00">
+      <label class="fs-campo"><span class="fs-rot">Motivo</span><input id="sr-desc" maxlength="300" placeholder="Ex.: pagamento do motoboy Raimundo, compra de gelo"></label>
+      <label class="fs-campo"><span class="fs-rot">Nº do comprovante</span><input id="sr-doc" maxlength="60" placeholder="Nº da sangria no Linx ou do recibo"></label>
+      <label class="fs-campo"><span class="fs-rot">Foto do recibo <span class="opc">(opcional)</span></span><input type="file" id="sr-foto" accept="image/*" capture="environment"></label>
+      <p class="fs-erro" id="sr-erro" hidden></p>
+      <div class="fs-nav"><button class="btn fs-btn" type="button" data-act="fechar-modal">Cancelar</button><button class="btn primary fs-btn" type="button" data-act="add-saida" data-pre="sr">Registrar</button></div>
+    </form>`;
+    document.body.appendChild(div);
+    garantirTurno(id).then(render);
+  }
+  function htmlCaixaSimples() {
+    const id = turnoAgora();
+    const t = S.turnos[id];
+    const c = t ? calc(t) : null;
+    const L = dLabel(id);
+    const e = (t && t.entradas) || {};
+    const nZe = c ? c.tot.n : 0;
+    const nIf = t ? (t.ifoodPedidos || []).filter((p) => !p.cancel).length : 0;
+    const ult = [t && t.importadoEm, e.ifood && e.ifood.recebidoEm].filter(Boolean).sort().pop();
+    const saidas = c ? c.saidas || [] : [];
+    const somaS = r2(saidas.reduce((a, x) => a + x.valor, 0));
+    const feito = e.caixaFechadoPor;
+    const fechado = t && t.status === "fechado";
+    const noite = new Date().getHours() >= 20 || new Date().getHours() < (S.cfg.corte || 0);
+    const IC = {
+      rec: '<path d="M4 13h4l2 3h4l2-3h4" /><path d="M5.5 6.5 4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5l-1.5-6.5A2 2 0 0 0 16.6 5H7.4a2 2 0 0 0-1.9 1.5Z" />',
+      ped: '<path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r="1.2" /><circle cx="4" cy="12" r="1.2" /><circle cx="4" cy="18" r="1.2" />',
+      sg: '<rect x="3" y="6" width="18" height="12" rx="2" /><path d="M12 9v6M9 12h6" />',
+      fc: '<rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h5M9 16.5l2 2 4-4" />',
+      lx: '<path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3" /><path d="M18 3v4h-4M6 21v-4h4" />',
+    };
+    const subLx = e.linx && e.linx.lidoEm ? `Linx lido às ${horaLinx(e.linx.lidoEm)} ✓ · aperte de novo se mudou algo` : "Depois de encerrar o caixa no Linx, aperte aqui";
+    const card = (attr, n, ic, tit, sub, cls) =>
+      `<button class="sx-card ${cls || ""}" type="button" ${attr}><span class="sx-n">${n}</span><span class="sx-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg></span><b>${tit}</b><small>${sub}</small></button>`;
+    const subRec = nZe || nIf ? `Zé: ${nZe} · iFood: ${nIf}${ult ? ` · último às ${hhmm(ult)}` : ""}` : "Nenhum pedido recebido hoje";
+    const faltaSg = !fechado && !!(c && c.semDestino != null && c.semDestino > (S.cfg.tol || 0) && e.linx && (e.linx.sangrias || []).length);
+    const tolS = S.cfg.tol || 0;
+    const difAgora = !!(c && [c.gDif, c.balMaqDif, c.tot.n ? c.zeDif : null].some((v) => v != null && Math.abs(v) > tolS));
+    const subFc = fechado ? "Caixa conferido ✓" : feito ? (difAgora ? `⚠️ Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)}, mas tem diferença: abra e confira` : `Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)} ✓`) : noite ? "Hora de fechar: antes do Linx" : "No fim do dia, antes de fechar o Linx";
+    return `<div class="sx">
+      <div class="sx-topo"><h2>Olá, ${esc((S.usuario && S.usuario.nome) || "")}</h2><p class="lead">Caixa de ${L.wd} ${L.curto}</p></div>
+      <div class="sx-grade">
+        ${card('data-act="receber"', 1, IC.rec, "Receber pedidos", subRec, !nZe ? "chama" : "")}
+        ${card(`data-act="puxar-linx" data-t="${id}"`, 2, IC.lx, "Puxar do Linx", faltaSg ? "Agora lance as sangrias aqui embaixo ↓" : e.linx && e.linx.lidoEm ? subLx : "Depois de fechar o caixa no Linx", e.linx && e.linx.lidoEm && !faltaSg ? "feito" : noite || faltaSg ? "destaque" : "")}
+        ${card('data-act="fechar-caixa"', 3, IC.fc, "Fechar o caixa", fechado || feito ? subFc : "Só as maquininhas e a gaveta", feito && !fechado && difAgora ? "destaque" : fechado || feito ? "feito" : noite && e.linx && e.linx.lidoEm && !faltaSg ? "destaque" : "")}
+        ${card(`data-act="copiar-resumo" data-t="${id}"`, 4, IC_INI.wpp, "Mensagem do fechamento", feito ? "Copie e cole no grupo CAIXA" : "Por último: copiar e colar no grupo CAIXA", feito && !fechado && !faltaSg ? "destaque" : "")}
+        ${card('data-act="desativado"', 5, IC_DES, "Avisar produto desativado", "Mensagem pronta para o grupo DESATIVADOS", "meio")}
+        ${card('data-act="nota-foto"', 6, IC_INI.nf, "Notas fiscais", "Ver se as notas do grupo já foram lançadas", "meio")}
+        ${card('data-act="vasilhames"', 7, IC_VAS, "Vasilhames", "Caixas e cascos devendo", "meio")}
+        ${card('data-ver="pedidos"', 8, IC.ped, "Ver pedidos", nZe || nIf ? `${nZe + nIf} pedidos hoje` : "Aparecem depois de receber", "meio")}
+        ${card('data-act="produtos"', 9, IC_INI.prod, "Status dos produtos", "Zé × iFood: baixa a planilha", "meio")}
+      </div>
+      ${faltaSg ? `<section class="cx-card"><h3>Sangrias do Linx: confira e aperte Lançar</h3>${htmlLinxSangrias(e, saidas, false, id)}</section>` : ""}
+      <h3 class="sx-sec">Resumo de hoje</h3>
+      ${htmlCaixaDados(id, t, c, true)}
+      <section class="cx-card"><h3>Sangrias de hoje</h3>${
+        saidas.length
+          ? `<ul class="cx-saidas">${saidas
+              .slice()
+              .reverse()
+              .map((x) => `<li><span><b>${esc(nomeCat(x.cat))}</b><small>${x.em ? hhmm(x.em) : ""}${x.por ? " · " + esc(x.por) : ""}${x.desc ? " · " + esc(x.desc) : ""}</small></span><span class="cx-v">${brl(x.valor)}</span></li>`)
+              .join("")}</ul><p class="foot">Total: <b>${brl(somaS)}</b></p>`
+          : '<p class="foot">Nenhuma sangria registrada hoje.</p>'
+      }</section>
+      <p class="sx-links"><button class="link" type="button" data-ver="dias">Ver dias anteriores</button></p>
+    </div>`;
+  }
+
+  /* ---------- fechar o caixa (passo a passo) e sangria rápida ---------- */
+  const isoLocal = (d) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:00`;
+  // A loja abre às 10h e fecha à meia-noite (fim de semana até 1h/1h30). Depois do corte da madrugada e
+  // antes da abertura não existe turno de hoje: o turno "de agora" ainda é o de ontem (o que falta fechar).
+  const ABERTURA = 10;
+  const turnoAgora = () => {
+    const d = new Date();
+    if (d.getHours() >= S.cfg.corte && d.getHours() < ABERTURA) {
+      d.setDate(d.getDate() - 1);
+      d.setHours(12, 0, 0, 0);
+    }
+    return turnoDe(isoLocal(d));
+  };
+  const diaAntes = (id) => {
+    const [y, m, dd] = id.slice(2).split("-").map(Number);
+    const p = new Date(y, m - 1, dd - 1);
+    return `t-${p.getFullYear()}-${String(p.getMonth() + 1).padStart(2, "0")}-${String(p.getDate()).padStart(2, "0")}`;
+  };
+  async function garantirTurno(id) {
+    if (S.turnos[id]) return;
+    const body = { data: id.slice(2), pedidos: [], arquivo: null, importadoEm: null, status: "aberto", entradas: { entregadores: {}, gaveta: {} } };
+    S.turnos[id] = body;
+    await write(id, () => api("PUT", "/api/turnos/" + id, Object.assign({ manual: { acao: "abriu turno" } }, body)));
+  }
+  function opcoesTurno(sel) {
+    const agora = turnoAgora();
+    const ids = [...new Set([agora, ...Object.keys(S.turnos).filter((id) => S.turnos[id].status !== "fechado")])].sort().reverse().slice(0, 8);
+    return ids.map((id) => `<option value="${id}" ${id === sel ? "selected" : ""}>${dLabel(id).wd} ${dLabel(id).curto}${id === agora ? " (agora)" : ""}</option>`).join("");
+  }
+  function chip(cls, txt) {
+    return `<span class="r-st ${cls}">${txt}</span>`;
+  }
+  function chipDif(v, falta) {
+    if (v == null) return chip("pend", falta);
+    return Math.abs(v) <= (S.cfg.tol || 0) ? chip("ok", "OK") : chip("bad", dtxt(v));
+  }
+  // pedidos do Zé recebidos há muito tempo: um cancelamento feito depois disso ainda não chegou ao site
+  const ZE_VELHO_MIN = 30;
+  function zeAtrasado(t) {
+    if (!t) return null;
+    const temZe = (t.pedidos || []).length || (t.entradas && t.entradas.balcao && t.entradas.balcao.ze > 0);
+    if (!temZe) return null;
+    if (!t.importadoEm) return { nunca: true };
+    const min = Math.round((Date.now() - new Date(t.importadoEm).getTime()) / 60000);
+    return min > ZE_VELHO_MIN ? { min, em: t.importadoEm } : null;
+  }
+  const avisoZeAtrasado = (t) => {
+    const a = zeAtrasado(t);
+    if (!a) return "";
+    return `<div class="fs-alerta"><b>Receba os pedidos do Zé de novo antes de fechar.</b><span>${a.nunca ? "Os pedidos do Zé ainda não foram recebidos." : `Os pedidos foram recebidos às ${hhmm(a.em)}.`} Pedido cancelado depois disso ainda aparece como entregue e atrapalha a conta.</span><button class="btn small primary" type="button" data-act="receber">Receber pedidos agora</button></div>`;
+  };
+  const horaLinx = (s) => String(s || "").slice(11, 16); // o servidor grava o horário de Brasília já pronto
+  const hhmm = (iso) => (iso ? new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "");
+  async function abrirFechamento(id) {
+    fecharModal();
+    if (!id) {
+      const agora = turnoAgora();
+      id = S.turnos[agora] || !(S.sel && S.turnos[S.sel] && S.turnos[S.sel].status !== "fechado") ? agora : S.sel;
+    }
+    await garantirTurno(id);
+    S.fcAlvo = id;
+    S.sel = id;
+    S.aba = "resumo";
+    render();
+    const t = S.turnos[id];
+    if (t.status === "fechado") {
+      msg(`O turno de ${dLabel(id).curto} já está fechado. Para mudar algo, reabra o turno.`, "info");
+      return;
+    }
+    const c = calc(t);
+    const g = c.g;
+    const campo = (attr, idc, label, val) =>
+      `<div class="field"><label for="${idc}">${label}</label><input class="money" inputmode="decimal" id="${idc}" ${attr} value="${fmtIn(val)}" placeholder="R$"></div>`;
+    const principais = ["din", "cre", "deb", "pix"];
+    const fs = formas().filter((f) => f.tipo !== "online" && (f.ativo !== false || (c.bal.vendas || {})[f.id] != null) && usaForma(f, c.bal.vendas));
+    const cf = (f) => campo(`data-bal="${esc(f.id)}"`, "fc-bal-" + esc(f.id), esc(f.id === "pix" ? "Pix" : f.nome), (c.bal.vendas || {})[f.id]);
+    const outras = fs.filter((f) => !principais.includes(f.id));
+    const linx =
+      principais.map((k) => fs.find((f) => f.id === k)).filter(Boolean).map(cf).join("") +
+      campo('data-balze="1"', "fc-bal-ze", "Zé Delivery", c.bal.ze) +
+      campo('data-g="saldoInicial"', "fc-g-si", "Troco inicial", g.saldoInicial) +
+      campo('data-g="sangria"', "fc-g-sg", "Sangria (total)", g.sangria) +
+      `<p class="subt linha-inteira">Vendas do balcão · só o que foi vendido na loja, sem os pedidos do Zé</p>` +
+      LOJA.map(([k, n]) => campo(`data-loja="${k}"`, "fc-loja-" + k, n, c.loja ? c.loja.total : null)).join("");
+    const maqsH = maqs()
+      .filter((m) => m.ativo !== false || (c.bal.maqs || {})[m.id] != null)
+      .map((m) => campo(`data-bmq="${esc(m.id)}"`, "fc-bmq-" + esc(m.id), esc(m.nome), (c.bal.maqs || {})[m.id]))
+      .join("");
+    const AJUDA = {
+      1: `<p><b>Zé:</b> no portal do Zé, abra <b>Histórico de pedidos</b>, escolha o dia e clique no favorito <b>Enviar ao caixa</b> (na barra de favoritos, embaixo do endereço do site).</p><p><b>iFood:</b> no <b>Portal do Parceiro</b> (no navegador, não no App Separador), abra <b>Pedidos</b>, escolha o <b>Período</b> e clique em <b>Enviar ao caixa</b>.</p>`,
+      2: `<p>No Linx, encerre o caixa e pegue o cupom <b>Informações do caixa</b>. Copie as linhas marcadas:</p>
+        <div class="cupom" aria-label="Exemplo do cupom do Linx">
+          <div class="c-tit">FORMAS DE PAGAMENTO</div>
+          <div class="c-l hl"><span>1. DINHEIRO ........</span><i>→ Dinheiro</i></div>
+          <div class="c-l hl"><span>2. CREDITO .........</span><i>→ Crédito</i></div>
+          <div class="c-l hl"><span>3. DEBITO ..........</span><i>→ Débito</i></div>
+          <div class="c-l hl"><span>4. PIX .............</span><i>→ Pix</i></div>
+          <div class="c-l hl"><span>5. ZE DELIVERY .....</span><i>→ Zé Delivery</i></div>
+          <div class="c-tit">CAIXA</div>
+          <div class="c-l hl"><span>1 - Troco inicial ..</span><i>→ Troco inicial</i></div>
+          <div class="c-l hl"><span>1 - Sangria dinheiro</span><i>→ Sangria (total)</i></div>
+          <div class="c-l"><span>Valor em caixa .....</span><i>não precisa digitar</i></div>
+        </div><p><b>Vendas do balcão:</b> o total do que foi vendido na loja, sem os pedidos do Zé. O site compara com o Linx e mostra se bate.</p>`,
+      3: `<p>Em cada maquininha Stone, abra o <b>relatório do dia</b> e digite o <b>total</b>. Inclua as maquininhas que ficaram com os motoboys. Não precisa separar débito, crédito e Pix: o site soma tudo.</p><p>Ou, mais fácil: baixe as vendas do dia no portal da Stone e clique em <b>Importar vendas da Stone</b>. O site soma tudo sozinho e confere os pedidos do Zé pagos com cartão.</p>`,
+      4: `<p>Conte as notas e as moedas da gaveta <b>antes</b> de olhar o sistema e digite o total. O site compara com o que deveria ter: troco + dinheiro do Linx − sangria.</p>`,
+      5: `<p>Cada dinheiro que saiu da gaveta durante o dia precisa estar registrado: cofre, motoboys, compra, vale… A soma das saídas tem que dar a <b>Sangria</b> do cupom. Se faltar alguma, lance aqui.</p>`,
+    };
+    const NUM = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5 };
+    const passo = (n, tit, corpo) =>
+      `<li class="fc-passo"><div class="fc-cab"><span class="fc-n">${NUM[n]}</span><b>${tit}</b><span class="fc-st" id="fc-st${n}"></span></div><details class="fc-ajuda"><summary>Onde acho isso?</summary>${AJUDA[n]}</details>${corpo}</li>`;
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<form class="modal-box fc" id="f-fc" autocomplete="off">
+      <div class="fc-topo"><h3>Fechar o caixa</h3><select id="fc-turno" aria-label="Turno">${opcoesTurno(id)}</select></div>
+      <ol class="fc-passos">
+        ${passo(1, "Enviar os pedidos do Zé e do iFood", `<p class="foot" id="fc-ped"></p><div id="fc-ze-velho"></div><p class="foot">Envie de novo logo antes de fechar, para pegar os últimos pedidos e os cancelamentos.</p>`)}
+        ${passo(2, "Digitar o cupom do Linx", `<div class="fc-grid">${linx}</div><div><button class="btn small primary" type="button" data-act="puxar-linx" data-t="${id}" title="Use depois de encerrar o caixa no Linx: o robô lê o fechamento e as sangrias">Puxar do Linx</button></div>${outras.length ? `<details class="fc-mais"><summary>Outras formas do cupom</summary><div class="fc-grid">${outras.map(cf).join("")}</div></details>` : ""}`)}
+        ${passo(3, "Total de cada maquininha Stone", `<p class="foot" id="fc-stone"></p><div class="fc-grid" id="fc-maqs">${maqsH}</div><div><button class="btn small primary" type="button" data-act="puxar-stone">Puxar da Stone</button> <button class="btn small" type="button" data-act="importar-stone">Importar planilha da Stone</button> <span class="foot stone-status"></span></div>`)}
+        ${passo(4, "Contar o dinheiro da gaveta", `<p class="foot">Conte sem olhar o sistema e digite o valor.</p><div class="fc-grid">${campo('data-g="contagem"', "fc-g-ct", "Dinheiro contado", g.contagem)}</div>`)}
+        ${passo(5, "Sangrias: para onde foi o dinheiro", `<p class="foot" id="fc-sg"></p><details class="fc-mais"><summary>Lançar uma saída</summary>${htmlFormSaida("fc", "Adicionar saída")}</details>`)}
+      </ol>
+      <div class="fc-res" id="fc-res" aria-live="polite"></div>
+      <div class="actions"><button class="btn primary" type="button" data-act="fechar-modal">Pronto</button></div>
+    </form>`;
+    document.body.appendChild(div);
+    atualizaFC();
+    pintaStoneStatus();
+  }
+  function atualizaFC() {
+    if (!$("#f-fc")) return;
+    const id = S.fcAlvo;
+    const t = S.turnos[id];
+    if (!t) return;
+    const c = calc(t);
+    const e = t.entradas || {};
+    const g = c.g;
+    const tol = S.cfg.tol || 0;
+    const nIf = (t.ifoodPedidos || []).filter((p) => !p.cancel).length;
+    $("#fc-ped").innerHTML = `Zé: <b>${c.tot.n} pedidos</b>${t.importadoEm ? ` · recebidos às ${hhmm(t.importadoEm)}` : ""} &nbsp;·&nbsp; iFood: <b>${nIf} pedidos</b>${e.ifood && e.ifood.recebidoEm ? ` · recebidos às ${hhmm(e.ifood.recebidoEm)}` : ""}`;
+    const za = zeAtrasado(t);
+    $("#fc-st1").innerHTML = za ? chip("pend", za.nunca ? "falta o Zé" : "receba de novo") : c.tot.n ? chip("ok", "recebido") : chip("pend", "falta o Zé");
+    const fa = $("#fc-ze-velho");
+    if (fa) fa.innerHTML = za ? `<p class="d-bad foot"><b>Receba os pedidos do Zé de novo antes de fechar</b>${za.nunca ? "" : ` (recebidos às ${hhmm(za.em)})`}: pedido cancelado depois disso ainda conta como entregue.</p>` : "";
+    const linxOk = c.bT.n && c.linxZe != null && g.saldoInicial != null && g.sangria != null;
+    $("#fc-st2").innerHTML = linxOk ? chip("ok", "lançado") : chip("pend", "falta");
+    $("#fc-st3").innerHTML = chipDif(c.balMaqDif, "falta");
+    $("#fc-st4").innerHTML = g.contagem == null ? chip("pend", "falta") : chipDif(c.gDif, "falta");
+    const sd = c.semDestino;
+    $("#fc-sg").innerHTML =
+      g.sangria == null
+        ? "Digite a sangria do cupom no passo 2."
+        : `Sangria no Linx: <b>${brl(g.sangria)}</b> · lançado: <b>${brl(c.somaSaidas)}</b>${sd != null && sd > tol ? ` · falta dizer o destino de <b class="d-bad">${brl(sd)}</b>` : ""}`;
+    $("#fc-st5").innerHTML = g.sangria == null ? chip("pend", "falta") : sd != null && Math.abs(sd) > tol ? chip("bad", sd > 0 ? brl(sd) + " sem destino" : "lançado a mais") : chip("ok", "OK");
+    const cz = cruzarStone(t, c);
+    $("#fc-stone").innerHTML = c.stoneImp
+      ? `Vendas da Stone importadas: <b>${brl(c.stoneImp.total)}</b> em ${c.stoneImp.n} vendas. Os campos abaixo não entram na conta.${cz && cz.semPar.length ? ` <b>${cz.semPar.length}</b> pedido(s) do Zé "cartão na entrega" sem cobrança na Stone (veja embaixo).` : ""}`
+      : "";
+    if (!c.stoneImp) $("#fc-stone").innerHTML = htmlStoneRobo(e, true);
+    $("#fc-maqs").classList.toggle("apagado", !!c.stoneImp);
+    const linhas = [
+      ["Dinheiro da gaveta", g.contagem == null ? chip("pend", "a contar") : chipDif(c.gDif, "falta")],
+      ["Cartão e Pix × maquininhas", chipDif(c.balMaqDif, "falta")],
+      ["Zé no app × Linx", c.tot.n ? chipDif(c.zeDif, "falta") : chip("pend", "falta enviar o Zé")],
+      ["Sangrias com destino", $("#fc-st5").innerHTML],
+    ];
+    const tudoOk = c.tot.n && linxOk && [c.gDif, c.balMaqDif, c.zeDif].every((v) => v != null && Math.abs(v) <= tol) && g.contagem != null && !(sd != null && Math.abs(sd) > tol);
+    const pistaStone = cz && cz.semPar.length ? `<div class="fc-pista"><p><b>Pedidos do Zé "cartão na entrega" sem cobrança na Stone:</b> confira se foram pagos em dinheiro ou Pix (e lançados assim no Linx).</p><ul class="fc-pistas">${cz.semPar.map((p) => `<li>${p.dt.slice(11, 16)} · ${nfPed(p.n)} · ${esc(p.cl || "")} · ${brl(p.t)}</li>`).join("")}</ul></div>` : "";
+    $("#fc-res").innerHTML = `<p class="r-tit">Conferência</p><ul class="r-conf">${linhas.map(([a, b]) => `<li><span>${a}</span>${b}</li>`).join("")}</ul>${pistasZe(t, c)}${pistaStone}${pistasGaveta(c)}${
+      tudoOk ? '<p class="fc-ok">Tudo certo. Pode fechar o caixa no Linx.</p>' : ""
+    }`;
+  }
+  // procura a venda que explica a diferença do Zé enquanto ela ainda aparece no Linx
+  // procura combinações de até kmax pedidos que somam exatamente o valor (em centavos)
+  function combos(pool, alvo, kmax, lim) {
+    const A = Math.round(alvo * 100);
+    const v = pool.map((p) => Math.round(p.t * 100));
+    const out = [];
+    let passos = 0;
+    const rec = (ini, k, soma, escolha) => {
+      for (let i = ini; i < v.length; i++) {
+        if (out.length >= lim || passos > 400000) return;
+        passos++;
+        const s2 = soma + v[i];
+        if (k === 1) {
+          if (s2 === A) out.push(escolha.concat(i));
+        } else if (s2 < A) rec(i + 1, k - 1, s2, escolha.concat(i));
+      }
+    };
+    for (let k = 1; k <= kmax && out.length < lim; k++) rec(0, k, 0, []);
+    return out.map((c) => c.map((i) => pool[i]));
+  }
+  const pedTxt = (p) => `${p.dt.slice(11, 16)} · ${nfPed(p.n)}${p.cl ? " · " + p.cl : ""} · ${PG[p.p] || p.p} · ${brl(p.t)}`;
+  // ---- pistas novas (v2026.12.03b): o que costuma dar SOBRA no Zé ----
+  // 1) pedido pago no app que ficou FORA da conta do site (cancelado no Zé depois de entrar no Linx, ou situação mal lida);
+  // 2) pedido do iFood pago no app finalizado no Linx como "Zé Delivery";
+  // 3) horário: pedido da madrugada anterior que entrou neste caixa do Linx, ou pedido deste turno que ficou para o próximo caixa.
+  const isoLinx = (s) => {
+    const m = String(s || "").match(/(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})/);
+    return m ? `${m[3]}-${m[2]}-${m[1]}T${m[4]}:${m[5]}:00` : null;
+  };
+  function janelaLinx(t) {
+    const ops = (((t || {}).entradas || {}).linx || {}).operadores || [];
+    const ab = ops.map((o) => isoLinx(o.entrada)).filter(Boolean).sort()[0] || null;
+    const fe = ops.map((o) => isoLinx(o.saida)).filter(Boolean).sort().slice(-1)[0] || null;
+    return ab && fe ? { ab, fe } : null;
+  }
+  function idDiaAntes(id) {
+    const d = new Date(id.slice(2) + "T12:00:00Z");
+    d.setUTCDate(d.getUTCDate() - 1);
+    return "t-" + d.toISOString().slice(0, 10);
+  }
+  function pistasSobraZe(t, c) {
+    const dif = c.zeDifBruto;
+    const tol = S.cfg.tol || 0;
+    const out = { html: [], resumo: [] };
+    if (dif == null || Math.abs(dif) <= tol) return out;
+    const v = brl(Math.abs(dif));
+    const linha = (p) => `<li>${esc(pedTxt(p))}${p.st && !entregue(p) ? ` · <i>${esc(p.st)}</i>` : ""}</li>`;
+    const bate = (pool, alvo) => (pool.length ? combos(pool, alvo, Math.min(4, pool.length), 3) : []);
+    const mostra = (cs) => cs.map((cb) => `<ul class="fc-pistas">${cb.map(linha).join("")}</ul>`).join('<p class="foot">ou</p>');
+    // 1) pagos no app que ficaram fora da conta
+    const foraOn = (t.pedidos || []).filter((p) => !entregue(p) && ONLINE.includes(p.p));
+    if (dif > 0 && foraOn.length) {
+      const soma = r2(foraOn.reduce((a, p) => a + p.t, 0));
+      const cs = bate(foraOn, dif);
+      const exato = cs.length > 0 || Math.abs(soma - dif) <= tol;
+      out.resumo.push(`Pagos no app fora da conta: ${foraOn.length} (${brl(soma)})`);
+      out.html.push(
+        `<p><b>${exato ? "Causa provável: " : ""}${foraOn.length} pedido${foraOn.length > 1 ? "s" : ""} pago${foraOn.length > 1 ? "s" : ""} no app ficou${foraOn.length > 1 ? "aram" : ""} fora da conta do site</b> (somam ${brl(soma)}; a sobra é ${v}). ` +
+          `Se o pedido foi <b>cancelado no Zé</b> depois de entrar no Linx, a venda continua no Linx como Zé Delivery e vira sobra: cancele a venda no Linx (ou dê baixa com o motivo). ` +
+          `Se no portal ele aparece como <b>Entregue</b>, a situação foi mal lida: abra a aba Pedidos e clique em <b>Voltar a contar</b>.</p>` +
+          (cs.length ? `<p class="foot">Estes somam exatamente ${v}:</p>${mostra(cs)}` : `<ul class="fc-pistas">${foraOn.map(linha).join("")}</ul>`),
+      );
+    }
+    // 2) iFood pago no app (o Linx só tem a forma Zé Delivery para pedido pago online)
+    const ifOn = (t.ifoodPedidos || []).filter((p) => !p.cancel && p.cod === "app");
+    if (dif > 0 && ifOn.length && !c.ifNoLinx) {
+      const pool = ifOn.map((p) => ({ n: p.n, dt: p.dt || t.data + "T00:00:00", cl: "iFood #" + p.n, p: "ifood", t: p.pg != null ? p.pg : p.v, st: "" }));
+      const soma = r2(pool.reduce((a, p) => a + p.t, 0));
+      const cs = bate(pool, dif);
+      out.resumo.push(`iFood pago no app: ${ifOn.length} (${brl(soma)} pago pelo cliente)`);
+      if (cs.length || Math.abs(soma - dif) <= Math.max(5, dif * 0.1))
+        out.html.push(
+          `<p><b>${cs.length ? "Causa provável: pedido" : "Pedido"} do iFood finalizado no Linx como Zé Delivery.</b> Os pedidos do iFood pagos no app somam ${brl(soma)} (valor pago pelo cliente), perto da sobra de ${v}. No Linx, confira a forma de pagamento das vendas de origem iFood. Se a loja lança o iFood no Linx como Zé Delivery, marque a opção abaixo da diferença do Zé ou <button class="btn small" type="button" data-act="iflinx-on">Contar o iFood no Zé do Linx</button></p>` +
+            (cs.length ? `<p class="foot">Estes somam exatamente ${v}:</p>${mostra(cs.map((cb) => cb.map((p) => ({ ...p, dt: p.dt }))))}` : ""),
+        );
+    }
+    // 2b) iFood cancelado depois de lançado no Linx: a venda continua no Linx e vira sobra
+    const ifCanc = (t.ifoodPedidos || []).filter((p) => p.cancel && p.pg != null && p.pg > 0);
+    if (dif > 0 && ifCanc.length) {
+      const jaNoLinx = c.ifNoLinx ? 0 : r2(ifOn.reduce((a, p) => a + (p.pg != null ? p.pg : p.v), 0));
+      const alvo = r2(dif - jaNoLinx);
+      const poolC = ifCanc.map((p) => ({ n: p.n, dt: p.dt || t.data + "T00:00:00", cl: "iFood #" + p.n + " (cancelado)", p: "ifood", t: p.pg, st: "" }));
+      const somaC = r2(poolC.reduce((a, p) => a + p.t, 0));
+      const csC = alvo > 0 ? bate(poolC, alvo) : [];
+      out.resumo.push(`iFood cancelado: ${ifCanc.length} (${brl(somaC)})`);
+      out.html.push(
+        `<p><b>${csC.length ? "Causa provável: pedido" : "Pedido"}${ifCanc.length > 1 ? "s" : ""} do iFood cancelado${ifCanc.length > 1 ? "s" : ""}.</b> ${ifCanc.length} pedido(s) cancelado(s) no iFood somam ${brl(somaC)} (valor que o cliente tinha pago). Se foram lançados no Linx antes de cancelar, a venda fica no Linx e vira sobra: cancele a venda no Linx ou dê baixa com o motivo.${alvo > 0 && jaNoLinx ? ` Descontando o iFood concluído (${brl(jaNoLinx)}), a sobra que sobra é ${brl(alvo)}.` : ""}</p>` +
+          (csC.length ? `<p class="foot">Estes somam exatamente ${brl(alvo)}:</p>${mostra(csC)}` : `<ul class="fc-pistas">${poolC.map(linha).join("")}</ul>`),
+      );
+    }
+    // 3) horário do caixa do Linx × turno do site (06h às 05h59)
+    const jan = janelaLinx(t);
+    if (jan) {
+      const on = (t.pedidos || []).filter((p) => entregue(p) && ONLINE.includes(p.p));
+      const depois = on.filter((p) => p.dt > jan.fe);
+      const idA = idDiaAntes("t-" + (t.data || "").slice(0, 10));
+      const tA = S.turnos[idA];
+      const janA = janelaLinx(tA);
+      // pedido feito antes de este caixa abrir só foi para o caixa anterior se aquele ainda estava aberto;
+      // se o anterior já tinha fechado, ele foi lançado neste caixa quando abriu (não é diferença)
+      const antes = janA ? on.filter((p) => p.dt < jan.ab && p.dt <= janA.fe) : [];
+      const vieram = tA && janA ? (tA.pedidos || []).filter((p) => entregue(p) && ONLINE.includes(p.p) && p.dt > janA.fe) : [];
+      const sv = (l) => r2(l.reduce((a, p) => a + p.t, 0));
+      const ajuste = r2(sv(vieram) - sv(depois) - sv(antes));
+      if (vieram.length || depois.length || antes.length) {
+        out.resumo.push(`Horário do caixa do Linx: ${ajuste >= 0 ? "+" : "−"}${brl(Math.abs(ajuste))}`);
+        const hm = (s) => s.slice(8, 10) + "/" + s.slice(5, 7) + " " + s.slice(11, 16);
+        const sobraHorario = Math.abs(ajuste - dif) <= tol;
+        out.html.push(
+          `<p><b>${sobraHorario ? "Causa provável: horário" : "Horário"} do caixa do Linx.</b> O caixa do Linx deste turno ficou aberto de ${hm(jan.ab)} a ${hm(jan.fe)}; o site conta os pedidos de 06h às 05h59. Pedido pago no app fora do horário do caixa entra em outro caixa do Linx.` +
+            `${vieram.length ? ` <b>${vieram.length}</b> pedido(s) do turno anterior (${brl(sv(vieram))}) foram feitos depois que aquele caixa fechou e devem ter entrado neste.` : ""}` +
+            `${depois.length ? ` <b>${depois.length}</b> pedido(s) deste turno (${brl(sv(depois))}) foram feitos depois que o caixa fechou e devem ter ido para o próximo.` : ""}` +
+            `${antes.length ? ` <b>${antes.length}</b> pedido(s) (${brl(sv(antes))}) foram feitos antes de o caixa abrir.` : ""}` +
+            ` Somando, explica ${ajuste >= 0 ? "uma sobra" : "uma falta"} de ${brl(Math.abs(ajuste))}${sobraHorario ? " — exatamente a diferença" : ""}.</p>` +
+            (vieram.length || depois.length || antes.length ? `<details class="fc-mais"><summary>Ver esses pedidos</summary><ul class="fc-pistas">${[...vieram, ...antes, ...depois].map(linha).join("")}</ul></details>` : ""),
+        );
+      }
+    }
+    return out;
+  }
+  // explica a diferença do Zé com o que o site já sabe: quantidade e valor do Linx, descontos e os pedidos do dia
+  // ---- v2026.12.10f: conferência venda a venda (robô do Linx v44 traz cada venda do turno: hora, origem, valor) ----
+  // Cruza cada pedido do Zé com as vendas do Linx de origem "Zé Delivery" (mesmo valor, lançada até 8h depois do pedido)
+  // e diz o motivo: pedido não lançado, lançado como venda do balcão, lançado duas vezes, valor diferente, venda sem pedido.
+  function analisarLinx(t) {
+    const lx = ((t || {}).entradas || {}).linx;
+    const vendas = lx && Array.isArray(lx.vendas) ? lx.vendas : null;
+    if (!vendas || !vendas.length) return null;
+    const ms = (d) => new Date(d).getTime();
+    const cents = (v) => Math.round((v || 0) * 100);
+    const lz = vendas.filter((x) => x.o === "ze").map((x) => ({ ...x, usada: null }));
+    const ll = vendas.filter((x) => x.o !== "ze").map((x) => ({ ...x, usada: null }));
+    const peds = (t.pedidos || []).filter(entregue).slice().sort((a, b) => (a.dt < b.dt ? -1 : 1));
+    const dentro = (p, x, antes, depois) => ms(x.dt) >= ms(p.dt) - antes * 60000 && ms(x.dt) <= ms(p.dt) + depois * 3600000;
+    const acha = (pool, p, tolC, antes, depois) => {
+      let m = null;
+      for (const x of pool) {
+        if (x.usada || Math.abs(cents(x.v) - cents(p.t)) > tolC || !dentro(p, x, antes, depois)) continue;
+        if (!m || Math.abs(ms(x.dt) - ms(p.dt)) < Math.abs(ms(m.dt) - ms(p.dt))) m = x;
+      }
+      return m;
+    };
+    const ok = [], semPar = [];
+    // 1ª passada: valor exato (até 2 centavos) e lançada de 30 min antes até 8h depois do pedido
+    for (const p of peds) {
+      const x = acha(lz, p, 2, 30, 8);
+      if (x) { x.usada = p; ok.push({ p, x }); } else semPar.push(p);
+    }
+    const motivos = [];
+    const naoLanc = [], comoLocal = [], valorDif = [];
+    for (const p of semPar) {
+      const x2 = acha(ll, p, 2, 30, 8);
+      if (x2) { x2.usada = p; comoLocal.push({ p, x: x2 }); continue; }
+      naoLanc.push(p);
+    }
+    // valor diferente: pedido sem par × venda Zé sem par, perto no horário (até 3h) e diferença até 30%
+    for (const p of naoLanc.slice()) {
+      let m = null;
+      for (const x of lz) {
+        if (x.usada || !dentro(p, x, 30, 3)) continue;
+        if (Math.abs(x.v - p.t) > Math.max(5, p.t * 0.3)) continue;
+        if (!m || Math.abs(x.v - p.t) < Math.abs(m.v - p.t)) m = x;
+      }
+      if (m) { m.usada = p; valorDif.push({ p, x: m }); naoLanc.splice(naoLanc.indexOf(p), 1); }
+    }
+    const sobraZe = lz.filter((x) => !x.usada);
+    const canc = (t.pedidos || []).filter((p) => !entregue(p));
+    const dup = [], cancNoLinx = [], semPedido = [];
+    for (const x of sobraZe) {
+      const c = canc.find((p) => cents(p.t) === cents(x.v) && dentro(p, x, 30, 8) && !cancNoLinx.some((y) => y.p === p));
+      if (c) { cancNoLinx.push({ p: c, x }); continue; }
+      const d = ok.find((o) => cents(o.p.t) === cents(x.v));
+      if (d) { dup.push({ p: d.p, x }); continue; }
+      semPedido.push(x);
+    }
+    const hm = (d) => String(d).slice(11, 16);
+    const on = (p) => ONLINE.includes(p.p);
+    const its = (x) => (x.it || []).map(([n, q]) => `${q != null ? q + " " : ""}${n}`).join(", ");
+    const linhaP = (p) => `${nfPed(p.n)} · ${hm(p.dt)}${p.cl ? " · " + p.cl : ""} · ${PG[p.p] || p.p} · ${brl(p.t)}`;
+    for (const p of naoLanc)
+      motivos.push({ k: "nao", on: on(p), v: on(p) ? -p.t : 0, txt: `Pedido ${linhaP(p)} NÃO foi lançado no Linx (não há venda de origem Zé Delivery com esse valor).` });
+    for (const { p, x } of comoLocal)
+      motivos.push({ k: "local", on: on(p), v: on(p) ? -p.t : 0, txt: `Pedido ${linhaP(p)} foi lançado no Linx como venda do BALCÃO (origem Local) às ${hm(x.dt)}${on(p) ? ", provavelmente com outra forma de pagamento" : ""}.` });
+    for (const { p, x } of valorDif)
+      motivos.push({ k: "valor", on: on(p), v: on(p) ? r2(x.v - p.t) : 0, txt: `Pedido ${linhaP(p)} entrou no Linx às ${hm(x.dt)} por ${brl(x.v)} (${x.v > p.t ? "a mais" : "a menos"} ${brl(Math.abs(x.v - p.t))}: desconto, frete ou produto diferente).` });
+    for (const { p, x } of dup)
+      motivos.push({ k: "dup", on: on(p), v: on(p) ? x.v : 0, txt: `Pedido ${linhaP(p)} foi lançado DUAS VEZES no Linx (de novo às ${hm(x.dt)}).` });
+    for (const { p, x } of cancNoLinx)
+      motivos.push({ k: "canc", on: on(p), v: on(p) ? x.v : 0, txt: `Pedido ${linhaP(p)} foi CANCELADO no Zé (${p.st || "cancelado"}), mas a venda ficou no Linx às ${hm(x.dt)}.` });
+    for (const x of semPedido)
+      motivos.push({ k: "sem", on: null, v: null, txt: `Venda de origem Zé Delivery às ${hm(x.dt)} de ${brl(x.v)} não tem pedido no Zé com esse valor${its(x) ? ` (${its(x)})` : ""}: venda do balcão lançada como Zé, iFood, ou pedido de outro dia.` });
+    return { n: vendas.length, nZe: lz.length, ok: ok.length, motivos, lidoEm: lx.lidoEm };
+  }
+  // texto curto dos motivos (tela, fechamento e mensagem do WhatsApp)
+  function htmlMotivosLinx(t, c) {
+    const a = analisarLinx(t);
+    if (!a) return "";
+    const tol = S.cfg.tol || 0;
+    const dif = c ? c.zeDifBruto : null;
+    if (!a.motivos.length)
+      return `<div class="fc-pista"><p class="fc-pista-tit">🔎 Conferido venda a venda no Linx</p><p>Todos os ${a.ok} pedidos do Zé estão no Linx com o valor certo.${dif != null && Math.abs(dif) > tol ? ` Se o Zé ainda não bate (${dtxt(dif)}), algum pedido pago no app foi finalizado no Linx com outra forma de pagamento (Pix, cartão ou dinheiro em vez de Zé Delivery).` : ""}</p></div>`;
+    const somaOn = r2(a.motivos.filter((m) => m.on && m.v != null).reduce((s, m) => s + m.v, 0));
+    const explica = dif != null && Math.abs(dif) > tol && somaOn && Math.abs(somaOn - dif) <= Math.max(tol, 0.05);
+    return `<div class="fc-pista"><p class="fc-pista-tit">🔎 ${explica ? "Motivo encontrado" : "O que o robô achou"} (conferido venda a venda no Linx)</p><ul class="fc-pistas">${a.motivos.map((m) => `<li>${esc(m.txt)}</li>`).join("")}</ul>${
+      explica ? `<p class="foot"><b>Isso explica exatamente a diferença do Zé (${dtxt(dif)}).</b> Se não dá mais para corrigir no Linx, o administrador dá baixa com esse motivo.</p>` : dif != null && Math.abs(dif) > tol ? `<p class="foot">Somando, explica ${brl(Math.abs(somaOn))} da diferença de ${brl(Math.abs(dif))}.</p>` : ""
+    }</div>`;
+  }
+  function diagnosticoZe(t, c) {
+    const tol = S.cfg.tol || 0;
+    const dif = c.zeDifBruto;
+    if (!c.tot.n || dif == null || Math.abs(dif) <= tol) return "";
+    if (c.zeBaixa && c.zeDif != null && Math.abs(c.zeDif) <= tol) return "";
+    const peds = (t.pedidos || []).filter(entregue);
+    const online = peds.filter((p) => ONLINE.includes(p.p));
+    const entrega = peds.filter((p) => !ONLINE.includes(p.p));
+    const q = c.linxZeQtd;
+    // iFood pago no app lançado no Linx como Zé: entra na quantidade e no valor esperados
+    const ifOn = c.ifNoLinx ? (t.ifoodPedidos || []).filter((p) => !p.cancel && p.cod === "app") : [];
+    const ifPool = ifOn.map((p) => ({ n: p.n, dt: p.dt || t.data + "T00:00:00", cl: "iFood #" + p.n, p: "ifood", t: p.pg != null ? p.pg : p.v, st: "" }));
+    const nEsp = online.length + ifOn.length;
+    const txtEsp = ifOn.length ? `${online.length} do Zé + ${ifOn.length} do iFood pagos no app` : `${online.length} pedidos pagos no app`;
+    const dq = q != null ? q - nEsp : null;
+    const v = brl(Math.abs(dif));
+    const extras = pistasSobraZe(t, c);
+    const mot = htmlMotivosLinx(t, c);
+    const itens = mot ? [mot, ...extras.html] : [...extras.html];
+    if (ifOn.length) {
+      // iFood com cupom: o cliente paga menos que o valor dos produtos; se no Linx entrou o preço cheio, sobra a diferença
+      const comIt = ifOn.filter((p) => p.it != null && p.pg != null);
+      const cupom = r2(comIt.reduce((a, p) => a + (p.it + (p.en || 0) - p.pg), 0));
+      if (comIt.length && Math.abs(cupom) > tol && Math.sign(cupom) === Math.sign(dif))
+        itens.push(
+          `<p><b>${Math.abs(cupom - dif) <= Math.max(1, tol) ? "Causa provável: " : ""}cupom ou desconto do iFood.</b> Nos pedidos do iFood pagos no app, o cliente pagou ${brl(Math.abs(cupom))} ${cupom > 0 ? "a menos" : "a mais"} que o valor dos produtos com a entrega (cupom pago pelo iFood ou pela loja). Se no Linx a venda foi lançada pelo preço dos produtos, e não pelo <b>total pago pelo cliente</b>, a diferença aparece aqui. Lance o iFood no Linx pelo total pago pelo cliente, ou dê baixa com o motivo "cupom do iFood".</p>`,
+        );
+      if (dif > 0) {
+        const dupIf = combos(ifPool, dif, Math.min(2, ifPool.length), 4);
+        if (dupIf.length)
+          itens.push(`<p><b>Pedido do iFood lançado duas vezes no Linx?</b> Estes pedidos do iFood somam exatamente ${v}:</p>${dupIf.map((cb) => `<ul class="fc-pistas">${cb.map((p) => `<li>${esc(pedTxt(p))}</li>`).join("")}</ul>`).join('<p class="foot">ou</p>')}`);
+      }
+    }
+    // agrupa combinações com os mesmos valores (ex.: vários pedidos de R$ 11,94) para não repetir a lista
+    const lista = (cs, max) => {
+      if (!cs.length) return "";
+      const grupos = new Map();
+      for (const cb of cs) {
+        const key = cb.map((p) => Math.round(p.t * 100)).sort((x, y) => x - y).join("+");
+        if (!grupos.has(key)) grupos.set(key, { vals: cb.map((p) => p.t).sort((x, y) => x - y), cbs: [] });
+        grupos.get(key).cbs.push(cb);
+      }
+      const itensL = [...grupos.values()].slice(0, max).map((g) => {
+        if (g.cbs.length === 1) return `<li>${g.cbs[0].map((p) => esc(pedTxt(p))).join("<br>+ ")}</li>`;
+        const valores = [...new Set(g.vals.map((x) => Math.round(x * 100)))];
+        const peds = (t.pedidos || []).filter((p) => entregue(p) && valores.includes(Math.round(p.t * 100)) && g.cbs.some((cb) => cb.includes(p)));
+        return `<li><b>${g.vals.map(brl).join(" + ")}</b> — há ${peds.length} pedidos com ${valores.length > 1 ? "esses valores" : "esse valor"}: ${peds.map((p) => `${p.dt.slice(11, 16)} ${esc(p.cl || nfPed(p.n))}`).join(", ")}</li>`;
+      });
+      return `<ul class="fc-pistas">${itensL.join("")}</ul>${grupos.size > max ? '<p class="foot">Há outras combinações possíveis; confira estas primeiro.</p>' : ""}`;
+    };
+    const desconto = dif < 0 && c.linxDesc > 0 && Math.abs(Math.abs(dif) - c.linxDesc) <= Math.max(5, c.linxDesc * 0.05);
+    if (desconto)
+      itens.push(
+        `<p><b>Desconto dado no Linx em pedido do Zé.</b> A falta (${v}) é quase igual aos descontos do Linx (${brl(c.linxDesc)}). Pedido pago pelo app vai para o Linx pelo valor do app, sem desconto.</p>`,
+      );
+    if (dq != null && dq > 0 && dif > 0) {
+      const dup = dq <= 3 ? combos(online.concat(ifPool), dif, dq, 6) : [];
+      const forma = dq <= 3 ? combos(entrega, dif, dq, 6) : [];
+      itens.push(
+        `<p><b>O Linx tem ${dq} venda${dq > 1 ? "s" : ""} a mais na forma Zé Delivery</b> (${q} no Linx × ${txtEsp}), somando ${v}. Ou algum pedido foi lançado duas vezes, ou uma venda paga de outro jeito foi finalizada como Zé Delivery.</p>` +
+          (dup.length ? `<p class="foot"><b>Lançado duas vezes?</b> Estes pedidos pagos no app somam exatamente ${v}:</p>${lista(dup, 4)}` : "") +
+          (forma.length ? `<p class="foot"><b>Forma errada?</b> Estes pedidos pagos na entrega somam exatamente ${v}:</p>${lista(forma, 4)}` : "") +
+          (!dup.length && !forma.length ? '<p class="foot">No Linx, procure na forma Zé Delivery vendas repetidas (mesmo valor, uma logo depois da outra) ou vendas que não sejam de pedido pago no app.</p>' : ""),
+      );
+    } else if (dq != null && dq < 0 && dif < 0 && !desconto) {
+      const k = -dq;
+      const falt = k <= 3 ? combos(online.concat(ifPool), -dif, k, 6) : [];
+      itens.push(
+        `<p><b>Falta${k > 1 ? "m" : ""} ${k} pedido${k > 1 ? "s" : ""} pago${k > 1 ? "s" : ""} no app na forma Zé Delivery do Linx</b> (${q} no Linx × ${txtEsp}), somando ${v}. Ou não ${k > 1 ? "foram lançados" : "foi lançado"}, ou ${k > 1 ? "foram finalizados" : "foi finalizado"} como dinheiro, cartão ou Pix.</p>` +
+          (falt.length ? `<p class="foot">Estes pedidos somam exatamente ${v}. Procure-os no Linx:</p>${lista(falt, 4)}` : ""),
+      );
+    } else if (dq === 0 && !desconto) {
+      itens.push(
+        `<p><b>A quantidade bate (${q} vendas), mas o valor não.</b> Algum pedido foi lançado no Linx com valor diferente do app${c.linxDesc > 0 ? " (veja os descontos do Linx)" : " (desconto ou preço diferente)"}.</p>`,
+      );
+    } else if (!desconto) {
+      const pool = dif > 0 ? entrega : online;
+      const cs = combos(pool, Math.abs(dif), 2, 4);
+      itens.push(
+        `<p>${
+          dif > 0
+            ? `O Linx tem <b>${v} a mais</b> em Zé Delivery: uma venda paga de outro jeito foi finalizada como Zé Delivery, ou um pedido foi lançado duas vezes.`
+            : `O Linx tem <b>${v} a menos</b> em Zé Delivery: algum pedido pago no app não foi lançado, ou foi finalizado como dinheiro, cartão ou Pix.`
+        }${q == null ? " <b>Digite a quantidade de vendas Zé do Linx</b> (coluna Qtde da tela Fechamento de Caixa): com ela o site aponta a causa." : ""}</p>` +
+          (cs.length ? `<p class="foot">Estes pedidos somam exatamente ${v}:</p>${lista(cs, 4)}` : ""),
+      );
+    }
+    // v2026.12.10f: falta grande (mais que alguns pedidos) costuma ser um bloco de pedidos que não chegou ao Linx
+    // (lançado em outro caixa/operador, deixado para depois, ou Linx lido antes de terminar). Mostra o período
+    // de cada lado e os pedidos pagos no app hora a hora, para comparar com as vendas Zé Delivery do Linx.
+    if (dif < 0 && online.length) {
+      const lx = ((t.entradas || {}).linx) || null;
+      const ops = lx ? (lx.operadores || []).map((o) => `${esc(o.operador)} (aberto ${esc(o.entrada || "?")}${o.saida ? `, fechado ${esc(o.saida)}` : ", sem horário de fechamento"})`).join("; ") : "";
+      const ord = online.slice().sort((a, b) => (a.dt < b.dt ? -1 : 1));
+      const hm = (x) => x.slice(8, 10) + "/" + x.slice(5, 7) + " " + x.slice(11, 16);
+      const porHora = {};
+      for (const p of ord) {
+        const k = p.dt.slice(0, 13);
+        porHora[k] = porHora[k] || { n: 0, v: 0 };
+        porHora[k].n++;
+        porHora[k].v = r2(porHora[k].v + p.t);
+      }
+      const horas = Object.entries(porHora).map(([k, x]) => `<li>${k.slice(8, 10)}/${k.slice(5, 7)} das ${k.slice(11, 13)}h: ${x.n} pedido${x.n > 1 ? "s" : ""} · ${brl(x.v)}</li>`).join("");
+      if (Math.abs(dif) >= 300)
+        itens.push(
+          `<p><b>Diferença grande (${v}).</b> Costuma ser um grupo de pedidos que não entrou no Linx deste caixa: lançados em outro caixa ou com outro usuário, deixados para o dia seguinte, ou o Linx foi lido antes de lançar tudo.</p>` +
+            `<p class="foot">${ops ? `O robô leu o caixa do Linx de: ${ops}${lx.lidoEm ? ` (leitura em ${esc(quandoLinx(lx))})` : ""}. ` : ""}Os pedidos do Zé pagos no app deste turno vão de ${hm(ord[0].dt)} a ${hm(ord[ord.length - 1].dt)}.</p>`,
+        );
+      itens.push(`<details class="fc-mais"><summary>Pedidos pagos no app, hora a hora (compare com as vendas Zé Delivery do Linx)</summary><ul class="fc-pistas">${horas}</ul></details>`);
+    }
+    const tabela = online
+      .concat(ifPool)
+      .slice()
+      .sort((a, b) => (a.dt < b.dt ? -1 : 1))
+      .map((p) => `<tr><td class="num">${p.dt.slice(11, 16)}</td><td class="num">${nfPed(p.n)}</td><td>${esc(p.cl || "")}</td><td class="r num">${brl(p.t)}</td></tr>`)
+      .join("");
+    return `<div class="fc-pista"><p class="fc-pista-tit">Por que o Zé não bateu</p>${itens.join("")}${
+      tabela
+        ? `<details class="fc-mais"><summary>Ver os ${nEsp} pedidos pagos no app${ifPool.length ? " (Zé e iFood)" : ""}, para comparar com o Linx</summary><div class="tablewrap"><table><thead><tr><th>Hora</th><th>Pedido</th><th>Cliente</th><th class="r">Valor</th></tr></thead><tbody>${tabela}</tbody></table></div></details>`
+        : ""
+    }</div>`;
+  }
+  const pistasZe = diagnosticoZe;
+  function pistasGaveta(c) {
+    const d = c.gDif;
+    if (d == null || Math.abs(d) <= (S.cfg.tol || 0)) return "";
+    const A = Math.round(Math.abs(d) * 100);
+    const s = (c.saidas || []).find((x) => Math.round(x.valor * 100) === A);
+    const dica = s
+      ? ` Tem uma saída de ${brl(s.valor)} (${esc(nomeCat(s.cat))}): confira se ela foi registrada como sangria no Linx.`
+      : d < 0
+        ? " Confira se alguma sangria saiu sem ser registrada no Linx, ou se algum troco foi dado errado."
+        : " Confira se alguma venda em dinheiro foi lançada no Linx como cartão ou Pix.";
+    return `<div class="fc-pista"><p>Gaveta: <b>${dtxt(d)}</b>.${dica} Conte de novo antes de fechar.</p></div>`;
+  }
+  function abrirSangriaRapida() {
+    fecharModal();
+    const id = turnoAgora();
+    S.fcAlvo = id;
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<form class="modal-box sangria-box" id="f-sr" autocomplete="off">
+      <h3>Registrar sangria</h3>
+      <p class="foot">Lance cada dinheiro que sai da gaveta na hora em que ele sai. Turno: <select id="sr-turno" aria-label="Turno">${opcoesTurno(id)}</select></p>
+      ${htmlFormSaida("sr", "Registrar")}
+      <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Cancelar</button></div>
+    </form>`;
+    document.body.appendChild(div);
+    garantirTurno(id).then(render);
+    $("#sr-valor").focus();
+  }
+
+  /* ---------- gravação ---------- */
+  const queue = {};
+  function write(id, fn) {
+    queue[id] = (queue[id] || Promise.resolve()).then(fn).catch((err) => {
+      if (err && err.sessao) {
+        S.sessao = "";
+        S.usuario = null;
+        guardarSessao();
+        telaLogin("Sua sessão terminou e o último valor não foi salvo. Entre de novo e digite outra vez.");
+        return;
+      }
+      msg(
+        "Não consegui salvar: " + esc((err && err.message) || err) + ". Confira a internet e tente de novo.",
+      );
+    });
+    return queue[id];
+  }
+  // lista: [[caminho dentro de "entradas", valor], ...]
+  /* ---------- resumo de uma página ---------- */
+  function quebraFormas(vals) {
+    const r = { cartao: 0, pix: 0, din: 0, online: 0, outro: 0 };
+    for (const f of formas()) {
+      const v = (vals || {})[f.id];
+      if (v == null) continue;
+      if (f.tipo === "dinheiro") r.din += v;
+      else if (f.tipo === "online") r.online += v;
+      else if (/pix/i.test(f.id + " " + f.nome)) r.pix += v;
+      else if (f.tipo === "maquininha") r.cartao += v;
+      else r.outro += v;
+    }
+    for (const k in r) r[k] = r2(r[k]);
+    return r;
+  }
+  function htmlResumo(t, c) {
+    const temLinx = c.bT.n > 0;
+    const Lx = quebraFormas(c.bal.vendas),
+      If = quebraFormas(c.ifd.vendas);
+    const nIf = (t.ifoodPedidos || []).filter((p) => !p.cancel).length;
+    const ze = c.tot.total,
+      ifd = c.iT.total;
+    const balcao = c.loja ? c.loja.total : temLinx ? r2(c.bT.total - c.tot.entrega) : null;
+    const total = r2(ze + ifd + (balcao || 0));
+    const pct = (v) => (total > 0 && v > 0 ? Math.max(2, Math.round((v / total) * 100)) : 0);
+    const linha = (nome, sub, v, extra) =>
+      `<div class="r-linha"><div class="r-nome">${nome}${sub ? `<small>${sub}</small>` : ""}</div><div class="r-barra"><i style="--p:${pct(v)}%"></i></div><div class="r-v">${v == null ? "—" : brl(v)}</div>${extra || ""}</div>`;
+    const canais =
+      linha(`${selo("ze")}Zé Delivery`, `${c.tot.n} pedidos`, ze) +
+      linha(`${selo("ifood")}iFood`, `${nIf || c.iT.n ? (nIf || "") + (nIf ? " pedidos" : "lançado") : "nada lançado"}`, ifd) +
+      linha(`<span class="tile tile-loja"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v9h16v-9M3 10l2-5h14l2 5M3 10h18M9 19v-5h6v5"/></svg></span>Vendas no balcão`, c.loja ? "digitado no fechamento" : temLinx ? (balcao < 0 ? "não fecha com o Linx: confira o fechamento" : "calculado pelo Linx") : "falta o fechamento do Linx", balcao);
+    const online = r2(c.tot.online + If.online);
+    const formasHtml = temLinx
+      ? linha("Cartão", "", r2(Lx.cartao + If.cartao)) +
+        linha("Pix", "", r2(Lx.pix + If.pix)) +
+        linha("Dinheiro", "", r2(Lx.din + If.din)) +
+        linha("Pago no app (online)", "Zé e iFood", online) +
+        (Lx.outro + If.outro ? linha("Outros", "fiado / a receber", r2(Lx.outro + If.outro)) : "")
+      : linha("Pago no app (online)", "Zé e iFood", online) +
+        `<p class="foot r-falta"><button class="link" type="button" data-aba="lancar">Lançar o fechamento do Linx</button> para ver cartão, Pix e dinheiro.</p>`;
+    const ok = (v) => v != null && Math.abs(v) <= (S.cfg.tol || 0);
+    const st = (v, txtNull) => (v == null ? `<span class="r-st pend">${txtNull}</span>` : ok(v) ? '<span class="r-st ok">OK</span>' : `<span class="r-st bad">${v > 0 ? "Sobra" : "Falta"} ${brl(Math.abs(v))}</span>`);
+    const g = c.g;
+    const gav =
+      c.gEsp == null
+        ? `<div class="r-num">—</div><p class="foot">Lance o saldo inicial em <button class="link" type="button" data-aba="lancar">Lançar fechamento</button>.</p>`
+        : `<div class="r-num">${brl(g.contagem != null ? g.contagem : c.gEsp)}</div><p class="foot">${g.contagem != null ? `contado · esperado ${brl(c.gEsp)}` : "esperado · falta a contagem"}</p>${st(c.gDif, "a contar")}`;
+    const porCat = {};
+    for (const x of c.saidas) porCat[x.cat] = r2((porCat[x.cat] || 0) + x.valor);
+    const recolh = porCat.recolhimento || 0;
+    const desp = r2(c.somaSaidas - recolh);
+    const sai = `<div class="r-mini"><span>Depósito (cofre)</span><b>${brl(recolh)}</b></div><div class="r-mini"><span>Despesas pagas</span><b>${brl(desp)}</b></div><div class="r-mini"><span>Sem destino</span><b class="${c.semDestino != null && c.semDestino > (S.cfg.tol || 0) ? "d-bad" : ""}">${c.semDestino == null ? "—" : brl(Math.max(0, c.semDestino))}</b></div><button class="btn small" type="button" data-aba="saidas">Ver sangrias e despesas</button>`;
+    const conf = `<ul class="r-conf"><li><span>Dinheiro da gaveta</span>${st(c.gDif, "a contar")}</li><li><span>Cartão e Pix × maquininhas</span>${st(c.balMaqDif, "falta lançar")}</li><li><span>Zé no app × Linx</span>${st(c.zeDif, "falta lançar")}</li><li><span>Saídas com destino</span>${c.semDestino == null ? '<span class="r-st pend">falta lançar</span>' : st(-c.semDestino, "")}</li></ul>`;
+    return `<div class="resumo">
+      <div class="stat r-hero"><div class="k">Vendas do dia</div><div class="v">${brl(total)}</div><div class="x">${temLinx ? "Zé + iFood + loja" : "Zé + iFood · falta a loja (Linx)"}</div></div>
+      <details class="r-conta"><summary>Como chegamos nesse número</summary>
+        <table><tbody>
+          <tr><td>Zé Delivery (todos os pedidos do portal)</td><td class="r num">${brl(ze)}</td></tr>
+          <tr class="sub"><td>· pago no app</td><td class="r num">${brl(c.tot.online)}</td></tr>
+          <tr class="sub"><td>· pago na entrega (dinheiro ou cartão com o motoboy)</td><td class="r num">${brl(c.tot.entrega)}</td></tr>
+          <tr><td>+ iFood</td><td class="r num">${brl(ifd)}</td></tr>
+          ${
+            temLinx
+              ? `<tr><td>+ Vendas no balcão (cliente comprando na loja, sem Zé e sem iFood)</td><td class="r num">${brl(balcao)}</td></tr>
+          <tr class="sub"><td>· dinheiro + cartão + Pix do Linx</td><td class="r num">${brl(c.bT.total)}</td></tr>
+          <tr class="sub"><td>· menos o Zé pago na entrega, que também cai no Linx nessas formas (já contado no Zé)</td><td class="r num">− ${brl(c.tot.entrega)}</td></tr>`
+              : `<tr><td>+ Vendas no balcão</td><td class="r num">falta o Linx</td></tr>`
+          }
+          <tr class="tot"><td>= Vendas do dia</td><td class="r num">${brl(total)}</td></tr>
+        </tbody></table>
+        ${
+          temLinx && c.linxZe != null
+            ? `<p class="foot">Prova com o Linx: total do Linx ${brl(r2(c.bT.total + c.linxZe))} + iFood ${brl(ifd)}${c.zeDifBruto || c.ifLinx ? ` − Zé do Linx acima dos pedidos do Zé ${brl(r2((c.zeDifBruto || 0) + (c.ifLinx || 0)))}` : ""} = <b>${brl(r2(c.bT.total + c.linxZe + ifd - (c.zeDifBruto || 0) - (c.ifLinx || 0)))}</b>. Nada é contado duas vezes: o Zé pago na entrega sai da conta da loja, e ${c.ifLinx ? "o iFood que foi lançado no Linx como Zé também sai (o iFood já está na conta pelo valor do portal)" : "o iFood não entra no Linx"}.</p>`
+            : ""
+        }
+      </details>
+      <div class="r-bloco"><p class="r-tit">Onde vendeu</p>${canais}</div>
+      <div class="r-bloco"><p class="r-tit">Como recebeu</p>${formasHtml}</div>
+      <div class="r-cards">
+        <div class="r-card"><p class="r-tit">Dinheiro na gaveta</p>${gav}</div>
+        <div class="r-card"><p class="r-tit">Saídas do caixa</p>${sai}</div>
+        <div class="r-card"><p class="r-tit">Conferência</p>${conf}</div>
+      </div>
+    </div>`;
+  }
+  /* ---------- sangrias e despesas de vários dias ---------- */
+  function abrirSangrias(de0, ate0) {
+    fecharModal();
+    const ids = Object.keys(S.turnos).sort();
+    const ate = ate0 || (S.sel && S.turnos[S.sel] ? S.sel.slice(2) : ids.length ? ids[ids.length - 1].slice(2) : hojeISO());
+    const d = new Date(ate + "T12:00:00");
+    d.setDate(d.getDate() - 6);
+    const de = de0 || d.toISOString().slice(0, 10);
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="sg-t" style="max-width:960px">
+      <h3 id="sg-t">Sangrias e despesas</h3>
+      <p class="foot">Tudo o que saiu da gaveta no período: o que foi guardado (sangria para o cofre) e o que foi gasto (despesas pagas), com o destino de cada saída.</p>
+      <div class="toolbar"><label class="foot" for="sg-de">De</label><input type="date" id="sg-de" value="${de}"><label class="foot" for="sg-ate">até</label><input type="date" id="sg-ate" value="${ate}"></div>
+      <div id="sg-res"></div>
+      <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Fechar</button></div>
+    </div>`;
+    document.body.appendChild(div);
+    atualizaSangrias();
+  }
+  function atualizaSangrias() {
+    const el = $("#sg-res");
+    if (!el) return;
+    const de = $("#sg-de").value,
+      ate = $("#sg-ate").value;
+    const dias = Object.keys(S.turnos)
+      .filter((id) => id.slice(2) >= de && id.slice(2) <= ate)
+      .sort();
+    const cat = {};
+    let linx = 0,
+      lanc = 0,
+      semDest = 0;
+    const itens = [];
+    const linhas = dias
+      .map((id) => {
+        const t = S.turnos[id];
+        const c = calc(t);
+        const rec = r2(c.saidas.filter((x) => x.cat === "recolhimento").reduce((a, x) => a + x.valor, 0));
+        const desp = r2(c.somaSaidas - rec);
+        for (const x of c.saidas) {
+          cat[x.cat] = r2((cat[x.cat] || 0) + x.valor);
+          itens.push([id, x]);
+        }
+        if (c.g.sangria != null) linx += c.g.sangria;
+        lanc += c.somaSaidas;
+        const sd = c.semDestino != null && c.semDestino > 0 ? c.semDestino : 0;
+        semDest += sd;
+        if (c.g.sangria == null && !c.saidas.length) return "";
+        const L = dLabel(id);
+        return `<tr><td><button class="link" type="button" data-ir-saidas="${id}">${L.wd} ${L.curto}</button></td><td class="r num">${brl(c.g.sangria)}</td><td class="r num">${brl(rec)}</td><td class="r num">${brl(desp)}</td><td class="r num ${sd > (S.cfg.tol || 0) ? "d-bad" : ""}">${sd ? brl(sd) : "OK"}</td></tr>`;
+      })
+      .join("");
+    const rec = cat.recolhimento || 0;
+    const cats = CAT_SAIDA.filter(([k]) => k !== "recolhimento" && cat[k])
+      .map(([k, n]) => `<div class="r-mini"><span>${esc(n)}</span><b>${brl(cat[k])}</b></div>`)
+      .join("");
+    const lista = itens
+      .map(([id, x]) => `<tr><td>${dLabel(id).curto}</td><td>${esc(nomeCat(x.cat))}</td><td>${esc(detSaida(x))}</td><td>${x.doc ? esc(x.doc) : x.foto ? "" : '<span class="d-sob">sem comprovante</span>'}${x.foto ? ` <button class="link" type="button" data-foto="${esc(x.foto)}">foto</button>` : ""}</td><td class="r num">${brl(x.valor)}</td></tr>`)
+      .join("");
+    el.innerHTML = `<div class="r-cards sg-cards">
+        <div class="r-card"><p class="r-tit">Sangria no Linx</p><div class="r-num">${brl(r2(linx))}</div><p class="foot">tudo que saiu da gaveta</p></div>
+        <div class="r-card"><p class="r-tit">Depósito (cofre)</p><div class="r-num">${brl(rec)}</div><p class="foot">dinheiro guardado, não gasto</p></div>
+        <div class="r-card"><p class="r-tit">Gasto (despesas)</p><div class="r-num">${brl(r2(lanc - rec))}</div><p class="foot">pago com dinheiro do caixa</p></div>
+        <div class="r-card"><p class="r-tit">Sem destino</p><div class="r-num ${semDest > 0.005 ? "d-bad" : ""}">${brl(r2(semDest))}</div><p class="foot">saiu sem explicação</p></div>
+      </div>
+      ${cats ? `<p class="r-tit">Despesas por tipo</p><div class="sg-cats">${cats}</div>` : ""}
+      <p class="r-tit">Por dia</p>
+      <div class="tablewrap"><table><thead><tr><th>Dia</th><th class="r">Sangria no Linx</th><th class="r">Depósito</th><th class="r">Despesas</th><th class="r">Sem destino</th></tr></thead><tbody>${linhas || '<tr><td colspan="5">Nenhuma sangria no período.</td></tr>'}</tbody></table></div>
+      ${lista ? `<details class="if-lista"><summary>Ver as ${itens.length} saídas lançadas</summary><div class="tablewrap"><table><thead><tr><th>Dia</th><th>Tipo</th><th>Motivo</th><th>Comprovante</th><th class="r">Valor</th></tr></thead><tbody>${lista}</tbody></table></div></details>` : ""}`;
+  }
+  /* ---------- v2026.12.12a: conciliação da Stone (arquivo oficial D+1: vendas no cartão, taxas, líquido, o que caiu na conta) ---------- */
+  function abrirConcStone(dia) {
+    fecharModal();
+    const d = new Date(Date.now() - 2 * 86400000);
+    const padrao = dia || `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="cs-t" style="max-width:980px">
+      <h3 id="cs-t">Conciliação da Stone</h3>
+      <p class="foot">Arquivo oficial da Stone, por turno: cada venda no <b>cartão</b> por maquininha, a <b>taxa</b> e o que <b>cai na conta</b>. O robô baixa sozinho todo dia às 6h30. O turno de ontem só fica completo amanhã cedo (o arquivo de um dia sai às 5h do dia seguinte). <b>Pix não vem nesse arquivo.</b></p>
+      <div class="actions" style="justify-content:flex-start;gap:8px;flex-wrap:wrap">
+        <label>Turno <input type="date" id="cs-dia" value="${padrao}"></label>
+        <button class="btn primary" type="button" data-cs-ver>Ver</button>
+        <button class="btn" type="button" data-cs-denovo title="Chama o robô da Stone no GitHub para baixar este turno">Baixar da Stone agora</button>
+      </div>
+      <div id="cs-res"><p class="foot">Carregando…</p></div>
+      <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Fechar</button></div>
+    </div>`;
+    document.body.appendChild(div);
+    carregarConcStone(false);
+  }
+  async function carregarConcStone(deNovo) {
+    const el = $("#cs-res");
+    const dia = $("#cs-dia") && $("#cs-dia").value;
+    if (!el || !dia) return;
+    el.innerHTML = `<p class="foot">Buscando na Stone…</p>`;
+    let r;
+    try {
+      r = await api("GET", `/api/stone/conciliacao?dia=${encodeURIComponent(dia)}${deNovo ? "&denovo=1" : ""}`);
+    } catch (err) {
+      if ($("#cs-res")) $("#cs-res").innerHTML = `<p class="d-bad"><b>Não consegui: ${esc(err.message)}</b></p>`;
+      return;
+    }
+    if (!$("#cs-res") || $("#cs-dia").value !== dia) return;
+    if (r.disparado) {
+      $("#cs-res").innerHTML = `<p class="foot d-ok"><b>Pedi ao robô da Stone (GitHub) para baixar este turno.</b> Leva 1 a 2 minutos. Depois clique em <b>Ver</b>.</p>`;
+      return;
+    }
+    const t = r.turno;
+    const dig = (t && t.digitado) || {};
+    const ext = (t && t.stoneRobo) || {};
+    const tol = (S.cfg && S.cfg.tol) || 0;
+    const linhas = r.maquininhas
+      .map((m) => {
+        const s = r.porMaq[m.id];
+        const dv = dig[m.id];
+        if (!s && dv == null) return "";
+        const sv = s ? s.v : 0;
+        const dif = dv == null ? null : r2(dv - sv);
+        return `<tr><td>${esc(m.nome)}</td><td class="r num">${s ? s.n : 0}</td><td class="r num">${brl(sv)}</td><td class="r num">${brl(s ? r2(sv - s.liq) : 0)}</td><td class="r num">${brl(s ? s.liq : 0)}</td><td class="r num">${dv == null ? "—" : brl(dv)}</td><td class="r num">${ext[m.id] == null ? "—" : brl(ext[m.id])}</td><td class="r num ${dif != null && dif < -tol ? "d-bad" : ""}">${dif == null ? "—" : sgn(dif)}</td></tr>`;
+      })
+      .join("");
+    const tipos = Object.entries(r.porTipo)
+      .map(([k, v]) => `<div class="r-mini"><span>${esc(k)} (${v.n})</span><b>${brl(v.v)}</b><small class="foot">taxa ${brl(r2(v.v - v.liq))}${v.v ? " · " + ((100 * (v.v - v.liq)) / v.v).toFixed(2).replace(".", ",") + "%" : ""}</small></div>`)
+      .join("");
+    const sem = Object.entries(r.semSerie || {});
+    const lista = r.lista
+      .slice()
+      .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+      .map((v) => {
+        const m = r.maquininhas.find((x) => x.id === v[1]);
+        return `<tr><td>${esc(v[0])}</td><td>${esc(m ? m.nome : v[1])}</td><td>${esc(v[4])}${v[6] > 1 ? " " + v[6] + "x" : ""}</td><td>${esc(v[5])}</td><td class="r num">${brl(v[2])}</td><td class="r num">${brl(v[3])}</td><td>${v[7] ? esc(v[7].slice(8, 10) + "/" + v[7].slice(5, 7)) : ""}</td></tr>`;
+      })
+      .join("");
+    $("#cs-res").innerHTML = `${r.pendente ? `<p class="foot d-bad"><b>Ainda falta arquivo da Stone para este turno.</b> O robô baixa todo dia às 6h30 (o arquivo de um dia sai às 5h do dia seguinte). Para buscar agora, clique em <b>Baixar da Stone agora</b>.</p>` : ""}
+      <div class="r-cards">
+        <div class="r-card"><p class="r-tit">Vendas no cartão</p><div class="r-num">${brl(r.bruto)}</div><p class="foot">${r.vendas} vendas${r.cancelado ? ` · ${brl(r.cancelado)} cancelado` : ""}</p></div>
+        <div class="r-card"><p class="r-tit">Taxas da Stone</p><div class="r-num">${brl(r.taxas)}</div><p class="foot">${r.bruto ? ((100 * r.taxas) / r.bruto).toFixed(2).replace(".", ",") + "% das vendas" : ""}</p></div>
+        <div class="r-card"><p class="r-tit">Líquido (cai na conta)</p><div class="r-num">${brl(r.liquido)}</div><p class="foot">vendas menos taxas</p></div>
+        <div class="r-card"><p class="r-tit">Caiu na conta em ${esc(r.dia.slice(8, 10) + "/" + r.dia.slice(5, 7))}</p><div class="r-num">${brl(r.recebido.liquido)}</div><p class="foot">${r.recebido.n} parcelas de cartão pagas nesse dia</p></div>
+      </div>
+      ${tipos ? `<p class="r-tit">Por tipo de cartão</p><div class="sg-cats">${tipos}</div>` : ""}
+      <p class="r-tit">Por maquininha · Stone × fechamento do caixa</p>
+      ${t ? "" : `<p class="foot">Não há turno lançado no site para este dia.</p>`}
+      <div class="tablewrap"><table><thead><tr><th>Maquininha</th><th class="r">Vendas</th><th class="r">Cartão (Stone)</th><th class="r">Taxa</th><th class="r">Líquido</th><th class="r">Digitado no caixa</th><th class="r">Lido pela extensão</th><th class="r">Caixa − Stone</th></tr></thead><tbody>${linhas || '<tr><td colspan="8">Nenhuma venda no cartão neste turno.</td></tr>'}</tbody></table></div>
+      <p class="foot">"Digitado no caixa" e "Lido pela extensão" incluem o Pix da maquininha. O arquivo da Stone tem só cartão, então o caixa costuma ficar <b>maior</b> pelo valor do Pix. Diferença <b>negativa</b> (vermelha) = vendeu mais no cartão do que foi digitado.</p>
+      ${sem.length ? `<p class="foot d-bad">Vendas de maquininha que não reconheci: ${sem.map(([k, v]) => `${esc(k)} (${brl(v)})`).join(", ")}.</p>` : ""}
+      ${lista ? `<details class="if-lista"><summary>Ver as ${r.lista.length} vendas no cartão</summary><div class="tablewrap"><table><thead><tr><th>Hora</th><th>Maquininha</th><th>Tipo</th><th>Bandeira</th><th class="r">Valor</th><th class="r">Líquido</th><th>Cai em</th></tr></thead><tbody>${lista}</tbody></table></div></details>` : ""}
+      <p class="foot">Stonecode ${esc(r.code)}${r.baixadoEm.filter(Boolean).length ? " · arquivo baixado em " + r.baixadoEm.filter(Boolean).map((x) => esc(x.slice(8, 10) + "/" + x.slice(5, 7) + " " + x.slice(11, 16))).join(" e ") : ""}</p>`;
+  }
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest && ev.target.closest("button");
+    if (!b) return;
+    if (b.id === "btn-conc-stone") {
+      fecharMenu();
+      abrirConcStone();
+    } else if (b.hasAttribute("data-cs-ver")) carregarConcStone(false);
+    else if (b.hasAttribute("data-cs-denovo")) carregarConcStone(true);
+  });
+  /* ---------- entregas motoboy (só administrador): + R$ 2,00 por entrega (Zé + iFood) se a loja bateu a meta da semana ---------- */
+  const MB_DM = (s) => `${s.slice(8, 10)}/${s.slice(5, 7)}`;
+  const mbFim = (seg) => new Date(Date.parse(seg + "T12:00:00Z") + 6 * 86400000).toISOString().slice(0, 10);
+  const mbNome = (k) => (k.includes("@") ? k.split("@")[0] : k);
+  const mbPctTx = (v) => String(v).replace(".", ",") + "%";
+  // segunda-feira da semana ISO nº N do ano (para o arquivo AAAA-semana-NN.json)
+  function mbSegundaIso(ano, n) {
+    const j4 = new Date(Date.UTC(ano, 0, 4));
+    const seg1 = j4.getTime() - ((j4.getUTCDay() + 6) % 7) * 86400000;
+    return new Date(seg1 + (n - 1) * 7 * 86400000).toISOString().slice(0, 10);
+  }
+  function abrirMotoboys() {
+    fecharModal();
+    S.mb = S.mb || {};
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mb-t" style="max-width:860px">
+      <h3 id="mb-t">Entregas Motoboy</h3>
+      <div class="toolbar"><label class="foot" for="mb-sem">Semana</label><select id="mb-sem"><option>Carregando…</option></select>
+        <button class="btn" type="button" data-mb-importar>Importar semana (arquivo)</button>
+        <input type="file" id="mb-arq" accept=".json,application/json" hidden></div>
+      <div id="mb-msg"></div>
+      <div id="mb-res"><p class="foot">Carregando…</p></div>
+      <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Fechar</button></div>
+    </div>`;
+    document.body.appendChild(div);
+    carregarMotoboys();
+  }
+  function mbMsg(html, ok) {
+    const el = $("#mb-msg");
+    if (el) el.innerHTML = html ? `<p class="foot ${ok ? "d-ok" : "d-bad"}"><b>${html}</b></p>` : "";
+  }
+  async function carregarMotoboys(manter) {
+    let r;
+    try {
+      r = await api("GET", "/api/motoboys");
+    } catch (err) {
+      if ($("#mb-res")) $("#mb-res").innerHTML = `<p class="d-bad">Não consegui carregar: ${esc(err.message)}</p>`;
+      return;
+    }
+    if (!$("#mb-res")) return;
+    S.mb.extra = r.extra || 2;
+    S.mb.semanas = r.semanas;
+    if (!manter || !r.semanas.some((s) => s.segunda === S.mb.sel)) S.mb.sel = r.semanas[0] && r.semanas[0].segunda;
+    $("#mb-sem").innerHTML = r.semanas.length
+      ? r.semanas.map((s) => `<option value="${s.segunda}">Semana ${s.numero || ""} · ${MB_DM(s.segunda)} a ${MB_DM(mbFim(s.segunda))}</option>`).join("")
+      : `<option value="">Nenhuma semana ainda</option>`;
+    if (S.mb.sel) $("#mb-sem").value = S.mb.sel;
+    desenharMotoboys();
+  }
+  function mbSemana() {
+    return (S.mb.semanas || []).find((s) => s.segunda === S.mb.sel);
+  }
+  function desenharMotoboys() {
+    const el = $("#mb-res");
+    const s = mbSemana();
+    if (!el) return;
+    if (!s) {
+      el.innerHTML = `<p class="foot">Ainda não chegou nenhuma semana. Toda segunda às 9h o robô do seu computador manda a semana anterior; ou clique em <b>Importar semana (arquivo)</b> e escolha o arquivo da pasta <i>pagamento-motoboy\\semanas</i>.</p>`;
+      return;
+    }
+    const bateu = s.liberacao >= s.meta;
+    const ifood = s.ifood || {};
+    const chaves = [...new Set([...Object.keys(s.ze || {}), ...Object.keys(ifood)])].sort((a, b) => ((s.ze[b] || 0) + (ifood[b] || 0)) - ((s.ze[a] || 0) + (ifood[a] || 0)));
+    const linhas = chaves
+      .map((k) => `<tr data-mb-k="${esc(k)}"><td title="${esc(k)}"><b>${esc(mbNome(k))}</b>${s.ze[k] ? "" : ' <small class="foot">(só iFood)</small>'}</td><td class="r num">${s.ze[k] || 0}</td><td class="r"><input class="mb-if" inputmode="numeric" maxlength="4" style="width:70px;text-align:right" value="${ifood[k] || ""}" placeholder="0" aria-label="Entregas iFood de ${esc(mbNome(k))}"></td><td class="r num" data-mb-tot></td><td class="r num" data-mb-pg></td></tr>`)
+      .join("");
+    el.innerHTML = `
+      <div class="r-card" style="border-color:${bateu ? "#16843e" : "#c02828"};background:${bateu ? "#eaf6ee" : "#fbecec"};margin:8px 0 14px">
+        <p class="r-tit">Semana ${s.numero || ""} · ${MB_DM(s.segunda)} a ${MB_DM(mbFim(s.segunda))}</p>
+        <div class="r-num" style="color:${bateu ? "#16843e" : "#c02828"}">${bateu ? "BATEU A META" : "NÃO BATEU A META"}</div>
+        <p class="foot">Liberação em 10min: <b>${mbPctTx(s.liberacao)}</b> (meta ${mbPctTx(s.meta)})</p>
+      </div>
+      <div class="tablewrap"><table><thead><tr><th>Motoboy</th><th class="r">Entregas Zé</th><th class="r">Entregas iFood</th><th class="r">Total</th><th class="r">Pagar</th></tr></thead>
+        <tbody id="mb-corpo">${linhas}</tbody>
+        <tfoot><tr><td><b>TOTAL A PAGAR</b></td><td class="r num"><b id="mb-tz"></b></td><td class="r num"><b id="mb-ti"></b></td><td class="r num"><b id="mb-tt"></b></td><td class="r num"><b id="mb-tp" style="color:${bateu ? "#16843e" : "#c02828"}"></b></td></tr></tfoot></table></div>
+      <details class="if-lista"><summary>+ Motoboy que só fez iFood</summary>
+        <div class="toolbar"><input id="mb-novo" maxlength="60" placeholder="Nome do motoboy"><button class="btn" type="button" data-mb-add>Adicionar</button></div></details>
+      <p class="foot" id="mb-se"></p>
+      <p class="foot">Só pedidos entregues por motoboy (sem retirada e cancelado) · + R$ 2,00 por entrega (Zé + iFood) se bater a meta · os R$ 5,50 do dia não entram.${s.ifoodEm ? ` · iFood salvo por ${esc(s.ifoodPor || "?")} em ${MB_DM(s.ifoodEm)} ${s.ifoodEm.slice(11, 16)}` : ""}</p>
+      <div class="actions"><button class="btn" type="button" data-mb-copiar id="mb-copiar">📋 Copiar mensagem</button><button class="btn primary" type="button" data-mb-salvar id="mb-salvar">Salvar iFood</button></div>`;
+    mbSomar();
+  }
+  function mbLer() {
+    const out = {};
+    document.querySelectorAll("#mb-corpo tr").forEach((tr) => {
+      const n = parseInt(String(tr.querySelector(".mb-if").value).replace(/\D/g, ""), 10);
+      if (n > 0) out[tr.dataset.mbK] = n;
+    });
+    return out;
+  }
+  function mbSomar() {
+    const s = mbSemana();
+    if (!s || !$("#mb-corpo")) return;
+    const bateu = s.liberacao >= s.meta;
+    const ifood = mbLer();
+    let tz = 0, ti = 0;
+    document.querySelectorAll("#mb-corpo tr").forEach((tr) => {
+      const z = s.ze[tr.dataset.mbK] || 0, i = ifood[tr.dataset.mbK] || 0;
+      tz += z;
+      ti += i;
+      tr.querySelector("[data-mb-tot]").textContent = z + i;
+      tr.querySelector("[data-mb-pg]").innerHTML = `<b>${brl(bateu ? (z + i) * S.mb.extra : 0)}</b>`;
+    });
+    $("#mb-tz").textContent = tz;
+    $("#mb-ti").textContent = ti;
+    $("#mb-tt").textContent = tz + ti;
+    $("#mb-tp").textContent = brl(bateu ? (tz + ti) * S.mb.extra : 0);
+    $("#mb-se").textContent = bateu ? "" : `Se tivesse batido a meta seriam ${brl((tz + ti) * S.mb.extra)}.`;
+  }
+  function mbMensagem() {
+    const s = mbSemana();
+    const bateu = s.liberacao >= s.meta;
+    const ifood = mbLer();
+    const ks = [...document.querySelectorAll("#mb-corpo tr")].map((tr) => tr.dataset.mbK);
+    let tot = 0;
+    const ls = ks.map((k) => {
+      const z = s.ze[k] || 0, i = ifood[k] || 0;
+      tot += z + i;
+      return `• ${mbNome(k)}: ${z} Zé${i ? ` + ${i} iFood` : ""} = ${z + i} → ${brl(bateu ? (z + i) * S.mb.extra : 0)}`;
+    });
+    return [
+      `*Motoboys · Semana ${s.numero || ""} (${MB_DM(s.segunda)} a ${MB_DM(mbFim(s.segunda))})*`,
+      `${bateu ? "✅ BATEU A META" : "❌ NÃO BATEU A META"} · Liberação em 10min ${mbPctTx(s.liberacao)} (meta ${mbPctTx(s.meta)})`,
+      "",
+      ...ls,
+      "",
+      `*Total a pagar: ${brl(bateu ? tot * S.mb.extra : 0)}* (${tot} entregas)`,
+    ].join("\n");
+  }
+  async function mbImportar(arq) {
+    try {
+      const d = JSON.parse(await arq.text());
+      const m = arq.name.match(/(\d{4})-semana-(\d{1,2})/);
+      if (!m || !d.motoboys) throw new Error("escolha o arquivo AAAA-semana-NN.json da pasta pagamento-motoboy\\semanas");
+      const segunda = mbSegundaIso(Number(m[1]), Number(m[2]));
+      await api("POST", "/api/motoboys/importar", { segunda, numero: Number(m[2]), liberacao: d.liberacao, meta: d.meta, motoboys: d.motoboys });
+      S.mb.sel = segunda;
+      await carregarMotoboys(true);
+      mbMsg(`Semana ${Number(m[2])} importada. Agora digite o iFood de cada motoboy e clique em Salvar iFood.`, true);
+    } catch (err) {
+      mbMsg("Não importou: " + esc(err.message));
+    }
+  }
+  document.addEventListener("click", async (ev) => {
+    const b = ev.target.closest && ev.target.closest("button");
+    if (!b) return;
+    if (b.id === "btn-motoboys") {
+      fecharMenu();
+      abrirMotoboys();
+    } else if (b.hasAttribute("data-mb-importar")) $("#mb-arq").click();
+    else if (b.hasAttribute("data-mb-add")) {
+      const nome = String($("#mb-novo").value).trim().toLowerCase();
+      if (!nome) return;
+      if (!document.querySelector(`#mb-corpo tr[data-mb-k="${CSS.escape(nome)}"]`)) {
+        $("#mb-corpo").insertAdjacentHTML("beforeend", `<tr data-mb-k="${esc(nome)}"><td><b>${esc(nome)}</b> <small class="foot">(só iFood)</small></td><td class="r num">0</td><td class="r"><input class="mb-if" inputmode="numeric" maxlength="4" style="width:70px;text-align:right" placeholder="0"></td><td class="r num" data-mb-tot></td><td class="r num" data-mb-pg></td></tr>`);
+      }
+      $("#mb-novo").value = "";
+      mbSomar();
+      const novo = document.querySelector(`#mb-corpo tr[data-mb-k="${CSS.escape(nome)}"] .mb-if`);
+      if (novo) novo.focus();
+    } else if (b.hasAttribute("data-mb-salvar")) {
+      b.disabled = true;
+      try {
+        const r = await api("POST", "/api/motoboys/ifood", { segunda: S.mb.sel, ifood: mbLer() });
+        const i = S.mb.semanas.findIndex((x) => x.segunda === S.mb.sel);
+        if (i >= 0) S.mb.semanas[i] = r.semana;
+        desenharMotoboys();
+        mbMsg("iFood salvo. ✓", true);
+      } catch (err) {
+        mbMsg("Não salvou: " + esc(err.message));
+      } finally {
+        b.disabled = false;
+      }
+    } else if (b.hasAttribute("data-mb-copiar")) {
+      const ok = await copiarTexto(mbMensagem());
+      b.textContent = ok ? "✓ Copiado!" : "Não copiou";
+      setTimeout(() => { if ($("#mb-copiar")) $("#mb-copiar").textContent = "📋 Copiar mensagem"; }, 3000);
+    }
+  });
+  document.addEventListener("input", (ev) => {
+    if (ev.target.classList && ev.target.classList.contains("mb-if")) mbSomar();
+  });
+  document.addEventListener("change", (ev) => {
+    if (ev.target.id === "mb-sem") {
+      S.mb.sel = ev.target.value;
+      mbMsg("");
+      desenharMotoboys();
+    } else if (ev.target.id === "mb-arq" && ev.target.files[0]) {
+      mbImportar(ev.target.files[0]);
+      ev.target.value = "";
+    }
+  });
+  /* ---------- bebidas gelando: nota chegou → liga no Zé e no iFood 8 h depois (se estiver desligado) ---------- */
+  const GL_HM = (s) => String(s || "").slice(11, 16);
+  const GL_DM = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}` : "");
+  const glMs = (s) => Date.parse(String(s) + "-03:00");
+  function abrirGelar() {
+    fecharModal();
+    S.gl = S.gl || {};
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="gl-t" style="max-width:1080px">
+      <h3 id="gl-t">Bebidas gelando</h3>
+      <p class="foot">Quando a nota fiscal chega, cada produto fica aqui por 8 horas (tempo de gelar no freezer). Depois disso o robô <b>liga no Zé e no iFood o que estiver desligado</b>. O que já estava ligado não é mexido. Chegou quebrado ou errado? Aperte <b>Não ligar</b>.</p>
+      <div id="gl-topo"></div>
+      <div id="gl-msg"></div>
+      <div id="gl-res"><p class="foot">Carregando…</p></div>
+      <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Fechar</button></div>
+    </div>`;
+    document.body.appendChild(div);
+    carregarGelar();
+  }
+  function glMsg(html, ok) {
+    const el = $("#gl-msg");
+    if (el) el.innerHTML = html ? `<p class="foot ${ok ? "d-ok" : "d-bad"}"><b>${html}</b></p>` : "";
+  }
+  function glSituacao(x, agoraMs) {
+    const res = [];
+    if (x.ze_res) res.push("Zé: " + esc(x.ze_res));
+    if (x.ifood_res) res.push("iFood: " + esc(x.ifood_res === "ligar" ? "pedido ao notebook, esperando ligar" : x.ifood_res));
+    const det = x.detalhe ? `<br><small class="foot">${esc(x.detalhe)}</small>` : "";
+    if (x.status === "nao_ligar") return `<span class="pill p-pend">Não ligar</span>${det}`;
+    if (x.status === "gelando") {
+      const falta = glMs(x.liga_em) - agoraMs;
+      const tmin = Math.ceil(falta / 60000), h = Math.floor(tmin / 60), mi = tmin % 60;
+      return falta > 0 ? `<span class="pill p-pend">Gelando</span><br><small class="foot">faltam ${h ? h + " h " : ""}${mi} min</small>` : `<span class="pill p-pend">Pronta</span><br><small class="foot">liga na próxima rodada do robô (de hora em hora)</small>`;
+    }
+    if (x.status === "sem_par") return `<span class="pill p-dif">Não sei qual produto é</span>${S.usuario && S.usuario.admin ? `<br><button class="link" type="button" data-gl-par="${x.id}">Escolher no Zé/iFood</button>` : `<br><small class="foot">o administrador precisa escolher</small>`}`;
+    if (x.status === "teste") return `<span class="pill p-pend">Teste</span><br><small class="foot">${res.join("<br>") || esc(x.detalhe || "")}</small>`;
+    if (x.status === "erro") return `<span class="pill p-dif">Erro</span><br><small class="foot">${res.join("<br>")}${x.detalhe ? "<br>" + esc(x.detalhe) : ""}</small>`;
+    if (x.status === "vencido") return `<span class="pill p-dif">Não ligou</span>${det}`;
+    return `<span class="pill p-ok">Feito</span><br><small class="foot">${res.join("<br>") || esc(x.detalhe || "")}</small>`;
+  }
+  async function carregarGelar() {
+    const el = $("#gl-res");
+    if (!el) return;
+    let r;
+    try {
+      r = await api("GET", "/api/gelar");
+    } catch (err) {
+      el.innerHTML = `<p class="d-bad">Não consegui carregar: ${esc(err.message)}</p>`;
+      return;
+    }
+    if (!$("#gl-res")) return;
+    S.gl.lista = r.itens;
+    const agoraMs = glMs(r.agora);
+    const visto = r.ifoodVisto && r.ifoodVisto.em ? glMs(r.ifoodVisto.em) : 0;
+    const ifoodOk = visto && agoraMs - visto < 30 * 60000;
+    const teste = r.modo !== "ligar";
+    $("#gl-topo").innerHTML = `<div class="r-cards">
+      <div class="r-card"><p class="r-tit">Modo</p><div class="r-num ${teste ? "" : "d-ok"}" style="font-size:1.1rem">${teste ? "🧪 Teste" : "✅ Ligando de verdade"}</div><p class="foot">${teste ? "o robô só avisa o que ligaria" : "o robô liga no Zé e no iFood"}</p>${S.usuario && S.usuario.admin ? `<button class="btn" type="button" data-gl-modo="${teste ? "ligar" : "teste"}">${teste ? "Passar a ligar de verdade" : "Voltar para o teste"}</button>` : ""}</div>
+      <div class="r-card"><p class="r-tit">Robô do Zé</p><div class="r-num" style="font-size:1.1rem">${r.robo && r.robo.em ? GL_DM(r.robo.em) + " " + GL_HM(r.robo.em) : "—"}</div><p class="foot">última rodada (de hora em hora, 9h40 às 23h40)</p></div>
+      <div class="r-card"><p class="r-tit">iFood (notebook)</p><div class="r-num ${ifoodOk ? "d-ok" : "d-bad"}" style="font-size:1.1rem">${visto ? (ifoodOk ? "✓ " : "⚠️ ") + GL_DM(r.ifoodVisto.em) + " " + GL_HM(r.ifoodVisto.em) : "nunca"}</div><p class="foot">${ifoodOk ? "a extensão está olhando os pedidos" : "o notebook com o Brave e a extensão do iFood está ligado?"}</p></div>
+    </div>`;
+    const linhas = r.itens
+      .map((x) => {
+        const alvo = (l) => (Array.isArray(l) && l.length ? l.map((a) => esc(a.nome)).join("<br>") : "—");
+        const acao =
+          x.status === "gelando" || x.status === "sem_par"
+            ? `<button class="link" type="button" data-gl-nao="${x.id}">Não ligar</button>`
+            : x.status === "nao_ligar"
+              ? `<button class="link" type="button" data-gl-volta="${x.id}">Ligar sim</button>`
+              : "";
+        return `<tr><td>${GL_DM(x.chegou_em)} ${GL_HM(x.chegou_em)}</td><td><b>${esc(x.nome)}</b><br><small class="foot">${esc(x.fornecedor || "")}${x.qtd ? " · qtd " + esc(x.qtd) : ""}</small></td><td>${GL_DM(x.liga_em)} <b>${GL_HM(x.liga_em)}</b></td><td><small>${alvo(x.ze)}</small></td><td><small>${alvo(x.ifood)}</small></td><td>${glSituacao(x, agoraMs)}</td><td class="r">${acao}</td></tr>
+        <tr id="gl-par-${x.id}" hidden><td colspan="7"></td></tr>`;
+      })
+      .join("");
+    el.innerHTML = `<div class="tablewrap"><table><thead><tr><th>Chegou</th><th>Produto da nota</th><th>Liga às</th><th>No Zé</th><th>No iFood</th><th>Situação</th><th></th></tr></thead><tbody>${
+      linhas || `<tr><td colspan="7">Nenhuma nota nos últimos 3 dias. As notas aparecem aqui quando o robô de notas lê o XML.</td></tr>`
+    }</tbody></table></div>`;
+  }
+  function glAbrirPar(id) {
+    const x = (S.gl.lista || []).find((i) => String(i.id) === String(id));
+    const tr = $("#gl-par-" + id);
+    if (!x || !tr) return;
+    const c = x.cand || { ze: [], ifood: [] };
+    const caixa = (lado, l) =>
+      (l || []).length
+        ? l.map((a, i) => `<label style="display:block"><input type="checkbox" data-gl-c="${lado}" value="${i}"> ${esc(a.nome)}${a.certeza ? ` <small class="foot">(${esc(a.certeza)})</small>` : ""}</label>`).join("")
+        : `<p class="foot">Nenhum parecido.</p>`;
+    tr.hidden = false;
+    tr.firstElementChild.innerHTML = `<div style="padding:8px 4px">
+      <p class="foot">Qual é <b>${esc(x.nome)}</b>? Marque todos que devem ser ligados quando ele chegar (ex.: unidade e pacote). Vale para as próximas notas também.</p>
+      <div class="mgrid"><div><b>Zé</b>${caixa("ze", c.ze)}</div><div><b>iFood</b>${caixa("ifood", c.ifood)}</div></div>
+      <label style="display:block;margin-top:6px"><input type="checkbox" data-gl-nenhum> Não vende no Zé nem no iFood (não ligar nada)</label>
+      <div class="actions"><button class="btn primary" type="button" data-gl-salvar="${x.id}">Salvar</button></div></div>`;
+  }
+  async function glSalvarPar(id) {
+    const x = (S.gl.lista || []).find((i) => String(i.id) === String(id));
+    const tr = $("#gl-par-" + id);
+    if (!x || !tr) return;
+    const c = x.cand || { ze: [], ifood: [] };
+    const pega = (lado) => [...tr.querySelectorAll(`[data-gl-c="${lado}"]:checked`)].map((e) => c[lado][Number(e.value)]).filter(Boolean);
+    const nenhum = !!tr.querySelector("[data-gl-nenhum]:checked");
+    try {
+      await api("POST", `/api/gelar/${id}/par`, { ze: pega("ze"), ifood: pega("ifood"), nenhum });
+      glMsg("Guardado. O robô usa essa escolha agora e nas próximas notas. ✓", true);
+    } catch (err) {
+      glMsg("Não salvou: " + esc(err.message));
+    }
+    carregarGelar();
+  }
+  document.addEventListener("click", async (ev) => {
+    const b = ev.target.closest && ev.target.closest("button");
+    if (!b) return;
+    if (b.id === "btn-gelar") {
+      fecharMenu();
+      abrirGelar();
+    } else if (b.dataset.glNao || b.dataset.glVolta) {
+      const id = b.dataset.glNao || b.dataset.glVolta;
+      b.disabled = true;
+      try {
+        await api("POST", `/api/gelar/${id}/${b.dataset.glNao ? "nao-ligar" : "ligar-de-novo"}`, {});
+        glMsg(b.dataset.glNao ? "Certo: esse produto não vai ser ligado." : "Voltou para a lista: liga na hora marcada.", true);
+      } catch (err) {
+        glMsg("Não mudou: " + esc(err.message));
+      }
+      carregarGelar();
+    } else if (b.dataset.glPar) glAbrirPar(b.dataset.glPar);
+    else if (b.dataset.glSalvar) glSalvarPar(b.dataset.glSalvar);
+    else if (b.dataset.glModo) {
+      const ligar = b.dataset.glModo === "ligar";
+      if (ligar && !confirm("A partir de agora o robô vai LIGAR de verdade no Zé e no iFood os produtos que chegaram na nota, 8 horas depois. Confirma?")) return;
+      try {
+        await api("POST", "/api/gelar/modo", { modo: b.dataset.glModo });
+        glMsg(ligar ? "Pronto: o robô passa a ligar de verdade na próxima rodada." : "Voltou para o teste: o robô só avisa.", true);
+      } catch (err) {
+        glMsg("Não mudou: " + esc(err.message));
+      }
+      carregarGelar();
+    }
+  });
+  /* ---------- devoluções (só administrador): produtos quebrados/errados/vencidos que voltam ao fornecedor ---------- */
+  const DEV_MOTIVO = { quebrado: "Quebrado/avariado", errado: "Produto errado", vencido: "Vencido", outro: "Outro" };
+  const DEV_ST = { pendente: "Pendente", andamento: "Em andamento", devolvido: "Devolvido" };
+  const DEV_PILL = { pendente: "p-dif", andamento: "p-pend", devolvido: "p-ok" };
+  /* ---------- aviso de produto desativado/reativado: só monta a mensagem para o grupo DESATIVADOS ---------- */
+  const IC_DES = '<circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" />';
+  const DS_MOT = [["acabou", "Acabou o estoque"], ["gelando", "Está gelando"], ["avaria", "Quebrado / avariado"], ["vencido", "Vencido"], ["outro", "Outro motivo"]];
+  function abrirDesativado() {
+    fecharModal();
+    S.dsMot = "acabou";
+    S.dsTipo = "des";
+    S.dsOnde = "ambos";
+    const bt = (attr, v, txt, on) => `<button type="button" class="fs-tipo${on ? " on" : ""}" ${attr}="${v}">${txt}</button>`;
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal fs-modal";
+    div.innerHTML = `<div class="modal-box fs-box" role="dialog" aria-modal="true" aria-label="Avisar produto desativado">
+      <h3 class="fs-tit">Avisar no grupo DESATIVADOS</h3>
+      <div class="fs-tipos ds-linha">${bt("data-ds-tipo", "des", "🚫 Desativei", true)}${bt("data-ds-tipo", "ati", "✅ Ativei de novo", false)}</div>
+      <label class="fs-campo"><span class="fs-rot">Produto (um por linha)</span><textarea id="ds-prod" rows="2" maxlength="600" placeholder="Ex.: Heineken 600 ml"></textarea></label>
+      <p class="fs-onde">Onde?</p>
+      <div class="fs-tipos ds-linha">${bt("data-ds-onde", "ambos", "Zé e iFood", true)}${bt("data-ds-onde", "ze", "Só Zé", false)}${bt("data-ds-onde", "ifood", "Só iFood", false)}</div>
+      <div id="ds-mot-box"><p class="fs-onde">Por quê?</p>
+      <div class="fs-tipos">${DS_MOT.map(([k, n], i) => bt("data-ds-mot", k, n, i === 0)).join("")}</div>
+      <input id="ds-outro" class="fs-in" maxlength="200" placeholder="Escreva o motivo" hidden></div>
+      <p class="fs-onde">Mensagem:</p>
+      <textarea id="ds-tx" class="rs-tx" rows="5" readonly></textarea>
+      <p class="fs-erro" id="ds-erro"></p>
+      <div class="fs-nav"><button class="btn fs-btn" type="button" data-act="fechar-modal">Fechar</button><button class="btn primary fs-btn" type="button" id="ds-copiar">📋 Copiar mensagem</button></div>
+    </div>`;
+    document.body.appendChild(div);
+    $("#ds-prod").addEventListener("input", dsAtualiza);
+    $("#ds-outro").addEventListener("input", dsAtualiza);
+    dsAtualiza();
+    $("#ds-prod").focus();
+  }
+  function dsAtualiza() {
+    if (!$("#ds-tx")) return;
+    const prods = $("#ds-prod").value.split("\n").map((x) => x.trim()).filter(Boolean);
+    const onde = { ambos: "Zé e iFood", ze: "Zé", ifood: "iFood" }[S.dsOnde];
+    const des = S.dsTipo === "des";
+    $("#ds-mot-box").hidden = !des;
+    const mot = S.dsMot === "outro" ? ($("#ds-outro").value.trim() || "outro motivo") : (DS_MOT.find(([k]) => k === S.dsMot) || [, ""])[1];
+    const d = new Date();
+    const hora = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")} às ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    const l = [des ? "🚫 *Produto desativado*" : "✅ *Produto ativado de novo*"];
+    (prods.length ? prods : ["(nome do produto)"]).forEach((p) => l.push(`• ${p}`));
+    l.push(`📍 ${onde}`);
+    if (des) l.push(`❓ Motivo: ${mot}`);
+    l.push(`👤 ${(S.usuario && S.usuario.nome) || ""} · ${hora}`);
+    $("#ds-tx").value = l.join("\n");
+    $("#ds-erro").textContent = "";
+  }
+  /* ---------- vasilhames: caixas e cascos que a loja deve (ou que devem à loja) ---------- */
+  const IC_VAS = '<rect x="3" y="9" width="18" height="11" rx="1.5" /><path d="M7 9V5h2v4M11 9V4h2v5M15 9V5h2v4" />';
+  const VAS_LADO = { loja_deve: "A loja deve", devem_loja: "Devem à loja" };
+  function abrirVasilhames() {
+    fecharModal();
+    S.vas = S.vas || { status: "devendo" };
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="vs-t" style="max-width:980px">
+      <h3 id="vs-t">Vasilhames</h3>
+      <p class="foot">Caixas de bebida e cascos que ficaram devendo. Registre aqui em vez de mandar no grupo ESTOQUE. Quando acertar, aperte <b>Quitado</b>. Para avisar o grupo, use <b>📋 Copiar mensagem</b>.</p>
+      <div id="vs-cards" class="r-cards"></div>
+      <details class="if-lista" id="vs-novo-box" open><summary id="vs-novo-sum">+ Registrar</summary>
+        <form id="f-vas" autocomplete="off">
+          <input type="hidden" id="vs-id" value="">
+          <div class="mgrid">
+            <div class="field"><label for="vs-lado">Quem deve?</label><select id="vs-lado" required><option value="loja_deve">A loja deve (a nossa loja vai devolver)</option><option value="devem_loja">Devem à loja (vão devolver para nós)</option></select></div>
+            <div class="field"><label for="vs-quem">Com quem</label><input id="vs-quem" list="vs-l-quem" maxlength="80" required placeholder="Ex.: Disfrota, loja do centro, João"></div>
+            <div class="field"><label for="vs-item">O quê</label><input id="vs-item" list="vs-l-item" maxlength="120" required placeholder="Ex.: caixa de Heineken 600 ml"></div>
+            <div class="field"><label for="vs-qtd">Quantidade</label><input id="vs-qtd" inputmode="decimal" required placeholder="0"></div>
+          </div>
+          <div class="field"><label for="vs-obs">Observação (opcional)</label><input id="vs-obs" maxlength="500" placeholder="Ex.: pegamos emprestado no sábado, devolver na próxima entrega"></div>
+          <p class="d-bad" id="vs-erro"></p>
+          <div class="actions"><button class="btn" type="button" data-act="vas-limpar">Limpar</button><button class="btn primary" type="submit" id="vs-salvar">Registrar</button></div>
+        </form>
+      </details>
+      <datalist id="vs-l-quem"></datalist><datalist id="vs-l-item"></datalist>
+      <div class="toolbar"><label class="foot" for="vs-f-st">Mostrar</label><select id="vs-f-st"><option value="devendo">Ainda devendo</option><option value="quitado">Já quitados</option><option value="">Todos</option></select>
+        <button class="btn small primary" type="button" data-act="vas-copiar">📋 Copiar mensagem</button></div>
+      <div id="vs-msg"></div>
+      <div id="vs-res"><p class="foot">Carregando…</p></div>
+      <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Fechar</button></div>
+    </div>`;
+    document.body.appendChild(div);
+    $("#vs-f-st").value = S.vas.status;
+    carregarVasilhames();
+  }
+  function vasMsg(html, ok) {
+    const el = $("#vs-msg");
+    if (!el) return;
+    el.innerHTML = html ? `<p class="foot ${ok ? "d-ok" : "d-bad"}"><b>${html}</b></p>` : "";
+    clearTimeout(S.vasT);
+    if (html && ok) S.vasT = setTimeout(() => { if ($("#vs-msg")) $("#vs-msg").innerHTML = ""; }, 6000);
+  }
+  const vasQtd = (v) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+  const vasDt = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}` : "");
+  async function carregarVasilhames() {
+    const el = $("#vs-res");
+    if (!el) return;
+    let r, ab;
+    try {
+      r = await api("GET", "/api/vasilhames?status=" + encodeURIComponent(S.vas.status));
+      ab = S.vas.status === "devendo" ? r : await api("GET", "/api/vasilhames?status=devendo");
+    } catch (err) {
+      el.innerHTML = `<p class="d-bad">Não consegui carregar: ${esc(err.message)}</p>`;
+      return;
+    }
+    if (!$("#vs-res")) return;
+    S.vas.lista = r.lista;
+    S.vas.abertos = ab.lista;
+    const soma = (lado) => ab.lista.filter((x) => x.lado === lado).reduce((a, x) => a + (x.qtd || 0), 0);
+    $("#vs-cards").innerHTML = `
+      <div class="r-card"><p class="r-tit">A loja deve</p><div class="r-num ${soma("loja_deve") ? "d-bad" : ""}">${vasQtd(soma("loja_deve"))}</div><p class="foot">caixas/cascos para devolver</p></div>
+      <div class="r-card"><p class="r-tit">Devem à loja</p><div class="r-num">${vasQtd(soma("devem_loja"))}</div><p class="foot">para receber de volta</p></div>`;
+    $("#vs-l-quem").innerHTML = r.quem.map((p) => `<option value="${esc(p)}">`).join("");
+    $("#vs-l-item").innerHTML = r.itens.map((p) => `<option value="${esc(p)}">`).join("");
+    const linhas = r.lista
+      .map((d) => {
+        const quem = `Registrado por ${d.por || "?"} em ${vasDt(d.criado_em)} ${String(d.criado_em || "").slice(11, 16)}` + (d.atualizado_por && d.atualizado_em !== d.criado_em ? ` · última mudança: ${d.atualizado_por}` : "");
+        const acao = d.status === "devendo" ? `<button class="btn small primary" type="button" data-vas-st="${d.id}" data-st="quitado">✓ Quitado</button>` : `<span class="pill p-ok">Quitado ${vasDt(d.quitado_em)}</span> <button class="link" type="button" data-vas-st="${d.id}" data-st="devendo">desfazer</button>`;
+        const apagar = S.usuario && S.usuario.admin ? ` · <button class="link" type="button" data-vas-del="${d.id}">Apagar</button>` : "";
+        return `<tr title="${esc(quem)}"><td>${vasDt(d.criado_em)}</td><td><span class="pill ${d.lado === "loja_deve" ? "p-dif" : "p-pend"}">${VAS_LADO[d.lado] || ""}</span></td><td><b>${esc(d.quem)}</b></td><td>${esc(d.item)}${d.obs ? `<br><small class="foot">${esc(d.obs)}</small>` : ""}</td><td class="r num">${vasQtd(d.qtd)}</td><td>${acao}</td><td class="r" style="white-space:nowrap"><button class="link" type="button" data-vas-edit="${d.id}">Editar</button>${apagar}</td></tr>`;
+      })
+      .join("");
+    el.innerHTML = `<div class="tablewrap"><table><thead><tr><th>Data</th><th>Quem deve</th><th>Com quem</th><th>O quê</th><th class="r">Qtd</th><th>Situação</th><th></th></tr></thead><tbody>${
+      linhas || `<tr><td colspan="7">${S.vas.status === "devendo" ? "Nada devendo. 🎉" : "Nenhum registro."}</td></tr>`
+    }</tbody></table></div>`;
+  }
+  function textoVasilhames() {
+    const ab = S.vas.abertos || [];
+    const hoje = new Date();
+    const l = [`🍾 *Vasilhames devendo — ${String(hoje.getDate()).padStart(2, "0")}/${String(hoje.getMonth() + 1).padStart(2, "0")}*`];
+    for (const lado of ["loja_deve", "devem_loja"]) {
+      const xs = ab.filter((x) => x.lado === lado);
+      l.push("", lado === "loja_deve" ? "📤 *A loja deve*" : "📥 *Devem à loja*");
+      if (!xs.length) {
+        l.push("Nada.");
+        continue;
+      }
+      const grupos = {};
+      for (const x of xs) (grupos[x.quem] = grupos[x.quem] || []).push(x);
+      for (const [q, its] of Object.entries(grupos)) {
+        l.push(`• ${q}:`);
+        for (const x of its) l.push(`   - ${vasQtd(x.qtd)} × ${x.item} (desde ${vasDt(x.criado_em)})`);
+      }
+    }
+    return l.join("\n");
+  }
+  function vasLimpar() {
+    const f = $("#f-vas");
+    if (!f) return;
+    f.reset();
+    $("#vs-id").value = "";
+    $("#vs-erro").textContent = "";
+    $("#vs-salvar").textContent = "Registrar";
+    $("#vs-novo-sum").textContent = "+ Registrar";
+  }
+  function vasEditar(id) {
+    const d = (S.vas.lista || []).find((x) => String(x.id) === String(id));
+    if (!d) return;
+    vasLimpar();
+    $("#vs-id").value = d.id;
+    $("#vs-lado").value = d.lado || "loja_deve";
+    $("#vs-quem").value = d.quem || "";
+    $("#vs-item").value = d.item || "";
+    $("#vs-qtd").value = String(d.qtd ?? "").replace(".", ",");
+    $("#vs-obs").value = d.obs || "";
+    $("#vs-salvar").textContent = "Salvar alteração";
+    $("#vs-novo-sum").textContent = "✎ Editando: " + d.item;
+    $("#vs-novo-box").open = true;
+    $("#vs-novo-box").scrollIntoView({ block: "nearest" });
+  }
+  async function vasSalvar() {
+    const id = $("#vs-id").value;
+    const dados = { lado: $("#vs-lado").value, quem: $("#vs-quem").value, item: $("#vs-item").value, qtd: $("#vs-qtd").value, obs: $("#vs-obs").value };
+    const bt = $("#vs-salvar");
+    bt.disabled = true;
+    try {
+      await api(id ? "PATCH" : "POST", "/api/vasilhames" + (id ? "/" + id : ""), dados);
+      vasLimpar();
+      vasMsg(id ? "Alteração salva." : `Registrado: ${esc(vasQtd(String(dados.qtd).replace(",", ".")))} × ${esc(dados.item)}.`, true);
+      await carregarVasilhames();
+    } catch (err) {
+      if ($("#vs-erro")) $("#vs-erro").textContent = "Não salvou: " + err.message;
+    } finally {
+      if (bt) bt.disabled = false;
+    }
+  }
+  function abrirDevolucoes() {
+    fecharModal();
+    S.dev = S.dev || { status: "abertas", fornecedor: "" };
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="dv-t" style="max-width:1080px">
+      <h3 id="dv-t">Devoluções</h3>
+      <p class="foot">Produtos que chegaram quebrados, errados ou vencidos e precisam voltar para o fornecedor. Registre aqui e mude a situação até ficar "Devolvido".</p>
+      <div id="dv-cards" class="r-cards"></div>
+      <details class="if-lista" id="dv-novo-box"><summary id="dv-novo-sum">+ Registrar devolução</summary>
+        <form id="f-dev" autocomplete="off">
+          <input type="hidden" id="dv-id" value="">
+          <div class="mgrid">
+            <div class="field"><label for="dv-produto">Produto</label><input id="dv-produto" list="dv-l-prod" maxlength="120" required placeholder="Ex.: Heineken long neck 330ml"></div>
+            <div class="field"><label for="dv-fornecedor">Fornecedor</label><input id="dv-fornecedor" list="dv-l-forn" maxlength="80" required placeholder="Ex.: Ambev / Disfrota"></div>
+            <div class="field"><label for="dv-motivo">Motivo</label><select id="dv-motivo" required><option value="">Escolha…</option>${Object.entries(DEV_MOTIVO).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div>
+            <div class="field"><label for="dv-qtd">Quantidade (unidades)</label><input id="dv-qtd" inputmode="decimal" required placeholder="0"></div>
+            <div class="field"><label for="dv-nota">Nota fiscal de origem (opcional)</label><input id="dv-nota" maxlength="60" placeholder="Nº da nota"></div>
+            <div class="field"><label for="dv-status">Situação</label><select id="dv-status">${Object.entries(DEV_ST).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div>
+          </div>
+          <div class="field"><label for="dv-obs">Observação (opcional)</label><input id="dv-obs" maxlength="500" placeholder="Ex.: 2 garrafas trincadas na caixa; vendedor já avisado"></div>
+          <p class="d-bad" id="dv-erro"></p>
+          <div class="actions"><button class="btn" type="button" data-act="dev-limpar">Limpar</button><button class="btn primary" type="submit" id="dv-salvar">Registrar</button></div>
+        </form>
+      </details>
+      <datalist id="dv-l-prod"></datalist><datalist id="dv-l-forn"></datalist>
+      <div class="toolbar"><label class="foot" for="dv-f-st">Mostrar</label><select id="dv-f-st">
+        <option value="abertas">Em aberto (pendente + em andamento)</option><option value="pendente">Só pendentes</option><option value="andamento">Só em andamento</option><option value="devolvido">Só devolvidos</option><option value="">Todos</option>
+      </select><label class="foot" for="dv-f-forn">Fornecedor</label><select id="dv-f-forn"><option value="">Todos</option></select></div>
+      <div id="dv-msg"></div>
+      <div id="dv-res"><p class="foot">Carregando…</p></div>
+      <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Fechar</button></div>
+    </div>`;
+    document.body.appendChild(div);
+    $("#dv-f-st").value = S.dev.status;
+    carregarDevolucoes();
+  }
+  function devMsg(html, ok) {
+    const el = $("#dv-msg");
+    if (!el) return;
+    el.innerHTML = html ? `<p class="foot ${ok ? "d-ok" : "d-bad"}"><b>${html}</b></p>` : "";
+    clearTimeout(S.devT);
+    if (html && ok) S.devT = setTimeout(() => { if ($("#dv-msg")) $("#dv-msg").innerHTML = ""; }, 6000);
+  }
+  async function carregarDevolucoes() {
+    const el = $("#dv-res");
+    if (!el) return;
+    const q = new URLSearchParams({ status: S.dev.status, fornecedor: S.dev.fornecedor });
+    let r;
+    try {
+      r = await api("GET", "/api/devolucoes?" + q);
+    } catch (err) {
+      el.innerHTML = `<p class="d-bad">Não consegui carregar as devoluções: ${esc(err.message)}</p>`;
+      return;
+    }
+    if (!$("#dv-res")) return;
+    S.dev.lista = r.lista;
+    const c = r.contagem || {};
+    $("#dv-cards").innerHTML = `
+      <div class="r-card"><p class="r-tit">Pendentes</p><div class="r-num ${c.pendente ? "d-bad" : ""}">${c.pendente || 0}</div><p class="foot">ainda não saíram da loja</p></div>
+      <div class="r-card"><p class="r-tit">Em andamento</p><div class="r-num">${c.andamento || 0}</div><p class="foot">fornecedor avisado / aguardando</p></div>
+      <div class="r-card"><p class="r-tit">Devolvidos</p><div class="r-num">${c.devolvido || 0}</div><p class="foot">já voltaram ao fornecedor</p></div>`;
+    $("#dv-l-prod").innerHTML = r.produtos.map((p) => `<option value="${esc(p)}">`).join("");
+    $("#dv-l-forn").innerHTML = r.fornecedores.map((p) => `<option value="${esc(p)}">`).join("");
+    const sf = $("#dv-f-forn");
+    sf.innerHTML = `<option value="">Todos</option>` + r.fornecedores.map((f) => `<option value="${esc(f)}">${esc(f)}</option>`).join("");
+    sf.value = r.fornecedores.includes(S.dev.fornecedor) ? S.dev.fornecedor : "";
+    const dt = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(2, 4)}` : "");
+    const qtd = (v) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+    const linhas = r.lista
+      .map((d) => {
+        const sel = `<select data-dev-st="${d.id}" aria-label="Situação" class="pill ${DEV_PILL[d.status] || ""}">${Object.entries(DEV_ST).map(([k, v]) => `<option value="${k}"${k === d.status ? " selected" : ""}>${v}</option>`).join("")}</select>`;
+        const quem = `Registrado por ${d.por || "?"} em ${dt(d.criado_em)} ${String(d.criado_em || "").slice(11, 16)}` + (d.atualizado_por && d.atualizado_em !== d.criado_em ? ` · última mudança: ${d.atualizado_por} em ${dt(d.atualizado_em)} ${String(d.atualizado_em).slice(11, 16)}` : "");
+        return `<tr title="${esc(quem)}"><td>${dt(d.criado_em)}</td><td><b>${esc(d.produto)}</b>${d.obs ? `<br><small class="foot">${esc(d.obs)}</small>` : ""}</td><td>${esc(d.fornecedor || "")}</td><td>${esc(DEV_MOTIVO[d.motivo] || d.motivo || "")}</td><td class="r num">${qtd(d.qtd)}</td><td>${esc(d.nota || "")}</td><td>${sel}${d.devolvido_em ? `<br><small class="foot">em ${dt(d.devolvido_em)}</small>` : ""}</td><td class="r" style="white-space:nowrap"><button class="link" type="button" data-dev-edit="${d.id}">Editar</button> · <button class="link" type="button" data-dev-del="${d.id}">Apagar</button></td></tr>`;
+      })
+      .join("");
+    el.innerHTML = `<div class="tablewrap"><table><thead><tr><th>Data</th><th>Produto</th><th>Fornecedor</th><th>Motivo</th><th class="r">Qtd</th><th>Nota</th><th>Situação</th><th></th></tr></thead><tbody>${
+      linhas || `<tr><td colspan="8">${S.dev.status === "abertas" && !S.dev.fornecedor ? "Nenhuma devolução em aberto. 🎉" : "Nenhuma devolução com esse filtro."}</td></tr>`
+    }</tbody></table></div>${r.lista.length ? `<p class="foot">${r.lista.length} ${r.lista.length === 1 ? "registro" : "registros"} · passe o mouse na linha para ver quem registrou.</p>` : ""}`;
+  }
+  function devLimpar() {
+    const f = $("#f-dev");
+    if (!f) return;
+    f.reset();
+    $("#dv-id").value = "";
+    $("#dv-erro").textContent = "";
+    $("#dv-salvar").textContent = "Registrar";
+    $("#dv-novo-sum").textContent = "+ Registrar devolução";
+  }
+  function devEditar(id) {
+    const d = (S.dev.lista || []).find((x) => String(x.id) === String(id));
+    if (!d) return;
+    devLimpar();
+    $("#dv-id").value = d.id;
+    $("#dv-produto").value = d.produto || "";
+    $("#dv-fornecedor").value = d.fornecedor || "";
+    $("#dv-motivo").value = d.motivo || "";
+    $("#dv-qtd").value = String(d.qtd ?? "").replace(".", ",");
+    $("#dv-nota").value = d.nota || "";
+    $("#dv-obs").value = d.obs || "";
+    $("#dv-status").value = d.status || "pendente";
+    $("#dv-salvar").textContent = "Salvar alteração";
+    $("#dv-novo-sum").textContent = "✎ Editando: " + d.produto;
+    $("#dv-novo-box").open = true;
+    $("#dv-novo-box").scrollIntoView({ block: "nearest" });
+    $("#dv-produto").focus();
+  }
+  async function devSalvar() {
+    const id = $("#dv-id").value;
+    const dados = {
+      produto: $("#dv-produto").value,
+      fornecedor: $("#dv-fornecedor").value,
+      motivo: $("#dv-motivo").value,
+      qtd: $("#dv-qtd").value,
+      nota: $("#dv-nota").value,
+      obs: $("#dv-obs").value,
+      status: $("#dv-status").value,
+    };
+    const bt = $("#dv-salvar");
+    bt.disabled = true;
+    try {
+      await api(id ? "PATCH" : "POST", "/api/devolucoes" + (id ? "/" + id : ""), dados);
+      devLimpar();
+      if (!id) $("#dv-novo-box").open = true; // deixa aberto para registrar o próximo
+      else $("#dv-novo-box").open = false;
+      devMsg(id ? "Alteração salva." : `Devolução registrada: ${esc(dados.produto)}.`, true);
+      await carregarDevolucoes();
+    } catch (err) {
+      if ($("#dv-erro")) $("#dv-erro").textContent = "Não salvou: " + err.message;
+    } finally {
+      if (bt) bt.disabled = false;
+    }
+  }
+  /* ---------- resultados do Zé e do iFood (lucro estimado por período) ---------- */
+  // Custos que o administrador informa (config "resultado"): custo dos produtos em % do preço de venda,
+  // comissão do Zé, custo do motoboy por entrega. Sem o custo dos produtos o site mostra só o que sobra
+  // depois das taxas e o "custo máximo" para não ter prejuízo.
+  const RES_CAMPOS = [
+    ["imposto", "Impostos sobre as vendas (%)", "%"],
+    ["cmvZe", "Custo dos produtos no Zé (% do preço)", "%"],
+    ["freteZe", "Frete médio por pedido do Zé (R$)", "R$"],
+    ["cmvIfood", "Custo dos produtos no iFood (% do preço)", "%"],
+    ["taxaZe", "Taxas do Zé (% das vendas)", "%"],
+    ["motoboy", "Motoboy por entrega do Zé (R$)", "R$"],
+    ["entregaIfood", "Entrega própria por pedido do iFood (R$)", "R$"],
+    ["repasseIfood", "Recebido do iFood (% do valor dos produtos)", "%"],
+  ];
+  // padrões (09/12/2026): Zé 91% = Curva ABC do Linx de nov (margem média ponderada ≈ 9%; bate com CMV 216.014,60 ÷ produtos); iFood 75% = itens vendidos em nov × custo do Linx;
+  // motoboy R$ 5,40 (diárias informadas); recebido do iFood = 110% dos produtos (extrato de nov)
+  // imposto 9,25% = impostos diretos ÷ vendas do Linx em nov/2026 (Resultado Operacional: 23.787,92 ÷ 257.278,20)
+  // frete do Zé R$ 4,96 = frete do Linx em nov (18.392,56) ÷ 3705 pedidos do Zé; o pedido do Zé no site não traz o frete separado
+  const RES_PADRAO = { cmvZe: 91, freteZe: 4.96, cmvIfood: 75, taxaZe: 0, motoboy: 5.4, entregaIfood: 5.4, repasseIfood: 110, imposto: 9.25 };
+  const resCfg = () => {
+    const c = Object.assign({}, RES_PADRAO);
+    for (const [k, v] of Object.entries(S.cfg.resultado || {})) if (v != null) c[k] = v;
+    // 73/74% eram os padrões antigos (estimativa errada); a Curva ABC de nov mostrou ≈ 91%
+    if (c.cmvZe === 73 || c.cmvZe === 74) c.cmvZe = RES_PADRAO.cmvZe;
+    return c;
+  };
+  const isoD = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  function periodoRes(qual) {
+    const h = new Date();
+    if (qual === "mes") return [isoD(new Date(h.getFullYear(), h.getMonth(), 1)), hojeISO()];
+    if (qual === "mespassado") return [isoD(new Date(h.getFullYear(), h.getMonth() - 1, 1)), isoD(new Date(h.getFullYear(), h.getMonth(), 0))];
+    if (qual === "7") return [isoD(new Date(h.getFullYear(), h.getMonth(), h.getDate() - 7)), isoD(new Date(h.getFullYear(), h.getMonth(), h.getDate() - 1))];
+    return null;
+  }
+  function somaResultado(de, ate) {
+    const z = { n: 0, total: 0, prod: 0, desc: 0, frete: 0, online: 0, entrega: 0, comMoto: 0, fora: 0, dias: 0 };
+    const f = { n: 0, pago: 0, itens: 0, entrega: 0, taxas: 0, liq: 0, nDet: 0, liqSem: 0, pgSem: 0, pagoDet: 0, itensDet: 0, entregaDet: 0, semDet: 0, vSemDet: 0, cancel: 0, dias: 0 };
+    let motoCaixa = 0;
+    const porDia = [];
+    const ids = Object.keys(S.turnos)
+      .filter((id) => id.slice(2) >= de && id.slice(2) <= ate)
+      .sort();
+    for (const id of ids) {
+      const t = S.turnos[id];
+      const d = { id, zn: 0, zt: 0, fn: 0, fp: 0, ftx: 0, fliq: 0 };
+      const todos = t.pedidos || [];
+      for (const p of todos) {
+        if (!entregue(p)) {
+          z.fora++;
+          continue;
+        }
+        const tot = p.t || 0;
+        const fr = p.f || 0;
+        const ds = p.d || 0;
+        const sub = p.s != null ? p.s : r2(tot - fr + ds);
+        z.n++;
+        z.total += tot;
+        z.prod += sub;
+        z.desc += ds;
+        z.frete += fr;
+        if (ONLINE.includes(p.p)) z.online += tot;
+        else z.entrega += tot;
+        if (p.e) z.comMoto++;
+        d.zn++;
+        d.zt += tot;
+      }
+      if (d.zn) z.dias++;
+      for (const p of t.ifoodPedidos || []) {
+        if (p.cancel) {
+          f.cancel++;
+          continue;
+        }
+        f.n++;
+        d.fn++;
+        // com planilha: pago pelo cliente, itens, entrega, taxas e líquido; pela lista do portal só vem o valor
+        if (p.tx != null && p.pg != null) {
+          f.nDet++;
+          f.pago += p.pg;
+          f.pagoDet += p.pg;
+          f.itens += p.it != null ? p.it : r2(p.pg - (p.en || 0));
+          f.itensDet += p.it != null ? p.it : r2(p.pg - (p.en || 0));
+          f.entrega += p.en || 0;
+          f.entregaDet += p.en || 0;
+          f.taxas += p.tx;
+          f.liq += p.liq != null ? p.liq : r2(p.pg - p.tx);
+          d.fp += p.pg;
+          d.ftx += p.tx;
+          d.fliq += p.liq != null ? p.liq : r2(p.pg - p.tx);
+        } else {
+          f.semDet++;
+          f.vSemDet += p.v || 0;
+          // lista do portal: traz o bruto (pg) e o líquido (v); taxas ≈ bruto − líquido
+          f.liqSem += p.liq != null ? p.liq : p.v || 0;
+          f.pgSem += p.pg != null ? p.pg : p.v || 0;
+          f.pago += p.pg != null ? p.pg : p.v || 0;
+          d.fp += p.pg != null ? p.pg : p.v || 0;
+        }
+      }
+      if (d.fn) f.dias++;
+      try {
+        for (const x of calc(t).saidas) if (x.cat === "motoboys") motoCaixa += x.valor || 0;
+      } catch (_) {}
+      porDia.push(d);
+    }
+    for (const o of [z, f]) for (const k of Object.keys(o)) o[k] = r2(o[k]);
+    // dias do período sem nenhum turno (nada importado)
+    const faltam = [];
+    for (let d = new Date(de + "T12:00:00"); isoD(d) <= ate && faltam.length < 400; d.setDate(d.getDate() + 1)) {
+      const iso = isoD(d);
+      if (iso > hojeISO()) break;
+      if (!S.turnos["t-" + iso] && !ids.some((id) => id.slice(2) === iso)) faltam.push(iso);
+    }
+    return { z, f, porDia, motoCaixa: r2(motoCaixa), faltam, nDias: ids.length };
+  }
+  function contaResultado(r, cfg, V) {
+    const pc = (v) => (v == null ? null : v / 100);
+    // motoboy: se o caixa registrou pagamentos de motoboy no período, usa o custo real por entrega (Zé com entregador + iFood)
+    const nEnt = r.z.comMoto + r.f.n;
+    const motoReal = r.motoCaixa > 0 && nEnt ? r.motoCaixa / nEnt : null;
+    const custoZe = motoReal != null ? motoReal : cfg.motoboy || 0;
+    const custoIf = motoReal != null ? motoReal : cfg.entregaIfood || 0;
+    // Zé: o que o cliente pagou − taxas do Zé − custo dos produtos − motoboys
+    const ze = { receita: r.z.total, motoUnit: custoZe, motoReal: motoReal != null };
+    ze.taxas = r2(r.z.total * (pc(cfg.taxaZe) || 0));
+    ze.moto = r2(r.z.comMoto * custoZe);
+    // o total do Zé inclui o frete; se os pedidos não trazem o frete separado, usa o frete médio por pedido (Linx)
+    ze.frete = r.z.frete > 0 ? r.z.frete : r2(r.z.n * (cfg.freteZe || 0));
+    ze.prod = r.z.frete > 0 ? r.z.prod : Math.max(0, r2(r.z.prod - ze.frete));
+    ze.freteEst = !(r.z.frete > 0) && ze.frete > 0;
+    ze.cmv = r2(ze.prod * (pc(cfg.cmvZe) || 0));
+    ze.imposto = r2(r.z.total * (pc(cfg.imposto) || 0));
+    ze.lucro = r2(r.z.total - ze.taxas - ze.moto - ze.cmv - ze.imposto);
+    ze.margem = r.z.total ? ze.lucro / r.z.total : null;
+    // iFood: com o relatório "Itens por pedido" do período, o valor dos produtos é o real; o recebido vem do líquido da
+    // planilha do iFood ou, sem ela, de "recebido = X% do valor dos produtos" (extrato de nov/2026: 110%, já com a entrega
+    // que fica com a loja e as promoções pagas pelo iFood, e já sem a comissão 7,5% + transação 2,5%)
+    const fd = { motoUnit: custoIf, motoReal: motoReal != null };
+    const rep = pc(cfg.repasseIfood) || 1.1;
+    if (V && V.venda) {
+      fd.itens = V.venda;
+      fd.fonte = "itens";
+      fd.liq = r2(V.venda * rep);
+    } else {
+      const itensSem = r.f.semDet ? r.f.pgSem / 1.15 : 0; // bruto da lista do portal ≈ produtos + entrega
+      fd.itens = r2(r.f.itensDet + itensSem);
+      fd.fonte = r.f.semDet ? "estimado" : "planilha";
+      fd.liq = r2(r.f.liq + itensSem * rep);
+    }
+    fd.cmvPct = V && V.pct != null && V.cobertura >= 0.5 ? V.pct : pc(cfg.cmvIfood) || 0;
+    fd.cmvReal = !!(V && V.pct != null && V.cobertura >= 0.5);
+    fd.cmv = r2(fd.itens * fd.cmvPct);
+    fd.entregas = r2(r.f.n * custoIf);
+    fd.imposto = r2(fd.itens * (pc(cfg.imposto) || 0));
+    fd.lucro = r2(fd.liq - fd.cmv - fd.entregas - fd.imposto);
+    fd.margem = fd.itens ? fd.lucro / fd.itens : null;
+    fd.porPedido = r.f.n ? fd.lucro / r.f.n : null;
+    // taxa média (para a margem por produto): só dá para medir com a planilha do iFood; sem ela, 13,6% (extrato de nov/2026)
+    fd.pctTaxas = r.f.pagoDet ? r.f.taxas / r.f.pagoDet : 0.136;
+    return { ze, fd };
+  }
+  const pctTxt = (v) => (v == null || !isFinite(v) ? "—" : (Math.round(v * 1000) / 10).toLocaleString("pt-BR") + "%");
+  function abrirResultados(de0, ate0) {
+    fecharModal();
+    const [pd, pa] = periodoRes("mespassado");
+    const de = de0 || pd,
+      ate = ate0 || pa;
+    const cfg = resCfg();
+    const campos = RES_CAMPOS.map(
+      ([k, rot, un]) =>
+        `<div class="field"><label for="rs-${k}">${esc(rot)}</label><input id="rs-${k}" data-res-cfg="${k}" class="money" inputmode="decimal" placeholder="${un === "%" ? "ex.: 70" : "ex.: 5,00"}" value="${cfg[k] == null ? "" : fmtIn(cfg[k])}"></div>`,
+    ).join("");
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<form class="modal-box" id="f-res" role="dialog" aria-modal="true" aria-labelledby="rs-t" autocomplete="off" style="max-width:1000px">
+      <h3 id="rs-t">Resultados do Zé e do iFood</h3>
+      <p class="foot">Quanto vendeu, quanto as plataformas levaram e quanto sobra, no período escolhido. Usa os pedidos que já estão nos turnos do site.</p>
+      <div class="toolbar"><label class="foot" for="rs-de">De</label><input type="date" id="rs-de" value="${de}"><label class="foot" for="rs-ate">até</label><input type="date" id="rs-ate" value="${ate}">
+        <button class="btn small" type="button" data-res-per="7">Últimos 7 dias</button><button class="btn small" type="button" data-res-per="mes">Este mês</button><button class="btn small" type="button" data-res-per="mespassado">Mês passado</button><button class="btn small primary" type="button" data-act="res-copiar">📋 Copiar mensagem</button><button class="btn small" type="button" data-act="res-msg">Ver mensagem</button></div>
+      <div id="rs-imp-st"></div>
+      <div id="rs-res"></div>
+      <p class="r-tit">Margem dos produtos no iFood</p>
+      <div id="rs-mg"></div>
+      <input type="file" id="rs-arq" accept=".xlsx,.xls,.csv" hidden>
+      <details class="if-lista" id="rs-custos"${cfg.cmvIfood == null || cfg.cmvZe == null ? " open" : ""}><summary>Custos usados na conta (só o administrador muda)</summary>
+        <p class="foot">Custo dos produtos = quanto a loja paga pelo produto, em % do preço de venda daquela plataforma. Ex.: cerveja que custa R$ 7,00 e é vendida a R$ 10,00 = 70%. Tire do relatório de custo/lucratividade do Linx. Deixe vazio o que não souber: o site mostra o resultado antes desse custo.</p>
+        <div class="mgrid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">${campos}</div>
+        <div class="actions"><button class="btn primary" type="submit">Salvar custos</button></div>
+        <p class="foot"><b>Calcular o custo do Zé pela Curva ABC do Linx:</b> no Linx abra a Curva ABC por Valor do período, selecione a tabela "Detalhes" inteira (do cabeçalho Código até a última linha), copie (Ctrl+C) e cole aqui embaixo.</p>
+        <textarea id="rs-abc" rows="4" style="width:100%" placeholder="Cole aqui a Curva ABC do Linx"></textarea>
+        <div class="actions" style="justify-content:flex-start"><button class="btn small" type="button" data-act="res-abc">Calcular custo pela Curva ABC</button></div>
+        <div id="rs-abc-res"></div>
+      </details>
+      <div class="actions"><button class="btn" type="button" data-act="res-csv">Baixar planilha (por dia)</button><button class="btn" type="button" data-act="fechar-modal">Fechar</button></div>
+    </form>`;
+    document.body.appendChild(div);
+    atualizaResultados();
+    carregaMargem(false);
+  }
+  // Curva ABC do Linx colada (Código, Estab., Descrição, Quantidade, Preço Médio, Valor, % Margem Unitária, ...)
+  function calcCurvaAbc(txt) {
+    const num = (x) => {
+      const v = parseFloat(String(x || "").trim().replace(/\./g, "").replace(",", "."));
+      return isFinite(v) ? v : null;
+    };
+    const itens = [];
+    for (const ln of String(txt || "").split(/\r?\n/)) {
+      const c = ln.split("\t");
+      if (c.length < 7 || !/^\d{6,}$/.test(c[0].trim())) continue;
+      const valor = num(c[5]), mg = num(c[6]);
+      if (valor == null || mg == null || valor <= 0) continue;
+      itens.push({ nome: c[2].trim(), qtd: num(c[3]), valor, mg });
+    }
+    if (!itens.length) return null;
+    const soma = (l) => l.reduce((a, i) => a + i.valor, 0);
+    const marg = (l) => l.reduce((a, i) => a + (i.valor * i.mg) / 100, 0);
+    const tot = soma(itens), m = marg(itens);
+    const erros = itens.filter((i) => i.mg < -30); // custo muito acima do preço = cadastro errado no Linx
+    const bons = itens.filter((i) => i.mg >= -30);
+    const negativos = itens.filter((i) => i.mg < 0).sort((a, b) => b.valor - a.valor);
+    return { n: itens.length, tot, margem: m / tot, custo: 1 - m / tot, custoSemErro: 1 - marg(bons) / soma(bons), erros, negativos, top: itens.slice().sort((a, b) => b.valor - a.valor).slice(0, 8) };
+  }
+  function cfgDaTela() {
+    const c = resCfg();
+    for (const [k] of RES_CAMPOS) {
+      const el = $("#rs-" + k);
+      if (el) c[k] = parseMoney(el.value) != null ? parseMoney(el.value) : RES_PADRAO[k];
+    }
+    return c;
+  }
+  function atualizaResultados() {
+    const el = $("#rs-res");
+    if (!el) return;
+    const de = $("#rs-de").value,
+      ate = $("#rs-ate").value;
+    if (!de || !ate || ate < de) {
+      el.innerHTML = '<p class="d-bad">Escolha um período válido.</p>';
+      return;
+    }
+    const cfg = cfgDaTela();
+    carregaItens(de, ate);
+    // com o relatório "Itens por pedido" do período e os custos do Linx, usa o custo REAL dos produtos vendidos no iFood
+    const V = vendidosComCusto(de, ate);
+    const r = somaResultado(de, ate);
+    const c = contaResultado(r, cfg, V);
+    const z = r.z,
+      f = r.f;
+    const linha = (rot, v, cls) => `<div class="r-mini"><span>${rot}</span><b class="${cls || ""}">${v}</b></div>`;
+    const neg = (v) => (v == null ? "—" : "−" + brl(v).replace("R$ ", "R$ "));
+    const cor = (v) => (v == null ? "" : v < 0 ? "d-bad" : "d-ok");
+    const avisos = [];
+    if (r.faltam.length) avisos.push(`${r.faltam.length} dia(s) do período sem nenhum turno no site (${r.faltam.slice(0, 8).map((x) => x.slice(8, 10) + "/" + x.slice(5, 7)).join(", ")}${r.faltam.length > 8 ? "…" : ""}): os pedidos desses dias não entram.`);
+    if (S.itensPer && S.itensPer.k === de + "|" + ate && S.itensPer.erro) avisos.push(`Não consegui ler do site os itens do iFood já importados (${esc(S.itensPer.erro)}). Feche e abra esta tela de novo.`);
+    if (c.fd.fonte === "estimado" && S.itensCarregando === de + "|" + ate) avisos.push("Carregando os itens do iFood deste período…");
+    else if (c.fd.fonte === "estimado") avisos.push(`O resultado do iFood está <b>estimado</b>. Para ficar exato, importe o relatório do iFood deste período: no portal do iFood, <b>Relatórios → Itens por pedido</b>, escolha as datas, baixe o Excel e clique em "Importar planilha" lá embaixo, nesta tela.`);
+    const ajTxt = (v) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+    // Zé
+    const zeCard = `<div class="r-card"><p class="r-tit">Zé Delivery</p>
+      <div class="r-num"><span class="${cor(c.ze.lucro)}">${brl(c.ze.lucro)}</span></div>
+      <p class="foot">sobra para as despesas fixas · ${pctTxt(c.ze.margem)} das vendas</p>
+      ${linha(`Pedidos entregues`, `${z.n}${z.fora ? ` <small class="foot">(+${z.fora} cancel./expir.)</small>` : ""}`)}
+      ${linha("Vendas (pago pelos clientes)", brl(z.total))}
+      ${z.desc ? linha("· descontos", neg(z.desc)) : ""}
+      ${c.ze.frete ? linha(`· frete${c.ze.freteEst ? ` (média ${brl(cfg.freteZe)}/pedido)` : ""}`, brl(c.ze.frete)) : ""}
+      ${linha("· produtos", brl(c.ze.prod))}
+      ${linha("Ticket médio", z.n ? brl(z.total / z.n) : "—")}
+      ${cfg.taxaZe ? linha(`Taxas do Zé (${ajTxt(cfg.taxaZe)}%)`, neg(c.ze.taxas)) : ""}
+      ${linha(`Custo dos produtos (${ajTxt(cfg.cmvZe)}% de ${brl(c.ze.prod)})`, neg(c.ze.cmv))}
+      ${linha(`Motoboys (${z.comMoto} entregas × ${brl(c.ze.motoUnit)})`, neg(c.ze.moto))}
+      ${cfg.imposto ? linha(`Impostos (${ajTxt(cfg.imposto)}%)`, neg(c.ze.imposto)) : ""}
+      <p class="foot">Custo dos produtos do Zé: ${ajTxt(cfg.cmvZe)}% do preço (Curva ABC do Linx: margem média dos produtos vendidos). ${c.ze.motoReal ? "Motoboy: o que o caixa pagou no período ÷ entregas do Zé e do iFood." : ""}</p>
+    </div>`;
+    const fdCard = `<div class="r-card"><p class="r-tit">iFood</p>
+      <div class="r-num"><span class="${cor(c.fd.lucro)}">${brl(c.fd.lucro)}</span></div>
+      <p class="foot">sobra para as despesas fixas${c.fd.fonte === "estimado" ? " (estimada)" : ""} · ${pctTxt(c.fd.margem)} dos produtos · ${c.fd.porPedido != null ? brl(c.fd.porPedido) + "/pedido" : ""}</p>
+      ${linha("Pedidos", `${f.n}${f.cancel ? ` <small class="foot">(+${f.cancel} cancel.)</small>` : ""}`)}
+      ${linha(`Produtos vendidos${c.fd.fonte === "itens" ? "" : c.fd.fonte === "estimado" ? " (estimado)" : ""}`, brl(c.fd.itens))}
+      ${linha("Ticket médio (pago pelo cliente)", f.n ? brl(f.pago / f.n) : "—")}
+      ${linha(`Recebido do iFood${c.fd.fonte === "planilha" ? "" : ` (${ajTxt(cfg.repasseIfood)}% dos produtos)`}`, brl(c.fd.liq))}
+      <p class="foot">Já com a entrega (fica com a loja) e as promoções pagas pelo iFood, e já sem a comissão do iFood (7,5% + 2,5% de transação).</p>
+      ${linha(`Custo dos produtos (${pctTxt(c.fd.cmvPct)}${c.fd.cmvReal ? ", real" : ""})`, neg(c.fd.cmv))}
+      ${linha(`Motoboys (${f.n} entregas × ${brl(c.fd.motoUnit)})`, neg(c.fd.entregas))}
+      ${cfg.imposto ? linha(`Impostos (${ajTxt(cfg.imposto)}%)`, neg(c.fd.imposto)) : ""}
+    </div>`;
+    const totLucro = r2(c.ze.lucro + c.fd.lucro);
+    const totCard = `<div class="r-card"><p class="r-tit">Zé + iFood</p>
+      <div class="r-num"><span class="${cor(totLucro)}">${brl(totLucro)}</span></div>
+      <p class="foot">sobra dos dois apps para as despesas fixas</p>
+      ${linha("Vendas dos dois apps", brl(r2(z.total + f.pago)))}
+      ${linha("Pedidos", z.n + f.n)}
+      ${linha("Dias com Zé / com iFood", `${z.dias} / ${f.dias}`)}
+      ${linha("Pago a motoboys pelo caixa", brl(r.motoCaixa))}
+    </div>`;
+    const dias = r.porDia
+      .filter((d) => d.zn || d.fn)
+      .map((d) => {
+        const L = dLabel(d.id);
+        return `<tr><td>${L.wd} ${L.curto}</td><td class="r num">${d.zn}</td><td class="r num">${brl(d.zt)}</td><td class="r num">${d.fn}</td><td class="r num">${brl(d.fp)}</td><td class="r num">${d.ftx ? "−" + brl(d.ftx).replace("R$ ", "R$ ") : "—"}</td><td class="r num">${d.fliq ? brl(d.fliq) : "—"}</td></tr>`;
+      })
+      .join("");
+    el.innerHTML = `${avisos.map((a) => `<p class="foot d-sob">⚠ ${a}</p>`).join("")}
+      <div class="r-cards">${zeCard}${fdCard}${totCard}</div>
+      <p class="foot"><b>Sobra</b> = vendas menos custo dos produtos, comissões, impostos e motoboys. É o dinheiro que fica para pagar aluguel, salários e contas. Ainda <b>não</b> é o lucro final.</p>
+      <p class="r-tit">Por dia</p>
+      <div class="tablewrap"><table><thead><tr><th>Dia</th><th class="r">Zé pedidos</th><th class="r">Zé vendas</th><th class="r">iFood pedidos</th><th class="r">iFood vendas</th><th class="r">iFood taxas</th><th class="r">iFood líquido</th></tr></thead><tbody>${dias || '<tr><td colspan="7">Nenhum pedido no período.</td></tr>'}</tbody></table></div>`;
+    S.resUlt = { de, ate, r, c, cfg };
+    if (S.margem || S.itensPer) desenhaMargem();
+  }
+  function csvResultados() {
+    const u = S.resUlt;
+    if (!u) return;
+    const n = (v) => (v == null ? "" : String(r2(v)).replace(".", ","));
+    const L = [["Dia", "Zé pedidos", "Zé vendas", "iFood pedidos", "iFood vendas", "iFood taxas", "iFood líquido"].join(";")];
+    for (const d of u.r.porDia) if (d.zn || d.fn) L.push([d.id.slice(2), d.zn, n(d.zt), d.fn, n(d.fp), n(d.ftx), n(d.fliq)].join(";"));
+    baixar(`resultados-ze-ifood-${u.de}-a-${u.ate}.csv`, "﻿" + L.join("\r\n"), "text/csv;charset=utf-8");
+  }
+  function salvarCustosRes() {
+    const c = cfgDaTela();
+    for (const [k, , un] of RES_CAMPOS) if (c[k] != null && (c[k] < 0 || (un === "%" && c[k] > (k === "repasseIfood" ? 300 : 100)))) return msg("Confira os custos: porcentagem entre 0 e 100 e valores não negativos.");
+    S.cfg = Object.assign({}, S.cfg, { resultado: c });
+    write("config", () => api("PUT", "/api/config", { resultado: c }));
+    msg("Custos salvos. O resultado já usa os novos valores.", "ok");
+    atualizaResultados();
+  }
+  /* ---------- margem por produto no iFood (catálogo do iFood × custo do Linx) ---------- */
+  const semZero = (e) => String(e || "").replace(/\D/g, "").replace(/^0+/, "");
+  function numBR(v) {
+    if (typeof v === "number") return v;
+    const s = String(v ?? "").trim();
+    if (!s) return 0;
+    return parseFloat(s.includes(",") ? s.replace(/\./g, "").replace(",", ".") : s) || 0;
+  }
+  // "Relatórios → Estoque → Posição" do Linx, em Excel. Custo = custo médio (coluna depois de "Preço Compra"); sem ele, o preço de compra.
+  function parseCustosLinx(rows) {
+    const norm = (x) => String(x ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+    let hi = -1;
+    for (let i = 0; i < Math.min(rows.length, 30); i++) {
+      const h = (rows[i] || []).map(norm);
+      if (h.includes("codigo") && h.some((c) => c.startsWith("descri")) && h.some((c) => c.startsWith("preco compra"))) {
+        hi = i;
+        break;
+      }
+    }
+    if (hi < 0) return null;
+    const h = rows[hi].map(norm);
+    const cCod = h.indexOf("codigo"),
+      cDesc = h.findIndex((c) => c.startsWith("descri")),
+      cPv = h.findIndex((c) => c.startsWith("preco venda")),
+      cPc = h.findIndex((c) => c.startsWith("preco compra"));
+    const cCm = h.findIndex((c) => c.includes("custo medio")) >= 0 ? h.findIndex((c) => c.includes("custo medio")) : cPc + 1;
+    const out = [];
+    for (const r of rows.slice(hi + 1)) {
+      if (!r || r[cCod] == null || r[cCod] === "") continue;
+      const cod = String(r[cCod]).trim();
+      if (!/\d/.test(cod)) continue;
+      const pc = numBR(r[cPc]),
+        cm = numBR(r[cCm]);
+      out.push([cod, String(r[cDesc] ?? "").trim(), r2(cm > 0 ? cm : pc), r2(numBR(r[cPv]))]);
+    }
+    return out;
+  }
+  async function importarCustos(file) {
+    try {
+      const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
+      let itens = null;
+      for (const nome of wb.SheetNames) {
+        itens = parseCustosLinx(XLSX.utils.sheet_to_json(wb.Sheets[nome], { header: 1, raw: true, defval: null }));
+        if (itens && itens.length) break;
+      }
+      if (!itens || !itens.length) return stImp('Não reconheci essa planilha. Para o resultado do iFood, use a do portal do iFood: <b>Relatórios → Itens por pedido</b> (Excel). Para os custos, use a do Linx: Relatórios → Estoque → Posição.');
+      const r = await api("POST", "/api/custos", { arquivo: file.name, itens });
+      S.margem = null;
+      stImp(`✓ Custos do Linx importados: ${r.produtos} produtos.`, true);
+      carregaMargem(true);
+    } catch (e) {
+      stImp("Não consegui importar os custos: " + esc(e.message || e));
+    }
+  }
+  async function carregaMargem(forcar) {
+    const el = $("#rs-mg");
+    if (!el) return;
+    if (!S.margem || forcar) {
+      el.innerHTML = '<p class="foot">Carregando os produtos do iFood e os custos…</p>';
+      try {
+        S.margem = await api("GET", "/api/margem");
+      } catch (e) {
+        el.innerHTML = `<p class="foot d-bad">Não consegui carregar: ${esc(e.message || e)}</p>`;
+        return;
+      }
+    }
+    atualizaResultados();
+  }
+  // quando o código de barras do iFood é diferente do Linx: liga pelo nome (mesmo volume + mesmas palavras principais)
+  const PAL_FORA = new Set("cerveja cervejas lata latao garrafa long neck refrigerante refri bebida mista alcoolica gaseificada puro malte descartavel pet sabor tradicional cachaca vodka whisky vinho agua mineral gin rum pacote unidade unidades vasilhame incluso apenas liquido the and de da do das dos em lt gf pbr".split(" "));
+  function chaveNome(nome) {
+    const t = String(nome || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/(\d),(\d)/g, "$1.$2");
+    let vol = null;
+    const m = t.match(/(\d+(?:\.\d+)?)\s*(ml|l|lt|litros?|g|kg)\b/);
+    if (m) {
+      const n = parseFloat(m[1]);
+      vol = /^(l|lt|litro|litros)$/.test(m[2]) ? Math.round(n * 1000) + "ml" : m[2] === "kg" ? Math.round(n * 1000) + "g" : Math.round(n) + m[2];
+    }
+    const pal = new Set(
+      t.replace(/(\d+(?:\.\d+)?)\s*(ml|l|lt|litros?|g|kg)\b/g, " ").split(/[^a-z0-9]+/).filter((w) => (w.length >= 3 || /^\d{2}$/.test(w)) && !PAL_FORA.has(w)),
+    );
+    // diferenças que mudam o produto: zero açúcar/álcool, com/sem gás
+    const tipo = (/\b(zero|cero|0\.0)\b/.test(t) ? "z" : "") + (/sem gas/.test(t) ? "s" : /com gas|gas com/.test(t) ? "c" : "");
+    return { vol, pal, tipo };
+  }
+  function ligaPorNome(nomeIfood, lista) {
+    const a = chaveNome(nomeIfood);
+    if (!a.vol || !a.pal.size) return null;
+    let melhor = null,
+      seg = 0;
+    for (const x of lista) {
+      const b = x._k || (x._k = chaveNome(x[1]));
+      if (b.vol !== a.vol || !b.pal.size || b.tipo !== a.tipo) continue;
+      let com = 0;
+      for (const w of b.pal) if (a.pal.has(w)) com++;
+      // todas as palavras do Linx precisam estar no nome do iFood (ex.: "skol" ≠ "skol beats")
+      if (com < b.pal.size) continue;
+      const nota = com / (a.pal.size + b.pal.size - com);
+      if (!melhor || nota > melhor.nota) {
+        seg = melhor ? melhor.nota : 0;
+        melhor = { x, nota };
+      } else if (nota > seg) seg = nota;
+    }
+    return melhor && melhor.nota >= 0.34 && melhor.nota > seg ? melhor.x : null;
+  }
+  function linhasMargem(taxa) {
+    const M = S.margem || {};
+    const custos = new Map();
+    const comCusto = ((M.custos && M.custos.itens) || []).filter((x) => x[2] > 0);
+    for (const x of comCusto) custos.set(semZero(x[0]), x);
+    // catálogo: o mais novo manda no preço e no ligado/desligado
+    const todos = (M.ifoodTodos && M.ifoodTodos.itens) || [];
+    const at = M.ifoodAtivos && M.ifoodAtivos.itens ? M.ifoodAtivos : null;
+    const atNovo = at && (!M.ifoodTodos || String(at.quando) >= String(M.ifoodTodos.quando));
+    const mapa = new Map(todos.map((x) => [x[0], { id: x[0], nome: x[1], ean: x[2], ativo: atNovo ? false : x[3] === true, preco: numBR(x[4]) }]));
+    if (at) for (const x of at.itens) mapa.set(x[0], Object.assign(mapa.get(x[0]) || {}, { id: x[0], nome: x[1], ean: x[2] || (mapa.get(x[0]) || {}).ean, ativo: atNovo ? true : x[3] === true, preco: numBR(x[4]) || (mapa.get(x[0]) || {}).preco }));
+    const ativos = [...mapa.values()].filter((p) => p.ativo && p.preco > 0);
+    const linhas = [];
+    let semCusto = 0;
+    for (const p of ativos) {
+      let c = custos.get(semZero(p.ean));
+      const porNome = !c;
+      if (!c) c = ligaPorNome(p.nome, comCusto);
+      if (!c) {
+        semCusto++;
+        continue;
+      }
+      const custo = c[2],
+        tx = r2(p.preco * taxa),
+        sobra = r2(p.preco - tx - custo);
+      linhas.push({ porNome, nome: p.nome, linx: c[1], preco: p.preco, loja: c[3], custo, tx, sobra, mg: sobra / p.preco, cp: custo / p.preco, suspeito: custo > p.preco * 1.15 });
+    }
+    linhas.sort((a, b) => a.mg - b.mg);
+    return { linhas, semCusto, nAtivos: ativos.length };
+  }
+  function desenhaMargemCat() {
+    const el = $("#rs-mg");
+    if (!el) return;
+    const M = S.margem || {};
+    const u = S.resUlt;
+    const taxaReal = u && u.r && u.r.f.pagoDet ? u.c.fd.pctTaxas : null;
+    const taxa = taxaReal != null ? taxaReal : 0.136;
+    const imp = `<button class="btn small" type="button" data-act="res-custos">Importar custos do Linx</button>`;
+    if (!M.custos) {
+      el.innerHTML = `<p class="foot">Para ver a margem de cada produto, importe a planilha do Linx com o custo: <b>Relatórios → Estoque → Posição</b>, exportada em Excel.</p>${imp}`;
+      return;
+    }
+    if (!M.ifoodTodos && !M.ifoodAtivos) {
+      el.innerHTML = `<p class="foot">Custos do Linx importados (${M.custos.itens.length} produtos), mas a extensão do iFood ainda não mandou o catálogo para o site.</p>${imp}`;
+      return;
+    }
+    const { linhas, semCusto, nAtivos } = linhasMargem(taxa);
+    const bons = linhas.filter((l) => !l.suspeito);
+    const med = (a) => {
+      if (!a.length) return null;
+      const s = a.slice().sort((x, y) => x - y);
+      return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+    };
+    const cpMed = med(bons.map((l) => l.cp));
+    const mgMed = med(bons.map((l) => l.mg));
+    const prej = bons.filter((l) => l.sobra < 0).length;
+    const maisBarato = bons.filter((l) => l.loja > 0 && l.preco < l.loja - 0.005).length;
+    S.margemLinhas = linhas;
+    S.margemCp = cpMed;
+    const tr = linhas
+      .map(
+        (l) =>
+          `<tr><td>${esc(l.nome)}${l.porNome ? ` <small class="foot" title="${esc(l.linx)}">ligado pelo nome: ${esc(l.linx)}</small>` : ""}${l.suspeito ? ' <small class="d-sob">conferir custo no Linx (pode ser de caixa/fardo)</small>' : ""}</td><td class="r num">${brl(l.preco)}</td><td class="r num ${l.loja > 0 && l.preco < l.loja ? "d-sob" : ""}">${l.loja ? brl(l.loja) : "—"}</td><td class="r num">${brl(l.custo)}</td><td class="r num">−${brl(l.tx).replace("R$ ", "R$ ")}</td><td class="r num ${l.sobra < 0 ? "d-bad" : "d-ok"}">${brl(l.sobra)}</td><td class="r num ${l.sobra < 0 ? "d-bad" : ""}">${pctTxt(l.mg)}</td></tr>`,
+      )
+      .join("");
+    el.innerHTML = `<p class="foot">Preço de venda no iFood − taxa do iFood (${pctTxt(taxa)}${taxaReal != null ? ", a média real do período escolhido" : ", comissão + transação + taxa de serviço, pelo extrato de novembro"}) − custo médio do Linx. Ligado pelo código de barras e, quando ele é diferente, pelo nome e volume. Custos do Linx de ${esc(String(M.custos.em || "").slice(0, 10).split("-").reverse().join("/"))}${M.custos.arquivo ? " (" + esc(M.custos.arquivo) + ")" : ""}.</p>
+      <div class="r-cards sg-cards">
+        <div class="r-card"><p class="r-tit">Margem típica</p><div class="r-num ${mgMed != null && mgMed < 0 ? "d-bad" : ""}">${pctTxt(mgMed)}</div><p class="foot">do preço, depois da taxa e do custo (mediana)</p></div>
+        <div class="r-card"><p class="r-tit">Custo do produto</p><div class="r-num">${pctTxt(cpMed)}</div><p class="foot">do preço no iFood (mediana)</p></div>
+        <div class="r-card"><p class="r-tit">Dão prejuízo</p><div class="r-num ${prej ? "d-bad" : ""}">${prej}</div><p class="foot">de ${bons.length} produtos com custo</p></div>
+        <div class="r-card"><p class="r-tit">Mais baratos no iFood</p><div class="r-num">${maisBarato}</div><p class="foot">que o preço do balcão no Linx</p></div>
+      </div>
+      <p class="foot">${linhas.length} de ${nAtivos} produtos à venda no iFood têm custo no Linx; ${semCusto} ficaram sem custo (não achei o mesmo produto no Linx; cadastre o custo ou o mesmo código de barras no Linx). A conta não inclui o motoboy (por pedido, não por produto).</p>
+      <div class="actions" style="justify-content:flex-start">${cpMed != null ? `<button class="btn small" type="button" data-act="res-usar-cp">Usar ${pctTxt(cpMed)} como custo dos produtos no iFood</button>` : ""}<button class="btn small" type="button" data-act="res-mg-csv">Baixar planilha da margem</button></div>
+      <details class="if-lista"><summary>Ver os ${linhas.length} produtos (piores margens primeiro)</summary><div class="tablewrap"><table><thead><tr><th>Produto no iFood</th><th class="r">Preço iFood</th><th class="r">Preço balcão</th><th class="r">Custo</th><th class="r">Taxa iFood</th><th class="r">Sobra</th><th class="r">Margem</th></tr></thead><tbody>${tr}</tbody></table></div></details>`;
+  }
+  function desenhaMargem() {
+    desenhaMargemCat();
+    const el = $("#rs-mg");
+    const u = S.resUlt;
+    if (!el || !u) return;
+    const V = vendidosComCusto(u.de, u.ate);
+    const taxa = u.c && u.c.fd.pctTaxas != null ? u.c.fd.pctTaxas : 0.136;
+    const imp = `<div class="actions" style="justify-content:flex-start"><button class="btn small" type="button" data-act="res-custos">Importar planilha (custos do Linx ou Itens por pedido do iFood)</button></div>`;
+    const semItens = !V ? `<p class="foot">Para ver a margem dos produtos <b>vendidos</b> no período, importe o relatório do portal do iFood: <b>Relatórios → Itens por pedido</b> (Excel) das mesmas datas.</p>` : "";
+    el.innerHTML = htmlVendidos(V, taxa) + semItens + imp + `<details class="if-lista"${V ? "" : " open"}><summary>Catálogo inteiro do iFood (todos os produtos à venda hoje)</summary>${el.innerHTML}</details>`;
+  }
+  function csvMargem() {
+    const l = S.margemLinhas;
+    if (!l || !l.length) return;
+    const n = (v) => (v == null ? "" : String(r2(v)).replace(".", ","));
+    const L = [["Produto iFood", "Produto Linx", "Preço iFood", "Preço balcão", "Custo", "Taxa iFood", "Sobra", "Margem %", "Conferir"].join(";")];
+    for (const x of l) L.push([x.nome, x.linx, n(x.preco), n(x.loja), n(x.custo), n(x.tx), n(x.sobra), n(x.mg * 100), (x.suspeito ? "custo maior que o preço " : "") + (x.porNome ? "ligado pelo nome" : "")].map((c) => String(c).replace(/;/g, ",")).join(";"));
+    baixar(`margem-produtos-ifood-${hojeISO()}.csv`, "﻿" + L.join("\r\n"), "text/csv;charset=utf-8");
+  }
+  /* ---------- itens vendidos no iFood (relatório "Itens por pedido" do portal) ---------- */
+  function parseItensIfood(rows) {
+    const h = (rows[0] || []).map((c) => String(c ?? "").trim().toLowerCase());
+    const col = (n) => h.indexOf(n);
+    const C = { ped: col("id_pedido_ifood"), qt: col("quantidade"), v: col("valor"), prod: col("produto"), sku: col("sku"), st: col("status"), ind: col("indisponivel"), des: col("desistencia"), dt: col("dt_pedido") >= 0 ? col("dt_pedido") : col("dt") };
+    if (C.ped < 0 || C.qt < 0 || C.v < 0 || C.prod < 0 || C.dt < 0) return null;
+    const out = [];
+    for (const r of rows.slice(1)) {
+      if (!r || r[C.ped] == null || r[C.ped] === "") continue;
+      if (C.st >= 0 && String(r[C.st]).toUpperCase() !== "CONCLUDED") continue;
+      if ((C.ind >= 0 && String(r[C.ind]).toLowerCase() === "true") || (C.des >= 0 && String(r[C.des]).toLowerCase() === "true")) continue;
+      let dt = r[C.dt];
+      if (dt instanceof Date) dt = isoD(dt);
+      dt = String(dt || "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dt)) continue;
+      out.push([dt, C.sku >= 0 ? String(r[C.sku] ?? "").trim() : "", String(r[C.prod] ?? "").trim(), numBR(r[C.qt]), numBR(r[C.v])]);
+    }
+    return out;
+  }
+  function stImp(html, ok) {
+    const el = $("#rs-imp-st");
+    if (el) {
+      el.innerHTML = html ? `<p class="banner ${ok ? "ok" : ""}" style="margin:8px 0">${html}</p>` : "";
+      if (html) el.scrollIntoView({ block: "nearest" });
+    }
+  }
+  async function importarPlanilhaRes(file) {
+    if (!file.size)
+      return stImp(`O arquivo <b>${esc(file.name)}</b> está <b>vazio</b> (0 KB): o download não terminou direito. No portal do iFood, em <b>Relatórios → Itens por pedido</b>, espere o relatório ficar pronto, baixe de novo e confira se o arquivo tem tamanho maior que 0 KB.`);
+    stImp(`Lendo ${esc(file.name)}…`, true);
+    try {
+      const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true });
+      let viuCabecalho = false;
+      for (const nome of wb.SheetNames) {
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[nome], { header: 1, raw: true, defval: null });
+        const itens = parseItensIfood(rows);
+        if (itens) viuCabecalho = true;
+        if (itens && itens.length) {
+          const r = await api("POST", "/api/ifood/itens", { itens });
+          const dias = [...new Set(itens.map((x) => x[0]))].sort();
+          const txt = `✓ Planilha do iFood importada: ${r.itens} itens vendidos, de ${dias[0].slice(8, 10)}/${dias[0].slice(5, 7)} a ${dias[dias.length - 1].slice(8, 10)}/${dias[dias.length - 1].slice(5, 7)}. O resultado do iFood agora usa esses itens.`;
+          stImp(txt, true);
+          msg(txt, "ok");
+          // recarrega os itens do período (descarta leitura antiga que ainda esteja a caminho)
+          S.itensPer = null;
+          S.itensCarregando = null;
+          S.itensSeq = (S.itensSeq || 0) + 1;
+          atualizaResultados();
+          return;
+        }
+      }
+      if (viuCabecalho) return stImp("A planilha do iFood não tem nenhum pedido concluído. Confira as datas escolhidas no portal do iFood.");
+    } catch (e) {
+      return stImp("Não consegui importar: " + esc(e.message || e));
+    }
+    stImp("");
+    importarCustos(file);
+  }
+  function carregaItens(de, ate) {
+    const k = de + "|" + ate;
+    if ((S.itensPer && S.itensPer.k === k) || S.itensCarregando === k) return;
+    S.itensCarregando = k;
+    const seq = (S.itensSeq = (S.itensSeq || 0) + 1);
+    api("GET", "/api/ifood/itens?de=" + de + "&ate=" + ate)
+      .then((r) => {
+        if (seq === S.itensSeq) S.itensPer = { k, itens: r.itens || [], dias: r.dias || 0 };
+      })
+      .catch((e) => {
+        if (seq === S.itensSeq) S.itensPer = { k, itens: [], dias: 0, erro: (e && e.message) || "erro" };
+      })
+      .finally(() => {
+        if (seq !== S.itensSeq) return;
+        S.itensCarregando = null;
+        const de2 = $("#rs-de"), ate2 = $("#rs-ate");
+        if (de2 && de2.value + "|" + ate2.value === k) atualizaResultados();
+      });
+  }
+  // custo de cada produto vendido (código de barras do iFood = código do Linx; senão nome + volume)
+  function vendidosComCusto(de, ate) {
+    const P = S.itensPer;
+    if (!P || P.k !== de + "|" + ate || !P.itens.length) return null;
+    const M = S.margem || {};
+    const comCusto = ((M.custos && M.custos.itens) || []).filter((x) => x[2] > 0);
+    const porEan = new Map(comCusto.map((x) => [semZero(x[0]), x]));
+    const g = {};
+    for (const [, sku, prod, qt, v] of P.itens) {
+      const k = sku || prod;
+      const o = (g[k] = g[k] || { nome: prod, sku, qt: 0, venda: 0 });
+      o.qt += qt;
+      o.venda += qt * v;
+    }
+    const lista = Object.values(g);
+    let venda = 0,
+      vendaC = 0,
+      custo = 0;
+    for (const o of lista) {
+      o.venda = r2(o.venda);
+      venda += o.venda;
+      let c = porEan.get(semZero(o.sku));
+      o.porNome = !c;
+      if (!c && comCusto.length) c = ligaPorNome(o.nome, comCusto);
+      const unit = o.qt ? o.venda / o.qt : 0;
+      if (c && c[2] > unit * 1.15) {
+        o.suspeito = true;
+        c = null;
+      }
+      if (c) {
+        o.linx = c[1];
+        o.custo = r2(c[2] * o.qt);
+        vendaC += o.venda;
+        custo += o.custo;
+      }
+    }
+    lista.sort((a, b) => b.venda - a.venda);
+    return { lista, venda: r2(venda), vendaC: r2(vendaC), custo: r2(custo), pct: vendaC ? custo / vendaC : null, cobertura: venda ? vendaC / venda : 0, dias: P.dias };
+  }
+  function htmlVendidos(V, taxa) {
+    if (!V) return "";
+    const linhas = V.lista
+      .map((o) => {
+        if (o.custo == null) return `<tr><td>${esc(o.nome)}${o.suspeito ? ' <small class="d-sob">conferir custo no Linx (pode ser de caixa/fardo)</small>' : ' <small class="foot">sem custo no Linx</small>'}</td><td class="r num">${fmtIn(o.qt).replace(",00", "")}</td><td class="r num">${brl(o.venda)}</td><td class="r num">—</td><td class="r num">—</td><td class="r num">—</td><td class="r num">—</td></tr>`;
+        const tx = r2(o.venda * taxa),
+          sobra = r2(o.venda - tx - o.custo);
+        return `<tr><td>${esc(o.nome)}${o.porNome ? ` <small class="foot">ligado pelo nome: ${esc(o.linx)}</small>` : ""}</td><td class="r num">${fmtIn(o.qt).replace(",00", "")}</td><td class="r num">${brl(o.venda)}</td><td class="r num">${brl(o.custo)}</td><td class="r num">−${brl(tx).replace("R$ ", "R$ ")}</td><td class="r num ${sobra < 0 ? "d-bad" : "d-ok"}">${brl(sobra)}</td><td class="r num ${sobra < 0 ? "d-bad" : ""}">${pctTxt(o.venda ? sobra / o.venda : null)}</td></tr>`;
+      })
+      .join("");
+    const sobraTot = V.vendaC ? r2(V.vendaC * (1 - taxa) - V.custo) : null;
+    const prej = V.lista.filter((o) => o.custo != null && o.venda * (1 - taxa) - o.custo < 0).length;
+    S.vendidosLinhas = V.lista.map((o) => Object.assign({ tx: o.custo != null ? r2(o.venda * taxa) : null }, o));
+    return `<p class="foot"><b>Produtos vendidos no período</b> (relatório "Itens por pedido" do iFood, ${V.dias} dia(s)). Sobra = venda − taxa do iFood (${pctTxt(taxa)}) − custo médio do Linx. A entrega e o motoboy ficam por pedido, no quadro do iFood acima.</p>
+      <div class="r-cards sg-cards">
+        <div class="r-card"><p class="r-tit">Vendido em produtos</p><div class="r-num">${brl(V.venda)}</div><p class="foot">${pctTxt(V.cobertura)} com custo no Linx</p></div>
+        <div class="r-card"><p class="r-tit">Custo dos produtos</p><div class="r-num">${pctTxt(V.pct)}</div><p class="foot">do preço de venda (real)</p></div>
+        <div class="r-card"><p class="r-tit">Sobra nos produtos</p><div class="r-num ${sobraTot != null && sobraTot < 0 ? "d-bad" : ""}">${sobraTot != null ? pctTxt(sobraTot / V.vendaC) : "—"}</div><p class="foot">${sobraTot != null ? brl(sobraTot) + " depois da taxa e do custo" : "falta o custo"}</p></div>
+        <div class="r-card"><p class="r-tit">Vendidos com prejuízo</p><div class="r-num ${prej ? "d-bad" : ""}">${prej}</div><p class="foot">produtos (já com a taxa)</p></div>
+      </div>
+      <div class="actions" style="justify-content:flex-start"><button class="btn small" type="button" data-act="res-vend-csv">Baixar planilha dos vendidos</button></div>
+      <details class="if-lista"><summary>Ver os ${V.lista.length} produtos vendidos (mais vendidos primeiro)</summary><div class="tablewrap"><table><thead><tr><th>Produto</th><th class="r">Qtd</th><th class="r">Venda</th><th class="r">Custo</th><th class="r">Taxa iFood</th><th class="r">Sobra</th><th class="r">Margem</th></tr></thead><tbody>${linhas}</tbody></table></div></details>`;
+  }
+  function csvVendidos() {
+    const l = S.vendidosLinhas;
+    if (!l || !l.length) return;
+    const n = (v) => (v == null ? "" : String(r2(v)).replace(".", ","));
+    const L = [["Produto", "Código", "Qtd", "Venda", "Custo", "Taxa iFood", "Sobra", "Margem %", "Produto no Linx"].join(";")];
+    for (const o of l) {
+      const sobra = o.custo != null ? o.venda - o.tx - o.custo : null;
+      L.push([o.nome, o.sku, n(o.qt), n(o.venda), n(o.custo), n(o.tx), n(sobra), sobra != null && o.venda ? n((sobra / o.venda) * 100) : "", o.linx || (o.suspeito ? "conferir custo" : "sem custo")].map((c) => String(c ?? "").replace(/;/g, ",")).join(";"));
+    }
+    const u = S.resUlt || {};
+    baixar(`produtos-vendidos-ifood-${u.de || ""}-a-${u.ate || ""}.csv`, "﻿" + L.join("\r\n"), "text/csv;charset=utf-8");
+  }
+  function textoResultados() {
+    const u = S.resUlt;
+    if (!u) return "";
+    const { r, c, de, ate } = u;
+    const dd = (x) => x.slice(8, 10) + "/" + x.slice(5, 7);
+    const L = [];
+    const n0 = (x) => Number(x).toLocaleString("pt-BR");
+    const p1 = (x) => (x * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%";
+    // iFood semana a semana dentro do período (pedidos por dia, para comparar semanas incompletas)
+    const dIso = (x, n) => { const d = new Date(x + "T12:00:00"); d.setDate(d.getDate() + n); return isoD(d); };
+    const porDiaIf = {};
+    for (const d of r.porDia) porDiaIf[d.id.slice(2)] = (porDiaIf[d.id.slice(2)] || 0) + d.fn;
+    const comIf = Object.keys(porDiaIf).filter((k) => porDiaIf[k] > 0).sort();
+    const semanas = [];
+    if (comIf.length) {
+      // começa no 1º dia com pedido do iFood (ex.: o iFood começou na loja em 26/10)
+      for (let ini = comIf[0] > de ? comIf[0] : de; ini <= ate; ini = dIso(ini, 7)) {
+        let fim = dIso(ini, 6);
+        if (fim > ate) fim = ate;
+        let n = 0, k = 0;
+        for (let x = ini; x <= fim; x = dIso(x, 1)) { n += porDiaIf[x] || 0; k++; }
+        semanas.push({ ini, fim, n, k });
+      }
+    }
+    const vendasTot = r.z.total + r.f.pago;
+    L.push(`📊 *Zé e iFood · ${de === ate ? dd(de) : dd(de) + " a " + dd(ate)}*`, "");
+    L.push(`🟡 *Zé Delivery*`);
+    L.push(`Pedidos: ${n0(r.z.n)} · Vendas: ${brl(r.z.total)}`);
+    if (r.z.n) L.push(`Ticket médio: ${brl(r.z.total / r.z.n)}`);
+    L.push(`✅ Sobra para as despesas fixas: *${brl(c.ze.lucro)}* (${pctTxt(c.ze.margem)} das vendas)`, "");
+    L.push(`🔴 *iFood*`);
+    L.push(`Pedidos: ${n0(r.f.n)} · Vendas: ${brl(r.f.pago)}`);
+    if (vendasTot) L.push(`Participação: ${p1(r.f.pago / vendasTot)} das vendas de delivery (Zé + iFood)`);
+    if (semanas.length >= 2)
+      L.push(`Pedidos por semana desde ${dd(semanas[0].ini)}: ${semanas.map((w) => (w.k === 7 ? n0(w.n) : `${n0(w.n)} (${w.k} dia${w.k > 1 ? "s" : ""})`)).join(" → ")}`);
+    if (c.fd.itens) L.push(`Ganho nos produtos: ${p1((c.fd.itens - c.fd.cmv) / c.fd.itens)} (preço de venda menos o preço de compra)`);
+    L.push(`✅ Sobra para as despesas fixas: *${brl(c.fd.lucro)}* (${pctTxt(c.fd.margem)} do vendido${c.fd.porPedido != null ? " · " + brl(c.fd.porPedido) + " por pedido" : ""})`, "");
+    L.push(`💰 *Sobra total Zé + iFood: ${brl(r2(c.ze.lucro + c.fd.lucro))}*`, "");
+    L.push("_Sobra = vendas menos custo dos produtos, comissão do iFood, motoboys e impostos. É o dinheiro que fica para pagar aluguel, salários e contas. Ainda não é o lucro final._");
+    return L.join("\n");
+  }
+  async function copiarTexto(tx) {
+    try {
+      await navigator.clipboard.writeText(tx);
+      return true;
+    } catch (e) {
+      const ta = document.createElement("textarea");
+      ta.value = tx;
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try {
+        ok = document.execCommand("copy");
+      } catch (e2) {}
+      ta.remove();
+      return ok;
+    }
+  }
+  function abrirMsgResultados() {
+    const u = S.resUlt;
+    if (!u) return;
+    const tx = textoResultados();
+    const div = document.createElement('div');
+    div.id = 'modal-msg';
+    div.className = 'modal';
+    div.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" style="max-width:620px"><h3>Mensagem para o WhatsApp</h3><p class="foot">Resultados do Zé e do iFood no período escolhido. Clique em <b>Copiar</b> e cole no WhatsApp (Ctrl+V).</p><textarea id="rm-tx" class="rs-tx" rows="20" readonly>${esc(tx)}</textarea><div class="actions"><button class="btn" type="button" id="rm-fechar">Fechar</button><button class="btn primary" type="button" id="rm-copiar">Copiar</button></div></div>`;
+    document.body.appendChild(div);
+    $('#rm-fechar').addEventListener('click', () => div.remove());
+    $('#rm-copiar').addEventListener('click', async (ev) => {
+      const b = ev.currentTarget;
+      const el = $('#rm-tx');
+      let ok = false;
+      try {
+        await navigator.clipboard.writeText(el.value);
+        ok = true;
+      } catch (e) {
+        el.select();
+        try {
+          ok = document.execCommand('copy');
+        } catch (e2) {}
+      }
+      b.textContent = ok ? 'Copiado ✓' : 'Selecione e copie (Ctrl+C)';
+      if (!ok) el.select();
+    });
+  }
+  /* ---------- sangrias do dia e da semana (depósito × despesas) ---------- */
+  // semana de segunda a domingo; "até agora" = até o dia escolhido
+  function semanaAte(id) {
+    const d = new Date(id.slice(2) + "T12:00:00");
+    const seg = new Date(d);
+    seg.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    const iso = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+    return { de: iso(seg), ate: id.slice(2) };
+  }
+  function somaSangrias(ids) {
+    const r = { dep: 0, desp: 0, total: 0, cats: {}, n: 0, semDest: 0, itens: [] };
+    for (const id of ids) {
+      const t = S.turnos[id];
+      if (!t) continue;
+      const c = calc(t);
+      for (const x of c.saidas) {
+        if (x.cat === "recolhimento") r.dep += x.valor;
+        else {
+          r.desp += x.valor;
+          r.cats[x.cat] = r2((r.cats[x.cat] || 0) + x.valor);
+        }
+        r.n++;
+        r.itens.push([id, x]);
+      }
+      if (c.semDestino != null && c.semDestino > (S.cfg.tol || 0)) r.semDest += c.semDestino;
+    }
+    r.dep = r2(r.dep);
+    r.desp = r2(r.desp);
+    r.total = r2(r.dep + r.desp);
+    r.semDest = r2(r.semDest);
+    return r;
+  }
+  function htmlSangriasSemana(id, simples) {
+    if (!id) return "";
+    const { de, ate } = semanaAte(id);
+    const ids = Object.keys(S.turnos).filter((k) => k.slice(2) >= de && k.slice(2) <= ate).sort();
+    const dia = somaSangrias([id]);
+    const sem = somaSangrias(ids);
+    const fmt = (x) => x.split("-").reverse().slice(0, 2).join("/");
+    const L = dLabel(id);
+    const coluna = (tit, sub, r) => {
+      const cats = CAT_SAIDA.filter(([k]) => k !== "recolhimento" && r.cats[k])
+        .map(([k]) => `<li><span>${esc(curtoCat(k))}</span><b>${brl(r.cats[k])}</b></li>`)
+        .join("");
+      return `<div class="sgs-col"><p class="r-tit">${tit}</p><p class="foot">${sub}</p>
+        <div class="sgs-tot"><span>Total de sangrias</span><b>${brl(r.total)}</b></div>
+        <div class="sgs-linha dep"><span>🏦 Depósito (cofre)</span><b>${brl(r.dep)}</b></div>
+        <div class="sgs-linha desp"><span>🧾 Despesas pagas</span><b>${brl(r.desp)}</b></div>
+        ${cats ? `<ul class="sgs-cats">${cats}</ul>` : ""}
+        ${r.semDest > 0 ? `<p class="d-bad foot">${brl(r.semDest)} de sangria do Linx ainda sem destino</p>` : ""}</div>`;
+    };
+    return `<section class="sec sgs"><div class="sgs-cab"><h3>Sangrias: depósito × despesas</h3>
+        <div class="actions"><button class="btn small" type="button" data-sg-de="${de}" data-sg-ate="${ate}">Ver todas da semana</button>${simples ? "" : `<button class="btn small primary" type="button" data-act="copiar-resumo" data-t="${id}">Resumo do dia (WhatsApp)</button><button class="btn small primary" type="button" data-act="copiar-resumo" data-semana="1" data-t="${id}">Resumo da semana (WhatsApp)</button>`}</div></div>
+      <div class="sgs-grid">${coluna(`${L.wd} ${L.curto}`, "o dia", dia)}${coluna("Semana até agora", `de ${fmt(de)} a ${fmt(ate)} · ${ids.length} ${ids.length === 1 ? "dia" : "dias"}`, sem)}</div></section>`;
+  }
+  // texto pronto para o grupo dos chefes: pedidos, faturamento, caixa e sangrias do dia e da semana
+  function textoResumo(id) {
+    const t = S.turnos[id];
+    const c = calc(t);
+    const L = dLabel(id);
+    const WD = { dom: "Domingo", seg: "Segunda-feira", ter: "Terça-feira", qua: "Quarta-feira", qui: "Quinta-feira", sex: "Sexta-feira", "sáb": "Sábado" };
+    const peds = (t.pedidos || []).filter(entregue);
+    const nOn = peds.filter((p) => ONLINE.includes(p.p)).length;
+    const nIf = (t.ifoodPedidos || []).filter((p) => !p.cancel).length;
+    const v = vendasDia(c);
+    const tol = S.cfg.tol || 0;
+    const fora = (t.pedidos || []).filter((p) => !entregue(p));
+    const linhaDif = (nome, bruto, baixa, fim) => {
+      if (bruto == null) return `⏳ ${nome}: ainda não conferido`;
+      if (Math.abs(bruto) <= tol) return `✅ ${nome}: bateu${bruto ? ` (${bruto > 0 ? "+" : "−"}${brl(Math.abs(bruto))})` : ""}`;
+      const tx = `${bruto > 0 ? "sobra" : "falta"} de ${brl(Math.abs(bruto))}`;
+      return baixa ? `✅ ${nome}: ${tx}, explicada (${baixa.motivo || baixa.desc || "baixa dada"})` : `⚠️ ${nome}: ${tx} em verificação${fim || ""}`;
+    };
+    const { de, ate } = semanaAte(id);
+    const ids = Object.keys(S.turnos).filter((k) => k.slice(2) >= de && k.slice(2) <= ate).sort();
+    const dia = somaSangrias([id]);
+    const sem = somaSangrias(ids);
+    const fmt = (x) => x.split("-").reverse().slice(0, 2).join("/");
+    const desp = (r) =>
+      CAT_SAIDA.filter(([k]) => k !== "recolhimento" && r.cats[k])
+        .map(([k]) => `   • ${curtoCat(k)}: ${brl(r.cats[k])}`)
+        .join("\n");
+    const motivos = dia.itens
+      .filter(([, x]) => x.cat !== "recolhimento")
+      .map(([, x]) => `   • ${curtoCat(x.cat)}${x.desc ? " (" + x.desc + ")" : ""}: ${brl(x.valor)}`)
+      .join("\n");
+    const l = [];
+    l.push(`🍺 *Fechamento do dia — ${WD[L.wd] || L.wd}, ${L.curto}/${L.ano}*`, "");
+    l.push("📦 *Pedidos*");
+    l.push(`🛵 Zé Delivery: ${c.tot.n} (${nOn} pagos no app · ${c.tot.n - nOn} pagos na entrega)`);
+    l.push(`🍔 iFood: ${nIf}`);
+    if (fora.length) l.push(`🚫 Cancelados no Zé (fora da conta): ${fora.length}`);
+    l.push("", "💰 *Faturamento*");
+    l.push(`🛵 Zé Delivery: ${brl(c.tot.total)}`);
+    l.push(`🍔 iFood: ${brl(c.iT.total)}`);
+    l.push(`🏪 Loja: ${v.temLinx ? brl(v.balcao) : "falta o fechamento do Linx"}`);
+    l.push(`📊 *Total: ${brl(v.total)}*`);
+    l.push("", "🧾 *Caixa*");
+    l.push(linhaDif("Gaveta", c.gDifBruto, c.gBaixa));
+    l.push(linhaDif("Maquininhas", c.balMaqDifBruto, c.maqBaixa));
+    l.push(linhaDif("Zé no Linx × app", c.zeDifBruto, c.zeBaixa));
+    const aLx = analisarLinx(t);
+    if (aLx && aLx.motivos.length && c.zeDifBruto != null && Math.abs(c.zeDifBruto) > tol) for (const m of aLx.motivos.slice(0, 5)) l.push(`   🔎 ${m.txt}`);
+    l.push("", `💸 *Sangrias do dia: ${brl(dia.total)}*`);
+    l.push(`🏦 Depósito (cofre): ${brl(dia.dep)}`);
+    l.push(`🧾 Despesas: ${brl(dia.desp)}`);
+    if (motivos) l.push(motivos);
+    if (dia.semDest > 0) l.push(`⚠️ Sem destino: ${brl(dia.semDest)}`);
+    l.push("", `📅 *Sangrias da semana (${fmt(de)} a ${fmt(ate)}): ${brl(sem.total)}*`);
+    l.push(`🏦 Depósito (cofre): ${brl(sem.dep)}`);
+    l.push(`🧾 Despesas: ${brl(sem.desp)}`);
+    const dp = desp(sem);
+    if (dp) l.push(dp);
+    if (sem.semDest > 0) l.push(`⚠️ Sem destino na semana: ${brl(sem.semDest)}`);
+    return l.join("\n");
+  }
+  // resumo da semana (segunda até o dia escolhido): totais, dia a dia, caixa e sangrias
+  function textoResumoSemana(id) {
+    const { de, ate } = semanaAte(id);
+    const ids = Object.keys(S.turnos).filter((k) => k.slice(2) >= de && k.slice(2) <= ate).sort();
+    const tol = S.cfg.tol || 0;
+    const fmt = (x) => x.split("-").reverse().slice(0, 2).join("/");
+    let nZe = 0,
+      nIf = 0,
+      ze = 0,
+      ifd = 0,
+      loja = 0,
+      total = 0,
+      semLinx = 0,
+      bateu = 0,
+      conferidos = 0;
+    const dias = [],
+      pend = [];
+    for (const k of ids) {
+      const t = S.turnos[k];
+      const c = calc(t);
+      const v = vendasDia(c);
+      const L = dLabel(k);
+      nZe += c.tot.n;
+      nIf += (t.ifoodPedidos || []).filter((p) => !p.cancel).length;
+      ze += c.tot.total;
+      ifd += c.iT.total;
+      total += v.total;
+      if (v.temLinx) loja += v.balcao;
+      else if (c.tot.n || c.iT.total) semLinx++;
+      const difs = [
+        ["Gaveta", c.gDif],
+        ["Maquininhas", c.balMaqDif],
+        ["Zé × Linx", c.zeDif],
+      ];
+      const abertas = difs.filter(([, d]) => d != null && Math.abs(d) > tol);
+      const conf = v.temLinx && c.gDif != null;
+      let st;
+      if (!v.temLinx) st = "⏳ falta o fechamento do Linx";
+      else if (abertas.length) st = "⚠️ " + abertas.map(([n, d]) => `${n} ${d > 0 ? "+" : "−"}${brl(Math.abs(d))}`).join(" · ");
+      else if (!conf) st = "⏳ falta contar a gaveta";
+      else st = "✅ caixa bateu";
+      if (conf) conferidos++;
+      if (conf && !abertas.length) bateu++;
+      abertas.forEach(([n, d]) => pend.push(`   • ${L.wd} ${L.curto}: ${n} ${d > 0 ? "sobra" : "falta"} de ${brl(Math.abs(d))}`));
+      if (!c.tot.n && !c.iT.total && !v.temLinx && !c.saidas.length) continue;
+      dias.push(`• ${L.wd} ${L.curto}: ${brl(v.total)} · ${c.tot.n} Zé${(t.ifoodPedidos || []).length ? " · " + (t.ifoodPedidos || []).filter((p) => !p.cancel).length + " iFood" : ""} · ${st}`);
+    }
+    const sg = somaSangrias(ids);
+    const nDias = dias.length || 1;
+    const cats = CAT_SAIDA.filter(([k]) => k !== "recolhimento" && sg.cats[k])
+      .map(([k]) => `   • ${curtoCat(k)}: ${brl(sg.cats[k])}`)
+      .join("\n");
+    const l = [];
+    l.push(`📆 *Resumo da semana — ${fmt(de)} a ${fmt(ate)}/${ate.slice(0, 4)}*`, "");
+    l.push("📦 *Pedidos*");
+    l.push(`🛵 Zé Delivery: ${nZe}`);
+    l.push(`🍔 iFood: ${nIf}`);
+    l.push("", "💰 *Faturamento*");
+    l.push(`🛵 Zé Delivery: ${brl(r2(ze))}`);
+    l.push(`🍔 iFood: ${brl(r2(ifd))}`);
+    l.push(`🏪 Loja: ${brl(r2(loja))}${semLinx ? ` (${semLinx} ${semLinx === 1 ? "dia" : "dias"} sem o fechamento do Linx)` : ""}`);
+    l.push(`📊 *Total: ${brl(r2(total))}* · média de ${brl(r2(total / nDias))} por dia`);
+    l.push("", "📅 *Dia a dia*");
+    l.push(dias.length ? dias.join("\n") : "Nenhum movimento lançado.");
+    l.push("", "🧾 *Caixa*");
+    l.push(`✅ Dias que bateram: ${bateu} de ${conferidos} conferidos`);
+    if (pend.length) l.push("⚠️ Diferenças em aberto:", pend.join("\n"));
+    else l.push("Nenhuma diferença em aberto.");
+    l.push("", `💸 *Sangrias da semana: ${brl(sg.total)}*`);
+    l.push(`🏦 Depósito (cofre): ${brl(sg.dep)}`);
+    l.push(`🧾 Despesas: ${brl(sg.desp)}`);
+    if (cats) l.push(cats);
+    if (sg.semDest > 0) l.push(`⚠️ Sangria sem destino: ${brl(sg.semDest)}`);
+    return l.join("\n");
+  }
+  // mostra o resumo completo do dia (pedidos, faturamento, caixa e sangrias) e copia com um clique
+  function copiarResumo(id, semana) {
+    if (!id || !S.turnos[id]) return;
+    const tx = semana ? textoResumoSemana(id) : textoResumo(id);
+    fecharModal();
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="rs-t" style="max-width:620px"><h3 id="rs-t">Resumo ${semana ? "da semana" : "do dia"} para o WhatsApp</h3><p class="foot">Pedidos, faturamento, caixa e sangrias${semana ? " da semana, dia a dia" : " do dia e da semana"}. Clique em <b>Copiar</b> e cole no grupo (Ctrl+V).</p><textarea id="rs-tx" class="rs-tx" rows="22" readonly>${esc(tx)}</textarea><div class="actions"><button class="btn" type="button" data-act="fechar-modal">Fechar</button><button class="btn primary" type="button" id="rs-copiar">Copiar</button></div></div>`;
+    document.body.appendChild(div);
+    $("#rs-copiar").addEventListener("click", async (ev) => {
+      const b = ev.currentTarget;
+      const el = $("#rs-tx");
+      let ok = false;
+      try {
+        await navigator.clipboard.writeText(el.value);
+        ok = true;
+      } catch (e) {
+        el.select();
+        try {
+          ok = document.execCommand("copy");
+        } catch (e2) {}
+      }
+      b.textContent = ok ? "Copiado ✓" : "Selecione e copie (Ctrl+C)";
+      if (!ok) el.select();
+    });
+  }
+  const CAT_SAIDA = [
+    ["recolhimento", "Depósito · guardar no cofre ou levar ao banco"],
+    ["motoboys", "Pagamento de motoboys"],
+    ["funcionario", "Pagamento de funcionário"],
+    ["ajudante", "Diária de ajudante"],
+    ["metas", "Metas / bonificação"],
+    ["vale", "Vale / adiantamento de funcionário"],
+    ["compra", "Compra para a loja (água, material, fornecedor…)"],
+    ["outros", "Outra despesa"],
+  ];
+  const BAIXA = {
+    ze: { bruto: "zeDifBruto", b: "zeBaixa", ex: "Ex.: venda lançada como Zé no Linx por engano" },
+    maq: { bruto: "balMaqDifBruto", b: "maqBaixa", ex: "Ex.: desconto dado na maquininha" },
+    gaveta: { bruto: "gDifBruto", b: "gBaixa", ex: "Ex.: troco dado a mais, recontado" },
+  };
+  function htmlBaixa(k, c, dis) {
+    const adm = S.usuario && S.usuario.admin && !dis;
+    const b = c[BAIXA[k].b];
+    const bruto = c[BAIXA[k].bruto];
+    if (b)
+      return `<span class="baixa">Baixa da ${b.valor < 0 ? "falta" : "sobra"} de <b>${brl(Math.abs(b.valor))}</b>${b.motivo ? ` · ${esc(b.motivo)}` : ""}${b.por ? ` · ${esc(b.por)}` : ""}</span>${adm ? `<button class="btn small" type="button" data-act="baixa-desfazer" data-k="${k}">Desfazer baixa</button>` : ""}`;
+    if (!adm || bruto == null || Math.abs(bruto) <= (S.cfg.tol || 0)) return "";
+    return `<span class="baixa-form"><textarea id="bx-motivo-${k}" rows="2" maxlength="500" placeholder="Motivo (${esc(BAIXA[k].ex)})"></textarea><button class="btn small" type="button" data-act="baixa" data-k="${k}">Dar baixa</button></span>`;
+  }
+  const detSaida = (x) => [x.desc, x.recebeu].filter(Boolean).join(" · ") || "—";
+  const CAT_CURTO = { recolhimento: "Depósito", motoboys: "Motoboys", funcionario: "Funcionários", ajudante: "Ajudante", metas: "Metas / bonificação", vale: "Vales", compra: "Compras", outros: "Outras despesas" };
+  const curtoCat = (k) => CAT_CURTO[k] || nomeCat(k);
+  const nomeCat = (k) => (CAT_SAIDA.find(([c]) => c === k) || [k, "Outra despesa"])[1];
+  function htmlSaidas(c, dis) {
+    const l = c.saidas;
+    const linhas = l
+      .map(
+        (x) =>
+          `<tr><td>${esc(nomeCat(x.cat))}</td><td>${esc(detSaida(x))}</td><td>${x.doc ? esc(x.doc) : x.foto ? "" : '<span class="d-sob">sem comprovante</span>'}${x.foto ? ` <button class="link" type="button" data-foto="${esc(x.foto)}">foto</button>` : ""}</td><td class="r num">${brl(x.valor)}</td><td class="foot">${esc(x.por || "")}</td><td>${dis ? "" : `<button class="btn small" type="button" data-rm-saida="${esc(x.id)}">Remover</button>`}</td></tr>`,
+      )
+      .join("");
+    const porCat = {};
+    for (const x of l) porCat[x.cat] = r2((porCat[x.cat] || 0) + x.valor);
+    const recolh = porCat.recolhimento || 0;
+    const desp = r2(c.somaSaidas - recolh);
+    const form = dis ? "" : htmlFormSaida("sd", "Adicionar saída");
+    return `<div class="gaveta saidas">
+      ${l.length ? `<div class="tablewrap linha-inteira" style="margin:0"><table><thead><tr><th>Tipo</th><th>Motivo</th><th>Comprovante</th><th class="r">Valor</th><th>Lançou</th><th></th></tr></thead><tbody>${linhas}</tbody></table></div>` : '<p class="foot linha-inteira" style="margin:0">Nenhuma saída lançada neste turno.</p>'}
+      ${form}
+      <div class="result"><span>Recolhimento: <b>${brl(recolh)}</b></span><span>Despesas pagas: <b>${brl(desp)}</b></span><span>Total lançado: <b>${brl(c.somaSaidas)}</b></span><span>Sangria no Linx: <b>${brl(c.g.sangria)}</b></span><span>Sem destino: <b class="${dcls(c.semDestino == null ? null : -c.semDestino)}">${c.semDestino == null ? "—" : Math.abs(c.semDestino) <= (S.cfg.tol || 0) ? "OK" : brl(c.semDestino)}</b></span></div>
+    </div>`;
+  }
+  // ---------- dados trazidos pelo robô do Linx (entradas.linx) ----------
+  function quandoLinx(lx) {
+    const d = new Date(String(lx.lidoEm || "").replace(" ", "T"));
+    return isNaN(d) ? "" : d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  }
+  function htmlLinxFechamento(e) {
+    const lx = e && e.linx;
+    if (!lx) return "";
+    const bal = e.balcao || {},
+      v = bal.vendas || {},
+      g = e.gaveta || {};
+    const nomes = { din: "Dinheiro", deb: "Débito", cre: "Crédito", pix: "Pix", vale: "Vale", pixconta: "Pix na conta", fiado: "Fiado" };
+    const dif = [];
+    for (const [k, val] of Object.entries(lx.formas || {})) if (v[k] != null && Math.abs(v[k] - val) > 0.009) dif.push(`${nomes[k] || k}: digitado ${brl(v[k])}, Linx ${brl(val)}`);
+    if (lx.ze != null && bal.ze != null && Math.abs(bal.ze - lx.ze) > 0.009) dif.push(`Zé Delivery: digitado ${brl(bal.ze)}, Linx ${brl(lx.ze)}`);
+    if (lx.sangria != null && g.sangria != null && Math.abs(g.sangria - lx.sangria) > 0.009) dif.push(`Sangria: digitado ${brl(g.sangria)}, Linx ${brl(lx.sangria)}`);
+    if (lx.suprimento != null && g.saldoInicial != null && Math.abs(g.saldoInicial - lx.suprimento) > 0.009) dif.push(`Troco inicial: digitado ${brl(g.saldoInicial)}, Linx (suprimento) ${brl(lx.suprimento)}`);
+    const ops = (lx.operadores || []).map((o) => `${esc(o.operador)} (${esc(o.entrada)} → ${esc(o.saida)})`).join(", ");
+    return `<p class="auto-tag">🤖 Lido no Linx pelo robô em ${quandoLinx(lx)}: recebido ${brl(lx.recebido)}${lx.pixCalculado ? " · Pix calculado (recebido menos as outras formas)" : ""}${ops ? ` · turno: ${ops}` : ""}. Os campos vazios foram preenchidos sozinhos; dá para corrigir à mão.</p>${
+      dif.length ? `<div class="alert">⚠️ Diferente do Linx: ${dif.map(esc).join(" · ")}</div>` : ""
+    }${(lx.alteracoes || []).length ? `<div class="alert info">Trocas de forma de pagamento no Linx: ${lx.alteracoes.map(esc).join(" · ")}</div>` : ""}`;
+  }
+  // sugestão de tipo pelo histórico: o tipo que mais vezes foi usado para esse mesmo valor
+  function tipoSugerido(valor) {
+    const cont = {};
+    const alvo = Math.round((valor || 0) * 100);
+    for (const t of Object.values(S.turnos || {}))
+      for (const x of ((t.entradas || {}).saidas || []))
+        if (Math.round((x.valor || 0) * 100) === alvo && x.cat) cont[x.cat] = (cont[x.cat] || 0) + 1;
+    const top = Object.entries(cont).sort((a, b) => b[1] - a[1])[0];
+    return top ? top[0] : "";
+  }
+  // uma sangria do Linx pode ter mais de uma finalidade (ex.: 3 motoboys + 1 ajudante na mesma sangria):
+  // cada parte é lançada com o nº da sangria; a linha só fica completa quando as partes somam o valor do Linx
+  // tipo da sangria pelo que o operador escreveu em "Observações" no Linx
+  function tipoPorObs(obs) {
+    const t = String(obs || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    if (!t.trim()) return "";
+    const R = [
+      ["motoboys", /moto ?boy|motoqueiro|entregador|entrega/],
+      ["recolhimento", /deposito|cofre|banco|recolh/],
+      ["vale", /\bvale\b|adiant/],
+      ["ajudante", /diaria|ajudante/],
+      ["metas", /\bmeta|bonifica|bonus|premio/],
+      ["funcionario", /salario|funcionari|folha|pagamento d[oa] /],
+      ["compra", /compra|agua|gelo|material|limpeza|fornecedor|mercado|\bgas\b|sacola|copo|carvao|papel|lanche|consumo/],
+    ];
+    for (const [k, re] of R) if (re.test(t)) return k;
+    return "outros";
+  }
+  function htmlLinxSangrias(e, saidas, fechado, tid) {
+    const lx = e && e.linx;
+    if (!lx || !(lx.sangrias || []).length) return "";
+    const nomeCat = (k) => (CAT_SAIDA.find(([c]) => c === k) || [, k])[1];
+    const usadas = new Set();
+    const linhas = lx.sangrias
+      .map((s, n) => {
+        const doc = String(s.doc || "").trim();
+        let partes = saidas.map((x, j) => [x, j]).filter(([x, j]) => !usadas.has(j) && doc && String(x.doc || "").trim() === doc);
+        if (!partes.length) {
+          const j = saidas.findIndex((x, k) => !usadas.has(k) && !String(x.doc || "").trim() && Math.round((x.valor || 0) * 100) === Math.round((s.valor || 0) * 100));
+          if (j >= 0) partes = [[saidas[j], j]];
+        }
+        partes.forEach(([, j]) => usadas.add(j));
+        const lancado = Math.round(partes.reduce((a, [x]) => a + (x.valor || 0), 0) * 100) / 100;
+        const falta = Math.round(((s.valor || 0) - lancado) * 100) / 100;
+        const feitas = partes.map(([x]) => `<div><span class="d-ok">✓ ${esc(nomeCat(x.cat))}</span> ${brl(x.valor)}${x.desc ? ` · ${esc(x.desc)}` : ""}</div>`).join("");
+        const ini = `<td>${esc(s.quando)}</td><td>${esc(s.operador)}</td><td>${esc(doc)}</td><td class="r num">${brl(s.valor)}</td>`;
+        if (falta <= 0.009) return `<tr>${ini}<td colspan="4">${feitas}</td></tr>`;
+        if (fechado) return `<tr>${ini}<td colspan="4">${feitas}<span class="d-bad">falta explicar ${brl(falta)}</span></td></tr>`;
+        const pre = "lx" + n;
+        const porObs = tipoPorObs(s.obs);
+        const sug = porObs || tipoSugerido(falta);
+        const opts = `<option value="">Escolha…</option>` + CAT_SAIDA.map(([k, nm]) => `<option value="${k}"${k === sug ? " selected" : ""}>${esc(nm)}</option>`).join("");
+        return `<tr>${ini}<td colspan="4">${feitas}${partes.length ? `<small class="d-bad" style="display:block;margin:4px 0">Falta lançar ${brl(falta)} desta sangria</small>` : ""}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <select id="${pre}-cat" aria-label="Tipo" style="min-width:170px;flex:1">${opts}</select>
+            <input class="money" inputmode="decimal" id="${pre}-valor" value="${fmtIn(falta)}" aria-label="Valor desta parte" style="width:110px">
+            <input id="${pre}-desc" maxlength="300" placeholder="Motivo (opcional)" aria-label="Motivo" style="min-width:150px;flex:2" value="${esc(s.obs || "")}">
+            <input type="hidden" id="${pre}-doc" value="${esc(doc)}">
+            <button class="btn small primary" type="button" data-act="linx-lancar" data-pre="${pre}" data-falta="${falta}"${tid ? ` data-t="${tid}"` : ""}>Lançar</button>
+          </div>${porObs ? `<small class="foot" style="display:block;margin-top:2px">Tipo e motivo vieram do Linx – confira e aperte Lançar.</small>` : sug ? `<small class="foot" style="display:block;margin-top:2px">Tipo sugerido pelo histórico desse valor – confira antes de lançar.</small>` : ""}</td></tr>`;
+      })
+      .join("");
+    const pend = (linhas.match(/data-act="linx-lancar"/g) || []).length;
+    const todas = pend > 1 ? `<div class="actions" style="justify-content:flex-start;margin:0 0 8px"><button class="btn primary" type="button" data-act="linx-lancar-todas"${tid ? ` data-t="${tid}"` : ""}>Lançar todas (${pend})</button></div>` : "";
+    return todas + `<p class="foot" style="margin:0 0 8px">🤖 Sangrias do Linx deste turno, lidas pelo robô em ${quandoLinx(lx)}. Se uma sangria teve mais de uma finalidade (ex.: motoboys e ajudante), diminua o valor, lance a primeira parte e repita com o que faltar.</p><div class="tablewrap"><table><thead><tr><th>Quando</th><th>Operador</th><th>Nº sangria</th><th class="r">Valor</th><th colspan="4">Para que foi</th></tr></thead><tbody>${linhas}</tbody></table></div>`;
+  }
+  function htmlFormSaida(pre, rotulo) {
+    return `<div class="saida-form" data-pre="${pre}">
+      <div class="field"><label for="${pre}-cat">Tipo</label><select id="${pre}-cat">${CAT_SAIDA.map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join("")}</select></div>
+      <div class="field"><label for="${pre}-valor">Valor</label><input class="money" inputmode="decimal" id="${pre}-valor" placeholder="R$"></div>
+      <div class="field"><label for="${pre}-desc">Motivo <span class="opc">(opcional)</span></label><input id="${pre}-desc" maxlength="300" placeholder="Ex.: pagamento do motoboy Raimundo"></div>
+      <div class="field"><label for="${pre}-doc">Nº do comprovante</label><input id="${pre}-doc" maxlength="60" placeholder="Nº da sangria no Linx ou recibo"></div>
+      <div class="field"><label for="${pre}-foto">Foto do comprovante <span class="opc">(opcional)</span></label><input type="file" id="${pre}-foto" accept="image/*" capture="environment"></div>
+      <div class="field"><label aria-hidden="true">&nbsp;</label><button class="btn primary" type="button" data-act="add-saida" data-pre="${pre}">${rotulo}</button></div>
+    </div>`;
+  }
+  // reduz a foto (lado maior 1280 px, JPEG) para caber no banco
+  function reduzirFoto(file) {
+    return new Promise((ok, erro) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        const k = Math.min(1, 1280 / Math.max(img.width, img.height));
+        const cv = document.createElement("canvas");
+        cv.width = Math.round(img.width * k);
+        cv.height = Math.round(img.height * k);
+        cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+        URL.revokeObjectURL(url);
+        let q = 0.7,
+          d = cv.toDataURL("image/jpeg", q);
+        while (d.length > 1400000 && q > 0.3) d = cv.toDataURL("image/jpeg", (q -= 0.15));
+        ok(d);
+      };
+      img.onerror = () => erro(new Error("não consegui abrir a foto"));
+      img.src = url;
+    });
+  }
+  async function addSaida(pre = "sd", id = S.sel) {
+    const el = (k) => $(`#${pre}-${k}`);
+    if (!el("cat").value) {
+      msg("Escolha para onde foi o dinheiro.");
+      return false;
+    }
+    const valor = parseMoney(el("valor").value);
+    const desc = el("desc").value.trim();
+    if (!(valor > 0)) {
+      msg("Digite o valor da saída.");
+      el("valor").focus();
+      return false;
+    }
+    if (!el("doc").value.trim()) {
+      msg("Digite o número do comprovante (nº da sangria no Linx ou do recibo).");
+      el("doc").focus();
+      return false;
+    }
+    const t = S.turnos[id];
+    if (!t || t.status === "fechado") {
+      msg("Esse turno está fechado.");
+      return false;
+    }
+    const item = {
+      id: "s" + Date.now().toString(36),
+      cat: el("cat").value,
+      valor: r2(valor),
+      desc: desc.slice(0, 300),
+      doc: el("doc").value.trim().slice(0, 60),
+      por: (S.usuario && S.usuario.nome) || "",
+      em: new Date().toISOString(),
+    };
+    const arq = el("foto") && el("foto").files[0];
+    const bt = document.querySelector(`[data-act="add-saida"][data-pre="${pre}"]`);
+    if (arq) {
+      if (bt) {
+        bt.disabled = true;
+        bt.textContent = "Enviando foto…";
+      }
+      try {
+        const r = await api("POST", "/api/fotos", { turno: id, dados: await reduzirFoto(arq) });
+        item.foto = r.id;
+      } catch (e) {
+        msg("A foto não foi enviada (" + esc(e.message || "erro") + "). A saída foi lançada sem foto.");
+      }
+    }
+    const l = (((S.turnos[id] || {}).entradas || {}).saidas || []).slice();
+    l.push(item);
+    setEntradas(id, [[["saidas"], l]]);
+    if (!arq || item.foto) msg("Saída lançada.", "ok");
+    for (const k of ["valor", "desc", "doc", "foto"]) if (el(k)) el(k).value = "";
+    if (bt) {
+      bt.disabled = false;
+      bt.textContent = pre === "sr" ? "Registrar" : "Adicionar saída";
+    }
+    return true;
+  }
+  async function verFoto(fid) {
+    let v = $("#foto-ver");
+    if (!v) {
+      v = document.createElement("div");
+      v.id = "foto-ver";
+      v.className = "foto-ver";
+      v.title = "Clique para fechar";
+      document.body.appendChild(v);
+    }
+    v.innerHTML = '<p class="foot">Carregando foto…</p>';
+    v.hidden = false;
+    try {
+      const r = await api("GET", "/api/fotos/" + encodeURIComponent(fid));
+      v.innerHTML = `<img alt="Foto do comprovante" src="${r.dados}">`;
+    } catch (e) {
+      v.innerHTML = `<p class="foot">Não consegui abrir a foto: ${esc(e.message || "erro")}</p>`;
+    }
+  }
+  function setEntradas(id, lista) {
+    const t = (S.turnos[id] = JSON.parse(JSON.stringify(S.turnos[id])));
+    t.entradas = t.entradas || {};
+    const patch = { entradas: {} };
+    for (const [path, val] of lista) {
+      let a = t.entradas,
+        b = patch.entradas;
+      path.forEach((k, i) => {
+        if (i === path.length - 1) {
+          a[k] = val;
+          b[k] = val;
+        } else {
+          a = a[k] = a[k] && typeof a[k] === "object" ? a[k] : {};
+          b = b[k] = b[k] || {};
+        }
+      });
+    }
+    render();
+    write(id, () => api("PATCH", "/api/turnos/" + id, patch));
+  }
+
+  /* ---------- importação ---------- */
+  function toDT(d, h) {
+    let ds = "";
+    if (d instanceof Date)
+      ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    else {
+      const m = String(d || "").match(/(\d{2})\/(\d{2})\/(\d{4})/);
+      if (!m) return null;
+      ds = `${m[3]}-${m[2]}-${m[1]}`;
+    }
+    let hs = "00:00:00";
+    if (h instanceof Date) hs = h.toTimeString().slice(0, 8);
+    else if (typeof h === "number") {
+      const s = Math.round(h * 86400);
+      hs = [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60]
+        .map((x) => String(x).padStart(2, "0"))
+        .join(":");
+    } else if (h) {
+      const m = String(h).match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+      if (m) hs = `${m[1].padStart(2, "0")}:${m[2]}:${m[3] || "00"}`;
+    }
+    return ds + "T" + hs;
+  }
+  function turnoDe(dt) {
+    const [d, h] = dt.split("T");
+    const hh = +h.slice(0, 2);
+    if (hh >= S.cfg.corte) return "t-" + d;
+    const [y, m, dd] = d.split("-").map(Number);
+    const p = new Date(y, m - 1, dd - 1);
+    return `t-${p.getFullYear()}-${String(p.getMonth() + 1).padStart(2, "0")}-${String(p.getDate()).padStart(2, "0")}`;
+  }
+  function parseHistorico(rows, hi) {
+    const H = rows[hi].map((x) =>
+      String(x ?? "")
+        .trim()
+        .toLowerCase(),
+    );
+    const ci = (k) => H.findIndex((x) => x.startsWith(k));
+    const c = { st: ci("status"), en: ci("entrega"), p: ci("pagamento"), v: ci("valor"), cl: ci("cliente") };
+    const dre = /(\d{2})\/(\d{2})\/(\d{4})\s*-\s*(\d{2}):(\d{2})/;
+    const out = [];
+    let cur = null;
+    for (let i = hi + 1; i < rows.length; i++) {
+      const r = rows[i] || [];
+      const a = String(r[0] ?? "").trim();
+      if (/^\d{3} ?\d{3} ?\d{3}$/.test(a)) {
+        cur = {
+          n: a.replace(/\s/g, ""),
+          st: String(r[c.st] ?? "").trim(),
+          en: String(r[c.en] ?? "").trim(),
+          pg: r[c.p],
+          v: r[c.v],
+          cl: c.cl >= 0 ? String(r[c.cl] ?? "").trim() : "",
+          dt: null,
+          e: "",
+        };
+        out.push(cur);
+      }
+      if (!cur) continue;
+      for (const x of r) {
+        if (typeof x !== "string") continue;
+        const m = x.match(dre);
+        if (m && !cur.dt) cur.dt = `${m[3]}-${m[2]}-${m[1]}T${m[4]}:${m[5]}:00`;
+        if (x.includes("@") && !cur.e) cur.e = x.trim();
+      }
+    }
+    return situacaoPadrao(out.filter((o) => o.dt))
+      .map((o) => {
+        const v = typeof o.v === "number" ? r2(o.v) : parseMoney(o.v) || 0;
+        return { n: o.n, dt: o.dt, e: o.e, p: pgCode(o.pg), s: v, d: 0, f: 0, t: v, st: o.st, en: o.en, cl: o.cl };
+      })
+      ;
+  }
+  function parsePlanilha(rows) {
+    let hi = -1;
+    for (let i = 0; i < Math.min(rows.length, 40); i++) {
+      const r = (rows[i] || []).map((x) =>
+        String(x ?? "")
+          .trim()
+          .toLowerCase(),
+      );
+      if (r.includes("pedido") && r.some((x) => x.includes("pagamento"))) {
+        hi = i;
+        break;
+      }
+    }
+    if (hi < 0)
+      throw new Error(
+        'não achei a linha de cabeçalho com "Pedido" e "Pagamento". Use o relatório de pedidos exportado do portal do Zé.',
+      );
+    const H = rows[hi].map((x) =>
+      String(x ?? "")
+        .trim()
+        .toLowerCase(),
+    );
+    const col = (f) => H.findIndex(f);
+    if (H.includes("valor") && !H.some((x) => x.startsWith("total"))) return parseHistorico(rows, hi);
+    const c = {
+      n: col((x) => x === "pedido"),
+      d: col((x) => x.startsWith("data")),
+      h: col((x) => x.startsWith("hora")),
+      st: col((x) => x === "status"),
+      e: col((x) => x.includes("entregador") || x.includes("pessoa")),
+      p: col((x) => x.includes("pagamento")),
+      s: col((x) => x.startsWith("sub")),
+      de: col((x) => x.startsWith("desconto")),
+      f: col((x) => x.startsWith("frete")),
+      t: col((x) => x === "total" || x.startsWith("total")),
+      cl: col((x) => x.includes("cliente")),
+    };
+    if (c.n < 0 || c.d < 0 || c.t < 0 || c.p < 0)
+      throw new Error("faltam colunas obrigatórias (Pedido, Data, Pagamento, Total).");
+    const num = (v) => (typeof v === "number" ? v : parseMoney(v) || 0);
+    const out = [];
+    for (let i = hi + 1; i < rows.length; i++) {
+      const r = rows[i] || [];
+      const n = r[c.n];
+      if (n == null || String(n).trim() === "") continue;
+      const st = c.st >= 0 ? String(r[c.st] || "").trim() : "Entregue";
+      const dt = toDT(r[c.d], c.h >= 0 ? r[c.h] : null);
+      if (!dt) continue;
+      out.push({
+        n: String(n).replace(/\s/g, ""),
+        dt,
+        e: c.e >= 0 && r[c.e] ? String(r[c.e]).trim() : "",
+        p: pgCode(r[c.p]),
+        s: r2(num(r[c.s])),
+        d: r2(num(r[c.de])),
+        f: r2(num(r[c.f])),
+        t: r2(num(r[c.t])),
+        st: st || "Entregue",
+        cl: c.cl >= 0 && r[c.cl] ? String(r[c.cl]).trim() : "",
+      });
+    }
+    return out;
+  }
+  async function importar(file) {
+    try {
+      msg("Lendo " + esc(file.name) + "…", "info");
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { cellDates: true });
+      const ws = wb.Sheets[wb.SheetNames.find((n) => /pedido/i.test(n)) || wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null });
+      const lif = parsePlanilhaIfood(rows);
+      if (lif) {
+        msg("");
+        abrirIfood("", lif, file.name);
+        return;
+      }
+      const st = parseStonePlanilha(rows);
+      if (st) {
+        msg("");
+        abrirStone(st, file.name);
+        return;
+      }
+      const ped = parsePlanilha(rows);
+      if (!ped.length) throw new Error("o arquivo não tem pedidos.");
+      await gravarPedidos(ped, file.name);
+    } catch (err) {
+      msg("Não consegui importar: " + esc(err.message || err));
+    }
+  }
+  async function gravarPedidos(ped, origem, doRobo) {
+    {
+      const file = { name: origem };
+      const grupos = {};
+      for (const p of ped) (grupos[turnoDe(p.dt)] = grupos[turnoDe(p.dt)] || []).push(p);
+      const agora = new Date().toISOString();
+      let novos = 0,
+        atual = 0,
+        fechados = [];
+      const saiu = [],
+        saiuFechado = [];
+      const nomeP = (p) => `${nfPed(p.n)}${p.cl ? " (" + p.cl + ")" : ""}, ${brl(p.t)}`;
+      for (const [id, lista] of Object.entries(grupos)) {
+        const ex = S.turnos[id];
+        if (ex && ex.status === "fechado") {
+          // turno fechado: não entra pedido novo, mas pedido que deixou de ser "Entregue"
+          // (cancelado, expirado...) sai da conta mesmo assim, só mudando a situação dele
+          fechados.push(dLabel(id).curto);
+          const velhos = new Map((ex.pedidos || []).map((p) => [p.n, p]));
+          let mudou = false;
+          lista.forEach((p) => {
+            const o = velhos.get(p.n);
+            if (o && entregue(o) && !entregue(p)) {
+              velhos.set(p.n, Object.assign({}, o, { st: p.st }));
+              saiuFechado.push(`${nomeP(p)}: ${p.st || "não entregue"} · turno ${dLabel(id).curto}`);
+              mudou = true;
+            }
+          });
+          if (mudou) {
+            const pedidos = [...velhos.values()].sort((a, b) => (a.dt < b.dt ? -1 : 1));
+            S.turnos[id] = Object.assign({}, ex, { pedidos, importadoEm: agora });
+            await write(id, () => api("PATCH", "/api/turnos/" + id, { pedidos, importadoEm: agora }));
+          }
+          continue;
+        }
+        const mapa = new Map(((ex && ex.pedidos) || []).map((p) => [p.n, p]));
+        lista.forEach((p) => {
+          const old = mapa.get(p.n);
+          if (old && old.ea && !p.e) Object.assign(p, { e: old.e, en: old.en, ea: true });
+          if (old && old.x) p.x = old.x;
+          if (old && entregue(old) && !entregue(p)) saiu.push(`${nomeP(p)}: ${p.st || "cancelado"}`);
+          mapa.set(p.n, p);
+        });
+        const pedidos = [...mapa.values()].sort((a, b) => (a.dt < b.dt ? -1 : 1));
+        if (ex) {
+          atual++;
+          S.turnos[id] = Object.assign({}, ex, { pedidos, arquivo: file.name, importadoEm: agora });
+          await write(id, () =>
+            api("PATCH", "/api/turnos/" + id, { pedidos, arquivo: file.name, importadoEm: agora }),
+          );
+        } else {
+          novos++;
+          const body = {
+            data: id.slice(2),
+            pedidos,
+            arquivo: file.name,
+            importadoEm: agora,
+            status: "aberto",
+            entradas: { entregadores: {}, gaveta: {} },
+          };
+          S.turnos[id] = body;
+          await write(id, () => api("PUT", "/api/turnos/" + id, body));
+        }
+      }
+      const ids = Object.keys(grupos).sort();
+      // importação automática do robô (ao entrar) só troca o turno da tela se trouxe um turno mais novo
+      if (!(doRobo && S.sel && S.sel > ids[ids.length - 1])) S.sel = ids[ids.length - 1];
+      // pedidos que vieram da fila do robô: marca como feitos (mesmo se o turno já estava fechado), para não pedir de novo
+      if (S.roboFila && grupos["t-" + S.roboFila.dia]) {
+        api("POST", "/api/robo/descartar", { id: S.roboFila.id }).catch(() => {});
+        S.roboFila = null;
+      }
+      msg(
+        `${doRobo ? "🤖 O robô importou sozinho os pedidos do Zé. " : ""}${ped.length} pedidos importados: ${novos} turno(s) novo(s), ${atual} atualizado(s).${fechados.length ? " Turno(s) fechado(s): " + fechados.join(", ") + " (pedido novo não entra; só a situação dos pedidos é atualizada)." : ""}` +
+          (() => {
+            // confirmação visível: quantos pedidos vieram sem "Entregue" e ficaram fora da conta
+            const fora = ped.filter((p) => !entregue(p));
+            if (!fora.length) return "<br>Todos os pedidos recebidos estão como Entregue.";
+            const por = {};
+            fora.forEach((p) => {
+              const k = String(p.st || "sem situação").split(":")[0].trim();
+              por[k] = (por[k] || 0) + 1;
+            });
+            return `<br><b>${fora.length} pedido(s) não entregue(s) ficaram fora da conta</b> (${Object.entries(por).map(([k, n]) => n + " " + k.toLowerCase()).join(", ")}): ${brl(r2(fora.reduce((t, p) => t + (p.t || 0), 0)))}.`;
+          })() +
+          (saiu.length ? `<br><b>Cancelado${saiu.length > 1 ? "s" : ""} no Zé, saiu da conta:</b> ${saiu.map(esc).join("; ")}.` : "") +
+          (saiuFechado.length ? `<br><b>Turno fechado, mas estes pedidos saíram da conta</b> (não foram entregues): ${saiuFechado.map(esc).join("; ")}. Confira de novo o fechamento desse dia.` : ""),
+        saiuFechado.length ? "info" : "ok",
+      );
+      render();
+    }
+  }
+
+  // Se a lista traz a situação dos pedidos (algum "Entregue"), pedido que veio SEM situação não entra na conta:
+  // é quase sempre cancelado ou expirado cuja situação não foi lida. Só quando a lista inteira não tem
+  // situação nenhuma (relatório de entregues) é que a falta de situação vale como "Entregue".
+  function situacaoPadrao(lista) {
+    const temSituacao = lista.some((o) => /^\s*entregue/i.test(o.st || ""));
+    return lista.map((o) => Object.assign(o, { st: o.st && String(o.st).trim() ? o.st : temSituacao ? "Sem situação (confira no portal)" : "Entregue" }));
+  }
+
+  /* ---------- colar do portal do Zé ---------- */
+  // Lê o texto copiado da página Histórico de pedidos (Ctrl+A, Ctrl+C) e monta os pedidos.
+  function parseColado(txt) {
+    // O texto pego direto da página (favorito "Enviar ao caixa") às vezes vem com uma linha
+    // grudada na outra, como "Valor532 681 568" ou "R$ 73,98869 118 778". Separa antes de ler.
+    const DATA = "(?=\\s*\\d{2}\\/\\d{2}\\/\\d{4}\\s*-\\s*\\d{2}:\\d{2})";
+    const texto = String(txt || "")
+      .replace(/\u00a0/g, " ")
+      .replace(new RegExp("(\\d{3} \\d{3} \\d{3})" + DATA, "g"), "\n$1\n")
+      .replace(new RegExp("(?<!\\d)(\\d{9})" + DATA, "g"), "\n$1\n")
+      .replace(/(R\$\s*[\d.]+,\d{2})(?=\S)/g, "$1\n")
+      .replace(/(\d{2}\/\d{2}\/\d{4}\s*-\s*\d{2}:\d{2})(?=\S)/g, "$1\n");
+    // tira bolinhas, ícones e símbolos do começo da linha (o portal põe um "●" colorido antes da situação)
+    const linhas = texto
+      .split(/\r?\n|\t/)
+      .map((x) => x.replace(/\u00a0/g, " ").replace(/[\u200b-\u200f\ufeff]/g, "").replace(/^[^\p{L}\p{N}]+/u, "").trim())
+      .filter(Boolean);
+    const conhecidos = [...new Set(Object.values(S.turnos).flatMap((t) => (t.pedidos || []).map((p) => p.e).filter(Boolean)))];
+    const reN = /^(\d{3}) ?(\d{3}) ?(\d{3})$/;
+    const reD = /^(\d{2})\/(\d{2})\/(\d{4})\s*-\s*(\d{2}):(\d{2})$/;
+    const reSt = /^(entregue|cancelado.*|expirado|desconsiderado|em rota.*|aceito|pendente|em separação.*)$/i;
+    const reEn = /^(comum|turbo|retirada|agendad[ao])$/i;
+    const rePg = /^(online .+|cart[aã]o.*|dinheiro.*|pix.*|pag online.*)$/i;
+    const reV = /^R\$\s*([\d.]+,\d{2})$/;
+    const out = [];
+    let cur = null;
+    const fecha = () => {
+      if (cur && cur.dt && cur.v != null) out.push(cur);
+      cur = null;
+    };
+    for (let i = 0; i < linhas.length; i++) {
+      const l = linhas[i];
+      const mN = l.match(reN);
+      if (mN && (reD.test(linhas[i + 1] || "") || reD.test(linhas[i + 2] || ""))) {
+        fecha();
+        cur = { n: mN[1] + mN[2] + mN[3], dt: null, cl: "", st: "", e: "", en: "", pg: "", v: null };
+        continue;
+      }
+      if (!cur) continue;
+      const mD = l.match(reD);
+      if (mD && !cur.dt) {
+        cur.dt = `${mD[3]}-${mD[2]}-${mD[1]}T${mD[4]}:${mD[5]}:00`;
+        continue;
+      }
+      if (l.includes("@") && !cur.e) {
+        cur.e = l.replace(/^\S*\s(?=\S+@)/, "").trim();
+        continue;
+      }
+      if (/cancelad|canceled|cancelled|devolvid|estornad|recusad|rejeitad|n[ãa]o entregue|expirad|desconsiderad/i.test(l) && l.length < 60) {
+        cur.st = l;
+        continue;
+      }
+      if (reSt.test(l) && !cur.st) {
+        cur.st = l;
+        continue;
+      }
+      if (reEn.test(l) && !cur.en) {
+        cur.en = l;
+        continue;
+      }
+      if (rePg.test(l) && !cur.pg) {
+        cur.pg = l;
+        continue;
+      }
+      const mV = l.match(reV);
+      if (mV && cur.v == null) {
+        cur.v = parseMoney(mV[1]);
+        continue;
+      }
+      if (cur.dt && !cur.cl && !cur.st && !/^(pedido|cliente|status|entrega|pagamento|valor)$/i.test(l)) {
+        cur.cl = l.slice(0, 60);
+        continue;
+      }
+      // depois do cliente vem a situação do pedido. Qualquer situação que não seja "Entregue"
+      // (aguardando, em preparo, a caminho, cancelado...) fica guardada e o pedido NÃO entra na conta
+      if (cur.dt && cur.cl && !cur.st && l.length < 60 && !/^(excluir|voltar a contar|sem entregador|retirada na loja|editar|remover|definir entregador|trocar entregador)$/i.test(l)) cur.st = l;
+    }
+    fecha();
+    situacaoPadrao(out);
+    return out.map((o) => ({
+      n: o.n,
+      dt: o.dt,
+      e: completaEmail(o.e, conhecidos),
+      p: pgCode(o.pg),
+      s: r2(o.v),
+      d: 0,
+      f: 0,
+      t: r2(o.v),
+      st: o.st || "Entregue",
+      en: o.en,
+      cl: o.cl,
+    }));
+  }
+  // o portal pode cortar o e-mail com "...": completa com um entregador já conhecido
+  function completaEmail(e, conhecidos) {
+    if (!e) return "";
+    const m = e.match(/^(.*?)(\.\.\.|…)$/);
+    if (!m) return e;
+    const ach = conhecidos.filter((k) => k.startsWith(m[1]));
+    return ach.length === 1 ? ach[0] : m[1];
+  }
+  function abrirColar() {
+    fecharModal();
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<form class="modal-box" id="f-colar" autocomplete="off" style="max-width:760px">
+      <h3>Colar pedidos do portal do Zé</h3>
+      <ol class="foot" style="margin:0;padding-left:20px;line-height:1.5">
+        <li>No portal do Zé, abra <b>Histórico</b> e filtre as datas do turno.</li>
+        <li>Em <b>Itens por página</b>, escolha o maior número.</li>
+        <li>Clique na página, aperte <b>Ctrl+A</b> e depois <b>Ctrl+C</b>.</li>
+        <li>Clique na caixa abaixo e aperte <b>Ctrl+V</b>. Repita com cada página (pode colar uma embaixo da outra).</li>
+      </ol>
+      <div class="atalho">
+        <p class="foot" style="margin:0"><b>Sem copiar e colar:</b> arraste o botão ao lado para a barra de favoritos do navegador (uma vez só). Depois, na página do Histórico do Zé, é só clicar no favorito <b>Enviar ao caixa</b>: os pedidos chegam aqui sozinhos.</p>
+        <a class="btn small" data-atalho href="${esc(atalhoCaixa())}" title="Arraste para a barra de favoritos">Enviar ao caixa</a>
+      </div>
+      <textarea id="cz-txt" rows="10" style="width:100%" placeholder="Cole aqui o conteúdo da página do Zé"></textarea>
+      <p class="foot" id="cz-info">Nenhum pedido encontrado ainda.</p>
+      <div class="actions"><button class="btn" type="button" data-act="cancelar-pedido">Cancelar</button><button class="btn primary" type="submit">Importar pedidos</button></div>
+    </form>`;
+    document.body.appendChild(div);
+    $("#cz-txt").focus();
+  }
+  /* ---------- selos do Zé e do iFood ----------
+     O site não desenha as marcas: ele mostra os arquivos oficiais que estiverem na pasta "marcas"
+     (ze.svg / ze.png e ifood.svg / ifood.png). Sem os arquivos, mostra só as iniciais. */
+  const MARCAS = { ze: { nome: "Zé Delivery", sigla: "Zé" }, ifood: { nome: "iFood", sigla: "iF" } };
+  S.marcas = {};
+  function carregaMarcas() {
+    const exts = ["svg", "png", "webp", "jpg"];
+    for (const k of Object.keys(MARCAS)) {
+      const tenta = (i) => {
+        if (i >= exts.length) {
+          S.marcas[k] = null;
+          pintaMarcas();
+          return;
+        }
+        const u = `marcas/${k}.${exts[i]}`;
+        const im = new Image();
+        im.onload = () => {
+          S.marcas[k] = u;
+          pintaMarcas();
+        };
+        im.onerror = () => tenta(i + 1);
+        im.src = u;
+      };
+      tenta(0);
+    }
+  }
+  const selo = (k) => `<span class="tile" data-marca="${k}"></span>`;
+  function pintaMarcas() {
+    document.querySelectorAll("[data-marca]").forEach((el) => {
+      const k = el.dataset.marca;
+      const m = MARCAS[k];
+      if (!m) return;
+      const u = S.marcas[k] || "";
+      const quer = u ? "img:" + u : "txt";
+      if (el.dataset.pintado === quer) return;
+      el.dataset.pintado = quer;
+      el.classList.toggle("com-logo", !!u);
+      el.innerHTML = u ? `<img src="${esc(u)}" alt="" draggable="false">` : `<span>${esc(m.sigla)}</span>`;
+      el.title = m.nome;
+    });
+  }
+  function quandoTxt(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (isNaN(d)) return "";
+    const hoje = new Date();
+    return d.toDateString() === hoje.toDateString()
+      ? "hoje, " + d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
+      : d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  }
+  function ultimosRecebimentos() {
+    let ze = "",
+      ifood = "";
+    for (const t of Object.values(S.turnos)) {
+      if (t.importadoEm && t.importadoEm > ze) ze = t.importadoEm;
+      const r = ((t.entradas || {}).ifood || {}).recebidoEm;
+      if (r && r > ifood) ifood = r;
+    }
+    return { ze, ifood };
+  }
+  function atualizaFontes() {
+    const el = $("#fontes-st");
+    const bt = $("#btn-fontes");
+    if (!el || !bt) return;
+    const u = ultimosRecebimentos();
+    const curto = (iso) => {
+      if (!iso) return "—";
+      const d = new Date(iso);
+      return d.toDateString() === new Date().toDateString()
+        ? d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
+        : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+    };
+    el.textContent = `Zé ${curto(u.ze)} · iFood ${curto(u.ifood)}`;
+    const hoje = (iso) => iso && new Date(iso).toDateString() === new Date().toDateString();
+    bt.classList.toggle("vivo", !!(hoje(u.ze) || hoje(u.ifood)));
+  }
+
+  /* ---------- menu lateral ---------- */
+  function abrirMenu() {
+    const m = $("#menu");
+    if (!m) return;
+    m.querySelectorAll(".mi:not([hidden])").forEach((el, i) => el.style.setProperty("--i", i));
+    m.classList.add("aberto");
+    m.removeAttribute("inert");
+    m.setAttribute("aria-hidden", "false");
+    $("#menu-fundo").classList.add("aberto");
+    $("#btn-menu").setAttribute("aria-expanded", "true");
+    document.body.classList.add("sem-rolagem");
+    setTimeout(() => {
+      const f = m.querySelector(".mi:not([hidden])");
+      if (f) f.focus({ preventScroll: true });
+    }, 80);
+  }
+  function fecharMenu(voltaFoco) {
+    const m = $("#menu");
+    if (!m || !m.classList.contains("aberto")) return;
+    m.classList.remove("aberto");
+    m.setAttribute("inert", "");
+    m.setAttribute("aria-hidden", "true");
+    $("#menu-fundo").classList.remove("aberto");
+    $("#btn-menu").setAttribute("aria-expanded", "false");
+    document.body.classList.remove("sem-rolagem");
+    if (voltaFoco) $("#btn-menu").focus();
+  }
+
+  /* ---------- movimento: números que contam e cartões que acompanham o mouse ---------- */
+  const semMovimento = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function contar(raiz) {
+    if (semMovimento()) return;
+    raiz.querySelectorAll(".stat .v").forEach((el) => {
+      const txt = el.textContent.trim();
+      const dinheiro = txt.startsWith("R$");
+      const alvo = dinheiro ? parseMoney(txt) : parseInt(txt, 10);
+      if (alvo == null || isNaN(alvo) || alvo === 0 || (!dinheiro && String(alvo) !== txt)) return;
+      const t0 = performance.now();
+      const dur = 750;
+      const passo = (agoraT) => {
+        if (!el.isConnected) return;
+        const p = Math.min(1, (agoraT - t0) / dur);
+        const k = 1 - Math.pow(1 - p, 3);
+        el.textContent = p < 1 ? (dinheiro ? brl(alvo * k) : String(Math.round(alvo * k))) : txt;
+        if (p < 1) requestAnimationFrame(passo);
+      };
+      requestAnimationFrame(passo);
+    });
+  }
+  const mouseFino = window.matchMedia && matchMedia("(pointer: fine)").matches;
+  let sobMouse = null;
+  const soltaCartao = (el) => {
+    if (!el) return;
+    el.style.removeProperty("--rx");
+    el.style.removeProperty("--ry");
+  };
+  document.addEventListener(
+    "pointermove",
+    (ev) => {
+      if (!mouseFino || semMovimento()) return;
+      const el = ev.target.closest && ev.target.closest(".stat, .fonte-card, .mi, .gaveta, .tbtn, .fontes, .login");
+      if (sobMouse && sobMouse !== el) soltaCartao(sobMouse);
+      sobMouse = el;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const x = (ev.clientX - r.left) / r.width;
+      const y = (ev.clientY - r.top) / r.height;
+      el.style.setProperty("--mx", (x * 100).toFixed(1) + "%");
+      el.style.setProperty("--my", (y * 100).toFixed(1) + "%");
+      if (el.classList.contains("stat") || el.classList.contains("fonte-card")) {
+        el.style.setProperty("--rx", ((0.5 - y) * 7).toFixed(2) + "deg");
+        el.style.setProperty("--ry", ((x - 0.5) * 9).toFixed(2) + "deg");
+      }
+    },
+    { passive: true },
+  );
+  document.addEventListener("pointerout", (ev) => {
+    if (sobMouse && !sobMouse.contains(ev.relatedTarget)) {
+      soltaCartao(sobMouse);
+      sobMouse = null;
+    }
+  });
+
+  /* ---------- receber pedidos do Zé e do iFood (favorito "Enviar ao caixa") ----------
+     O favorito roda na página do portal (Zé ou iFood), pega o texto da página (o mesmo que
+     Ctrl+A / Ctrl+C) e entrega a esta aba por postMessage. Nada vai na URL, nenhuma senha é
+     guardada e nada é gravado sem a pessoa confirmar. Só aceita páginas do Zé e do iFood. */
+  function atalhoCaixa() {
+    const o = location.origin;
+    return (
+      "javascript:" +
+      encodeURIComponent(
+        "(()=>{const o='" + o + "';const t=(" + String(capturaTexto) + ")();" +
+      "const w=window.open(o+'/','conferencia-caixa');" +
+      "if(!w){alert('O navegador bloqueou a janela. Libere pop-ups para este site e clique de novo.');return}" +
+      "let n=0,ok=false;addEventListener('message',e=>{if(e.origin===o&&e.data&&e.data.tipo==='caixa-ok')ok=true});" +
+      "const i=setInterval(()=>{if(ok||++n>60)return clearInterval(i);try{w.postMessage({tipo:'caixa-pedidos',texto:t},o)}catch(_){}},500)})()",
+      )
+    );
+  }
+  // roda DENTRO do portal (vai no favorito): lê o texto da página como o Ctrl+A / Ctrl+C,
+  // incluindo as etiquetas de situação que o portal do Zé desenha em componentes isolados (shadow DOM)
+  function capturaTexto() {
+    const ST = /^(entregue|cancelad|expirad|devolvid|estornad|recusad|rejeitad|desconsiderad|em rota|aceito|pendente|em separa)/i;
+    const q = (v) => (v && v !== "none" && v !== "normal" && /^["']/.test(v) ? v.slice(1, -1) : "");
+    const T = (n) => {
+      if (n.nodeType === 3) return n.textContent;
+      if (n.nodeType !== 1 && n.nodeType !== 11) return "";
+      let cs = null;
+      if (n.nodeType === 1) {
+        if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/i.test(n.tagName)) return "";
+        cs = getComputedStyle(n);
+        if (cs.display === "none" || cs.visibility === "hidden") return "";
+      }
+      const k = n.nodeType === 1 && n.shadowRoot ? n.shadowRoot.childNodes : n.tagName === "SLOT" && n.assignedNodes().length ? n.assignedNodes() : n.childNodes;
+      let x = "";
+      for (const c of k) x += T(c);
+      if (n.nodeType === 1) {
+        const b = q(getComputedStyle(n, "::before").content);
+        const a = q(getComputedStyle(n, "::after").content);
+        if (ST.test(b)) x = b + " " + x;
+        if (ST.test(a)) x = x + " " + a;
+        if (!x.trim()) {
+          const l = n.getAttribute("title") || n.getAttribute("aria-label") || "";
+          if (ST.test(l)) x = l;
+        }
+        const d = cs.display;
+        if (/block|flex|grid|table-row|list-item|^table$/.test(d)) x = "\n" + x + "\n";
+        else if (d === "table-cell") x = x + "\t";
+      }
+      return x;
+    };
+    let t = "";
+    try {
+      t = T(document.body).replace(/[ \t]*\n[ \t\n]*/g, "\n");
+    } catch (_) {}
+    return t && t.length > 20 ? t : document.body.innerText;
+  }
+  function origemPermitida(origin) {
+    try {
+      const h = new URL(origin).hostname;
+      if (/(^|\.)ze\.delivery$|(^|\.)zedelivery\.com(\.br)?$/.test(h)) return "ze";
+      if (/(^|\.)ifood\.com(\.br)?$/.test(h)) return "ifood";
+      if (/(^|\.)stone\.com\.br$/.test(h)) return "stone";
+      if (h === "localhost" || h === "127.0.0.1") return "local";
+    } catch (_) {}
+    return null;
+  }
+  window.addEventListener("message", (ev) => {
+    const d = ev.data;
+    if (!d || (d.tipo !== "ze-pedidos" && d.tipo !== "caixa-pedidos") || typeof d.texto !== "string" || d.texto.length > 3000000) return;
+    const plat = origemPermitida(ev.origin);
+    if (!plat) {
+      if (!S.avisouOrigem) msg(`Recebi dados de uma página que não é do Zé, do iFood nem da Stone (${esc(ev.origin)}). Por segurança, nada foi importado.`);
+      S.avisouOrigem = true;
+      return;
+    }
+    try {
+      if (ev.source) ev.source.postMessage({ tipo: d.tipo === "ze-pedidos" ? "ze-ok" : "caixa-ok" }, ev.origin);
+    } catch (_) {}
+    const agoraMs = Date.now();
+    if (S.ultRec && S.ultRec.t === d.texto && agoraMs - S.ultRec.em < 60000) return;
+    S.ultRec = { t: d.texto, em: agoraMs };
+    S.recebido = { texto: d.texto, plat };
+    aplicarRecebido();
+  });
+  // pedidos do Zé trazidos pelo robô (lidos no portal toda manhã): abre a mesma tela do "Enviar ao caixa"
+  async function checarRobo() {
+    if (!S.usuario || S.roboChecado || $("#modal")) return;
+    S.roboChecado = true;
+    try {
+      const lista = ((await api("GET", "/api/robo/pendentes")) || []).filter((x) => x.tipo === "ze" && x.texto);
+      // só vale o turno atual ou o de ontem; turno já fechado ou mais velho sai da fila e não volta a aparecer
+      const atual = turnoAgora();
+      const validos = [atual.slice(2), diaAntes(atual).slice(2)];
+      const fora = lista.filter((x) => !validos.includes(x.dia) || (S.turnos["t-" + x.dia] && S.turnos["t-" + x.dia].status === "fechado"));
+      for (const x of fora) api("POST", "/api/robo/descartar", { id: x.id }).catch(() => {});
+      const p = lista.filter((x) => !fora.includes(x)).sort((a, b) => (a.dia < b.dia ? 1 : -1))[0];
+      if (!p) return;
+      // v2026.12.13b: importa sozinho, sem abrir janela nem pedir nada a quem entra (o caixa não é batido todo dia)
+      S.roboFila = { id: p.id, dia: p.dia };
+      const ped = parseColado(p.texto);
+      if (!ped.length) {
+        api("POST", "/api/robo/descartar", { id: p.id }).catch(() => {});
+        S.roboFila = null;
+        return;
+      }
+      await gravarPedidos(ped, "robô do Zé", true);
+    } catch (_) {}
+  }
+  function aplicarRecebido() {
+    if (!S.recebido) return;
+    if (!S.online || !S.usuario) {
+      msg("Pedidos recebidos. Entre com o seu nome e PIN para conferir e importar.", "info");
+      return;
+    }
+    const { texto, plat } = S.recebido;
+    S.recebido = null;
+    let p = plat;
+    if (p === "local") p = parseColado(texto).length ? "ze" : "ifood";
+    if (p === "stone") {
+      const st = parseStoneTexto(texto);
+      if (st.length) abrirStone(st, "portal da Stone");
+      else msg("Não achei vendas nessa página da Stone. Abra a lista de <b>Vendas</b> do dia e clique em Enviar ao caixa de novo, ou baixe a planilha e use Importar planilha.");
+    } else if (p === "ifood") abrirIfood(texto);
+    else {
+      abrirColar();
+      $("#cz-txt").value = texto;
+      infoColar();
+      if (!parseColado(texto).length)
+        $("#cz-info").innerHTML =
+          '<span class="d-bad">Não achei pedidos nessa página. Abra o <b>Histórico de pedidos</b> no portal do Zé e clique no favorito de novo.</span>';
+    }
+    try {
+      window.focus();
+    } catch (_) {}
+  }
+  /* ---------- botão "Puxar do Linx" ----------
+     O site pede ao GitHub para rodar o robô, que lê o fechamento do Linx (e as sangrias) e o portal do Zé.
+     A janela acompanha pelo /api/robo/estado; quando o robô termina, os dados são recarregados. O que a equipe
+     já digitou nunca é trocado (o servidor só preenche campo vazio ou o que o próprio robô tinha preenchido). */
+  const PL_MAX_MS = 20 * 60 * 1000;
+  function abrirPuxarLinx(id, verAtual) {
+    fecharModal();
+    if (!(S.pl && (S.pl.fase === "rodando" || (verAtual && S.pl.fase === "fim")))) {
+      if (S.pl && S.pl.timer) clearInterval(S.pl.timer);
+      id = id || turnoAgora();
+      S.pl = { id, dia: id.slice(2), fase: "confirma" };
+    }
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<div class="modal-box fc pl-box" role="dialog" aria-modal="true" aria-labelledby="pl-t"><div id="pl-corpo"></div></div>`;
+    document.body.appendChild(div);
+    pintaPuxar();
+  }
+  function plEtapa(rotulo, e, rodando) {
+    const ic = e ? (e.ok ? "✓" : "!") : rodando ? "…" : "";
+    return `<li class="pl-et ${e ? (e.ok ? "ok" : "bad") : rodando ? "andando" : ""}"><span class="pl-ic">${ic}</span><span><b>${rotulo}</b>${e && e.msg ? `<small>${esc(e.msg)}</small>` : ""}</span></li>`;
+  }
+  function pintaPuxar() {
+    const el = $("#pl-corpo");
+    const p = S.pl;
+    if (!el || !p) return;
+    const L = dLabel(p.id);
+    const tit = `<h3 id="pl-t">Puxar do Linx · turno de ${L.wd} ${L.curto}</h3>`;
+    const fechar = '<button class="btn" type="button" data-act="fechar-modal">Fechar</button>';
+    if (p.fase === "confirma") {
+      const atual = turnoAgora();
+      const opc = [...new Set([diaAntes(atual), atual, p.id])].sort();
+      const escolha = `<div class="pl-dias" role="group" aria-label="Qual turno">${opc
+        .map((id) => {
+          const l = dLabel(id);
+          const nome = id === atual ? (new Date().getHours() < ABERTURA && new Date().getHours() >= S.cfg.corte ? "Último turno" : "Turno de hoje") : id === diaAntes(atual) ? "Turno anterior" : "Turno escolhido";
+          return `<button class="btn small${id === p.id ? " primary" : ""}" type="button" data-pl="dia:${id}" aria-pressed="${id === p.id}">${nome} · ${l.wd} ${l.curto}</button>`;
+        })
+        .join("")}</div>`;
+      el.innerHTML = `${tit}${escolha}
+        <p class="fs-txt">O robô vai entrar no Linx, ler o <b>fechamento do caixa</b> e as <b>sangrias</b>, e buscar os <b>pedidos do Zé</b>. Leva de <b>5 a 8 minutos</b>.</p>
+        <p class="fc-pista"><b>Só aperte depois de encerrar o caixa no Linx.</b> Antes disso o Linx ainda não tem o fechamento do turno e o robô volta de mãos vazias.</p>
+        <p class="foot">O que você já digitou aqui não é trocado. Os pedidos do iFood o Linx não guarda: eles continuam vindo pelo "Receber pedidos".</p>
+        <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Cancelar</button><button class="btn primary" type="button" data-pl="iniciar">Puxar agora</button></div>`;
+      return;
+    }
+    if (p.fase === "erro") {
+      el.innerHTML = `${tit}<p class="fc-pista"><b>Não consegui acionar o robô.</b><br>${esc(p.erro || "")}</p>
+        <div class="actions">${fechar}<button class="btn primary" type="button" data-pl="iniciar">Tentar de novo</button></div>`;
+      return;
+    }
+    const d = p.d || {};
+    if (p.fase === "rodando") {
+      const min = Math.floor((Date.now() - p.t0) / 60000);
+      el.innerHTML = `${tit}
+        <p class="fs-txt">${p.jaRodando ? "Já tinha um robô a caminho: acompanhando ele." : "Pedido enviado. O robô está trabalhando."} <span class="foot">${min < 1 ? "agora há pouco" : "há " + min + " min"}</span></p>
+        <ul class="pl-lista">
+          <li class="pl-et ok"><span class="pl-ic">✓</span><span><b>Pedido enviado ao robô</b></span></li>
+          ${plEtapa("Lendo o Linx (fechamento e sangrias)", d.linx, true)}
+          ${plEtapa("Lendo os pedidos do Zé", d.ze, !!d.linx)}
+        </ul>
+        <p class="foot">Pode fechar esta janela: o robô continua e o site avisa quando terminar.</p>
+        <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Fechar e continuar usando</button></div>`;
+      return;
+    }
+    // fase "fim"
+    const t = S.turnos[p.id];
+    const lx = t && t.entradas && t.entradas.linx;
+    const f = (lx && lx.formas) || {};
+    const nomes = { din: "Dinheiro", deb: "Débito", cre: "Crédito", pix: "Pix", vale: "Vale", pixconta: "Pix na conta", fiado: "Fiado" };
+    const linxOk = d.linx && d.linx.ok;
+    let resumo = "";
+    if (linxOk && lx) {
+      const linhas = Object.entries(f).map(([k, v]) => `<li><span>${nomes[k] || esc(k)}</span><b>${brl(v)}</b></li>`);
+      if (lx.ze != null) linhas.push(`<li><span>Zé Delivery (pago no app)</span><b>${brl(lx.ze)}</b></li>`);
+      if (lx.suprimento != null) linhas.push(`<li><span>Troco inicial</span><b>${brl(lx.suprimento)}</b></li>`);
+      linhas.push(`<li><span>Sangrias</span><b>${lx.sangria != null ? brl(lx.sangria) : "—"} (${(lx.sangrias || []).length})</b></li>`);
+      if (lx.descontos != null) linhas.push(`<li><span>Descontos</span><b>${brl(lx.descontos)}</b></li>`);
+      resumo = `<p class="fs-txt">Recebido no Linx: <b>${brl(lx.recebido)}</b></p><ul class="pl-res">${linhas.join("")}</ul>`;
+      if (t && t.status === "fechado") resumo += '<p class="foot">Este turno já estava fechado no site: guardei os números do Linx, mas não mexi nos campos.</p>';
+    }
+    const zeLinha = d.ze ? plEtapa(d.ze.ok ? "Pedidos do Zé" : "Pedidos do Zé: não consegui", d.ze, false) : "";
+    const linxLinha = d.linx ? plEtapa(linxOk ? "Linx lido" : "Linx: não consegui ler", d.linx, false) : "";
+    const aviso = p.timeout ? '<p class="fc-pista"><b>O robô está demorando mais que o normal.</b> Ele ainda pode terminar sozinho; se os números não aparecerem em alguns minutos, avise o administrador.</p>' : "";
+    const botoes = [];
+    if (p.zePend) botoes.push('<button class="btn primary" type="button" data-pl="ze">Conferir pedidos do Zé</button>');
+    if (linxOk && p.id === turnoAgora() && !(t && t.status === "fechado")) botoes.push('<button class="btn primary" type="button" data-pl="fechar">Ir para Fechar o caixa</button>');
+    if (!linxOk) botoes.push('<button class="btn" type="button" data-pl="iniciar">Puxar de novo</button>');
+    const colunas = lx && (lx.colunas || []).filter((c) => c.valor && c.valor !== "0,00" && c.valor !== "0");
+    el.innerHTML = `${tit}${aviso}<ul class="pl-lista">${linxLinha}${zeLinha}</ul>${resumo}
+      ${colunas && colunas.length ? `<details class="fc-mais"><summary>Tudo que o Linx trouxe do turno (${colunas.length} campos)</summary><ul class="pl-res">${colunas.map((c) => `<li><span>${esc(c.nome)}</span><b>${esc(c.valor)}</b></li>`).join("")}</ul></details>` : ""}
+      <div class="actions">${fechar}${botoes.join("")}</div>`;
+  }
+  /* ---------- "Lançar nota fiscal": foto da nota (DANFE) tirada pelo celular ----------
+     Qualquer pessoa da equipe tira a foto assim que a mercadoria chega. A foto fica no site e o robô de notas
+     é acionado na hora: ele lê o código de barras, lança no Linx e devolve o andamento de cada nota aqui. */
+  const NF_FORN = { "00155678000143": "DISFROTA (Ambev)", "29143392000200": "Forte Distribuidora", "02599014000107": "Neves Distribuidora", "16622166002042": "Cervejaria Petrópolis", "23577851000369": "Donizete Distribuidora", "23577851000601": "Donizete Distribuidora", "08978365000288": "GD7 Distribuidor", "05931942000107": "Empório Cearense" };
+  const NF_ST = {
+    nova: ["andando", "…", "Na fila do robô"],
+    lida: ["andando", "…", "Lida · lançando no Linx"],
+    esperando: ["andando", "⏳", "Esperando o XML da nota"],
+    lancada: ["ok", "✓", "Lançada no Linx"],
+    ensaio: ["ok", "✓", "Ensaio (nada gravado)"],
+    ilegivel: ["bad", "!", "Não consegui ler a foto"],
+    erro: ["bad", "!", "O robô não conseguiu lançar"],
+    manual: ["andando", "🧾", "Nota de consumidor (CPF): lançar à mão no Linx"],
+  };
+  function nfChaveOk(c) {
+    if (!/^\d{44}$/.test(c)) return false;
+    const p = [2, 3, 4, 5, 6, 7, 8, 9];
+    let s = 0;
+    for (let i = 0; i < 43; i++) s += Number(c[42 - i]) * p[i % 8];
+    const r = s % 11;
+    return (r < 2 ? 0 : 11 - r) === Number(c[43]) && c.slice(20, 22) === "55";
+  }
+  function nfDescreve(c) {
+    const cnpj = c.slice(6, 20);
+    const forn = NF_FORN[cnpj] || `CNPJ ${cnpj.slice(0, 2)}.${cnpj.slice(2, 5)}.${cnpj.slice(5, 8)}/${cnpj.slice(8, 12)}-${cnpj.slice(12)}`;
+    return `${forn} · nota nº ${Number(c.slice(25, 34)).toLocaleString("pt-BR")}`;
+  }
+  // Android/Chrome lê o código de barras no próprio celular (na hora); no iPhone quem lê é o robô
+  async function nfLerNoCelular(file) {
+    try {
+      if (!("BarcodeDetector" in window)) return "";
+      const fm = await window.BarcodeDetector.getSupportedFormats();
+      if (!fm.includes("code_128")) return "";
+      const bmp = await createImageBitmap(file);
+      const lidos = await new window.BarcodeDetector({ formats: ["code_128"] }).detect(bmp);
+      for (const x of lidos) {
+        const d = String(x.rawValue || "").replace(/\D/g, "");
+        if (nfChaveOk(d)) return d;
+      }
+    } catch (_) {}
+    return "";
+  }
+  function abrirNotaFoto() {
+    fecharModal();
+    if (S.nf && S.nf.timer) clearInterval(S.nf.timer);
+    S.nf = { img: null, chave: "", lidaCel: false, lista: null, enviando: false, erro: "", ok: "" };
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<div class="modal-box fc pl-box nf-box" role="dialog" aria-modal="true" aria-labelledby="nf-t"><div id="nf-corpo"></div></div>`;
+    document.body.appendChild(div);
+    pintaNotaFoto();
+    nfCarregar();
+    S.nf.timer = setInterval(nfCarregar, 10000);
+  }
+  function pintaNotaFoto() {
+    const el = $("#nf-corpo");
+    const p = S.nf;
+    if (!el || !p) return;
+    const chaveDig = ($("#nf-chave") && $("#nf-chave").value) || p.chave || "";
+    let topo;
+    if (!p.img) {
+      const pc = !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+      const g = p.grupo || null;
+      const ult = g && g.ultima ? new Date(g.ultima) : null;
+      const parado = !!(g && ((g.avisos || []).length || (ult && Date.now() - ult.getTime() > 2 * 86400000)));
+      const area = `<label class="btn primary nf-cam nf-cam-b"><input type="file" id="nf-foto" accept="image/*" ${pc ? "" : 'capture="environment"'}>${pc ? "🖼️ Escolher a foto da nota" : "📷 Tirar foto da nota"}</label>
+        <div class="nf-colar" id="nf-colar" tabindex="0">
+          <button class="btn nf-colar-bt" type="button" data-nf="colar">📋 Colar a foto</button>
+          <span class="foot">${pc ? "Copiou a foto no WhatsApp? Aperte <b>Ctrl+V</b> aqui (ou arraste a foto para esta janela)." : "Copiou a foto no WhatsApp? Toque em <b>Colar a foto</b>."}</span>
+        </div>
+        ${pc ? "" : '<label class="link nf-galeria"><input type="file" id="nf-galeria" accept="image/*">ou escolher uma foto da galeria</label>'}
+        <p class="foot">A nota inteira, em pé, com o <b>código de barras nítido</b> e sem reflexo.</p>`;
+      const quando = ult ? ult.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+      // as duas formas ficam sempre à vista: enviar/colar a foto aqui OU mandar no grupo e apertar "Lançar agora"
+      topo = `<p class="fs-txt">Chegou mercadoria? <b>Envie a foto da nota</b>: tire a foto, escolha o arquivo ou cole a foto copiada do grupo. O robô lê o código de barras e lança no Linx.</p>
+        ${parado ? `<div class="fc-pista"><b>⚠️ O robô não está recebendo as fotos do grupo${quando ? " desde " + quando : ""}.</b> Envie a foto por aqui.</div>` : ""}
+        ${area}
+        <div class="nf-regra"><b>Mandou a foto só no grupo ESTOQUE?</b> O robô lança sozinho às 10h30, 14h30 e 18h30. Com pressa, aperte:</div>
+        <button class="btn nf-agora" type="button" data-nf="agora" ${p.chamando ? "disabled" : ""}>${p.chamando ? "Chamando o robô…" : "🤖 Lançar agora"}</button>`;
+    } else {
+      const info = p.chave
+        ? `<p class="nf-lida ok">✓ Código lido: <b>${esc(nfDescreve(p.chave))}</b></p>`
+        : `<p class="foot">O robô vai ler o código de barras da foto. Se quiser, digite a chave de acesso (os 44 números embaixo do código de barras):</p>
+           <input class="nf-chave" id="nf-chave" inputmode="numeric" autocomplete="off" placeholder="Chave de acesso (opcional)" value="${esc(chaveDig)}">`;
+      topo = `<div class="nf-prev"><img src="${p.img}" alt="Foto da nota"></div>${info}
+        <div class="actions"><button class="btn" type="button" data-nf="voltar" ${p.enviando ? "disabled" : ""}>✕ Foto errada, voltar</button><button class="btn primary" type="button" data-nf="enviar" ${p.enviando ? "disabled" : ""}>${p.enviando ? "Enviando…" : "Enviar para o robô"}</button></div>
+        <p class="foot">Foto errada? Aperte <b>✕ Foto errada, voltar</b>${/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? "" : " ou cole outra foto por cima (<b>Ctrl+V</b>)"}.</p>`;
+    }
+    const aviso = p.erro ? `<p class="fc-pista"><b>Não deu certo.</b> ${esc(p.erro)}</p>` : p.ok ? `<p class="nf-lida ok">${p.ok}</p>` : "";
+    const lista = p.lista;
+    const meu = S.usuario || {};
+    const linhas = (lista || [])
+      .map((x) => {
+        const [cls, ic, rot] = NF_ST[x.status] || ["andando", "…", x.status];
+        const quem = `${esc(x.por || "")} · ${x.criadoEm ? new Date(x.criadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}`;
+        const podeTirar = ["ilegivel", "erro", "nova", "esperando"].includes(x.status) && (meu.admin || meu.nome === x.por);
+        const podeMarcar = ["ilegivel", "erro", "esperando", "lida", "manual"].includes(x.status);
+        return `<li class="pl-et ${cls}"><span class="pl-ic">${ic}</span><span><b>${rot}</b>${x.chave ? `<small>${esc(nfDescreve(x.chave))}</small>` : ""}${x.detalhe && x.status !== "lancada" ? `<small>${esc(x.detalhe)}</small>` : ""}<small class="foot">Foto de ${quem}</small>${podeMarcar ? ` <button class="link" type="button" data-nf="ja" data-id="${x.id}">✓ já foi lançada</button>` : ""}${podeTirar ? ` <button class="link" type="button" data-nf="descartar" data-id="${x.id}">tirar da lista</button>` : ""}</span></li>`;
+      })
+      .join("");
+    const d = lista && p.disparo;
+    const robo = d && !d.fim ? `<p class="foot">🤖 Robô ${d.status === "in_progress" ? "trabalhando no Linx agora" : "na fila do GitHub, começa já já"} (leva uns 10 a 15 minutos).</p>` : "";
+    el.innerHTML = `<h3 id="nf-t">Lançar notas fiscais</h3>${topo}${aviso}
+      <h4 class="nf-sub">Notas que chegaram</h4>${robo}
+      ${lista === null ? '<p class="foot">Carregando…</p>' : lista.length ? `<ul class="pl-lista">${linhas}</ul>` : '<p class="foot">Nenhuma nota na fila. Elas aparecem aqui depois que o robô lê o grupo.</p>'}
+      <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Fechar</button></div>`;
+    const det = $("#nf-planob");
+    if (det) det.addEventListener("toggle", () => { if (S.nf) S.nf.planoB = det.open; });
+    for (const sel of ["#nf-foto", "#nf-galeria"]) {
+      const inp = $(sel);
+      if (inp) inp.addEventListener("change", () => nfEscolheu(inp.files && inp.files[0]));
+    }
+    const box = document.querySelector(".nf-box");
+    if (box && !box.dataset.arrastar) {
+      box.dataset.arrastar = "1";
+      box.addEventListener("dragover", (ev) => { ev.preventDefault(); box.classList.add("nf-arrasta"); });
+      box.addEventListener("dragleave", () => box.classList.remove("nf-arrasta"));
+      box.addEventListener("drop", (ev) => {
+        ev.preventDefault();
+        box.classList.remove("nf-arrasta");
+        const f = [...((ev.dataTransfer && ev.dataTransfer.files) || [])].find((x) => /^image\//.test(x.type));
+        if (f) nfEscolheu(f);
+        else { S.nf.erro = "isso não é uma imagem: arraste a foto da nota."; pintaNotaFoto(); }
+      });
+    }
+  }
+  // Ctrl+V com a janela "Lançar nota fiscal" aberta: usa a imagem copiada (ex.: foto copiada do WhatsApp)
+  document.addEventListener("paste", (ev) => {
+    if (!$("#nf-corpo") || !S.nf || S.nf.enviando) return;
+    const itens = [...((ev.clipboardData && ev.clipboardData.items) || [])];
+    const img = itens.find((i) => i.kind === "file" && /^image\//.test(i.type));
+    if (!img) return; // texto colado (ex.: a chave no campo) segue normal
+    ev.preventDefault();
+    nfEscolheu(img.getAsFile());
+  });
+  async function nfColar() {
+    const p = S.nf;
+    if (!p) return;
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.read) throw new Error("sem acesso");
+      const itens = await navigator.clipboard.read();
+      for (const it of itens) {
+        const tipo = it.types.find((t) => /^image\//.test(t));
+        if (tipo) {
+          const blob = await it.getType(tipo);
+          return nfEscolheu(new File([blob], "nota." + tipo.split("/")[1], { type: tipo }));
+        }
+      }
+      p.erro = "não tem foto copiada. No WhatsApp, abra a foto da nota, toque em ⋮ (ou segure a foto) → Copiar, e volte aqui.";
+    } catch (_) {
+      p.erro = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)
+        ? "este celular não deixou o site ler a foto copiada. Use \"ou escolher uma foto da galeria\" (salve a foto do WhatsApp na galeria antes)."
+        : "o navegador não deixou colar pelo botão: aperte Ctrl+V com esta janela aberta.";
+    }
+    pintaNotaFoto();
+  }
+  async function nfEscolheu(file) {
+    const p = S.nf;
+    if (!p || !file) return;
+    p.erro = "";
+    p.ok = "";
+    try {
+      const [img, ch] = await Promise.all([reduzirFoto(file), nfLerNoCelular(file)]);
+      p.img = img;
+      p.chave = ch;
+    } catch (e) {
+      p.erro = e.message || String(e);
+    }
+    pintaNotaFoto();
+  }
+  async function nfEnviar() {
+    const p = S.nf;
+    if (!p || !p.img || p.enviando) return;
+    let chave = p.chave;
+    const dig = $("#nf-chave") ? $("#nf-chave").value.replace(/\D/g, "") : "";
+    if (!chave && dig) {
+      if (!nfChaveOk(dig)) {
+        p.erro = "a chave digitada não confere (são 44 números, embaixo do código de barras). Confira ou apague e envie só a foto.";
+        pintaNotaFoto();
+        return;
+      }
+      chave = dig;
+    }
+    p.enviando = true;
+    p.erro = "";
+    pintaNotaFoto();
+    try {
+      const r = await api("POST", "/api/notas/foto", { dados: p.img, chave });
+      Object.assign(p, { img: null, chave: "", enviando: false, ok: r.aviso ? esc(r.aviso) : "✓ Foto enviada! O robô já foi chamado e lança a nota em uns 10 a 15 minutos. Pode fechar esta janela." });
+    } catch (e) {
+      p.enviando = false;
+      p.erro = e.sessao ? "sua sessão expirou: entre de novo e tire a foto outra vez." : e.message || String(e);
+    }
+    pintaNotaFoto();
+    nfCarregar();
+  }
+  async function nfCarregar() {
+    const p = S.nf;
+    if (!p) return;
+    if (!$("#nf-corpo")) {
+      clearInterval(p.timer);
+      return;
+    }
+    try {
+      const r = await api("GET", "/api/notas/fotos");
+      p.lista = r.itens || [];
+      p.disparo = r.disparo;
+      p.grupo = r.grupo || null;
+    } catch (_) {
+      if (p.lista === null) p.lista = [];
+    }
+    // não redesenha enquanto a pessoa digita a chave
+    if (document.activeElement && document.activeElement.id === "nf-chave") return;
+    pintaNotaFoto();
+  }
+  async function nfAgora() {
+    const p = S.nf;
+    if (!p || p.chamando) return;
+    p.chamando = true;
+    p.erro = "";
+    p.ok = "";
+    pintaNotaFoto();
+    try {
+      const r = await api("POST", "/api/notas/agora", {});
+      p.disparo = r.disparo;
+      p.ok = r.jaRodando ? "O robô já está trabalhando: ele pega as fotos do grupo nesta rodada ou na seguinte." : "✓ Robô chamado! Ele busca as fotos do grupo e lança em uns 10 a 15 minutos. Pode fechar esta janela.";
+    } catch (e) {
+      p.erro = e.sessao ? "sua sessão expirou: entre de novo." : e.message || String(e);
+    }
+    p.chamando = false;
+    pintaNotaFoto();
+  }
+  async function nfDescartar(id) {
+    try {
+      await api("POST", "/api/notas/foto/descartar", { id: Number(id) });
+    } catch (e) {
+      S.nf.erro = e.message || String(e);
+    }
+    nfCarregar();
+  }
+  /* ---------- botão "Lançar notas (robô)" ----------
+     Dispara o robô de notas fiscais (fotos.yml, modo auto) na hora, sem esperar os horários agendados.
+     O robô avisa o resultado pelo WhatsApp; esta janela só acompanha se a rodada no GitHub já terminou. */
+  const NT_MAX_MS = 15 * 60 * 1000;
+  // ---- Status dos produtos Zé × iFood: baixa a última planilha que o robô dos produtos mandou (de hora em hora)
+  async function baixarStatusProdutos() {
+    const dm = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); };
+    msg("Buscando a planilha dos produtos…");
+    try {
+      const r = await api("GET", "/api/produtos/planilha");
+      if (!r.info || !r.base64) { msg("O robô dos produtos ainda não mandou nenhuma comparação. Ela chega de hora em hora, das 9h às 23h.", "info"); return; }
+      const bin = atob(r.base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const d = new Date(r.info.quando);
+      const nome = `status-produtos-ze-ifood_${isNaN(d) ? "ultimo" : d.toLocaleDateString("sv-SE") + "_" + String(d.getHours()).padStart(2, "0") + "h" + String(d.getMinutes()).padStart(2, "0")}.xlsx`;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = nome;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      const n = r.info.diferencas || 0;
+      const velho = Date.now() - d.getTime() > 3 * 3600 * 1000;
+      msg(`Planilha baixada: comparação de ${dm(r.info.quando)}, ${n ? `<b>${n} produto${n > 1 ? "s" : ""} com status diferente</b> no Zé e no iFood` : "tudo igual nos dois apps ✅"}.${velho ? " Atenção: essa comparação tem mais de 3 horas (o robô dos produtos parou?)." : ""}`, velho ? "info" : "ok");
+    } catch (e) {
+      msg(e.sessao ? "Sua sessão expirou: entre de novo para baixar a planilha." : "Não consegui baixar a planilha dos produtos: " + esc(e.message || String(e)), "info");
+    }
+  }
+  function abrirNotasRobo() {
+    fecharModal();
+    if (!(S.nt && S.nt.fase === "rodando")) S.nt = { fase: "confirma" };
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<div class="modal-box fc pl-box" role="dialog" aria-modal="true" aria-labelledby="nt-t"><div id="nt-corpo"></div></div>`;
+    document.body.appendChild(div);
+    pintaNotas();
+  }
+  function pintaNotas() {
+    const el = $("#nt-corpo");
+    const p = S.nt;
+    if (!el || !p) return;
+    const tit = `<h3 id="nt-t">Lançar notas (robô)</h3>`;
+    const fechar = '<button class="btn" type="button" data-act="fechar-modal">Fechar</button>';
+    if (p.fase === "confirma") {
+      el.innerHTML = `${tit}
+        <p class="fs-txt">O robô vai entrar no Linx e lançar as notas fiscais que já chegaram pelo grupo do WhatsApp, sem esperar o próximo horário automático.</p>
+        <p class="foot">O resultado chega como sempre no WhatsApp. Pode fechar esta janela a qualquer momento: o robô continua rodando sozinho.</p>
+        <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Cancelar</button><button class="btn primary" type="button" data-nt="iniciar">Lançar agora</button></div>`;
+      return;
+    }
+    if (p.fase === "erro") {
+      el.innerHTML = `${tit}<p class="fc-pista"><b>Não consegui acionar o robô.</b><br>${esc(p.erro || "")}</p>
+        <div class="actions">${fechar}<button class="btn primary" type="button" data-nt="iniciar">Tentar de novo</button></div>`;
+      return;
+    }
+    // fase "rodando"
+    const d = p.d || {};
+    const min = Math.floor((Date.now() - p.t0) / 60000);
+    const ic = { queued: "…", in_progress: "…", completed: d.concluido === "success" ? "✓" : "!" }[d.status] || "…";
+    const cls = d.status === "completed" ? (d.concluido === "success" ? "ok" : "bad") : "andando";
+    const rotulo = { queued: "Na fila do GitHub, começa já já", in_progress: "Rodando no Linx", completed: d.concluido === "success" ? "Concluído" : "Terminou com erro" }[d.status] || "Pedido enviado";
+    el.innerHTML = `${tit}
+      <p class="fs-txt">${p.jaRodando ? "Já tinha um robô a caminho: acompanhando ele." : "Pedido enviado ao robô."} <span class="foot">${min < 1 ? "agora há pouco" : "há " + min + " min"}</span></p>
+      <ul class="pl-lista"><li class="pl-et ${cls}"><span class="pl-ic">${ic}</span><span><b>${rotulo}</b></span></li></ul>
+      ${d.status === "completed" ? `<p class="fs-txt">Confira o resultado completo no WhatsApp do grupo.</p>` : `<p class="foot">Pode fechar esta janela: o robô continua e você confere o resultado no WhatsApp quando terminar.</p>`}
+      <div class="actions">${fechar}</div>`;
+  }
+  async function ntIniciar() {
+    const p = S.nt;
+    if (!p) return;
+    if (p.timer) clearInterval(p.timer);
+    Object.assign(p, { fase: "rodando", t0: Date.now(), erro: "", d: null, jaRodando: false });
+    pintaNotas();
+    try {
+      const r = await api("POST", "/api/notas/disparar", {});
+      p.d = r.disparo;
+      p.jaRodando = !!r.jaRodando;
+    } catch (e) {
+      p.fase = "erro";
+      p.erro = e.message || String(e);
+      pintaNotas();
+      return;
+    }
+    pintaNotas();
+    p.timer = setInterval(ntVerificar, 6000);
+  }
+  async function ntVerificar() {
+    const p = S.nt;
+    if (!p || p.fase !== "rodando") return;
+    try {
+      const r = await api("GET", "/api/notas/estado");
+      if (r.disparo) p.d = r.disparo;
+    } catch (_) {}
+    if (p.d && p.d.fim) clearInterval(p.timer);
+    else if (Date.now() - p.t0 > NT_MAX_MS) clearInterval(p.timer);
+    if ($("#nt-corpo")) pintaNotas();
+  }
+  async function plIniciar() {
+    const p = S.pl;
+    if (!p) return;
+    if (p.timer) clearInterval(p.timer);
+    Object.assign(p, { fase: "rodando", t0: Date.now(), erro: "", d: null, jaRodando: false, timeout: false, zePend: null });
+    pintaPuxar();
+    try {
+      const r = await api("POST", "/api/robo/disparar", { dia: p.dia });
+      p.d = r.disparo;
+      p.jaRodando = !!r.jaRodando;
+    } catch (e) {
+      p.fase = "erro";
+      p.erro = e.message || String(e);
+      pintaPuxar();
+      return;
+    }
+    pintaPuxar();
+    p.timer = setInterval(plVerificar, 5000);
+  }
+  async function plVerificar() {
+    const p = S.pl;
+    if (!p || p.fase !== "rodando") return;
+    try {
+      const r = await api("GET", "/api/robo/estado");
+      const d = r.disparo;
+      if (d && d.dia === p.dia && (!p.d || d.em >= p.d.em)) p.d = d;
+    } catch (_) {}
+    if (p.d && p.d.fim) return plTerminou();
+    if (Date.now() - p.t0 > PL_MAX_MS) {
+      p.timeout = true;
+      return plTerminou();
+    }
+    pintaPuxar();
+  }
+  async function plTerminou() {
+    const p = S.pl;
+    clearInterval(p.timer);
+    p.fase = "fim";
+    try {
+      await carregar(); // traz os números que o robô gravou
+      if (p.d && p.d.ze && p.d.ze.ok) {
+        const lista = await api("GET", "/api/robo/pendentes");
+        p.zePend = (lista || []).find((x) => x.tipo === "ze" && x.texto && x.dia === p.dia) || null;
+      }
+    } catch (_) {}
+    if ($("#pl-corpo")) pintaPuxar();
+    else {
+      const ok = p.d && p.d.linx && p.d.linx.ok;
+      const L = dLabel(p.id);
+      msg(`🤖 ${ok ? "O robô terminou de puxar o Linx" : "O robô não conseguiu ler o Linx"} do turno de ${L.curto}. <button class="btn small primary" type="button" data-pl="ver">Ver resultado</button>`, ok ? "ok" : "");
+    }
+  }
+  // pedidos do Zé que o robô deixou na fila: abre a mesma tela de conferência do "Enviar ao caixa"
+  function abrirZeDoRobo(p) {
+    if (!p || !p.texto) return;
+    if (p.id) S.roboFila = { id: p.id, dia: p.dia };
+    S.recebido = { texto: p.texto, plat: "ze" };
+    aplicarRecebido();
+  }
+
+  function abrirReceber() {
+    fecharModal();
+    const u = ultimosRecebimentos();
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<div class="modal-box receber" role="dialog" aria-modal="true" aria-labelledby="rc-t">
+      <div class="rc-topo"><span class="pilha grande">${selo("ze")}${selo("ifood")}</span><div><h3 id="rc-t">Receber pedidos</h3><p class="foot">Faça isso algumas vezes ao longo do dia. Pedido repetido não duplica.</p></div></div>
+      <div class="rc-cards">
+        <article class="fonte-card">
+          <header>${selo("ze")}<div><b>Zé Delivery</b><small>${u.ze ? "Último: " + quandoTxt(u.ze) : "Nada recebido ainda"}</small></div></header>
+          <ol class="rc-ol"><li>Abra o portal do Zé em <b>Histórico de pedidos</b>.</li><li>Escolha o <b>dia de hoje</b> e o maior número em <b>itens por página</b>.</li><li>Clique em <b>Enviar ao caixa</b> (na barra de favoritos, no alto).</li><li>Aqui no site, clique em <b>Importar</b>.</li></ol>
+        </article>
+        <article class="fonte-card">
+          <header>${selo("ifood")}<div><b>iFood</b><small>${u.ifood ? "Último: " + quandoTxt(u.ifood) : "Nada recebido ainda"}</small></div></header>
+          <ol class="rc-ol"><li>Abra o <b>Portal do Parceiro</b> no navegador (não o App Separador), em <b>Pedidos</b>.</li><li>Em <b>Período</b>, escolha o dia.</li><li>Clique em <b>Enviar ao caixa</b> (na barra de favoritos).</li><li>Aqui no site, clique em <b>Lançar nos turnos</b>.</li></ol>
+        </article>
+      </div>
+      <details class="rc-mais"><summary>O botão "Enviar ao caixa" não está na barra de favoritos?</summary>
+        <div class="rc-passo"><p>Aperte <b>Ctrl+Shift+B</b> para mostrar a barra. Depois <b>clique, segure e arraste</b> este botão até a barra:</p><a class="btn primary atalho-btn" data-atalho href="${esc(atalhoCaixa())}" title="Arraste para a barra de favoritos">Enviar ao caixa</a></div>
+        <p class="rc-dica" hidden>Esse botão não funciona com clique aqui dentro: <b>arraste</b> ele para a barra de favoritos.</p>
+        <p class="foot">Outras opções: <button class="link" type="button" data-receber="ze">colar o texto do Zé</button> · <button class="link" type="button" data-receber="ifood">colar o texto do iFood</button></p>
+      </details>
+      <div class="actions"><button class="btn primary" type="button" data-act="fechar-modal">Entendi</button></div>
+    </div>`;
+    document.body.appendChild(div);
+    pintaMarcas();
+  }
+
+  /* ---------- pedidos do iFood ----------
+     Lê o texto da lista de pedidos do iFood (favorito ou Ctrl+A / Ctrl+C), separa cada pedido pelo
+     número (#1234), pega data, hora, forma de pagamento e valor, e soma por turno e por forma.
+     Os pedidos ficam guardados no turno (ifoodPedidos) para que mandar a mesma página de novo,
+     ou várias páginas, não duplique nada. */
+  const IF_COD = [
+    ["din", "Dinheiro"],
+    ["deb", "Débito"],
+    ["cre", "Crédito"],
+    ["pix", "Pix"],
+    ["vale", "Vale"],
+    ["app", "Online (app)"],
+  ];
+  function idFormaIfood(cod) {
+    if (!IF_COD.some(([c]) => c === cod)) return null;
+    const fs = formas().filter((f) => f.ativo !== false);
+    const exata = fs.find((f) => f.id === cod);
+    if (exata) return exata.id;
+    const tipo = { din: "dinheiro", app: "online" }[cod] || "maquininha";
+    const t = fs.find((f) => f.tipo === tipo);
+    return t ? t.id : null;
+  }
+  function parseIfood(txt) {
+    const pad = (n) => String(n).padStart(2, "0");
+    const hoje = new Date();
+    const isoDe = (d, m, y) => {
+      if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+      return `${y}-${pad(m)}-${pad(d)}`;
+    };
+    const ontem = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - 1);
+    const leData = (l) => {
+      const m = l.match(/(?<![\d,.])(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?![\d,])/);
+      if (m) {
+        let y = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : hoje.getFullYear();
+        if (!m[3] && new Date(y, +m[2] - 1, +m[1]) > new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + 1)) y--;
+        return isoDe(+m[1], +m[2], y);
+      }
+      if (/^hoje\b/i.test(l)) return isoDe(hoje.getDate(), hoje.getMonth() + 1, hoje.getFullYear());
+      if (/^ontem\b/i.test(l)) return isoDe(ontem.getDate(), ontem.getMonth() + 1, ontem.getFullYear());
+      return null;
+    };
+    const leHora = (l) => {
+      const m = l.match(/(?<![\d,])([01]?\d|2[0-3])(?:h|:)([0-5]\d)(?!\d)/);
+      return m ? `${pad(m[1])}:${m[2]}` : null;
+    };
+    const texto = String(txt || "")
+      .replace(/ /g, " ")
+      .replace(/(pedido\s*n[º°o]\.?\s*#?\s*\d{3,6})(?!\d)/gi, "\n$1\n")
+      .replace(/(?<!pedido\s*n[º°o]\.?\s*)#\s?(\d{3,6})(?!\d)/gi, "\n#$1\n")
+      .replace(/(R\$\s*-?[\d.]+,\d{2})(?=\S)/g, "$1\n");
+    const linhas = texto
+      .split(/\r?\n|\t/)
+      .map((x) => x.replace(/^[•·●\s]+/, "").trim())
+      .filter(Boolean);
+    const out = [];
+    let cur = null;
+    let ctx = null;
+    const reNum = /^(?:#|pedido\s*(?:n[º°o]\.?\s*)?#?|n[º°o]\.?\s*#?)\s*(\d{3,6})$/i;
+    const fecha = () => {
+      if (!cur) return;
+      const L = cur.linhas;
+      const b = L.join("\n").toLowerCase();
+      let v = null;
+      L.forEach((l, i) => {
+        if (v == null && /total/i.test(l) && !/sub\s*-?total/i.test(l)) {
+          const m = (l + " " + (L[i + 1] || "")).match(/R\$\s*([\d.]+,\d{2})/);
+          if (m) v = parseMoney(m[1]);
+        }
+      });
+      if (v == null) {
+        const vals = L.filter((l) => !/troco/i.test(l)).flatMap((l) => [...l.matchAll(/R\$\s*([\d.]+,\d{2})/g)].map((m) => parseMoney(m[1])));
+        if (vals.length) v = Math.max(...vals);
+      }
+      if (v != null && v > 0) {
+        const cancel = /cancelad|recusad|estornad/.test(b);
+        let cod = "?";
+        if (/pago (pelo|no) app|pagamento (online|pelo app|no app)|pago online|\bonline\b/.test(b)) cod = "app";
+        else if (/dinheiro/.test(b)) cod = "din";
+        else if (/d[ée]bito/.test(b)) cod = "deb";
+        else if (/cr[ée]dito/.test(b)) cod = "cre";
+        else if (/\bpix\b/.test(b)) cod = "pix";
+        else if (/\bvale\b|refei[cç]|alimenta[cç]|ticket|sodexo|alelo|pluxee|\bvr\b|\bva\b/.test(b)) cod = "vale";
+        const data = cur.data || cur.ctx || null;
+        out.push({ n: cur.n, dt: data ? `${data}T${cur.hora || "12:00"}:00` : null, v: r2(v), cod, cancel });
+      }
+      cur = null;
+    };
+    for (const l of linhas) {
+      const mN = l.match(reNum);
+      if (mN) {
+        fecha();
+        cur = { n: mN[1], linhas: [], data: null, hora: null, ctx, valor: false };
+        continue;
+      }
+      const d = leData(l);
+      const h = leHora(l.replace(/R\$\s*-?[\d.,]+/g, ""));
+      if (!cur) {
+        if (d) ctx = d;
+        continue;
+      }
+      if (d && h) {
+        if (!cur.data) {
+          cur.data = d;
+          cur.hora = h;
+        }
+      } else if (d) {
+        // data sozinha: antes do valor é a data do pedido; depois, é o título do próximo grupo de pedidos
+        if (!cur.valor && !cur.data) cur.data = d;
+        else ctx = d;
+      } else if (h && !cur.hora) cur.hora = h;
+      if (/R\$/.test(l)) cur.valor = true;
+      cur.linhas.push(l);
+    }
+    fecha();
+    return out;
+  }
+  // Planilha do botão "Exportar" do Portal do Parceiro (Pedidos). Colunas usadas:
+  // ID COMPLETO / ID CURTO DO PEDIDO, DATA E HORA DO PEDIDO, STATUS FINAL DO PEDIDO, VALOR DOS ITENS,
+  // TAXA DE ENTREGA PAGA PELO CLIENTE, TOTAL PAGO PELO CLIENTE, TAXAS E COMISSOES, VALOR LIQUIDO, FORMA DE PAGAMENTO.
+  // lista dos pedidos do iFood do turno (aba Pedidos)
+  function htmlPedidosIfood(t) {
+    const fech = t.status === "fechado";
+    const l = (t.ifoodPedidos || []).slice().sort((a, b) => ((a.dt || "") < (b.dt || "") ? -1 : 1));
+    const NOME = { app: "Pago no app", din: "Dinheiro na entrega", vale: "Vale-refeição", deb: "Débito na entrega", cre: "Crédito na entrega", pix: "Pix na entrega", "?": "Não informado" };
+    const val = l.filter((p) => !p.cancel);
+    const tot = r2(val.reduce((a, p) => a + (p.v || 0), 0));
+    const linhas = l
+      .map(
+        (p) =>
+          `<tr${p.cancel ? ' class="fora"' : ""}><td class="num">${p.dt ? p.dt.slice(8, 10) + "/" + p.dt.slice(5, 7) + " " + p.dt.slice(11, 16) : "—"}</td><td><b class="mono">#${esc(p.n)}</b></td><td>${p.cancel ? '<span class="d-bad">Cancelado</span>' : "Concluído"}</td><td>${esc(NOME[p.cod] || p.cod || "—")}</td><td class="r num">${p.pg != null ? brl(p.pg) : "—"}</td><td class="r num"><b>${brl(p.v || 0)}</b>${p.man ? ' <span class="foot" title="Corrigido à mão' + (p.por ? " por " + esc(p.por) : "") + '">(editado)</span>' : ""}</td>${fech ? "" : `<td style="white-space:nowrap"><button class="btn small" type="button" data-ed-if="${esc(p.k || p.n)}">Editar</button>${p.add ? ` <button class="btn small" type="button" data-rm-if="${esc(p.k || p.n)}">Remover</button>` : ""}</td>`}</tr>`,
+      )
+      .join("");
+    return `<section class="sec"><h3 class="com-selo">${selo("ifood")}Pedidos do iFood</h3>${fech ? "" : '<div class="toolbar"><button class="btn small" type="button" data-act="novo-if">Adicionar pedido</button></div>'}${
+      l.length
+        ? `<p class="lead">${val.length} pedido(s) · ${brl(tot)} (valor líquido, que o iFood repassa à loja).${l.length > val.length ? ` ${l.length - val.length} cancelado(s) não entram na conta.` : ""}</p><div class="tablewrap"><table><thead><tr><th>Data e hora</th><th>Pedido</th><th>Situação</th><th>Pagamento</th><th class="r">Pago pelo cliente</th><th class="r">Líquido (entra na conta)</th>${fech ? "" : "<th></th>"}</tr></thead><tbody>${linhas}</tbody></table></div>`
+        : '<p class="lead">Nenhum pedido do iFood neste turno. Para trazer, use o <b>Enviar ao caixa</b> na página Pedidos do Portal do Parceiro.</p>'
+    }</section>`;
+  }
+  function codPagamentoIfood(fp) {
+    const s = String(fp || "").toLowerCase();
+    if (!s.trim()) return "?";
+    if (/via app|online|pelo app|no app/.test(s)) return "app";
+    if (/dinheiro/.test(s)) return "din";
+    if (/vale|refei|alimenta|ticket|sodexo|alelo|pluxee/.test(s)) return "vale";
+    if (/d[ée]bito/.test(s)) return "deb";
+    if (/cr[ée]dito/.test(s)) return "cre";
+    if (/\bpix\b/.test(s)) return "pix";
+    return "?";
+  }
+  function parsePlanilhaIfood(rows) {
+    const norm = (x) =>
+      String(x == null ? "" : x)
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toUpperCase()
+        .replace(/\s+/g, " ")
+        .trim();
+    let hi = -1;
+    for (let i = 0; i < Math.min(rows.length, 8); i++) {
+      const h = (rows[i] || []).map(norm);
+      if (h.some((c) => c.startsWith("ID CURTO DO PEDIDO")) || (h.some((c) => c.startsWith("FORMA DE PAGAMENTO")) && h.some((c) => c.startsWith("TOTAL PAGO PELO CLIENTE")))) {
+        hi = i;
+        break;
+      }
+    }
+    if (hi < 0) return null;
+    const h = rows[hi].map(norm);
+    const col = (ini) => h.findIndex((c) => c.startsWith(ini));
+    const C = {
+      id: col("ID COMPLETO DO PEDIDO"),
+      curto: col("ID CURTO DO PEDIDO"),
+      data: col("DATA E HORA DO PEDIDO"),
+      st: col("STATUS FINAL DO PEDIDO"),
+      itens: col("VALOR DOS ITENS"),
+      entrega: col("TAXA DE ENTREGA PAGA PELO CLIENTE"),
+      pago: col("TOTAL PAGO PELO CLIENTE"),
+      taxas: col("TAXAS E COMISSOES"),
+      liq: col("VALOR LIQUIDO"),
+      fp: col("FORMA DE PAGAMENTO"),
+    };
+    const num = (r, c) => {
+      if (c < 0) return 0;
+      const v = r[c];
+      if (typeof v === "number") return v;
+      return parseMoney(v) || 0;
+    };
+    const pad = (n) => String(n).padStart(2, "0");
+    const out = [];
+    for (const r of rows.slice(hi + 1)) {
+      if (!r || !r.some((x) => x != null && x !== "")) continue;
+      const bruto = C.data >= 0 ? r[C.data] : null;
+      let dt = null;
+      if (bruto instanceof Date && !isNaN(bruto))
+        dt = `${bruto.getFullYear()}-${pad(bruto.getMonth() + 1)}-${pad(bruto.getDate())}T${pad(bruto.getHours())}:${pad(bruto.getMinutes())}:00`;
+      else {
+        const m = String(bruto || "").match(/(\d{2})\/(\d{2})\/(\d{4})\D+(\d{1,2}):(\d{2})/);
+        if (m) dt = `${m[3]}-${m[2]}-${m[1]}T${pad(m[4])}:${m[5]}:00`;
+      }
+      const curto = C.curto >= 0 && r[C.curto] != null ? String(r[C.curto]).trim() : "";
+      const k = C.id >= 0 && r[C.id] ? String(r[C.id]).trim() : curto + "|" + (dt || "");
+      const cod = codPagamentoIfood(C.fp >= 0 ? r[C.fp] : "");
+      const itens = num(r, C.itens),
+        entrega = num(r, C.entrega),
+        pago = num(r, C.pago),
+        taxas = Math.abs(num(r, C.taxas)),
+        liq = num(r, C.liq);
+      // pago no app: o valor líquido do pedido, que é o que o iFood deposita na conta (já sem as taxas),
+      // igual à coluna "Total líquido" do portal; pago na entrega: o que o cliente entrega na hora
+      const v = cod === "app" ? r2(liq || itens + entrega - taxas) : r2(pago || itens + entrega);
+      const st = norm(C.st >= 0 ? r[C.st] : "");
+      out.push({ n: curto || k.slice(0, 8), k, dt, v, cod, cancel: st === "CANCELADO", tx: r2(taxas), liq: r2(liq), pg: r2(pago), it: C.itens >= 0 ? r2(itens) : null, en: C.entrega >= 0 ? r2(entrega) : null, fp: C.fp >= 0 ? String(r[C.fp] || "") : "" });
+    }
+    return out;
+  }
+  // Lista "Pedidos" do Portal do Parceiro (favorito Enviar ao caixa ou Ctrl+A/Ctrl+C).
+  // Cada linha: hora · iFood · nº · status · valor bruto · valor líquido. A lista não mostra a forma de
+  // pagamento: entra tudo como "pago no app" (quase todos os pedidos do iFood da loja são pagos no app).
+  function parsePortalIfood(txt) {
+    const pad = (n) => String(n).padStart(2, "0");
+    const iso = (d, m, y) => {
+      y = y ? (String(y).length === 2 ? 2000 + +y : +y) : new Date().getFullYear();
+      return +m >= 1 && +m <= 12 && +d >= 1 && +d <= 31 ? `${y}-${pad(m)}-${pad(d)}` : null;
+    };
+    const din = (x) => parseMoney(x.replace(/R\$\s*/, ""));
+    const L = String(txt || "")
+      .replace(/\u00a0/g, " ")
+      .split(/\r?\n|\t/)
+      .map((x) => x.trim())
+      .filter(Boolean);
+    const reHora = /^(?:(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\s*[-–,]?\s*)?([01]?\d|2[0-3]):([0-5]\d)$/;
+    const reData = /^(?:\D{0,15}\s)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/;
+    const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+    const reExt = new RegExp("^(?:\\D{0,15}\\s)?(\\d{1,2})\\s+de\\s+(" + MESES.join("|") + ")(?:\\s+de\\s+(\\d{4}))?$", "i");
+    const diaRel = (k) => {
+      const d = new Date();
+      d.setDate(d.getDate() - k);
+      return iso(d.getDate(), d.getMonth() + 1, d.getFullYear());
+    };
+    const reVal = /^(?:-?R\$\s*-?[\d.]+,\d{2}\s*)+$/;
+    const out = [];
+    let cur = null,
+      ctx = null;
+    const fecha = () => {
+      if (cur && cur.n && cur.vals.length) {
+        const data = cur.data || ctx;
+        out.push({ n: cur.n, h: cur.hora, dt: data ? `${data}T${cur.hora}:00` : null, vals: cur.vals, cancel: cur.cancel });
+      }
+      cur = null;
+    };
+    for (const l of L) {
+      const mh = l.match(reHora);
+      if (mh) {
+        fecha();
+        cur = { data: mh[1] ? iso(mh[1], mh[2], mh[3]) : null, hora: `${pad(mh[4])}:${mh[5]}`, n: null, vals: [], cancel: false };
+        continue;
+      }
+      const md = l.match(reData);
+      const me = !md && l.match(reExt);
+      const rel = /^hoje$/i.test(l) ? 0 : /^ontem$/i.test(l) ? 1 : null;
+      if (md || me || rel != null) {
+        fecha();
+        ctx = md ? iso(md[1], md[2], md[3]) : me ? iso(me[1], MESES.indexOf(me[2].toLowerCase()) + 1, me[3]) : diaRel(rel);
+        continue;
+      }
+      if (!cur) continue;
+      if (!cur.n && /^#?\d{3,6}$/.test(l)) cur.n = l.replace("#", "");
+      else if (reVal.test(l)) cur.vals.push(...[...l.matchAll(/-?R\$\s*-?[\d.]+,\d{2}/g)].map((m) => din(m[0])));
+      else if (/cancelad|recusad|estornad/i.test(l)) cur.cancel = true;
+    }
+    fecha();
+    const mt = String(txt || "").match(/total\s+l[ií]quido[^\d-]{0,20}(-?[\d.]+,\d{2})/i);
+    const totalLiq = mt ? parseMoney(mt[1]) : null;
+    // coluna do líquido: a 2ª (bruto, líquido); se o "Total líquido" do portal bater com a 1ª, usa a 1ª
+    let col = 1;
+    if (totalLiq != null) {
+      const soma = (i) => r2(out.filter((p) => !p.cancel).reduce((a, p) => a + (p.vals[i] != null ? p.vals[i] : p.vals[0]), 0));
+      if (Math.abs(soma(0) - totalLiq) < 0.02 && Math.abs(soma(1) - totalLiq) >= 0.02) col = 0;
+    }
+    const peds = out.map((p) => {
+      const v = p.vals[col] != null ? p.vals[col] : p.vals[0];
+      return { n: p.n, h: p.h, dt: p.dt, v: r2(v), cod: "app", cancel: p.cancel, liq: r2(v), pg: r2(p.vals[0]) };
+    });
+    return { peds, totalLiq };
+  }
+  function ontemISO() {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+  // Lê o texto recebido: primeiro tenta a lista do Portal do Parceiro; senão, o formato antigo.
+  function lerIfood(txt) {
+    const pp = parsePortalIfood(txt);
+    const portal = pp.peds.length && (/total\s+l[ií]quido|valor\s+bruto/i.test(txt) || !parseIfood(txt).some((p) => !p.cancel));
+    S.ifPortal = portal ? pp : null;
+    if (!portal) return parseIfood(txt);
+    const dia = S.ifDia || ontemISO();
+    return pp.peds.map((p) => (p.dt ? p : Object.assign({}, p, { dt: `${dia}T${p.h}:00` })));
+  }
+  function gruposIfood(peds, comCancel) {
+    const reserva = S.sel || "t-" + hojeISO();
+    const g = {};
+    for (const p of peds) {
+      if (p.cancel && !comCancel) continue;
+      const id = p.dt ? turnoDe(p.dt) : reserva;
+      (g[id] = g[id] || []).push(p);
+    }
+    return g;
+  }
+  function abrirIfood(texto, lista, arquivo) {
+    fecharModal();
+    S.ifLista = lista || null;
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<form class="modal-box" id="f-ifood" autocomplete="off" style="max-width:900px">
+      <div class="rc-topo">${selo("ifood")}<div><h3>Pedidos do iFood</h3><p class="foot">O site soma os pedidos de cada turno por forma de pagamento e preenche a seção iFood. Pedidos cancelados não entram.</p></div></div>
+      <textarea id="if-txt" rows="5" style="width:100%" placeholder="Cole aqui a lista de pedidos do iFood (Ctrl+A e Ctrl+C na página de pedidos), ou use o favorito Enviar ao caixa"></textarea>
+      <div class="field if-dia" id="if-dia-box" hidden><label for="if-dia">Dia dos pedidos</label><input type="date" id="if-dia"></div>
+      <div id="if-res" class="if-res" aria-live="polite"></div>
+      <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Cancelar</button><button class="btn primary" type="submit" id="if-ok" disabled>Lançar nos turnos</button></div>
+    </form>`;
+    document.body.appendChild(div);
+    pintaMarcas();
+    $("#if-txt").value = texto || "";
+    S.ifDia = null;
+    $("#if-dia").value = ontemISO();
+    $("#if-dia").addEventListener("change", (e) => {
+      S.ifDia = e.target.value || null;
+      infoIfood();
+    });
+    if (S.ifLista) {
+      $("#if-txt").hidden = true;
+      $("#if-res").insertAdjacentHTML("beforebegin", `<p class="foot">Planilha: <b>${esc(arquivo || "relatório do iFood")}</b> · ${S.ifLista.length} linha(s)</p>`);
+    }
+    infoIfood();
+    if (!texto && !S.ifLista) $("#if-txt").focus();
+  }
+  function infoIfood() {
+    const el = $("#if-res");
+    const bt = $("#if-ok");
+    if (!el) return;
+    const txt = $("#if-txt").value;
+    const peds = S.ifLista || lerIfood(txt);
+    const validos = peds.filter((p) => !p.cancel);
+    const pp = !S.ifLista && S.ifPortal;
+    const semDataPortal = pp && pp.peds.some((p) => !p.dt);
+    $("#if-dia-box").hidden = !semDataPortal;
+    if (!S.ifLista && !txt.trim()) {
+      el.innerHTML = '<p class="foot">Nenhum pedido ainda.</p>';
+      bt.disabled = true;
+      return;
+    }
+    if (!validos.length && !pp && /valor bruto de|total l[ií]quido/i.test(txt)) {
+      el.innerHTML = `<p class="d-bad">Essa é a lista de Pedidos do Portal do Parceiro. Ela não mostra a forma de pagamento de cada pedido, então não dá para separar dinheiro, cartão e online.</p><p>Na mesma página do iFood, escolha o <b>Período</b>, clique em <b>Exportar</b> e importe a planilha aqui:</p><div><button class="btn primary small" type="button" data-act="importar">Importar planilha do iFood</button></div>`;
+      bt.disabled = true;
+      return;
+    }
+    if (!validos.length) {
+      el.innerHTML = `<p class="d-bad">Não reconheci pedidos do iFood nesse texto${peds.length ? " (só achei pedidos cancelados)" : ""}. Abra a lista de pedidos do iFood, onde aparecem o número (#1234), o horário, a forma de pagamento e o valor, e tente de novo. Se continuar assim, avise o administrador do site e mande um print dessa página.</p>`;
+      bt.disabled = true;
+      return;
+    }
+    const g = gruposIfood(peds);
+    const semData = validos.filter((p) => !p.dt).length;
+    const semForma = validos.filter((p) => p.cod === "?").length;
+    const canc = peds.length - validos.length;
+    const linhas = Object.keys(g)
+      .sort()
+      .map((id) => {
+        const lista = g[id];
+        const ex = S.turnos[id];
+        const tot = {};
+        for (const p of lista) tot[p.cod] = r2((tot[p.cod] || 0) + p.v);
+        let sit = '<span class="pill p-ok">Preenche</span>';
+        if (ex && ex.status === "fechado") sit = '<span class="pill p-fech">Fechado: não muda</span>';
+        else if (ex && ex.entradas && ex.entradas.ifood && Object.values(ex.entradas.ifood.vendas || {}).some((v) => v != null))
+          sit = '<span class="pill p-pend">Atualiza</span>';
+        else if (!ex) sit = '<span class="pill p-pend">Abre o turno</span>';
+        const L = dLabel(id);
+        return `<tr><td style="white-space:nowrap"><b>${L.wd} ${L.curto}</b></td><td class="r num">${lista.length}</td>${IF_COD.map(([c]) => `<td class="r num">${tot[c] ? brl(tot[c]) : "—"}</td>`).join("")}${semForma ? `<td class="r num">${tot["?"] ? brl(tot["?"]) : "—"}</td>` : ""}<td>${sit}</td></tr>`;
+      })
+      .join("");
+    const lista = validos
+      .slice()
+      .sort((a, b) => ((a.dt || "") < (b.dt || "") ? -1 : 1))
+      .map(
+        (p) =>
+          `<tr><td class="num">${p.k ? "" : "#"}${esc(p.n)}</td><td class="num">${p.dt ? p.dt.slice(8, 10) + "/" + p.dt.slice(5, 7) + " " + p.dt.slice(11, 16) : "sem data"}</td><td>${esc((IF_COD.find(([c]) => c === p.cod) || [0, "Não identificada"])[1])}</td><td class="r num">${brl(p.v)}</td></tr>`,
+      )
+      .join("");
+    el.innerHTML = `<p class="if-resumo"><b>${validos.length} pedido(s)</b> em ${Object.keys(g).length} turno(s)${canc ? ` · ${canc} cancelado(s), não entram` : ""}${semData ? ` · <span class="d-sob">${semData} sem data, vão para o turno ${dLabel(S.sel || "t-" + hojeISO()).curto}</span>` : ""}</p>
+      <div class="tablewrap"><table><thead><tr><th>Turno</th><th class="r">Pedidos</th>${IF_COD.map(([, n]) => `<th class="r">${n}</th>`).join("")}${semForma ? '<th class="r">Sem forma</th>' : ""}<th>O que acontece</th></tr></thead><tbody>${linhas}</tbody></table></div>
+      ${pp ? (() => {
+        const soma = r2(validos.reduce((a, p) => a + p.v, 0));
+        const ok = pp.totalLiq != null && Math.abs(soma - pp.totalLiq) < 0.02;
+        return `<p class="foot">Lista do portal: entra o <b>valor líquido</b> de cada pedido, como pago no app. Soma: <b>${brl(soma)}</b>${pp.totalLiq != null ? ` · Total líquido do portal: <b>${brl(pp.totalLiq)}</b> ${ok ? '<span class="pill p-ok">bate</span>' : '<span class="pill p-pend">confira</span>'}` : ""}</p>`;
+      })() : ""}
+      ${S.ifLista ? `<p class="foot">Pela planilha: os clientes pagaram <b>${brl(validos.reduce((a, p) => a + (p.pg || 0), 0))}</b> (o "valor bruto" do portal) · taxas e comissões do iFood <b>${brl(validos.reduce((a, p) => a + (p.tx || 0), 0))}</b> · valor líquido para a loja <b>${brl(validos.reduce((a, p) => a + (p.liq || 0), 0))}</b>. No "Pago no app (online)", o site lança o <b>valor líquido</b> de cada pedido, o mesmo "Total líquido" do portal: é o que o iFood deposita na conta, já sem as taxas.</p>` : ""}
+      ${semForma ? `<p class="foot d-sob">${semForma} pedido(s) sem forma de pagamento reconhecida não entram na soma. Lance esses valores à mão no turno.</p>` : ""}
+      <p class="foot">A soma de cada forma <b>substitui</b> o que está na seção iFood desses turnos. Se a lista do iFood tiver várias páginas, mande uma de cada vez: os pedidos se juntam pelo número, sem duplicar.</p>
+      <details class="if-lista"><summary>Ver os ${validos.length} pedidos lidos</summary><div class="tablewrap"><table><thead><tr><th>Pedido</th><th>Data</th><th>Forma</th><th class="r">Valor</th></tr></thead><tbody>${lista}</tbody></table></div></details>`;
+    bt.disabled = false;
+  }
+  // soma o valor líquido dos pedidos do iFood (sem os cancelados) por forma de pagamento
+  function vendasDoIfood(todos) {
+    const vendas = {};
+    for (const [c] of IF_COD) {
+      const fid = idFormaIfood(c);
+      if (fid) vendas[fid] = null;
+    }
+    for (const p of todos) {
+      if (p.cancel) continue;
+      const fid = idFormaIfood(p.cod);
+      if (fid) vendas[fid] = r2((vendas[fid] || 0) + p.v);
+    }
+    return vendas;
+  }
+  async function importarIfood() {
+    // os cancelados também entram na lista: assim um pedido que já tinha sido lançado e depois foi cancelado no iFood sai da conta
+    const peds = S.ifLista || lerIfood($("#if-txt").value);
+    S.ifLista = null;
+    if (!peds.some((p) => !p.cancel)) return;
+    fecharModal();
+    const g = gruposIfood(peds, true);
+    const agoraIso = new Date().toISOString();
+    let feitos = 0,
+      cancelados = 0;
+    const fechados = [];
+    for (const id of Object.keys(g).sort()) {
+      const ex = S.turnos[id];
+      if (ex && ex.status === "fechado") {
+        fechados.push(dLabel(id).curto);
+        continue;
+      }
+      if (!ex && g[id].every((p) => p.cancel)) continue; // não abre turno só por pedido cancelado
+      const mapa = new Map(((ex && ex.ifoodPedidos) || []).map((p) => [p.k || p.n, p]));
+      g[id].forEach((p) => {
+        const chave = p.k || p.n;
+        const antigo = mapa.get(chave);
+        if (antigo && antigo.man) return; // corrigido à mão no site: a importação não troca
+        if (p.cancel && antigo && !antigo.cancel) cancelados++;
+        const o = { n: p.n, dt: p.dt, v: p.cancel ? 0 : p.v, cod: p.cod };
+        if (p.cancel) o.cancel = true;
+        if (p.k) o.k = p.k;
+        if (p.tx != null) o.tx = p.tx;
+        if (p.liq != null) o.liq = p.liq;
+        if (p.pg != null) o.pg = p.pg;
+        if (p.it != null) o.it = p.it;
+        if (p.en != null) o.en = p.en;
+        mapa.set(chave, o);
+      });
+      const todos = [...mapa.values()].sort((a, b) => ((a.dt || "") < (b.dt || "") ? -1 : 1));
+      const vendas = vendasDoIfood(todos);
+      // "Pago no app" já entra líquido (sem taxas): não guarda taxas à parte para não descontar duas vezes no Online
+      const ifd = { vendas, recebidoEm: agoraIso, auto: todos.filter((p) => !p.cancel).length, taxasApp: null, liqApp: null };
+      if (ex) {
+        const t = (S.turnos[id] = JSON.parse(JSON.stringify(ex)));
+        t.ifoodPedidos = todos;
+        t.entradas = t.entradas || {};
+        const antigo = t.entradas.ifood || {};
+        t.entradas.ifood = Object.assign({}, antigo, ifd, { vendas: Object.assign({}, antigo.vendas, vendas) });
+        await write(id, () => api("PATCH", "/api/turnos/" + id, { ifoodPedidos: todos, entradas: { ifood: ifd } }));
+      } else {
+        const body = {
+          data: id.slice(2),
+          pedidos: [],
+          arquivo: null,
+          importadoEm: null,
+          status: "aberto",
+          entradas: { entregadores: {}, gaveta: {}, ifood: ifd },
+          ifoodPedidos: todos,
+        };
+        S.turnos[id] = body;
+        await write(id, () => api("PUT", "/api/turnos/" + id, body));
+      }
+      feitos++;
+    }
+    const ids = Object.keys(g).filter((id) => !fechados.includes(dLabel(id).curto)).sort();
+    if (ids.length) S.sel = ids[ids.length - 1];
+    const validos = peds.filter((p) => !p.cancel).length;
+    msg(
+      `${validos} pedido(s) do iFood recebidos: ${feitos} turno(s) preenchido(s).${cancelados ? ` ${cancelados} pedido(s) que estavam na conta foram cancelados no iFood e saíram da soma.` : ""}${fechados.length ? " Turnos fechados não foram alterados: " + fechados.join(", ") + "." : ""}`,
+      "ok",
+    );
+    render();
+  }
+  /* ---------- editar pedido do iFood à mão ---------- */
+  function abrirPedidoIfood(nEdit) {
+    const id = S.sel;
+    const t = S.turnos[id];
+    if (!t || t.status === "fechado") return;
+    const ex = nEdit != null ? (t.ifoodPedidos || []).find((x) => String(x.k || x.n) === String(nEdit)) : null;
+    if (nEdit != null && !ex) return;
+    fecharModal();
+    const L = dLabel(id);
+    const st = campo.replace("max-width:280px;", "");
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<form class="modal-box" id="f-pedido-if" autocomplete="off">
+      <input type="hidden" id="ni-orig" value="${ex ? esc(ex.k || ex.n) : ""}">
+      <div class="rc-topo">${selo("ifood")}<div><h3>${ex ? "Editar o pedido #" + esc(ex.n) + " do iFood" : `Adicionar pedido do iFood ao turno de ${L.wd} ${L.curto}`}</h3></div></div>
+      <p class="foot">${ex ? "A mudança fica no histórico com o seu nome e é mantida se a lista do iFood for enviada de novo. " : ""}Ao salvar, o site refaz o total da seção iFood deste turno com todos os pedidos da lista (cancelados não entram).</p>
+      <div class="mgrid">
+        <div class="field"><label for="ni-n">Nº do pedido</label><input id="ni-n" inputmode="numeric" style="${st}" value="${ex ? esc(ex.n) : ""}" required></div>
+        <div class="field"><label for="ni-dt">Data e hora</label><input id="ni-dt" type="datetime-local" value="${ex && ex.dt ? ex.dt.slice(0, 16) : id.slice(2) + "T12:00"}" style="${st}" required></div>
+        <div class="field"><label for="ni-cod">Pagamento</label><select id="ni-cod" style="${st}">${IF_COD.map(([c, n]) => `<option value="${c}"${(ex ? ex.cod : "app") === c ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></div>
+        <div class="field"><label for="ni-sit">Situação</label><select id="ni-sit" style="${st}"><option value="ok"${ex && ex.cancel ? "" : " selected"}>Concluído</option><option value="cancel"${ex && ex.cancel ? " selected" : ""}>Cancelado</option></select></div>
+        <div class="field"><label for="ni-pg">Pago pelo cliente (R$)</label><input id="ni-pg" inputmode="decimal" placeholder="0,00" style="${st}" value="${ex && ex.pg != null ? fmtIn(ex.pg) : ""}"></div>
+        <div class="field"><label for="ni-v">Líquido, entra na conta (R$)</label><input id="ni-v" inputmode="decimal" placeholder="0,00" style="${st}" value="${ex && !ex.cancel ? fmtIn(ex.v) : ""}"></div>
+      </div>
+      <p class="foot">Pedido cancelado não conta nada, qualquer que seja o valor digitado.</p>
+      <p class="d-bad" id="ni-erro"></p>
+      <div class="actions"><button class="btn" type="button" data-act="cancelar-pedido">Fechar</button><button class="btn primary" type="submit">${ex ? "Salvar" : "Adicionar pedido"}</button></div>
+    </form>`;
+    document.body.appendChild(div);
+    $("#ni-n").focus();
+  }
+  function gravarPedidosIfood(id, todos, acao, n) {
+    const t = S.turnos[id];
+    todos = todos.slice().sort((a, b) => ((a.dt || "") < (b.dt || "") ? -1 : 1));
+    const vendas = vendasDoIfood(todos);
+    const antigo = (t.entradas || {}).ifood || {};
+    const auto = todos.filter((p) => !p.cancel).length;
+    S.turnos[id] = JSON.parse(JSON.stringify(Object.assign({}, t, { ifoodPedidos: todos })));
+    const tt = S.turnos[id];
+    tt.entradas = tt.entradas || {};
+    tt.entradas.ifood = Object.assign({}, antigo, { auto, vendas: Object.assign({}, antigo.vendas, vendas) });
+    fecharModal();
+    render();
+    msg(`Pedido #${esc(n)} do iFood ${acao}. O total do iFood deste turno foi refeito.`, "ok");
+    write(id, () => api("PATCH", "/api/turnos/" + id, { ifoodPedidos: todos, entradas: { ifood: { auto, vendas } }, manual: { acao: "iFood " + acao, n } }));
+  }
+  function salvarPedidoIfood() {
+    const id = S.sel;
+    const t = S.turnos[id];
+    const erro = (x) => {
+      $("#ni-erro").textContent = x;
+    };
+    if (!t || t.status === "fechado") return erro("Este turno está fechado. Reabra para mudar os pedidos.");
+    const orig = $("#ni-orig").value;
+    const lista = t.ifoodPedidos || [];
+    const ex = orig ? lista.find((x) => String(x.k || x.n) === orig) : null;
+    const n = $("#ni-n").value.replace(/[\s#]/g, "");
+    if (!/^\d{3,20}$/.test(n)) return erro("Digite o número do pedido, só com números.");
+    if (lista.some((p) => String(p.n) === n && p !== ex)) return erro("Já existe um pedido com esse número neste turno.");
+    const dtv = $("#ni-dt").value;
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(dtv)) return erro("Preencha a data e a hora do pedido.");
+    const dt = dtv + ":00";
+    if (turnoDe(dt) !== id) return erro(`Essa data e hora pertence ao turno de ${dLabel(turnoDe(dt)).curto}, não a este.`);
+    const cancel = $("#ni-sit").value === "cancel";
+    const pg = $("#ni-pg").value.trim() === "" ? null : parseMoney($("#ni-pg").value);
+    const liq = $("#ni-v").value.trim() === "" ? null : parseMoney($("#ni-v").value);
+    if (!cancel && (liq == null || !(liq > 0))) return erro("Digite o valor líquido do pedido (o que o iFood repassa à loja).");
+    if (cancel && pg == null && !(ex && ex.pg != null)) return erro("Digite o valor pago pelo cliente, para o site saber quanto foi cancelado.");
+    const ped = {
+      n,
+      dt,
+      cod: $("#ni-cod").value,
+      v: cancel ? 0 : r2(liq),
+      man: true,
+      por: S.usuario ? S.usuario.nome : "",
+      em: new Date().toISOString(),
+    };
+    if (cancel) ped.cancel = true;
+    if (pg != null) ped.pg = r2(pg);
+    else if (ex && ex.pg != null) ped.pg = ex.pg;
+    if (!cancel) ped.liq = ped.v;
+    if (ex && ex.k) ped.k = ex.k;
+    if (!ex) ped.add = true;
+    else if (ex.add) ped.add = true;
+    gravarPedidosIfood(id, [...lista.filter((x) => x !== ex), ped], ex ? "alterado" : "adicionado", n);
+  }
+  function removerPedidoIfood(chave) {
+    const id = S.sel;
+    const t = S.turnos[id];
+    if (!t || t.status === "fechado") return;
+    const p = (t.ifoodPedidos || []).find((x) => String(x.k || x.n) === String(chave));
+    if (!p || !p.add) return;
+    if (!confirm(`Remover o pedido #${p.n} do iFood que foi adicionado à mão?`)) return;
+    gravarPedidosIfood(id, (t.ifoodPedidos || []).filter((x) => x !== p), "removido", p.n);
+  }
+  function infoColar() {
+    const ped = parseColado($("#cz-txt").value);
+    const dias = [...new Set(ped.map((p) => dLabel(turnoDe(p.dt)).curto))];
+    $("#cz-info").innerHTML = ped.length
+      ? `<b>${ped.length} pedido(s)</b> encontrados, nos turnos ${esc(dias.join(", "))}. Pedidos repetidos não são duplicados.`
+      : "Nenhum pedido encontrado ainda.";
+  }
+  async function importarColado() {
+    const ped = parseColado($("#cz-txt").value);
+    if (!ped.length) {
+      $("#cz-info").innerHTML = '<span class="d-bad">Não achei pedidos no texto colado. Confira se copiou a página do Histórico do Zé.</span>';
+      return;
+    }
+    fecharModal();
+    msg("Importando " + ped.length + " pedidos…", "info");
+    await gravarPedidos(ped, "portal do Zé (colado)");
+  }
+
+  /* ---------- ajustes ---------- */
+  function renderCfg() {
+    const adm = S.usuario && S.usuario.admin;
+    const dis = adm ? "" : "disabled";
+    const secAdm = adm
+      ? `<section class="sec" style="width:100%" id="sec-equipe"><h3>Equipe · quem usa o sistema</h3><p class="lead">Cadastre cada funcionário com o nome e um PIN só dele (4 a 20 caracteres). Ele passa a aparecer na lista "Seu nome" da tela de entrada. Quem sair da equipe deve ser desativado: o histórico dele continua guardado.</p><div id="equipe"><p class="lead">Carregando…</p></div></section>
+  <section class="sec" style="width:100%" id="sec-formas"><h3>Formas de pagamento · balcão e iFood</h3><p class="lead">Estas formas aparecem nas seções "Vendas de balcão" e "iFood" de cada turno. O tipo define a conta: dinheiro entra na gaveta, maquininha é conferida com a Stone, online vem por repasse e outro só fica registrado. Mudar o tipo refaz a conta de todos os turnos.</p><div id="formas">${htmlFormas()}</div></section>
+  <section class="sec" style="width:100%" id="sec-maqs"><h3>Maquininhas do balcão</h3><p class="lead">Campos para os relatórios Stone das máquinas que ficam com a atendente, em "Fechamento do Linx". Como as máquinas revezam entre atendente e entregadores, nomes genéricos (Máquina 1, Máquina 2…) funcionam bem. A máquina de um entregador é lançada na linha dele.</p><div id="maqs">${htmlMaqs()}</div></section>`
+      : "";
+    $("#cfg").innerHTML = `<div class="cfg-topo"><button class="btn small voltar" type="button" data-act="voltar-inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>Voltar ao caixa</button><h2>Equipe e ajustes</h2><p class="lead">Pessoas e PINs, formas de pagamento, maquininhas, corte, tolerância e backup.</p></div><div class="cfg">${secAdm}<div class="field"><label for="c-corte">Corte da madrugada (hora)</label><input id="c-corte" type="number" min="0" max="12" value="${S.cfg.corte}" ${dis}></div>
+  <div class="field"><label for="c-tol">Tolerância de diferença (R$)</label><input id="c-tol" inputmode="decimal" value="${fmtIn(S.cfg.tol)}" ${dis}></div>
+  <p class="foot" style="max-width:52ch;margin:0">Pedidos feitos antes do corte entram no turno da noite anterior. Diferenças até a tolerância aparecem como OK.${adm ? "" : " Só o administrador muda esses ajustes."}</p>
+  ${
+    adm
+      ? `<div class="actions" style="width:100%"><button class="btn small" type="button" data-act="backup">Baixar backup</button><button class="btn small" type="button" data-act="restaurar">Restaurar backup</button><input type="file" id="arq-backup" accept=".json" hidden><span class="foot">Baixe um backup por semana e guarde no computador ou no Drive.</span></div>
+  <section class="sec" style="width:100%"><h3>Histórico geral</h3><p class="lead">Tudo o que foi feito no sistema, por quem e quando.</p><div id="hist-geral"></div></section>`
+      : ""
+  }</div>`;
+    return adm ? renderEquipe().then(() => renderHistGeral("")) : Promise.resolve();
+  }
+  function htmlFormas() {
+    const op = (sel) =>
+      Object.entries(TIPOS)
+        .map(([k, v]) => `<option value="${k}" ${sel === k ? "selected" : ""}>${v}</option>`)
+        .join("");
+    return `<div class="tablewrap"><table><thead><tr><th>Forma</th><th>Tipo</th><th>Situação</th><th></th></tr></thead><tbody>${formas()
+      .map(
+        (f, i) =>
+          `<tr><td><input data-fm-nome="${i}" value="${esc(f.nome)}" aria-label="Nome da forma" maxlength="40"></td><td><select data-fm-tipo="${i}" aria-label="Tipo da forma">${op(f.tipo)}</select></td><td>${f.ativo !== false ? '<span class="pill p-ok">Ativa</span>' : '<span class="pill p-pend">Desativada</span>'}</td><td><div class="actions"><button class="btn small" type="button" data-fm-ativo="${i}">${f.ativo !== false ? "Desativar" : "Reativar"}</button>${usado("forma", f.id) ? "" : `<button class="btn small" type="button" data-fm-excluir="${i}">Excluir</button>`}</div></td></tr>`,
+      )
+      .join("")}</tbody></table></div>
+    <form class="toolbar" id="f-forma" autocomplete="off"><input id="fm-nome" placeholder="Nova forma (ex.: Transferência)" aria-label="Nome da nova forma" maxlength="40"><select id="fm-tipo" aria-label="Tipo da nova forma">${op("maquininha")}</select><button class="btn small primary" type="submit">Adicionar forma</button></form>
+    <p class="foot">"Excluir" só aparece para forma sem nenhum valor lançado. Se já tem valor em algum turno, use Desativar: ela some dos turnos novos e os valores antigos ficam guardados.</p>`;
+  }
+  // true se algum turno tem valor lançado para essa forma/maquininha
+  function usado(tipo, id) {
+    return Object.values(S.turnos).some((t) => {
+      const e = t.entradas || {};
+      if (tipo === "maq") return ((e.balcao || {}).maqs || {})[id] != null;
+      return ((e.balcao || {}).vendas || {})[id] != null || ((e.ifood || {}).vendas || {})[id] != null;
+    });
+  }
+  function htmlMaqs() {
+    return `<div class="tablewrap"><table><thead><tr><th>Maquininha</th><th>Situação</th><th></th></tr></thead><tbody>${maqs()
+      .map(
+        (m, i) =>
+          `<tr><td><input data-mq-nome="${i}" value="${esc(m.nome)}" aria-label="Nome da maquininha" maxlength="40"></td><td>${m.ativo !== false ? '<span class="pill p-ok">Ativa</span>' : '<span class="pill p-pend">Desativada</span>'}</td><td><div class="actions"><button class="btn small" type="button" data-mq-ativo="${i}">${m.ativo !== false ? "Desativar" : "Reativar"}</button>${usado("maq", m.id) ? "" : `<button class="btn small" type="button" data-mq-excluir="${i}">Excluir</button>`}</div></td></tr>`,
+      )
+      .join("")}</tbody></table></div>
+    <form class="toolbar" id="f-maq" autocomplete="off"><input id="mq-nome" placeholder="Nova maquininha (ex.: Caixa 5)" aria-label="Nome da nova maquininha" maxlength="40"><button class="btn small primary" type="submit">Adicionar maquininha</button></form>
+    <p class="foot">"Excluir" só aparece para maquininha sem nenhum valor lançado. Se já tem valor em algum turno, use Desativar: ela some dos turnos novos e os valores antigos ficam guardados.</p>`;
+  }
+  function salvarMaqs(l) {
+    S.cfg = Object.assign({}, S.cfg, { maquininhas: l });
+    const el = $("#maqs");
+    if (el) el.innerHTML = htmlMaqs();
+    render();
+    write("config", () => api("PUT", "/api/config", { maquininhas: l }));
+  }
+  function salvarFormas(l) {
+    S.cfg = Object.assign({}, S.cfg, { formas: l });
+    const el = $("#formas");
+    if (el) el.innerHTML = htmlFormas();
+    render();
+    write("config", () => api("PUT", "/api/config", { formas: l }));
+  }
+  // Ajustes é uma tela à parte: esconde o caixa, tem "Voltar ao caixa" no topo, e o voltar do navegador e o Esc fecham
+  async function abrirAjustes() {
+    const el = $("#cfg");
+    el.hidden = false;
+    document.body.classList.add("em-ajustes");
+    $("#btn-config").setAttribute("aria-expanded", "true");
+    if (!(history.state && history.state.aj)) history.pushState({ aj: 1 }, "");
+    window.scrollTo({ top: 0 });
+    await renderCfg();
+  }
+  function fecharAjustes(daHistoria) {
+    const el = $("#cfg");
+    if (!el || el.hidden) return false;
+    el.hidden = true;
+    document.body.classList.remove("em-ajustes");
+    $("#btn-config").setAttribute("aria-expanded", "false");
+    if (!daHistoria && history.state && history.state.aj) history.back();
+    return true;
+  }
+  // logo e "Voltar ao caixa": volta para a tela inicial (turno mais recente, aba Resumo)
+  function irInicio() {
+    fecharModal();
+    fecharMenu();
+    fecharAjustes();
+    if (!S.usuario || !S.online) return;
+    const ids = Object.keys(S.turnos).sort().reverse();
+    if (ids.length) S.sel = ids[0];
+    S.aba = "resumo";
+    S.abaTroca = true;
+    S.verTodos = false;
+    S.view = "painel";
+    render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  window.addEventListener("popstate", () => fecharAjustes(true));
+  document.addEventListener("click", (ev) => {
+    const a = ev.target.closest && ev.target.closest("#ir-inicio");
+    if (!a || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button !== 0) return;
+    ev.preventDefault();
+    irInicio();
+  });
+  async function abrirEquipe() {
+    await abrirAjustes();
+    const s = $("#sec-equipe");
+    if (s) s.scrollIntoView({ behavior: "smooth", block: "start" });
+    const n = $("#n-nome");
+    if (n) n.focus({ preventScroll: true });
+  }
+  async function saveCfg() {
+    const corte = Math.max(0, Math.min(12, parseInt($("#c-corte").value, 10) || 0));
+    const tol = parseMoney($("#c-tol").value) ?? 0;
+    S.cfg = Object.assign({}, S.cfg, { corte, tol });
+    render();
+    write("config", () => api("PUT", "/api/config", { corte, tol }));
+  }
+
+  /* ---------- csv ---------- */
+  async function csv() {
+    const t = S.turnos[S.sel];
+    const c = calc(t);
+    const L = dLabel(S.sel);
+    const n = (v) => (v == null ? "" : String(r2(v)).replace(".", ","));
+    const lines = [
+      ["Turno", `${L.curto}/${L.ano}`],
+      [],
+      [
+        "Motoboy",
+        "Email",
+        "Pedidos",
+        "Zé: pago na entrega",
+        "Dinheiro entregue",
+        "Stone débito",
+        "Stone crédito",
+        "Stone Pix",
+        "Stone total",
+        "Recebido",
+        "Diferença",
+      ],
+    ];
+    c.linhas.forEach((l) =>
+      lines.push([
+        nomeEnt(l.k),
+        l.k,
+        l.x.n,
+        n(l.esp),
+        n(l.inf.din),
+        n(l.inf.deb),
+        n(l.inf.cre),
+        n(l.inf.pix),
+        n(l.ic),
+        n(l.rec),
+        n(l.dT),
+      ]),
+    );
+    const usadas = (vals) => formas().filter((f) => (vals || {})[f.id] != null);
+    lines.push(
+      [],
+      ["Gaveta"],
+      ["Saldo inicial", n(c.g.saldoInicial)],
+      ["Dinheiro dos motoboys", n(c.dinMot)],
+      ["Dinheiro do balcão", n(c.balDin)],
+      ["Dinheiro do iFood", n(c.iT.dinheiro)],
+      ["Sangria no Linx", n(c.g.sangria)],
+      ["Saídas lançadas", n(c.somaSaidas)],
+      ["Sangria sem destino", n(c.semDestino)],
+      ["Esperado", n(c.gEsp)],
+      ["Contagem", n(c.g.contagem)],
+      ["Diferença", n(c.gDif)],
+      [],
+      ["Online"],
+      ...ONLINE.filter((k) => c.pg[k]).map((k) => [PG[k], c.pg[k].n, n(c.pg[k].v)]),
+      [],
+      ["Balcão (Linx)"],
+      ...usadas(c.bal.vendas).map((f) => [f.nome, n(c.bal.vendas[f.id])]),
+      ["Zé Delivery no Linx", n(c.linxZe)],
+      ["Zé pago online (pedidos)", n(c.tot.online)],
+      ["Diferença Zé online", n(c.zeDif)],
+      ["Cartão e Pix no Linx", n(c.bT.maquininha)],
+      ["Cartão do iFood pago na hora", n(c.iT.maquininha)],
+      ["Esperado nas maquininhas", n(c.balMaqEsp)],
+      ...maqs()
+        .filter((m) => (c.bal.maqs || {})[m.id] != null)
+        .map((m) => [m.nome, n(c.bal.maqs[m.id])]),
+      ["Total nas Stones do balcão", n(c.balStone)],
+      ["Total nas Stones dos motoboys", n(c.motoStone)],
+      ["Diferença maquininhas (balcão + motoboys)", n(c.balMaqDif)],
+      [],
+      ["iFood"],
+      ...usadas(c.ifd.vendas).map((f) => [f.nome, n(c.ifd.vendas[f.id])]),
+      ["Total iFood", n(c.iT.total)],
+    );
+    const data =
+      "﻿" +
+      lines
+        .map((r) =>
+          r
+            .map((x) => {
+              x = String(x ?? "");
+              return /[;"\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x;
+            })
+            .join(";"),
+        )
+        .join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([data], { type: "text/csv;charset=utf-8" }));
+    a.download = `conferencia-turno-${S.sel.slice(2)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(a.href);
+      a.remove();
+    }, 800);
+  }
+
+  /* ---------- eventos ---------- */
+  document.addEventListener("click", async (ev) => {
+    const at = ev.target.closest("a[data-atalho]");
+    if (at) {
+      ev.preventDefault();
+      at.classList.remove("cutuca");
+      void at.offsetWidth;
+      at.classList.add("cutuca");
+      const dica = document.querySelector(".rc-dica");
+      if (dica) dica.hidden = false;
+      else msg("Para usar o atalho, <b>arraste</b> o botão <b>Enviar ao caixa</b> até a barra de favoritos do navegador (se ela não aparece, aperte Ctrl+Shift+B).", "info");
+      return;
+    }
+    if (ev.target.closest("#menu-fundo")) {
+      fecharMenu();
+      return;
+    }
+    if (ev.target.classList && ev.target.classList.contains("modal") && ev.target.id === "modal") {
+      fecharModal();
+      return;
+    }
+    const b = ev.target.closest("button");
+    if (b && b.id === "btn-menu") {
+      abrirMenu();
+      return;
+    }
+    if (b && b.id === "btn-menu-fechar") {
+      fecharMenu(true);
+      return;
+    }
+    if (b && b.closest("#menu")) fecharMenu();
+    if (b && b.dataset.act === "puxar-linx") {
+      fecharMenu();
+      abrirPuxarLinx(b.dataset.t || null);
+      return;
+    }
+    if (b && b.hasAttribute("data-msg-x")) {
+      msg("");
+      return;
+    }
+    if (b && b.dataset.pl) {
+      const a = b.dataset.pl;
+      if (a === "iniciar") plIniciar();
+      else if (a.startsWith("dia:")) {
+        if (S.pl && S.pl.fase === "confirma") Object.assign(S.pl, { id: a.slice(4), dia: a.slice(6) });
+        pintaPuxar();
+      }
+      else if (a === "ver") {
+        msg("");
+        abrirPuxarLinx(S.pl && S.pl.id, true);
+      } else if (a === "ze") {
+        const z = S.pl && S.pl.zePend;
+        fecharModal();
+        abrirZeDoRobo(z);
+      } else if (a === "fechar") {
+        fecharModal();
+        if (S.usuario && !S.usuario.admin) abrirFechamentoSimples();
+        else abrirFechamento();
+      }
+      return;
+    }
+    if (b && (b.id === "btn-fontes" || b.id === "btn-receber" || b.id === "btn-receber-vazio" || b.dataset.act === "receber")) {
+      abrirReceber();
+      return;
+    }
+    if (b && b.dataset.receber) {
+      if (b.dataset.receber === "ifood") abrirIfood("");
+      else abrirColar();
+      return;
+    }
+    if (b && b.dataset.act === "fechar-modal") {
+      fecharModal();
+      return;
+    }
+    if (b && b.dataset.aba) {
+      S.aba = b.dataset.aba;
+      S.abaTroca = true;
+      render();
+      const ab = document.querySelector(".abas");
+      if (ab && ab.getBoundingClientRect().top < 0) ab.scrollIntoView({ block: "start" });
+      return;
+    }
+    if (b && b.dataset.irSaidas) {
+      fecharModal();
+      S.sel = b.dataset.irSaidas;
+      S.aba = "saidas";
+      render();
+      return;
+    }
+    if (b && (b.id === "btn-resultados" || b.dataset.act === "resultados")) {
+      fecharMenu();
+      abrirResultados();
+      return;
+    }
+    if (b && b.dataset.resPer) {
+      const pr = periodoRes(b.dataset.resPer);
+      if (pr && $("#rs-de")) {
+        $("#rs-de").value = pr[0];
+        $("#rs-ate").value = pr[1];
+        atualizaResultados();
+      }
+      return;
+    }
+    if (b && b.dataset.act === "res-custos") {
+      $("#rs-arq").click();
+      return;
+    }
+    if (b && b.dataset.act === "res-copiar") {
+      copiarTexto(textoResultados()).then((ok) => {
+        b.textContent = ok ? "Copiado ✓ cole no WhatsApp" : "Não copiou: use Ver mensagem";
+        setTimeout(() => (b.textContent = "📋 Copiar mensagem"), 4000);
+      });
+      return;
+    }
+    if (b && b.dataset.act === "res-msg") {
+      abrirMsgResultados();
+      return;
+    }
+    if (b && b.dataset.act === "res-vend-csv") {
+      csvVendidos();
+      return;
+    }
+    if (b && b.dataset.act === "res-mg-csv") {
+      csvMargem();
+      return;
+    }
+    if (b && b.dataset.act === "res-abc") {
+      const r = calcCurvaAbc(($("#rs-abc") || {}).value);
+      const out = $("#rs-abc-res");
+      if (!r) {
+        if (out) out.innerHTML = `<p class="foot">Não achei as linhas da Curva ABC. Copie a tabela "Detalhes" inteira do Linx (com as colunas Valor e % Margem Unitária) e cole de novo.</p>`;
+        return;
+      }
+      const pct = (x) => (x * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%";
+      const li = (i) => `<li>${esc(i.nome)}: vendeu ${brl(i.valor)}, margem ${i.mg.toLocaleString("pt-BR")}%</li>`;
+      if ($("#rs-cmvZe")) $("#rs-cmvZe").value = fmtIn(Math.round(r.custoSemErro * 1000) / 10);
+      if (out)
+        out.innerHTML = `<p class="foot"><b>${r.n} produtos, ${brl(r.tot)} vendidos. Margem média ${pct(r.margem)} → custo ${pct(r.custo)} do preço.</b> Sem os ${r.erros.length} produtos com custo errado no Linx (margem abaixo de −30%): custo ${pct(r.custoSemErro)} (já preenchido no campo do Zé; clique em "Salvar custos").</p>
+        <p class="foot">Mais vendidos:</p><ul class="foot">${r.top.map(li).join("")}</ul>
+        ${r.negativos.length ? `<p class="foot">Vendidos abaixo do custo (${r.negativos.length}):</p><ul class="foot">${r.negativos.slice(0, 15).map(li).join("")}</ul>` : ""}`;
+      atualizaResultados();
+      return;
+    }
+    if (b && b.dataset.act === "res-usar-cp") {
+      if (S.margemCp != null && $("#rs-cmvIfood")) {
+        $("#rs-cmvIfood").value = fmtIn(r2(S.margemCp * 100));
+        $("#rs-custos").open = true;
+        atualizaResultados();
+        msg('Custo do iFood preenchido. Clique em "Salvar custos" para guardar.', "ok");
+      }
+      return;
+    }
+    if (b && b.dataset.act === "res-csv") {
+      csvResultados();
+      return;
+    }
+    if (b && b.dataset.act === "desativado") {
+      fecharMenu();
+      abrirDesativado();
+      return;
+    }
+    if (b && b.dataset.dsMot) {
+      document.querySelectorAll("[data-ds-mot]").forEach((x) => x.classList.toggle("on", x === b));
+      S.dsMot = b.dataset.dsMot;
+      $("#ds-outro").hidden = S.dsMot !== "outro";
+      dsAtualiza();
+      return;
+    }
+    if (b && b.dataset.dsTipo) {
+      document.querySelectorAll("[data-ds-tipo]").forEach((x) => x.classList.toggle("on", x === b));
+      S.dsTipo = b.dataset.dsTipo;
+      dsAtualiza();
+      return;
+    }
+    if (b && b.dataset.dsOnde) {
+      document.querySelectorAll("[data-ds-onde]").forEach((x) => x.classList.toggle("on", x === b));
+      S.dsOnde = b.dataset.dsOnde;
+      dsAtualiza();
+      return;
+    }
+    if (b && b.id === "ds-copiar") {
+      const tx = $("#ds-tx").value;
+      if (!$("#ds-prod").value.trim()) {
+        $("#ds-erro").textContent = "Escreva o nome do produto.";
+        $("#ds-prod").focus();
+        return;
+      }
+      copiarTexto(tx).then((ok) => {
+        b.textContent = ok ? "✓ Copiado! Cole no grupo DESATIVADOS" : "Não copiou: selecione o texto e copie";
+        setTimeout(() => { if ($("#ds-copiar")) $("#ds-copiar").textContent = "📋 Copiar mensagem"; }, 4000);
+      });
+      return;
+    }
+    if (b && (b.id === "btn-vasilhames" || b.dataset.act === "vasilhames")) {
+      fecharMenu();
+      abrirVasilhames();
+      return;
+    }
+    if (b && b.dataset.act === "vas-limpar") {
+      vasLimpar();
+      return;
+    }
+    if (b && b.dataset.vasEdit) {
+      vasEditar(b.dataset.vasEdit);
+      return;
+    }
+    if (b && b.dataset.act === "vas-copiar") {
+      copiarTexto(textoVasilhames()).then((ok) => {
+        b.textContent = ok ? "✓ Copiado! Cole no grupo ESTOQUE" : "Não copiou";
+        setTimeout(() => (b.textContent = "📋 Copiar mensagem"), 4000);
+      });
+      return;
+    }
+    if (b && b.dataset.vasSt) {
+      b.disabled = true;
+      try {
+        await api("PATCH", "/api/vasilhames/" + b.dataset.vasSt, { status: b.dataset.st });
+        vasMsg(b.dataset.st === "quitado" ? "Marcado como quitado. ✓" : "Voltou para devendo.", true);
+      } catch (err) {
+        vasMsg("Não mudou: " + esc(err.message));
+      }
+      carregarVasilhames();
+      return;
+    }
+    if (b && b.dataset.vasDel) {
+      const d = ((S.vas && S.vas.lista) || []).find((x) => String(x.id) === b.dataset.vasDel);
+      if (!d || !confirm(`Apagar "${d.item}" (${d.quem})? Use só se foi registrado por engano. Se foi acertado, aperte Quitado.`)) return;
+      try {
+        await api("DELETE", "/api/vasilhames/" + d.id);
+        vasMsg("Registro apagado.", true);
+        carregarVasilhames();
+      } catch (err) {
+        vasMsg("Não apagou: " + esc(err.message));
+      }
+      return;
+    }
+    if (b && (b.id === "btn-devolucoes" || b.dataset.act === "devolucoes")) {
+      fecharMenu();
+      abrirDevolucoes();
+      return;
+    }
+    if (b && b.dataset.act === "dev-limpar") {
+      devLimpar();
+      return;
+    }
+    if (b && b.dataset.devEdit) {
+      devEditar(b.dataset.devEdit);
+      return;
+    }
+    if (b && b.dataset.devDel) {
+      const d = ((S.dev && S.dev.lista) || []).find((x) => String(x.id) === b.dataset.devDel);
+      if (!d || !confirm(`Apagar o registro "${d.produto}" (${d.fornecedor || "sem fornecedor"})? Use só se foi registrado por engano. Para devolução feita, mude a situação para "Devolvido".`)) return;
+      try {
+        await api("DELETE", "/api/devolucoes/" + d.id);
+        devMsg("Registro apagado.", true);
+        carregarDevolucoes();
+      } catch (err) {
+        devMsg("Não apagou: " + esc(err.message));
+      }
+      return;
+    }
+    if (b && (b.id === "btn-sangrias" || b.dataset.act === "sangrias")) {
+      fecharMenu();
+      abrirSangrias();
+      return;
+    }
+    if (b && b.dataset.sgDe) {
+      abrirSangrias(b.dataset.sgDe, b.dataset.sgAte);
+      return;
+    }
+    if (b && b.dataset.act === "copiar-resumo") {
+      copiarResumo(b.dataset.t || S.sel, !!b.dataset.semana);
+      return;
+    }
+    if (b && (b.dataset.act === "baixa" || b.dataset.act === "baixa-desfazer") && BAIXA[b.dataset.k]) {
+      const k = b.dataset.k;
+      const caminho = k === "ze" ? ["zeBaixa"] : ["baixas", k];
+      if (b.dataset.act === "baixa-desfazer") {
+        setEntradas(S.sel, [[caminho, null]]);
+        msg("Baixa desfeita.", "ok");
+        return;
+      }
+      const c = calc(S.turnos[S.sel]);
+      const inp = $("#bx-motivo-" + k);
+      const motivo = ((inp && inp.value) || "").trim();
+      if (!motivo) {
+        msg("Escreva o motivo da baixa.");
+        if (inp) inp.focus();
+        return;
+      }
+      setEntradas(S.sel, [[caminho, { valor: c[BAIXA[k].bruto], motivo: motivo.slice(0, 500), por: (S.usuario && S.usuario.nome) || "", em: new Date().toISOString() }]]);
+      msg("Diferença baixada.", "ok");
+      return;
+    }
+    if (b && b.dataset.act === "linx-lancar") {
+      const pre = b.dataset.pre;
+      if (!$(`#${pre}-cat`).value) {
+        msg("Escolha o tipo da sangria (depósito ou despesa) antes de lançar.");
+        $(`#${pre}-cat`).focus();
+        return;
+      }
+      const v = parseMoney($(`#${pre}-valor`).value);
+      if (v > Number(b.dataset.falta) + 0.009) {
+        msg(`O valor passa do que falta desta sangria (${brl(Number(b.dataset.falta))}).`);
+        $(`#${pre}-valor`).focus();
+        return;
+      }
+      b.disabled = true;
+      if (!(await addSaida(pre, b.dataset.t || S.sel))) b.disabled = false;
+      return;
+    }
+    if (b && b.dataset.act === "linx-lancar-todas") {
+      // guarda o que está na tela (a tela redesenha a cada lançamento) e lança uma por uma
+      const tid = b.dataset.t || S.sel;
+      const itens = [...document.querySelectorAll('[data-act="linx-lancar"]')].map((x) => {
+        const p = x.dataset.pre;
+        return { p, cat: $(`#${p}-cat`).value, valor: $(`#${p}-valor`).value, desc: $(`#${p}-desc`).value };
+      });
+      const semTipo = itens.find((x) => !x.cat);
+      if (semTipo) {
+        msg("Escolha o tipo de todas as sangrias antes de lançar.");
+        $(`#${semTipo.p}-cat`).focus();
+        return;
+      }
+      b.disabled = true;
+      let n = 0;
+      for (const x of itens) {
+        if (!$(`#${x.p}-cat`)) continue;
+        $(`#${x.p}-cat`).value = x.cat;
+        $(`#${x.p}-valor`).value = x.valor;
+        $(`#${x.p}-desc`).value = x.desc;
+        if (await addSaida(x.p, tid)) n++;
+      }
+      if (n) msg(`${n} ${n === 1 ? "sangria lançada" : "sangrias lançadas"}. ✓`, "ok");
+      return;
+    }
+    if (b && b.dataset.act === "add-saida") {
+      const pre = b.dataset.pre || "sd";
+      const id = pre === "sd" ? S.sel : S.fcAlvo;
+      const ok = await addSaida(pre, id);
+      if (ok && pre === "sr") fecharModal();
+      return;
+    }
+    if (b && b.dataset.act === "stone-remover") {
+      if (!confirm("Remover as vendas da Stone importadas neste turno? Os campos das maquininhas voltam a valer.")) return;
+      setEntradas(S.sel, [[["stone"], null]]);
+      return;
+    }
+    if (b && b.dataset.act === "puxar-stone") {
+      puxarStone();
+      return;
+    }
+    if (b && b.dataset.act === "importar-stone") {
+      $("#arquivo").click();
+      return;
+    }
+    if (b && b.dataset.act === "voltar-inicio") {
+      irInicio();
+      return;
+    }
+    if (b && b.dataset.foto) {
+      verFoto(b.dataset.foto);
+      return;
+    }
+    if (ev.target.closest && ev.target.closest("#foto-ver")) {
+      $("#foto-ver").hidden = true;
+      return;
+    }
+    if (b && b.dataset.fs && S.fs) {
+      cliqueFS(b);
+      return;
+    }
+    if (b && b.dataset.srcat) {
+      document.querySelectorAll(".fs-tipo").forEach((x) => x.classList.toggle("on", x === b));
+      $("#sr-cat").value = b.dataset.srcat;
+      $("#sr-valor").focus();
+      return;
+    }
+    if (b && (b.id === "btn-fechar-caixa" || b.dataset.act === "fechar-caixa")) {
+      fecharMenu();
+      if (S.usuario && !S.usuario.admin) abrirFechamentoSimples();
+      else abrirFechamento();
+      return;
+    }
+    if (b && (b.id === "btn-sangria-rapida" || b.dataset.act === "sangria-rapida")) {
+      fecharMenu();
+      if (S.usuario && !S.usuario.admin) abrirSangriaSimples();
+      else abrirSangriaRapida();
+      return;
+    }
+    if (b && b.dataset.rmSaida) {
+      const t = S.turnos[S.sel];
+      const l = (((t && t.entradas) || {}).saidas || []).filter((x) => x.id !== b.dataset.rmSaida);
+      setEntradas(S.sel, [[["saidas"], l]]);
+      return;
+    }
+    if (b && b.dataset.act === "add-maq") {
+      const l = maqs().map((x) => Object.assign({}, x));
+      let n = l.length + 1;
+      while (l.some((x) => x.nome.toLowerCase() === ("maquininha " + n).toLowerCase())) n++;
+      const nova = { id: "m" + Date.now().toString(36), nome: "Maquininha " + n, ativo: true };
+      l.push(nova);
+      salvarMaqs(l);
+      msg(`"${esc(nova.nome)}" adicionada. O nome pode ser mudado em Equipe e ajustes → Maquininhas do balcão.`, "ok");
+      setTimeout(() => {
+        const el = document.getElementById("bmq-" + nova.id);
+        if (el) el.focus();
+      }, 60);
+      return;
+    }
+    if (b && b.dataset.reserva !== undefined) {
+      S.reserva = true;
+      S.ultimoQuem = "0";
+      telaLogin();
+      return;
+    }
+    if (b && b.dataset.quem !== undefined) {
+      $("#l-quem").value = b.dataset.quem;
+      document.querySelectorAll(".login .chip").forEach((c) => c.setAttribute("aria-pressed", String(c === b)));
+      const pin = $("#l-pin");
+      if (pin) pin.focus();
+      return;
+    }
+    if (!b) return;
+    if (b.id === "btn-importar" || b.dataset.act === "importar") $("#arquivo").click();
+    else if (b.id === "btn-config" || b.dataset.act === "ajustes") {
+      fecharMenu();
+      if (!fecharAjustes()) abrirAjustes();
+    } else if (b.dataset.ver) {
+      const hoje = turnoAgora();
+      const ids = Object.keys(S.turnos).sort().reverse();
+      S.view = "turno";
+      S.sel = S.turnos[hoje] ? hoje : ids[0];
+      S.aba = b.dataset.ver === "pedidos" ? "pedidos" : "resumo";
+      S.abaTroca = true;
+      S.verTodos = false;
+      S.filtro = { q: "", pg: "", ent: "", st: "" };
+      render();
+      window.scrollTo({ top: 0 });
+    } else if (b.dataset.painel) {
+      S.view = "painel";
+      render();
+      window.scrollTo({ top: 0 });
+    } else if (b.dataset.t) {
+      S.view = "turno";
+      S.sel = b.dataset.t;
+      S.verTodos = false;
+      S.filtro = { q: "", pg: "", ent: "", st: "" };
+      render();
+      window.scrollTo({ top: 0 });
+    } else if (b.dataset.act === "novo-if") {
+      abrirPedidoIfood();
+    } else if (b.dataset.edIf) {
+      abrirPedidoIfood(b.dataset.edIf);
+    } else if (b.dataset.rmIf) {
+      removerPedidoIfood(b.dataset.rmIf);
+    } else if (b.dataset.act === "iflinx-on") {
+      setEntradas(S.sel, [[["ifoodNoLinx"], true]]);
+    } else if (b.dataset.act === "novo-pedido") {
+      abrirNovoPedido();
+    } else if (b.dataset.act === "cancelar-pedido") {
+      fecharModal();
+    } else if (b.dataset.edPed) {
+      abrirNovoPedido(b.dataset.edPed);
+    } else if (b.id === "btn-colar" || b.id === "btn-colar-vazio") {
+      abrirColar();
+    } else if (b.id === "btn-online" || b.dataset.act === "online") {
+      abrirOnline();
+    } else if (b.dataset.rmRep) {
+      const l = (S.cfg.repasses || []).filter((r) => r.id !== b.dataset.rmRep);
+      if (!confirm("Apagar esta conferência do online?")) return;
+      salvarRepasses(l);
+      abrirOnline();
+    } else if (b.id === "btn-novo-turno") {
+      abrirNovoTurno();
+    } else if (b.dataset.rmPed) {
+      removerPedido(b.dataset.rmPed);
+    } else if (b.dataset.exPed) {
+      excluirPedido(b.dataset.exPed, false);
+    } else if (b.dataset.volPed) {
+      excluirPedido(b.dataset.volPed, true);
+    } else if (b.dataset.act === "todos") {
+      S.verTodos = true;
+      render();
+    } else if (b.dataset.act === "csv") csv();
+    else if (b.dataset.act === "fechar" || b.dataset.act === "reabrir") {
+      const id = S.sel;
+      const t = S.turnos[id];
+      if (b.dataset.act === "fechar") {
+        const c = calc(t);
+        const falta = [];
+        if (c.status === "dif") falta.push("há diferenças que não batem");
+        if (c.linhas.some((l) => l.esp > 0 && l.rec == null))
+          falta.push("há motoboy sem valor lançado");
+        if (c.gDif == null) falta.push("a gaveta não foi conferida");
+        if (falta.length && !confirm(`Atenção: ${falta.join(", ")}. Fechar o turno mesmo assim?`)) return;
+      }
+      const patch =
+        b.dataset.act === "fechar"
+          ? { status: "fechado", fechadoEm: new Date().toISOString(), fechadoPor: S.usuario ? S.usuario.nome : null }
+          : { status: "aberto" };
+      S.turnos[id] = Object.assign({}, t, patch);
+      render();
+      write(id, () => api("PATCH", "/api/turnos/" + id, patch));
+    } else if (b.dataset.act === "abrir-equipe") {
+      abrirEquipe();
+    } else if (b.id === "btn-notas-robo" || b.dataset.act === "notas-robo") {
+      fecharMenu();
+      abrirNotaFoto();
+    } else if (b.id === "btn-produtos" || b.dataset.act === "produtos") {
+      fecharMenu();
+      baixarStatusProdutos();
+    } else if (b.id === "btn-nota-foto" || b.dataset.act === "nota-foto") {
+      fecharMenu();
+      abrirNotaFoto();
+    } else if (b.dataset.nf) {
+      if (b.dataset.nf === "enviar") nfEnviar();
+      else if (b.dataset.nf === "colar") nfColar();
+      else if (b.dataset.nf === "voltar" && S.nf && !S.nf.enviando) { Object.assign(S.nf, { img: null, chave: "", erro: "", ok: "" }); pintaNotaFoto(); }
+      else if (b.dataset.nf === "agora") nfAgora();
+      else if (b.dataset.nf === "descartar") nfDescartar(b.dataset.id);
+      else if (b.dataset.nf === "ja") api("POST", "/api/notas/foto/ja-lancada", { id: Number(b.dataset.id) }).catch((e) => { S.nf.erro = e.message || String(e); }).then(nfCarregar);
+    } else if (b.dataset.nt) {
+      if (b.dataset.nt === "iniciar") ntIniciar();
+    } else if (b.dataset.fmAtivo !== undefined) {
+      const l = formas().map((f) => Object.assign({}, f));
+      const f = l[Number(b.dataset.fmAtivo)];
+      if (f.ativo !== false && l.filter((x) => x.ativo !== false).length <= 1) {
+        msg("Deixe pelo menos uma forma de pagamento ativa.");
+        return;
+      }
+      f.ativo = f.ativo === false;
+      salvarFormas(l);
+    } else if (b.dataset.eqExcluir) {
+      const f = S.equipe.find((x) => String(x.id) === b.dataset.eqExcluir);
+      if (!confirm(`Excluir ${f ? f.nome : "este funcionário"}? Ele some da lista de entrada.`)) return;
+      try {
+        await api("DELETE", "/api/equipe/" + b.dataset.eqExcluir);
+        msg(`${esc(f ? f.nome : "Funcionário")} excluído.`, "ok");
+        await renderEquipe();
+        renderHistGeral("");
+      } catch (err) {
+        msg("Não consegui excluir: " + esc(err.message));
+      }
+    } else if (b.dataset.mqExcluir !== undefined || b.dataset.fmExcluir !== undefined) {
+      const ehMaq = b.dataset.mqExcluir !== undefined;
+      const l = (ehMaq ? maqs() : formas()).map((x) => Object.assign({}, x));
+      const i = Number(ehMaq ? b.dataset.mqExcluir : b.dataset.fmExcluir);
+      const item = l[i];
+      if (!item) return;
+      if (usado(ehMaq ? "maq" : "forma", item.id)) {
+        msg(`"${esc(item.nome)}" já tem valor lançado em algum turno. Use Desativar.`);
+        return;
+      }
+      if (l.filter((x, j) => j !== i && x.ativo !== false).length < 1) {
+        msg(ehMaq ? "Deixe pelo menos uma maquininha do balcão." : "Deixe pelo menos uma forma de pagamento.");
+        return;
+      }
+      if (!confirm(`Excluir "${item.nome}"?`)) return;
+      l.splice(i, 1);
+      if (ehMaq) salvarMaqs(l);
+      else salvarFormas(l);
+      msg(`"${esc(item.nome)}" excluída.`, "ok");
+    } else if (b.dataset.mqAtivo !== undefined) {
+      const l = maqs().map((m) => Object.assign({}, m));
+      const m = l[Number(b.dataset.mqAtivo)];
+      if (m.ativo !== false && l.filter((x) => x.ativo !== false).length <= 1) {
+        msg("Deixe pelo menos uma maquininha do balcão ativa.");
+        return;
+      }
+      m.ativo = m.ativo === false;
+      salvarMaqs(l);
+    } else if (b.dataset.act === "backup") {
+      baixarBackup();
+    } else if (b.id === "btn-sair") {
+      sair();
+    } else if (b.dataset.eqAdmin) {
+      try {
+        await api("PATCH", "/api/equipe/" + b.dataset.eqAdmin, { admin: b.dataset.v === "1" });
+        await renderEquipe();
+        renderHistGeral($("#hg-pessoa") ? $("#hg-pessoa").value : "");
+      } catch (err) {
+        msg("Não consegui alterar: " + esc(err.message));
+      }
+    } else if (b.dataset.eqAtivo) {
+      try {
+        await api("PATCH", "/api/equipe/" + b.dataset.eqAtivo, { ativo: b.dataset.v === "1" });
+        await renderEquipe();
+        renderHistGeral($("#hg-pessoa") ? $("#hg-pessoa").value : "");
+      } catch (err) {
+        msg("Não consegui alterar: " + esc(err.message));
+      }
+    } else if (b.dataset.eqPin) {
+      const f = S.equipe.find((x) => String(x.id) === b.dataset.eqPin);
+      $("#eq-pin-form").innerHTML = `<form class="toolbar" id="f-trocapin" data-id="${b.dataset.eqPin}" autocomplete="off"><span class="foot">Novo PIN de <b>${esc(f ? f.nome : "")}</b>:</span><input id="tp-pin" type="password" autocomplete="new-password" style="max-width:150px" aria-label="Novo PIN"><button class="btn small primary" type="submit">Salvar PIN</button></form>`;
+      $("#tp-pin").focus();
+    } else if (b.dataset.eqHist !== undefined) {
+      renderHistGeral(b.dataset.eqHist);
+      const hg = $("#hist-geral");
+      if (hg) hg.scrollIntoView({ behavior: "smooth" });
+    } else if (b.dataset.act === "restaurar") {
+      $("#arq-backup").click();
+    }
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && S.fs && ev.target && ev.target.classList && ev.target.classList.contains("fs-in")) {
+      ev.preventDefault();
+      const b = document.querySelector('.fs-nav [data-fs="prox"]');
+      if (b) b.click();
+    }
+  });
+  document.addEventListener("input", (ev) => {
+    if (ev.target && ev.target.dataset && ev.target.dataset.fsloja !== undefined && $("#fs-soma-loja")) {
+      const soma = [...document.querySelectorAll("[data-fsloja]")].reduce((a, x) => a + (parseMoney(x.value) || 0), 0);
+      $("#fs-soma-loja").textContent = brl(r2(soma));
+    }
+    if (ev.target && ev.target.dataset && ev.target.dataset.fsmaq !== undefined && $("#fs-soma")) {
+      const soma = [...document.querySelectorAll("[data-fsmaq]")].reduce((a, x) => a + (parseMoney(x.value) || 0), 0);
+      $("#fs-soma").textContent = brl(r2(soma));
+    }
+  });
+  document.addEventListener("change", async (ev) => {
+    if (ev.target.id === "vs-f-st") {
+      S.vas.status = ev.target.value;
+      carregarVasilhames();
+      return;
+    }
+    if (ev.target.id === "dv-f-st" || ev.target.id === "dv-f-forn") {
+      S.dev.status = $("#dv-f-st").value;
+      S.dev.fornecedor = $("#dv-f-forn").value;
+      carregarDevolucoes();
+      return;
+    }
+    if (ev.target.dataset && ev.target.dataset.devSt) {
+      const sel = ev.target;
+      sel.disabled = true;
+      try {
+        await api("PATCH", "/api/devolucoes/" + sel.dataset.devSt, { status: sel.value });
+        devMsg(sel.value === "devolvido" ? "Marcado como devolvido. ✓" : "Situação mudada para " + DEV_ST[sel.value] + ".", true);
+      } catch (err) {
+        devMsg("Não mudou a situação: " + esc(err.message));
+      }
+      carregarDevolucoes();
+      return;
+    }
+    if (ev.target.id === "rs-arq") {
+      const fl = ev.target.files && ev.target.files[0];
+      ev.target.value = "";
+      if (fl) importarPlanilhaRes(fl);
+      return;
+    }
+    const el = ev.target;
+    if (el.dataset && (el.dataset.fsmaq !== undefined || el.dataset.fsloja !== undefined)) return;
+    if (el.dataset && el.dataset.iflinx) {
+      el.blur();
+      setEntradas(S.sel, [[["ifoodNoLinx"], !!el.checked]]);
+      return;
+    }
+    if (el.id === "fc-turno") {
+      abrirFechamento(el.value);
+      return;
+    }
+    if (el.id === "sr-turno") {
+      S.fcAlvo = el.value;
+      await garantirTurno(el.value);
+      render();
+      return;
+    }
+    if (el.id === "arquivo" && el.files[0]) {
+      importar(el.files[0]);
+      el.value = "";
+      return;
+    }
+    if (el.dataset.ent) {
+      const k = el.dataset.ent,
+        f = el.dataset.f,
+        v = parseMoney(el.value);
+      if (f === "din") setEntradas(S.sel, [[["entregadores", k, "din"], v]]);
+      else {
+        const atual = ((S.turnos[S.sel].entradas || {}).entregadores || {})[k] || {};
+        const novo = Object.assign({}, atual, { [f]: v });
+        const vs = MAQ.map(([x]) => novo[x]).filter((x) => x != null);
+        setEntradas(S.sel, [
+          [["entregadores", k, f], v],
+          [["entregadores", k, "car"], vs.length ? r2(vs.reduce((a, b) => a + b, 0)) : null],
+        ]);
+      }
+      return;
+    }
+    if (el.dataset.g) {
+      setEntradas(S.sel, [[["gaveta", el.dataset.g], parseMoney(el.value)]]);
+      return;
+    }
+    if (el.dataset.bal) {
+      setEntradas(S.sel, [[["balcao", "vendas", el.dataset.bal], parseMoney(el.value)]]);
+      return;
+    }
+    if (el.dataset.balze) {
+      setEntradas(S.sel, [[["balcao", "ze"], parseMoney(el.value)]]);
+      return;
+    }
+    if (el.dataset.loja) {
+      setEntradas(S.sel, [[["balcao", "loja", el.dataset.loja], parseMoney(el.value)]]);
+      return;
+    }
+    if (el.dataset.balzeq) {
+      const n = parseInt(String(el.value).replace(/\D/g, ""), 10);
+      setEntradas(S.sel, [[["balcao", "zeQtd"], isNaN(n) ? null : n]]);
+      return;
+    }
+    if (el.dataset.baldesc) {
+      setEntradas(S.sel, [[["balcao", "descontos"], parseMoney(el.value)]]);
+      return;
+    }
+    if (el.dataset.obs) {
+      setEntradas(S.sel, [[["obs"], el.value.trim().slice(0, 5000)]]);
+      return;
+    }
+    if (el.dataset.bmq) {
+      setEntradas(S.sel, [[["balcao", "maqs", el.dataset.bmq], parseMoney(el.value)]]);
+      return;
+    }
+    if (el.dataset.mqNome !== undefined) {
+      const l = maqs().map((m) => Object.assign({}, m));
+      const i = Number(el.dataset.mqNome);
+      const nome = el.value.trim();
+      if (!nome) {
+        el.value = l[i].nome;
+        return;
+      }
+      l[i].nome = nome;
+      salvarMaqs(l);
+      return;
+    }
+    if (el.dataset.ifd) {
+      setEntradas(S.sel, [[["ifood", "vendas", el.dataset.ifd], parseMoney(el.value)]]);
+      return;
+    }
+    if (el.dataset.fmNome !== undefined || el.dataset.fmTipo !== undefined) {
+      const i = Number(el.dataset.fmNome ?? el.dataset.fmTipo);
+      const l = formas().map((f) => Object.assign({}, f));
+      if (el.dataset.fmNome !== undefined) {
+        const nome = el.value.trim();
+        if (!nome) {
+          el.value = l[i].nome;
+          return;
+        }
+        l[i].nome = nome;
+      } else l[i].tipo = el.value;
+      salvarFormas(l);
+      return;
+    }
+    if (el.id === "c-corte" || el.id === "c-tol") {
+      saveCfg();
+      return;
+    }
+    if (el.id === "hg-pessoa") {
+      renderHistGeral(el.value);
+      return;
+    }
+    if (el.id === "arq-backup" && el.files[0]) {
+      restaurarBackup(el.files[0]);
+      el.value = "";
+      return;
+    }
+    if (el.id === "f-pg") {
+      S.filtro.pg = el.value;
+      render();
+    }
+    if (el.id === "l-quem" && el.value !== "") {
+      const pin = $("#l-pin");
+      if (pin) pin.focus();
+      return;
+    }
+    if (el.id === "f-ent") {
+      S.filtro.ent = el.value;
+      render();
+    }
+    if (el.id === "f-st") {
+      S.filtro.st = el.value;
+      render();
+    }
+  });
+  document.addEventListener("input", (ev) => {
+    if (ev.target.closest && ev.target.closest("#f-res")) {
+      atualizaResultados();
+      return;
+    }
+    if (ev.target.closest && ev.target.closest("#f-online")) {
+      atualizaOnline();
+      return;
+    }
+    if (ev.target.id === "sg-de" || ev.target.id === "sg-ate") {
+      atualizaSangrias();
+      return;
+    }
+    if (ev.target.id === "if-txt") {
+      clearTimeout(S.ift);
+      S.ift = setTimeout(infoIfood, 250);
+      return;
+    }
+    if (ev.target.id === "cz-txt") {
+      clearTimeout(S.czt);
+      S.czt = setTimeout(infoColar, 300);
+      return;
+    }
+    if (ev.target.id === "f-q") {
+      S.filtro.q = ev.target.value;
+      clearTimeout(S.qt);
+      S.qt = setTimeout(() => {
+        const pos = ev.target.selectionStart;
+        S.pending = false;
+        document.activeElement.blur();
+        render();
+        const q = $("#f-q");
+        if (q) {
+          q.focus();
+          try {
+            q.setSelectionRange(pos, pos);
+          } catch (_) {}
+        }
+      }, 250);
+    }
+  });
+  document.addEventListener("focusout", () => {
+    setTimeout(() => {
+      if (S.pending) render();
+    }, 0);
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && ev.target.classList.contains("money")) ev.target.blur();
+    if (ev.key === "Escape") {
+      const modal = $("#modal") || ($("#menu") && $("#menu").classList.contains("aberto"));
+      fecharModal();
+      fecharMenu(true);
+      if (!modal) fecharAjustes();
+    }
+    if (ev.key === "Enter" && ev.target.closest && ev.target.closest("#f-login") && !ev.target.matches(".chip")) {
+      ev.preventDefault();
+      const f = $("#f-login");
+      if (f.requestSubmit) f.requestSubmit();
+      else f.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+    }
+  });
+  const app = $("#app");
+  app.addEventListener("dragover", (ev) => {
+    ev.preventDefault();
+    app.classList.add("drop");
+  });
+  app.addEventListener("dragleave", (ev) => {
+    if (ev.target === app) app.classList.remove("drop");
+  });
+  app.addEventListener("drop", (ev) => {
+    ev.preventDefault();
+    app.classList.remove("drop");
+    const f = ev.dataTransfer.files[0];
+    if (f) importar(f);
+  });
+
+  /* ---------- backup ---------- */
+  async function restaurarBackup(file) {
+    try {
+      const dados = JSON.parse(await file.text());
+      if (!dados || !dados.turnos) throw new Error("esse arquivo não é um backup da conferência");
+      const n = Object.keys(dados.turnos).length;
+      if (
+        !confirm(
+          `Restaurar o backup "${file.name}" com ${n} turno(s)? Tudo o que está no sistema agora será substituído.`,
+        )
+      )
+        return;
+      await api("POST", "/api/restaurar", dados);
+      await carregar();
+      msg(`Backup restaurado: ${n} turno(s).`, "ok");
+    } catch (err) {
+      msg("Não consegui restaurar: " + esc(err.message || err));
+    }
+  }
+
+  /* ---------- início ---------- */
+  // parcial=true (só quando outra pessoa gravou algo): pede ao servidor só os turnos que mudaram
+  async function carregar(parcial) {
+    if (!S.sessao) {
+      S.turnosMarca = null;
+      telaLogin();
+      return;
+    }
+    try {
+      const usarMarca = parcial && S.turnosMarca && S.online;
+      const e = await api("GET", "/api/estado" + (usarMarca ? "?desde=" + encodeURIComponent(S.turnosMarca) : ""));
+      if (usarMarca && e.parcial) S.turnos = Object.assign({}, S.turnos, e.turnos || {});
+      else S.turnos = e.turnos || {};
+      S.turnosMarca = e.marca || null;
+      S.cfg = e.config || S.cfg;
+      S.roboStone = e.roboStone || null;
+      S.versao = e.versao || 0;
+      S.online = true;
+      S.hist = {};
+      mostrarUsuario();
+      render();
+      if (S.recebido) setTimeout(aplicarRecebido, 0);
+      else setTimeout(checarRobo, 600);
+    } catch (err) {
+      S.online = false;
+      if (err.sessao) {
+        S.sessao = "";
+        S.usuario = null;
+        guardarSessao();
+        msg("");
+        telaLogin(/expirad/.test(err.message) ? "Sua sessão terminou. Entre de novo." : "");
+      } else
+        msg("Não consegui carregar os dados: " + esc(err.message) + ". Confira a internet e recarregue a página.");
+    }
+  }
+  document.addEventListener("submit", async (ev) => {
+    const f = ev.target;
+    if (f.id === "f-vas") {
+      ev.preventDefault();
+      vasSalvar();
+      return;
+    }
+    if (f.id === "f-dev") {
+      ev.preventDefault();
+      devSalvar();
+      return;
+    }
+    if (f.id === "f-login") {
+      ev.preventDefault();
+      const id = $("#l-quem").value;
+      if (id === "") {
+        telaLogin("Toque no seu nome antes de entrar.");
+        return;
+      }
+      S.ultimoQuem = id;
+      msg("Entrando…", "info");
+      entrar(Number(id), $("#l-pin").value.trim());
+    } else if (f.id === "f-novo") {
+      ev.preventDefault();
+      try {
+        await api("POST", "/api/equipe", { nome: $("#n-nome").value, pin: $("#n-pin").value, admin: $("#n-admin").checked });
+        msg("Funcionário cadastrado. Passe o PIN para ele pessoalmente.", "ok");
+        await renderEquipe();
+        renderHistGeral("");
+      } catch (err) {
+        msg("Não consegui cadastrar: " + esc(err.message));
+      }
+    } else if (f.id === "f-pedido") {
+      ev.preventDefault();
+      salvarNovoPedido();
+    } else if (f.id === "f-pedido-if") {
+      ev.preventDefault();
+      salvarPedidoIfood();
+    } else if (f.id === "f-colar") {
+      ev.preventDefault();
+      importarColado();
+    } else if (f.id === "f-ifood") {
+      ev.preventDefault();
+      importarIfood();
+    } else if (f.id === "f-res") {
+      ev.preventDefault();
+      salvarCustosRes();
+    } else if (f.id === "f-online") {
+      ev.preventDefault();
+      salvarOnline();
+    } else if (f.id === "f-turno") {
+      ev.preventDefault();
+      salvarNovoTurno();
+    } else if (f.id === "f-forma") {
+      ev.preventDefault();
+      const nome = $("#fm-nome").value.trim();
+      if (!nome) {
+        msg("Digite o nome da nova forma de pagamento.");
+        return;
+      }
+      if (formas().some((x) => x.nome.toLowerCase() === nome.toLowerCase())) {
+        msg("Já existe uma forma com esse nome.");
+        return;
+      }
+      const l = formas().map((x) => Object.assign({}, x));
+      l.push({ id: "f" + Date.now().toString(36), nome, tipo: $("#fm-tipo").value, ativo: true });
+      salvarFormas(l);
+      msg(`Forma "${esc(nome)}" adicionada. Ela já aparece no balcão e no iFood dos turnos abertos.`, "ok");
+    } else if (f.id === "f-maq") {
+      ev.preventDefault();
+      const nome = $("#mq-nome").value.trim();
+      if (!nome) {
+        msg("Digite o nome da nova maquininha.");
+        return;
+      }
+      if (maqs().some((x) => x.nome.toLowerCase() === nome.toLowerCase())) {
+        msg("Já existe uma maquininha com esse nome.");
+        return;
+      }
+      const l = maqs().map((x) => Object.assign({}, x));
+      l.push({ id: "m" + Date.now().toString(36), nome, ativo: true });
+      salvarMaqs(l);
+      msg(`Maquininha "${esc(nome)}" adicionada.`, "ok");
+    } else if (f.id === "f-trocapin") {
+      ev.preventDefault();
+      try {
+        await api("PATCH", "/api/equipe/" + f.dataset.id, { pin: $("#tp-pin").value });
+        msg("PIN trocado. Se a pessoa estava conectada, ela vai precisar entrar de novo.", "ok");
+        await renderEquipe();
+        renderHistGeral("");
+      } catch (err) {
+        msg("Não consegui trocar o PIN: " + esc(err.message));
+      }
+    }
+  });
+  try {
+    const g = JSON.parse(localStorage.getItem("conf-sessao") || "null");
+    if (g && g.t) {
+      S.sessao = g.t;
+      S.usuario = g.u || null;
+    }
+  } catch (_) {}
+  carregaMarcas();
+  mostrarUsuario();
+  render();
+  carregar();
+  setInterval(async () => {
+    if (document.hidden) return;
+    if (!S.online || !S.sessao) return;
+    try {
+      const j = await api("GET", "/api/versao");
+      if (j.versao !== S.versao) {
+        const ae = document.activeElement;
+        if (ae && ae.matches && ae.matches("input")) return;
+        await carregar(true);
+      }
+    } catch (_) {}
+  }, 10000);
+})();
