@@ -1,7 +1,7 @@
 {
-  "name": "Conferência Sertão Beer",
+  "name": "Painel Gerencial Sertão Beer",
   "short_name": "Sertão Beer",
-  "description": "Conferência de caixa, pedidos do Zé e do iFood, notas e estoque.",
+  "description": "Painel gerencial: caixa, pedidos do Zé e do iFood, notas e estoque.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
