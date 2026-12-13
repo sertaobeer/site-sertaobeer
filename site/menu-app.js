@@ -51,6 +51,39 @@
       pedido.userChoice.finally(function () { pedido = null; bi.hidden = true; });
     });
   }
+  // janelas viram páginas: botão "Voltar" no alto e fecha a página atual antes de abrir outra
+  function fechaPagina() {
+    var m = document.getElementById("modal");
+    if (m) m.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  }
+  function alturaTopo() {
+    var t = document.querySelector(".top");
+    if (t) document.documentElement.style.setProperty("--topo-h", t.offsetHeight + "px");
+  }
+  function preparaPagina(m) {
+    var box = m.querySelector(".modal-box");
+    if (!box || box.querySelector(".pg-topo")) return;
+    var bar = document.createElement("div");
+    bar.className = "pg-topo";
+    bar.innerHTML = '<button type="button" class="pg-voltar">← Voltar</button>';
+    bar.firstChild.addEventListener("click", function (e) { e.stopPropagation(); fechaPagina(); });
+    box.insertBefore(bar, box.firstChild);
+    m.scrollTop = 0;
+    alturaTopo();
+  }
+  new MutationObserver(function (lista) {
+    lista.forEach(function (r) {
+      r.addedNodes.forEach(function (n) { if (n.id === "modal") preparaPagina(n); });
+    });
+  }).observe(document.body || document.documentElement, { childList: true });
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("button, a");
+    if (!b || !document.getElementById("modal")) return;
+    if (b.id === "btn-menu" || b.closest("#modal")) return;
+    if (b.closest("#menu") || b.closest(".top")) fechaPagina();
+  }, true);
+  window.addEventListener("resize", alturaTopo);
+  window.addEventListener("load", alturaTopo);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", liga);
   else liga();
   if ("serviceWorker" in navigator && location.protocol === "https:") {

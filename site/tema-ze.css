@@ -276,3 +276,51 @@ body.sem-rolagem { overflow: auto; }
 .p-lista { gap: 4px; margin-top: 8px; }
 .p-dia { padding: 8px 12px; gap: 12px; }
 .p-dia:hover { transform: none; border-color: var(--ze-forte); }
+
+/* =====================================================================
+   Janelas viram PÁGINAS: tudo que abria por cima agora ocupa a tela
+   inteira abaixo da barra do topo, como uma página normal.
+   ===================================================================== */
+.modal {
+  position: fixed;
+  inset: var(--topo-h) 0 0 0;
+  z-index: 25;
+  display: block;
+  padding: 0;
+  overflow: auto;
+  background: var(--bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  animation: none;
+}
+.modal > .modal-box {
+  width: 100%;
+  max-width: 1240px !important;
+  min-height: 100%;
+  max-height: none !important;
+  margin: 0 auto;
+  padding: 10px 20px 48px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--bg);
+  overflow: visible;
+  animation: none;
+  gap: 10px;
+}
+.modal-box h3 { font-size: 20px; letter-spacing: -0.02em; }
+.pg-topo { display: flex; align-items: center; gap: 10px; padding: 2px 0 6px; border-bottom: 1px solid var(--line); margin-bottom: 2px; }
+.pg-voltar { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 5px 12px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.pg-voltar:hover { background: var(--ze); border-color: var(--ze); color: #111; }
+
+/* cartões e números grandes dentro das páginas: menores e sem fundo colorido */
+.modal .r-card, .modal .r-bloco { padding: 10px 14px; margin: 4px 0 8px !important; }
+.modal .r-card[style*="background"] { background: var(--surface) !important; border-left-width: 5px !important; }
+.modal .r-num { font-size: 18px; line-height: 1.2; margin: 2px 0; }
+.modal .r-tit { font-size: 11px; margin: 0; }
+
+/* tabelas mais baixas */
+table td, table th { padding-top: 5px !important; padding-bottom: 5px !important; }
+table th { font-size: 11.5px; }
+table td { font-size: 13px; }
+.modal input, .modal select, .modal textarea { font-size: 13.5px; }
