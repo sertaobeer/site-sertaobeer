@@ -1382,9 +1382,11 @@ const ZE_PAGAMENTO = {
 };
 const ZE_ENTREGA = { RECEIVE: "Comum", SCHEDULED: "Programado", PICKUP: "Retirada", TURBO: "Turbo", ECONOMY: "Econômico" };
 
-async function zeChamar(query, variables, token) {
+async function zeChamar(query, variables, token, cookies) {
   const cab = { "Content-Type": "application/json", Accept: "application/json" };
   if (token) cab.Authorization = "Bearer " + token;
+  // o login do Zé também devolve "cookies" de sessão; o robô dos motoboys (que funciona) manda eles de volta
+  if (cookies && cookies.length) cab.Cookie = cookies.join("; ");
   let r;
   try {
     r = await fetch(ZE_API, { method: "POST", headers: cab, body: JSON.stringify({ query, variables }) });
@@ -1394,6 +1396,16 @@ async function zeChamar(query, variables, token) {
   const j = await r.json().catch(() => null);
   if (!j) throw new Erro(502, `o Seu Zé respondeu ${r.status} sem dados (pode ter bloqueado o acesso automático)`);
   if (j.errors && j.errors.length) throw new Erro(502, "o Seu Zé recusou: " + j.errors.map((e) => e.message || "?").join("; ").slice(0, 200));
+  if (cookies) {
+    const novos = typeof r.headers.getSetCookie === "function" ? r.headers.getSetCookie() : [r.headers.get("set-cookie")].filter(Boolean);
+    for (const c of novos) {
+      const par = String(c).split(";")[0].trim();
+      const nome = par.split("=")[0];
+      const i = cookies.findIndex((x) => x.split("=")[0] === nome);
+      if (i >= 0) cookies[i] = par;
+      else if (par) cookies.push(par);
+    }
+  }
   return j.data || {};
 }
 // hora do Zé (UTC) → hora de Brasília no formato do site (AAAA-MM-DDTHH:MM:00)
@@ -1427,21 +1439,21 @@ async function zeBuscarPedidos(env, dia) {
   const usuario = String(env.ZE_USUARIO || "").trim();
   const senha = String(env.ZE_SENHA || "").trim();
   if (!usuario || !senha) throw new Erro(400, "falta guardar o login do Seu Zé no Cloudflare (segredos ZE_USUARIO e ZE_SENHA). Peça ao administrador.");
-  const login = await zeChamar(ZE_LOGIN, { username: usuario, password: senha });
+  const cookies = [];
+  const login = await zeChamar(ZE_LOGIN, { username: usuario, password: senha }, null, cookies);
   const token = login.login && login.login.accessToken;
   if (!token) throw new Erro(502, "o Seu Zé não aceitou o login guardado no Cloudflare (confira ZE_USUARIO e ZE_SENHA)");
   const ini = Date.parse(`${dia}T06:00:00-03:00`);
-  // período em datas (igual ao robô dos motoboys, que funciona): do dia do turno até o dia seguinte; o corte das 6h é feito aqui embaixo
-  // (vai até 2 dias depois: se o Zé contar o fim em UTC ou sem incluir o último dia, a madrugada não fica de fora)
-  const diaSeg = new Date(ini + 48 * 3600000).toISOString().slice(0, 10);
-  const period = { start: dia, end: diaSeg };
+  // período no mesmo formato do robô dos motoboys, que funciona: data e hora com o fuso de Brasília (-03:00)
+  const diaSeg = new Date(ini + 24 * 3600000).toISOString().slice(0, 10);
+  const period = { start: `${dia}T06:00:00-03:00`, end: `${diaSeg}T05:59:59.999000-03:00` };
   const POR = 50;
   // lê todas as páginas de um período; se o Zé não mandar nada com datas, tenta com data+hora (como a página do portal)
   const lerPeriodo = async (periodo) => {
     const vistos = new Map();
     let lidos = 0, exemploData = null;
     for (let pagina = 1; pagina <= 40; pagina++) {
-      const lote = (await zeChamar(ZE_HIST, { pagination: { page: pagina, perPage: POR }, period: periodo }, token)).orderHistory || [];
+      const lote = (await zeChamar(ZE_HIST, { pagination: { page: pagina, perPage: POR }, period: periodo }, token, cookies)).orderHistory || [];
       const antes = vistos.size;
       lidos += lote.length;
       if (lote[0] && exemploData == null) exemploData = String(lote[0].date).slice(0, 40);
@@ -1454,21 +1466,39 @@ async function zeBuscarPedidos(env, dia) {
     return { vistos, lidos, exemploData };
   };
   let lido = await lerPeriodo(period);
-  if (!lido.lidos) {
-    const outro = { start: new Date(ini).toISOString(), end: new Date(ini + 24 * 3600000 - 1000).toISOString() };
+  // nada? tenta os outros formatos de período (UTC e só a data)
+  for (const outro of [{ start: new Date(ini).toISOString(), end: new Date(ini + 24 * 3600000 - 1000).toISOString() }, { start: dia, end: new Date(ini + 48 * 3600000).toISOString().slice(0, 10) }]) {
+    if (lido.lidos) break;
     const l2 = await lerPeriodo(outro).catch(() => null);
     if (l2 && l2.lidos) { lido = l2; period.start = outro.start; period.end = outro.end; }
   }
   const { vistos, lidos, exemploData } = lido;
+  // nada em nenhum formato: diagnóstico curto para o Claude (a loja tem pedidos abertos agora? e nos últimos 7 dias?)
+  let diag = null;
+  if (!lidos) {
+    diag = {};
+    try {
+      const a = await zeChamar("query { activeOrders { number date status } }", {}, token, cookies);
+      diag.abertosAgora = (a.activeOrders || []).length;
+    } catch (e) { diag.abertosAgora = "erro: " + String(e.message || e).slice(0, 120); }
+    try {
+      const fim7 = new Date(), ini7 = new Date(Date.now() - 7 * 864e5);
+      const h = await zeChamar(ZE_HIST, { pagination: { page: 1, perPage: 10 }, period: { start: ini7.toISOString(), end: fim7.toISOString() } }, token, cookies);
+      const l = h.orderHistory || [];
+      diag.ultimos7dias = l.length;
+      if (l[0]) diag.exemplo = String(l[0].date).slice(0, 40) + " " + String(l[0].status);
+    } catch (e) { diag.ultimos7dias = "erro: " + String(e.message || e).slice(0, 120); }
+  }
   const fim = new Date(ini + 24 * 3600000 - 3 * 3600000).toISOString().slice(0, 19);
   const comeco = `${dia}T06:00:00`;
   const pedidos = [...vistos.values()].filter((p) => p.dt >= comeco && p.dt < fim).sort((a, b) => (a.dt < b.dt ? -1 : 1));
-  return { dia, lidos, exemploData, periodo: period, pedidos, total: pedidos.length, entregues: pedidos.filter((p) => p.st === "Entregue").length, buscadoEm: agora() };
+  return { dia, lidos, exemploData, periodo: period, cookies: cookies.length, diag, pedidos, total: pedidos.length, entregues: pedidos.filter((p) => p.st === "Entregue").length, buscadoEm: agora() };
 }
 
 // ---- iFood: pedido para a extensão (mesmo jeito do "Puxar da Stone")
-async function ifoodPedidosPedir(db, usuario) {
+async function ifoodPedidosPedir(db, usuario, dados) {
   const p = { em: agora(), por: usuario };
+  if (dados && /^\d{4}-\d{2}-\d{2}$/.test(String(dados.dia || ""))) p.dia = dados.dia; // a extensão para de passar páginas quando chega antes desse dia
   await db.batch([sqlMeta(db, "ifoodped_pedido", p)]);
   return { ok: true, pedido: p };
 }
@@ -1655,7 +1685,7 @@ async function api(req, env, url) {
   }
   // v2026.12.14p: botão "Buscar pedidos agora" (qualquer pessoa logada; só lê)
   if (metodo === "POST" && caminho === "/api/ze/buscar") return zeBuscarPedidos(env, (await corpo()).dia);
-  if (metodo === "POST" && caminho === "/api/ifood/buscar") return ifoodPedidosPedir(db, usuario);
+  if (metodo === "POST" && caminho === "/api/ifood/buscar") return ifoodPedidosPedir(db, usuario, await corpo());
   if (metodo === "GET" && caminho === "/api/ifood/buscar") return ifoodPedidosEstado(db, url);
   if (metodo === "POST" && caminho === "/api/ifood/cancelar") return ifoodPedidosCancelar(db, usuario);
   if (metodo === "GET" && caminho === "/api/stone/estado") return { pedido: await lerMeta(db, "stone_pedido"), estado: await lerMeta(db, "stone_robo"), visto: await lerMeta(db, "stone_visto"), andamento: await lerMeta(db, "stone_andamento"), agora: agora() };

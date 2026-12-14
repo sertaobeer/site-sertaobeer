@@ -6423,7 +6423,7 @@
     // o dia é o que está escrito ao lado do botão (não muda se a tela for atualizada no meio)
     const dia = /^\d{4}-\d{2}-\d{2}$/.test(diaBotao || "") ? diaBotao : bpDia();
     try {
-      await Promise.all([bpZe(dia), bpIfood()]);
+      await Promise.all([bpZe(dia), bpIfood(dia)]);
     } finally {
       if (S.bpRun === run) {
         S.bpRodando = false;
@@ -6448,7 +6448,7 @@
       if (S.bpRun !== run) return;
       const ped = (r.pedidos || []).filter((p) => p && p.n && p.dt);
       if (!ped.length)
-        return bpStatus("ze", r.lidos ? `Zé: o Seu Zé mandou ${r.lidos} pedido(s), mas nenhum caiu no turno de ${dia.slice(8, 10)}/${dia.slice(5, 7)} (hora recebida: ${esc(r.exemploData || "?")}). Mande este print ao Claude.` : `Zé: o Seu Zé não mandou nenhum pedido para ${dia.slice(8, 10)}/${dia.slice(5, 7)} (período pedido: ${esc(JSON.stringify(r.periodo || {}))}). Se teve venda nesse dia, mande este print ao Claude.`, !!r.lidos);
+        return bpStatus("ze", r.lidos ? `Zé: o Seu Zé mandou ${r.lidos} pedido(s), mas nenhum caiu no turno de ${dia.slice(8, 10)}/${dia.slice(5, 7)} (hora recebida: ${esc(r.exemploData || "?")}). Mande este print ao Claude.` : `Zé: o Seu Zé não mandou nenhum pedido para ${dia.slice(8, 10)}/${dia.slice(5, 7)} (período pedido: ${esc(JSON.stringify(r.periodo || {}))}, cookies: ${r.cookies || 0}${r.diag ? ", teste: " + esc(JSON.stringify(r.diag)) : ""}). Se teve venda nesse dia, mande este print ao Claude.`, !!r.lidos);
       const modal = $("#modal");
       await gravarPedidos(ped, "Zé (Buscar pedidos)", false);
       // gravarPedidos redesenha a tela; a janela continua aberta
@@ -6471,13 +6471,13 @@
     }
     return false;
   }
-  async function bpIfood() {
+  async function bpIfood(dia) {
     const run = S.bpRun;
     const hm = (iso) => (iso ? String(iso).slice(11, 16) : "");
     const vivo = (e) => e && e.visto && Date.parse(String(e.agora) + "-03:00") - Date.parse(String(e.visto.em) + "-03:00") < 7 * 60000;
     bpStatus("ifood", "iFood: pedindo ao computador com a extensão do iFood…");
     try {
-      const em = (await api("POST", "/api/ifood/buscar", {})).pedido.em;
+      const em = (await api("POST", "/api/ifood/buscar", { dia })).pedido.em;
       const e0 = await api("GET", "/api/ifood/buscar").catch(() => null);
       if (e0 && !vivo(e0) && !(await bpEsperaExtensao(em, run)))
         return bpStatus("ifood", `iFood: o computador com a extensão do iFood não está respondendo${e0.visto ? ` (último contato às ${hm(e0.visto.em)})` : " (a extensão nova ainda não foi instalada?)"}. Use o <b>Enviar ao caixa</b> no Portal do Parceiro.`, true);
