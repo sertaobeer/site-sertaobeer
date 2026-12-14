@@ -6,8 +6,7 @@
 // - Mesma API da versão Python (conferencia.py), então a tela (index.html, app.js, estilo.css) é a mesma.
 
 const ID_TURNO = /^t-\d{4}-\d{2}-\d{2}$/;
-// fica conectado até clicar em Sair/Trocar usuário: 90 dias, renovados sozinhos a cada dia de uso
-const DURACAO_SESSAO_MS = 90 * 24 * 3600 * 1000;
+const DURACAO_SESSAO_MS = 16 * 3600 * 1000;
 const ITERACOES = 20000; // PBKDF2; menor que na versão Python para caber no limite de CPU do plano gratuito
 
 const FORMAS_PADRAO = [
@@ -226,10 +225,6 @@ async function sessaoAtual(db, req) {
     if (s) await db.prepare("DELETE FROM sessoes WHERE token=?").bind(token).run();
     throw new Erro(401, "sessão expirada");
   }
-  // renova no máximo 1 vez por dia (só grava se faltar menos de 89 dias)
-  if (s.expira_em < depoisDe(DURACAO_SESSAO_MS - 24 * 3600 * 1000)) {
-    await db.prepare("UPDATE sessoes SET expira_em=? WHERE token=?").bind(depoisDe(DURACAO_SESSAO_MS), token).run();
-  }
   let admin = !!s.admin;
   if (s.func_id) {
     const f = await db.prepare("SELECT ativo, admin FROM funcionarios WHERE id=?").bind(s.func_id).first();
@@ -434,21 +429,6 @@ async function roboLinx(db, env, req, dados) {
           n: Math.max(0, Math.round(Number(x.n) || 0)),
           it: (Array.isArray(x.it) ? x.it : []).slice(0, 12).map((i) => [String((i && i[0]) || "").slice(0, 40), num(i && i[1])]),
         })).filter((x) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(x.dt) && x.v != null)
-      : null,
-    // v2026.12.14e: relatório "Vendas por Formas de Pagamento" (cada venda: nota, forma, valor, cliente, dia do turno)
-    pagamentos: dados.pagamentos && Array.isArray(dados.pagamentos.vendas)
-      ? {
-          filtro: String(dados.pagamentos.filtro || "").slice(0, 120),
-          vendas: dados.pagamentos.vendas.slice(0, 1500).map((x) => ({
-            d: String(x.d || "").slice(0, 12),
-            f: String(x.f || "").slice(0, 20),
-            v: num(x.v),
-            em: String(x.em || "").slice(0, 10),
-            ve: String(x.ve || "").slice(0, 10),
-            cl: String(x.cl || "").slice(0, 50),
-            cpf: String(x.cpf || "").slice(0, 20),
-          })).filter((x) => x.v != null && (!x.ve || x.ve === dia)),
-        }
       : null,
   };
   const linha = await db.prepare("SELECT doc FROM turnos WHERE id=?").bind(tid).first();
@@ -1139,421 +1119,6 @@ async function gelar(db, sessao, metodo, caminho, corpo) {
   return { ok: true };
 }
 
-
-// ------------------------------------------------------------ v2026.12.12a: API de Conciliação da Stone (D+1)
-// Arquivo oficial da Stone com cada venda de cartão (valor, taxa, líquido, maquininha) e o que caiu na conta.
-// A chave fica só no Cloudflare (segredo STONE_CHAVE_CONCILIACAO). Stonecode da loja: 780818408 (ou segredo/variável STONE_CODE).
-// O arquivo de um dia sai a partir das 5h do dia seguinte. Turno = corte da madrugada: o turno D usa os arquivos D e D+1.
-const STONE_CODES = ["780818408", "159638513", "232411462", "180571238"]; // Sertao Beer, Zé Delivery Crateús (TEF), links de pagamento
-// série da maquininha → nome do campo no site (mesma ordem da tela Maquininhas da Stone)
-const STONE_SERIES = [
-  ["6801042643082099", "Maquininha 1"],
-  ["6801042643082107", "Maquininha 2"],
-  ["6801042642114537", "Maquininha 3"],
-  ["6801042643073148", "Maquininha 4"],
-  ["6801072645047486", "Maquininha 5"],
-  ["PB0921B473890", "Maquininha 6"],
-  ["6801042643082303", "Maquininha 7"],
-];
-const STONE_TIPO = { 1: "Débito", 2: "Crédito", 3: "Débito (pré-pago)", 4: "Crédito (pré-pago)", 5: "Voucher", 10: "Boleto" };
-const STONE_BANDEIRA = { 1: "Visa", 2: "MasterCard", 3: "Amex", 4: "Cabal", 5: "UnionPay", 9: "Hipercard", 171: "Elo" };
-function xmlTag(bloco, tag) {
-  const m = new RegExp("<" + tag + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + tag + ">").exec(bloco);
-  return m ? m[1].trim() : "";
-}
-function xmlTodos(bloco, tag) {
-  const out = [];
-  const re = new RegExp("<" + tag + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + tag + ">", "g");
-  let m;
-  while ((m = re.exec(bloco))) out.push(m[1]);
-  return out;
-}
-const stNum = (s) => {
-  const t = String(s || "").trim();
-  if (!t) return 0;
-  const n = Number(/,\d{1,2}$/.test(t) ? t.replace(/\./g, "").replace(",", ".") : t);
-  return Number.isFinite(n) ? n : 0;
-};
-// "20261212165400" ou "2026-12-12T16:54:00" → "2026-12-12T16:54"
-function stData(s) {
-  const t = String(s || "").trim();
-  let m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})/.exec(t);
-  if (m) return `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}`;
-  m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(t);
-  return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}` : "";
-}
-const stDia = (s) => {
-  const t = String(s || "").trim();
-  const m = /^(\d{4})-?(\d{2})-?(\d{2})/.exec(t);
-  return m ? `${m[1]}-${m[2]}-${m[3]}` : "";
-};
-// lê o XML (layout 2.2) e devolve só o necessário (cabe no banco)
-function stoneLerArquivo(xml) {
-  const secao = (nome) => {
-    const m = new RegExp("<" + nome + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + nome + ">").exec(xml);
-    return m ? m[1] : "";
-  };
-  const vendas = [];
-  for (const t of xmlTodos(secao("FinancialTransactions"), "Transaction")) {
-    const poi = xmlTag(t, "Poi");
-    const parc = xmlTodos(xmlTag(t, "Installments"), "Installment");
-    const bruto = parc.reduce((a, p) => a + stNum(xmlTag(p, "GrossAmount")), 0);
-    const liquido = parc.reduce((a, p) => a + stNum(xmlTag(p, "NetAmount")), 0);
-    const prev = parc.map((p) => stDia(xmlTag(p, "PrevisionPaymentDate"))).filter(Boolean).sort()[0] || "";
-    const capt = stNum(xmlTag(t, "CapturedAmount"));
-    const canc = stNum(xmlTag(t, "CanceledAmount"));
-    vendas.push([
-      stData(xmlTag(t, "CaptureLocalDateTime")), // 0 data/hora
-      soSerie(xmlTag(poi, "SerialNumber")), // 1 série
-      r2(capt), // 2 valor capturado
-      r2(canc), // 3 cancelado
-      r2(bruto), // 4 bruto das parcelas
-      r2(liquido), // 5 líquido (o que cai na conta)
-      Number(xmlTag(t, "AccountType")) || 0, // 6 tipo
-      Number(xmlTag(t, "BrandId")) || 0, // 7 bandeira
-      Number(xmlTag(t, "NumberOfInstallments")) || 1, // 8 parcelas
-      prev, // 9 previsão de pagamento
-      String(xmlTag(t, "AcquirerTransactionKey")).slice(0, 40), // 10 chave
-    ]);
-  }
-  // o que foi PAGO na conta neste dia (parcelas com PaymentDate)
-  const pagos = [];
-  for (const t of xmlTodos(secao("FinancialTransactionsAccounts"), "Transaction"))
-    for (const p of xmlTodos(xmlTag(t, "Installments"), "Installment"))
-      pagos.push([stDia(xmlTag(p, "PaymentDate")), r2(stNum(xmlTag(p, "GrossAmount"))), r2(stNum(xmlTag(p, "NetAmount"))), stData(xmlTag(t, "CaptureLocalDateTime"))]);
-  return { vendas, pagos, ref: stDia(xmlTag(xml, "ReferenceDate")) };
-}
-async function stoneBaixar(env, code, ref) {
-  const chave = String(env.STONE_CHAVE_CONCILIACAO || "").trim();
-  if (!chave) throw new Erro(400, "falta a chave da Stone no Cloudflare (segredo STONE_CHAVE_CONCILIACAO) — envie o site de novo depois de salvar o segredo");
-  const url = `https://conciliation.stone.com.br/v2/merchant/${encodeURIComponent(code)}/conciliation-file/${ref.replace(/-/g, "")}`;
-  const r = await fetch(url, {
-    headers: { Authorization: "Basic " + btoa(chave + ":"), "x-user-type": "client", accept: "application/xml", "Accept-Encoding": "gzip" },
-    redirect: "follow",
-  });
-  if (r.status === 401) throw new Erro(502, "a Stone recusou a chave (401). Confira se o segredo STONE_CHAVE_CONCILIACAO é a chave criada no portal");
-  if (r.status === 403) {
-    const e = new Erro(502, `a chave não tem acesso ao Stonecode ${code} (403): ${(await r.text().catch(() => "")).slice(0, 160)}`);
-    e.proibido = true;
-    throw e;
-  }
-  if (r.status === 404) return null; // arquivo ainda não existe
-  if (!r.ok) throw new Erro(502, `a Stone respondeu ${r.status}: ${(await r.text().catch(() => "")).slice(0, 200)}`);
-  let buf = new Uint8Array(await r.arrayBuffer());
-  if (buf[0] === 0x1f && buf[1] === 0x8b) buf = new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
-  const txt = new TextDecoder().decode(buf);
-  if (!/<Conciliation|<FinancialTransactions/i.test(txt)) throw new Erro(502, "a Stone devolveu um arquivo que não reconheci: " + txt.slice(0, 150));
-  return stoneLerArquivo(txt);
-}
-// arquivo de um dia: só o que o robô do GitHub mandou (a Stone bloqueia pedidos vindos do Cloudflare)
-async function stoneArquivo(db, env, code, ref) {
-  const g = await lerMeta(db, `stone_conc_${code}_${ref}`);
-  return g || { pendente: true, ref };
-}
-// robô do GitHub (stone.yml) manda o XML de um dia
-async function roboStoneConc(db, env, req, d) {
-  exigirRobo(env, req);
-  const code = String((d && d.code) || "").replace(/\D/g, "").slice(0, 15);
-  const ref = String((d && d.dia) || "");
-  if (!code || !/^\d{4}-\d{2}-\d{2}$/.test(ref)) throw new Erro(400, "faltam code e dia");
-  const a = stoneLerArquivo(String((d && d.xml) || ""));
-  const v = { ...a, ref, baixadoEm: agora() };
-  await db.batch([sqlMeta(db, `stone_conc_${code}_${ref}`, v), sqlMeta(db, "stone_code_ok", { code, em: agora() })]);
-  return { ok: true, vendas: a.vendas.length, pagos: a.pagos.length };
-}
-// botão "Baixar da Stone agora": chama o robô stone.yml no GitHub
-async function stoneDisparar(db, env, dia) {
-  const token = String(env.GITHUB_TOKEN_DISPARO || "").trim();
-  const repo = String(env.GITHUB_REPO || "").trim();
-  if (!token || !/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Erro(500, "faltam GITHUB_TOKEN_DISPARO e GITHUB_REPO no Cloudflare");
-  const dias = [dia, new Date(msDe(dia + "T12:00:00") + 86400000).toISOString().slice(0, 10)].join(",");
-  const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/stone.yml/dispatches`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "conferencia-sertao-beer", "Content-Type": "application/json" },
-    body: JSON.stringify({ ref: String(env.GITHUB_REF || "main").trim(), inputs: { dias } }),
-  });
-  if (r.status === 404) throw new Erro(502, "não achei o arquivo stone.yml no GitHub (falta subir o robô da Stone)");
-  if (r.status !== 204) throw new Erro(502, `o GitHub não aceitou (${r.status}): ${(await r.text().catch(() => "")).slice(0, 150)}`);
-  return { ok: true, disparado: true };
-}
-const diaMais = (d, n) => new Date(msDe(d + "T12:00:00") + n * 86400000).toISOString().slice(0, 10);
-async function stoneConciliacao(db, env, url) {
-  const dia = String(url.searchParams.get("dia") || "");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) throw new Erro(400, "dia inválido");
-  const deNovo = url.searchParams.get("denovo") === "1";
-  // Stonecode: o que já funcionou; senão tenta os da loja (a chave pode estar ligada a outro Stonecode do mesmo CNPJ)
-  const ok = await lerMeta(db, "stone_code_ok");
-  const candidatos = [...new Set([env.STONE_CODE, ok && ok.code, ...STONE_CODES].map((x) => String(x || "").trim()).filter(Boolean))];
-  let code = candidatos[0];
-  const corteRow = await db.prepare("SELECT valor FROM config WHERE chave='corte'").first();
-  const corte = corteRow ? Number(JSON.parse(corteRow.valor)) || 0 : 6;
-  const maqRow = await db.prepare("SELECT valor FROM config WHERE chave='maquininhas'").first();
-  const lista = maqRow ? JSON.parse(maqRow.valor) : MAQS_PADRAO;
-  const porNome = new Map(lista.map((m) => [normNome(m.nome), m]));
-  const daSerie = (s) => {
-    if (!s) return null;
-    const x = STONE_SERIES.find(([se]) => s === se || s.endsWith(se) || se.endsWith(s));
-    const m = x && porNome.get(normNome(x[1]));
-    return m ? m.id : null;
-  };
-  // turno D: vendas do arquivo D (depois do corte) + arquivo D+1 (antes do corte)
-  if (deNovo) return stoneDisparar(db, env, dia);
-  // usa o Stonecode que tem arquivo guardado
-  for (const c of candidatos) if (await lerMeta(db, `stone_conc_${c}_${dia}`)) { code = c; break; }
-  const arqs = [await stoneArquivo(db, env, code, dia), await stoneArquivo(db, env, code, diaMais(dia, 1))];
-  const vendas = [];
-  for (const a of arqs) for (const v of a.vendas || []) if (v[0] && turnoDaVenda(v[0], corte) === dia) vendas.push(v);
-  const porMaq = {};
-  const porTipo = {};
-  const semSerie = {};
-  let bruto = 0, liquido = 0, cancelado = 0;
-  for (const v of vendas) {
-    const val = r2(v[2] - v[3]);
-    if (val <= 0) {
-      cancelado += v[3];
-      continue;
-    }
-    cancelado += v[3];
-    bruto += val;
-    liquido += v[5];
-    const id = daSerie(v[1]);
-    if (id) {
-      const p = (porMaq[id] = porMaq[id] || { v: 0, n: 0, liq: 0 });
-      p.v = r2(p.v + val);
-      p.liq = r2(p.liq + v[5]);
-      p.n++;
-    } else semSerie[v[1] || "sem série"] = r2((semSerie[v[1] || "sem série"] || 0) + val);
-    const tp = STONE_TIPO[v[6]] || "Outro";
-    const t = (porTipo[tp] = porTipo[tp] || { v: 0, n: 0, liq: 0 });
-    t.v = r2(t.v + val);
-    t.liq = r2(t.liq + v[5]);
-    t.n++;
-  }
-  // o que caiu na conta no próprio dia D (arquivo D)
-  const pagos = (arqs[0].pagos || []).filter((p) => p[0] === dia);
-  const recebido = { bruto: r2(pagos.reduce((a, p) => a + p[1], 0)), liquido: r2(pagos.reduce((a, p) => a + p[2], 0)), n: pagos.length };
-  // o que foi digitado / lido no fechamento do turno
-  const linha = await db.prepare("SELECT doc FROM turnos WHERE id=?").bind("t-" + dia).first();
-  const doc = linha ? JSON.parse(linha.doc) : null;
-  const e = (doc && doc.entradas) || {};
-  const digitado = (e.balcao && e.balcao.maqs) || {};
-  return {
-    dia,
-    code,
-    pendente: arqs.some((a) => a.pendente),
-    baixadoEm: arqs.map((a) => a.baixadoEm || null),
-    maquininhas: lista.filter((m) => m.ativo !== false).map((m) => ({ id: m.id, nome: m.nome })),
-    vendas: vendas.length,
-    bruto: r2(bruto),
-    liquido: r2(liquido),
-    taxas: r2(bruto - liquido),
-    cancelado: r2(cancelado),
-    porMaq,
-    porTipo,
-    semSerie,
-    recebido,
-    turno: doc ? { status: doc.status || "aberto", digitado, stoneRobo: (e.stoneRobo && e.stoneRobo.tot) || null } : null,
-    lista: vendas.map((v) => [v[0].slice(11), daSerie(v[1]) || v[1], r2(v[2] - v[3]), v[5], STONE_TIPO[v[6]] || "", STONE_BANDEIRA[v[7]] || "", v[8], v[9]]),
-  };
-}
-
-// ------------------------------------------------------------ v2026.12.14p: botão "Buscar pedidos agora"
-// Zé: o site busca direto no Seu Zé, pela mesma "porta" que a página Histórico de pedidos usa
-// (seller-api.ze.delivery/graphql), com o login guardado como SEGREDO no Cloudflare (ZE_USUARIO e ZE_SENHA).
-// A senha nunca vai para o navegador de ninguém nem aparece no site. Só LÊ: não aceita, não cancela, não muda nada.
-// iFood: o login pede código, então quem lê é a extensão do iFood (navegador já logado): o site deixa um pedido,
-// a extensão vê em até 1 minuto, abre a página Pedidos do portal, copia a lista e manda para cá.
-const ZE_API = "https://seller-api.ze.delivery/graphql";
-const ZE_LOGIN = "mutation sellerLogin($username: String!, $password: String!) { login(username: $username, password: $password) { accessToken } }";
-const ZE_HIST = `query sellerOrderHistory($pagination: PaginationInput! $period: PeriodInput!) {
-  orderHistory(pagination: $pagination period: $period) {
-    id number date customer { name } delivery { type } payment { type } charging { discount total } status courierEmail } }`;
-// mesmos nomes que o portal do Zé mostra na tela (assim o site trata igual ao "Enviar ao caixa")
-const ZE_SITUACAO = {
-  DELIVERED: "Entregue", POC_ACCEPTED: "Aceito", USER_CANCELLED: "Cancelado pelo usuário", POC_REJECT: "Rejeitado",
-  POC_PICKED_UP: "Retirado", SUSPECT: "Desconsiderado", DM_ACCEPTED: "Entregador Aceitou", DM_PICKED_UP: "Entregador Retirou",
-  DM_EN_ROUTE: "Entregador a caminho", DM_CANCELLATION_REQUEST: "Cancelado pelo Entregador", POC_ABANDONED: "Cancelado pelo PDV",
-  POC_EXPIRED: "Expirado", PENDING: "Pedido colocado", TRANSFERED: "Transferido", POC_SCHEDULED: "Programado",
-  CS_CANCELLEDOC: "Cancelado", DM_REJECT: "Rejeitado", DM_EXPIRED: "Expirado",
-};
-const ZE_PAGAMENTO = {
-  DEBIT_CARD: "cartao", CREDIT_CARD: "cartao", CASH: "dinheiro", ONLINE_PAYMENT: "credito_online", PIX: "pix",
-  NUPAY: "nubank", NUPAY_CREDIT: "nubank", NUPAY_DEBIT: "nubank", EXTERNAL_PAYMENT: "outro",
-};
-const ZE_ENTREGA = { RECEIVE: "Comum", SCHEDULED: "Programado", PICKUP: "Retirada", TURBO: "Turbo", ECONOMY: "Econômico" };
-
-async function zeChamar(query, variables, token, cookies) {
-  const cab = { "Content-Type": "application/json", Accept: "application/json" };
-  if (token) cab.Authorization = "Bearer " + token;
-  // o login do Zé também devolve "cookies" de sessão; o robô dos motoboys (que funciona) manda eles de volta
-  if (cookies && cookies.length) cab.Cookie = cookies.join("; ");
-  let r;
-  try {
-    r = await fetch(ZE_API, { method: "POST", headers: cab, body: JSON.stringify({ query, variables }) });
-  } catch (e) {
-    throw new Erro(502, "não consegui falar com o Seu Zé (" + (e.message || e) + ")");
-  }
-  const j = await r.json().catch(() => null);
-  if (!j) throw new Erro(502, `o Seu Zé respondeu ${r.status} sem dados (pode ter bloqueado o acesso automático)`);
-  if (j.errors && j.errors.length) throw new Erro(502, "o Seu Zé recusou: " + j.errors.map((e) => e.message || "?").join("; ").slice(0, 200));
-  if (cookies) {
-    const novos = typeof r.headers.getSetCookie === "function" ? r.headers.getSetCookie() : [r.headers.get("set-cookie")].filter(Boolean);
-    for (const c of novos) {
-      const par = String(c).split(";")[0].trim();
-      const nome = par.split("=")[0];
-      const i = cookies.findIndex((x) => x.split("=")[0] === nome);
-      if (i >= 0) cookies[i] = par;
-      else if (par) cookies.push(par);
-    }
-  }
-  return j.data || {};
-}
-// hora do Zé (UTC) → hora de Brasília no formato do site (AAAA-MM-DDTHH:MM:00)
-function zeHoraLocal(iso) {
-  // o Zé pode mandar a hora como texto ISO ("2026-12-13T21:15:00Z") ou como número (milissegundos/segundos)
-  let ms = typeof iso === "number" || /^\d{10,13}$/.test(String(iso || "")) ? Number(iso) : Date.parse(iso);
-  if (Number.isFinite(ms) && ms < 1e11) ms *= 1000;
-  if (Number.isFinite(ms) && typeof iso === "string" && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(iso) && /T\d{2}:/.test(iso)) ms = Date.parse(iso + "Z"); // sem fuso = UTC
-  if (!Number.isFinite(ms)) return null;
-  return new Date(ms - 3 * 3600000).toISOString().slice(0, 16) + ":00";
-}
-function zeParaSite(o) {
-  const n = String(o.number || "").replace(/\D/g, "");
-  const dt = zeHoraLocal(o.date);
-  const total = Number(o.charging && o.charging.total);
-  if (!n || !dt || !Number.isFinite(total)) return null;
-  const v = Math.round(total * 100) / 100;
-  return {
-    n, dt,
-    e: String(o.courierEmail || "").trim(),
-    p: ZE_PAGAMENTO[o.payment && o.payment.type] || "outro",
-    s: v, d: 0, f: 0, t: v,
-    st: ZE_SITUACAO[o.status] || String(o.status || "Sem situação (confira no portal)"),
-    en: ZE_ENTREGA[o.delivery && o.delivery.type] || "",
-    cl: String((o.customer && o.customer.name) || "").slice(0, 60),
-  };
-}
-// todos os pedidos do turno (dia D 06:00 até D+1 05:59, horário de Brasília)
-async function zeBuscarPedidos(env, dia) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dia || ""))) throw new Erro(400, "dia inválido");
-  const usuario = String(env.ZE_USUARIO || "").trim();
-  const senha = String(env.ZE_SENHA || "").trim();
-  if (!usuario || !senha) throw new Erro(400, "falta guardar o login do Seu Zé no Cloudflare (segredos ZE_USUARIO e ZE_SENHA). Peça ao administrador.");
-  const cookies = [];
-  const login = await zeChamar(ZE_LOGIN, { username: usuario, password: senha }, null, cookies);
-  const token = login.login && login.login.accessToken;
-  if (!token) throw new Erro(502, "o Seu Zé não aceitou o login guardado no Cloudflare (confira ZE_USUARIO e ZE_SENHA)");
-  const ini = Date.parse(`${dia}T06:00:00-03:00`);
-  // período no mesmo formato do robô dos motoboys, que funciona: data e hora com o fuso de Brasília (-03:00)
-  const diaSeg = new Date(ini + 24 * 3600000).toISOString().slice(0, 10);
-  const period = { start: `${dia}T06:00:00-03:00`, end: `${diaSeg}T05:59:59.999000-03:00` };
-  const POR = 50;
-  // lê todas as páginas de um período; se o Zé não mandar nada com datas, tenta com data+hora (como a página do portal)
-  const lerPeriodo = async (periodo) => {
-    const vistos = new Map();
-    let lidos = 0, exemploData = null;
-    for (let pagina = 1; pagina <= 40; pagina++) {
-      const lote = (await zeChamar(ZE_HIST, { pagination: { page: pagina, perPage: POR }, period: periodo }, token, cookies)).orderHistory || [];
-      const antes = vistos.size;
-      lidos += lote.length;
-      if (lote[0] && exemploData == null) exemploData = String(lote[0].date).slice(0, 40);
-      for (const o of lote) {
-        const p = zeParaSite(o);
-        if (p) vistos.set(p.n, p);
-      }
-      if (lote.length < POR || vistos.size === antes) break; // última página (ou o Zé repetiu a mesma página)
-    }
-    return { vistos, lidos, exemploData };
-  };
-  let lido = await lerPeriodo(period);
-  // nada? tenta os outros formatos de período (UTC e só a data)
-  for (const outro of [{ start: new Date(ini).toISOString(), end: new Date(ini + 24 * 3600000 - 1000).toISOString() }, { start: dia, end: new Date(ini + 48 * 3600000).toISOString().slice(0, 10) }]) {
-    if (lido.lidos) break;
-    const l2 = await lerPeriodo(outro).catch(() => null);
-    if (l2 && l2.lidos) { lido = l2; period.start = outro.start; period.end = outro.end; }
-  }
-  const { vistos, lidos, exemploData } = lido;
-  // nada em nenhum formato: diagnóstico curto para o Claude (a loja tem pedidos abertos agora? e nos últimos 7 dias?)
-  let diag = null;
-  if (!lidos) {
-    diag = {};
-    try {
-      const a = await zeChamar("query { activeOrders { number date status } }", {}, token, cookies);
-      diag.abertosAgora = (a.activeOrders || []).length;
-    } catch (e) { diag.abertosAgora = "erro: " + String(e.message || e).slice(0, 120); }
-    try {
-      const fim7 = new Date(), ini7 = new Date(Date.now() - 7 * 864e5);
-      const h = await zeChamar(ZE_HIST, { pagination: { page: 1, perPage: 10 }, period: { start: ini7.toISOString(), end: fim7.toISOString() } }, token, cookies);
-      const l = h.orderHistory || [];
-      diag.ultimos7dias = l.length;
-      if (l[0]) diag.exemplo = String(l[0].date).slice(0, 40) + " " + String(l[0].status);
-    } catch (e) { diag.ultimos7dias = "erro: " + String(e.message || e).slice(0, 120); }
-  }
-  const fim = new Date(ini + 24 * 3600000 - 3 * 3600000).toISOString().slice(0, 19);
-  const comeco = `${dia}T06:00:00`;
-  const pedidos = [...vistos.values()].filter((p) => p.dt >= comeco && p.dt < fim).sort((a, b) => (a.dt < b.dt ? -1 : 1));
-  return { dia, lidos, exemploData, periodo: period, cookies: cookies.length, diag, pedidos, total: pedidos.length, entregues: pedidos.filter((p) => p.st === "Entregue").length, buscadoEm: agora() };
-}
-
-// ---- iFood: pedido para a extensão (mesmo jeito do "Puxar da Stone")
-async function ifoodPedidosPedir(db, usuario, dados) {
-  const p = { em: agora(), por: usuario };
-  if (dados && /^\d{4}-\d{2}-\d{2}$/.test(String(dados.dia || ""))) p.dia = dados.dia; // a extensão para de passar páginas quando chega antes desse dia
-  await db.batch([sqlMeta(db, "ifoodped_pedido", p)]);
-  return { ok: true, pedido: p };
-}
-async function ifoodPedidosCancelar(db, usuario) {
-  const p = await lerMeta(db, "ifoodped_pedido");
-  if (p && !p.cancelado) await db.batch([sqlMeta(db, "ifoodped_pedido", { ...p, atendidoEm: p.atendidoEm || agora(), cancelado: agora(), canceladoPor: usuario })]);
-  return { ok: true };
-}
-async function ifoodPedidosEstado(db, url) {
-  const [pedido, estado, visto, andamento] = await Promise.all([lerMeta(db, "ifoodped_pedido"), lerMeta(db, "ifoodped_estado"), lerMeta(db, "ifoodped_visto"), lerMeta(db, "ifoodped_andamento")]);
-  const out = { pedido, estado, visto, andamento, agora: agora() };
-  // quando a lista já chegou, devolve o texto junto (só para quem pediu este pedido)
-  const pid = String(url.searchParams.get("pedido") || "");
-  if (estado && estado.filaId && pedido && pid === pedido.em && estado.pedidoEm === pedido.em) {
-    const f = await db.prepare("SELECT id, dia, texto FROM robo_fila WHERE id=?").bind(estado.filaId).first();
-    if (f) out.fila = f;
-  }
-  return out;
-}
-async function roboIfoodPedidosVer(db, env, req) {
-  exigirRobo(env, req);
-  const pedido = await lerMeta(db, "ifoodped_pedido");
-  // a extensão está viva? (no máximo 1 gravação a cada 5 min)
-  const visto = await lerMeta(db, "ifoodped_visto");
-  if (!visto || Date.now() - msDe(visto.em) > 5 * 60000) await db.batch([sqlMeta(db, "ifoodped_visto", { em: agora(), versao: String(req.headers.get("x-extensao") || "").slice(0, 20) })]);
-  return { ok: true, pedido: pedido && !pedido.atendidoEm && (Date.now() - msDe(pedido.em)) / 60000 < 10 ? pedido : null };
-}
-async function roboIfoodPedidosReceber(db, env, req, dados) {
-  exigirRobo(env, req);
-  const pedido = await lerMeta(db, "ifoodped_pedido");
-  const pedidoEm = String(dados.pedidoEm || "").slice(0, 30);
-  const marca = pedido && pedido.em === pedidoEm && !pedido.atendidoEm ? [sqlMeta(db, "ifoodped_pedido", { ...pedido, atendidoEm: agora() })] : [];
-  if (dados.andamento) {
-    await db.batch([...marca, sqlMeta(db, "ifoodped_andamento", { em: agora(), pedidoEm, texto: String(dados.andamento).slice(0, 200) })]);
-    return { ok: true };
-  }
-  if (dados.erro) {
-    await db.batch([...marca, sqlMeta(db, "ifoodped_estado", { em: agora(), pedidoEm, erro: String(dados.erro).slice(0, 300) })]);
-    return { ok: true };
-  }
-  // cancelado no site ("Cancelar"): a extensão terminou depois, mas a lista não é usada
-  if (pedido && pedido.em === pedidoEm && pedido.cancelado) return { ok: true, cancelado: true };
-  const texto = String(dados.texto || "");
-  if (texto.length < 20 || texto.length > 3000000) throw new Erro(400, "texto dos pedidos do iFood inválido");
-  const dia = agora().slice(0, 10);
-  const r = await db.prepare("INSERT INTO robo_fila (tipo, dia, texto, recebido_em, aplicado) VALUES ('ifood',?,?,?,3)").bind(dia, texto, agora()).run(); // 3 = fica fora da fila do Zé (o site abre direto)
-  const filaId = r && r.meta ? r.meta.last_row_id : null;
-  await db.batch([
-    ...marca,
-    sqlMeta(db, "ifoodped_estado", { em: agora(), pedidoEm, filaId, chars: texto.length, paginas: Number(dados.paginas) || 1, diag: String(dados.diag || "").slice(0, 600), url: String(dados.url || "").slice(0, 200) }),
-    db.prepare("DELETE FROM robo_fila WHERE tipo='ifood' AND aplicado IN (1,2,3) AND dia < date(?, '-30 days')").bind(dia),
-  ]);
-  return { ok: true, filaId };
-}
-
 // ------------------------------------------------------------ rotas /api
 async function api(req, env, url) {
   const db = env.DB;
@@ -1585,7 +1150,6 @@ async function api(req, env, url) {
     if (!visto || Date.now() - msDe(visto.em) > 2 * 60000) await db.batch([sqlMeta(db, "stone_visto", { em: agora(), versao: String(req.headers.get("x-extensao") || "").slice(0, 20) })]);
     return { ok: true, pedido: pedido && !pedido.atendidoEm && (Date.now() - msDe(pedido.em)) / 60000 < 15 ? pedido : null };
   }
-  if (metodo === "POST" && caminho === "/api/robo/stone-conc") return roboStoneConc(db, env, req, await corpo());
   if (metodo === "POST" && caminho === "/api/robo/ifood") return roboIfoodReceber(db, env, req, await corpo());
   if (metodo === "GET" && caminho === "/api/robo/ifood") return roboIfoodEntregar(db, env, req);
   if (metodo === "POST" && caminho === "/api/robo/produtos") return roboProdutosReceber(db, env, req, await corpo());
@@ -1596,10 +1160,6 @@ async function api(req, env, url) {
   if (metodo === "POST" && caminho === "/api/robo/gelar") return roboGelarGravar(db, env, req, await corpo());
   if (metodo === "GET" && caminho === "/api/robo/gelar/ifood") return roboGelarIfoodPedidos(db, env, req);
   if (metodo === "POST" && caminho === "/api/robo/gelar/ifood") return roboGelarIfoodResultado(db, env, req, await corpo());
-  if (caminho === "/api/robo/motoboys" && (metodo === "GET" || metodo === "POST")) return roboMotoboys(db, env, req, metodo, url, corpo);
-  // v2026.12.14p: extensão do iFood pergunta se tem pedido de "Buscar pedidos agora" e manda a lista
-  if (metodo === "GET" && caminho === "/api/robo/ifood-pedidos") return roboIfoodPedidosVer(db, env, req);
-  if (metodo === "POST" && caminho === "/api/robo/ifood-pedidos") return roboIfoodPedidosReceber(db, env, req, await corpo());
 
   const sessao = await sessaoAtual(db, req);
   const usuario = sessao.nome;
@@ -1678,16 +1238,6 @@ async function api(req, env, url) {
     await db.batch([sqlMeta(db, "stone_pedido", p)]);
     return { ok: true, pedido: p, agora: agora() };
   }
-  // v2026.12.12a: conciliação oficial da Stone (D+1), só administrador
-  if (metodo === "GET" && caminho === "/api/stone/conciliacao") {
-    exigirAdmin(sessao);
-    return stoneConciliacao(db, env, url);
-  }
-  // v2026.12.14p: botão "Buscar pedidos agora" (qualquer pessoa logada; só lê)
-  if (metodo === "POST" && caminho === "/api/ze/buscar") return zeBuscarPedidos(env, (await corpo()).dia);
-  if (metodo === "POST" && caminho === "/api/ifood/buscar") return ifoodPedidosPedir(db, usuario, await corpo());
-  if (metodo === "GET" && caminho === "/api/ifood/buscar") return ifoodPedidosEstado(db, url);
-  if (metodo === "POST" && caminho === "/api/ifood/cancelar") return ifoodPedidosCancelar(db, usuario);
   if (metodo === "GET" && caminho === "/api/stone/estado") return { pedido: await lerMeta(db, "stone_pedido"), estado: await lerMeta(db, "stone_robo"), visto: await lerMeta(db, "stone_visto"), andamento: await lerMeta(db, "stone_andamento"), agora: agora() };
   if (metodo === "GET" && caminho === "/api/robo/pendentes")
     return (await db.prepare("SELECT id, tipo, dia, texto, recebido_em AS recebidoEm FROM robo_fila WHERE aplicado=0 ORDER BY dia DESC LIMIT 5").all()).results;
@@ -1734,7 +1284,6 @@ async function api(req, env, url) {
   if (caminho === "/api/gelar" || caminho.startsWith("/api/gelar/")) return gelar(db, sessao, metodo, caminho, corpo);
   if (caminho === "/api/devolucoes" || caminho.startsWith("/api/devolucoes/")) return devolucoes(db, sessao, metodo, caminho, url, corpo);
   if (caminho === "/api/vasilhames" || caminho.startsWith("/api/vasilhames/")) return vasilhames(db, sessao, metodo, caminho, url, corpo);
-  if (caminho === "/api/motoboys" || caminho.startsWith("/api/motoboys/")) return motoboys(db, sessao, metodo, caminho, corpo);
 
   // equipe (só administrador)
   if (caminho === "/api/equipe" && metodo === "GET") {
@@ -2109,85 +1658,6 @@ async function devolucoes(db, sessao, metodo, caminho, url, corpo) {
       sqlRegistro(db, usuario, null, "status" in c && c.status !== atual.status ? "mudou devolução para " + c.status : "editou devolução", { id, produto: atual.produto }),
     ]);
     return { ok: true };
-  }
-  throw new Erro(404, "endereço não encontrado");
-}
-
-// ------------------------------------------------------------ entregas motoboy (complemento semanal da meta do Zé)
-// Semana = segunda 00:00 a domingo 23:59. Entregas do Zé por motoboy vêm do api.py (pasta pagamento-motoboy, mesmo
-// ROBO_TOKEN) ou do arquivo semanas/AAAA-semana-NN.json importado na tela. iFood é digitado à mão pelo administrador.
-// Valor: bateu a meta da Liberação em 10min → (Zé + iFood) × R$ 2,00; não bateu → zero. Os R$ 5,50 do dia não entram.
-const MB_EXTRA = 2;
-const mbChave = (seg) => "motoboys_" + seg;
-function mbSegunda(s) {
-  const v = String(s || "");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Erro(400, "semana inválida");
-  const d = new Date(v + "T12:00:00Z");
-  if (isNaN(d) || d.getUTCDay() !== 1) throw new Erro(400, "a semana precisa começar numa segunda-feira");
-  return v;
-}
-function mbContagem(o, rotulo) {
-  const out = {};
-  for (const [k0, v] of Object.entries(o && typeof o === "object" ? o : {}).slice(0, 60)) {
-    const k = String(k0).trim().toLowerCase().slice(0, 120);
-    const n = Number(v);
-    if (!k) continue;
-    if (!Number.isInteger(n) || n < 0 || n > 5000) throw new Erro(400, `número de entregas inválido (${rotulo}: ${k})`);
-    if (n > 0) out[k] = n;
-  }
-  return out;
-}
-function mbPct(v, rot) {
-  const n = Number(v);
-  if (!Number.isFinite(n) || n < 0 || n > 100) throw new Erro(400, rot + " inválida");
-  return Math.round(n * 10) / 10;
-}
-// grava (ou atualiza) a parte do Zé, sem apagar o iFood já digitado
-async function mbGravarZe(db, d, origem, usuario) {
-  const seg = mbSegunda(d.segunda);
-  const ze = mbContagem(d.motoboys, "Zé");
-  if (!Object.keys(ze).length) throw new Erro(400, "nenhuma entrega do Zé na semana");
-  const ant = (await lerMeta(db, mbChave(seg))) || {};
-  const doc = {
-    ...ant,
-    segunda: seg,
-    numero: Number(d.numero) || ant.numero || null,
-    liberacao: mbPct(d.liberacao, "liberação em 10min"),
-    meta: mbPct(d.meta ?? 82, "meta"),
-    ze,
-    ifood: ant.ifood || {},
-    origem,
-    recebidoEm: agora(),
-  };
-  await db.batch([sqlMeta(db, mbChave(seg), doc), sqlRegistro(db, usuario, null, "entregas motoboy: semana do Zé", { segunda: seg, origem, entregas: Object.values(ze).reduce((a, b) => a + b, 0) })]);
-  return doc;
-}
-async function roboMotoboys(db, env, req, metodo, url, corpo) {
-  exigirRobo(env, req);
-  if (metodo === "GET") return { semana: await lerMeta(db, mbChave(mbSegunda(url.searchParams.get("segunda")))), extra: MB_EXTRA };
-  const doc = await mbGravarZe(db, await corpo(), "robô (api.py)", "robô");
-  return { ok: true, ifood: doc.ifood };
-}
-async function motoboys(db, sessao, metodo, caminho, corpo) {
-  exigirAdmin(sessao);
-  if (metodo === "GET" && caminho === "/api/motoboys") {
-    const r = await db.prepare("SELECT valor FROM meta WHERE chave LIKE 'motoboys_%' ORDER BY chave DESC LIMIT 26").all();
-    const semanas = r.results.map((x) => { try { return JSON.parse(x.valor); } catch { return null; } }).filter(Boolean);
-    return { semanas, extra: MB_EXTRA };
-  }
-  if (metodo === "POST" && caminho === "/api/motoboys/importar") {
-    const doc = await mbGravarZe(db, await corpo(), "arquivo importado", sessao.nome);
-    return { ok: true, semana: doc };
-  }
-  if (metodo === "POST" && caminho === "/api/motoboys/ifood") {
-    const d = await corpo();
-    const seg = mbSegunda(d.segunda);
-    const ant = await lerMeta(db, mbChave(seg));
-    if (!ant) throw new Erro(404, "semana não encontrada");
-    const ifood = mbContagem(d.ifood, "iFood");
-    const doc = { ...ant, ifood, ifoodPor: sessao.nome, ifoodEm: agora() };
-    await db.batch([sqlMeta(db, mbChave(seg), doc), sqlRegistro(db, sessao.nome, null, "entregas motoboy: iFood digitado", { segunda: seg, ifood })]);
-    return { ok: true, semana: doc };
   }
   throw new Erro(404, "endereço não encontrado");
 }
