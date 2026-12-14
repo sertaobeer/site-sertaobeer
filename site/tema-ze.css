@@ -205,3 +205,25 @@ body.sem-rolagem { overflow: auto; }
 .dz-mais[open] > summary { margin-bottom: 8px; }
 .dz .fc-pista { border-radius: 16px; }
 .dz-tit { color: var(--ink); }
+
+/* ---------- v2026.12.14e: quadro "Motivo encontrado" ---------- */
+.ma { flex-basis: 100%; width: 100%; border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; background: var(--surface); margin-top: 8px; display: grid; gap: 8px; text-align: left; }
+.ma-certo { border-color: color-mix(in srgb, var(--ok, #1f8a4c) 55%, var(--line)); background: color-mix(in srgb, var(--ok, #1f8a4c) 7%, var(--surface)); }
+.ma-prov { border-color: color-mix(in srgb, var(--accent) 65%, var(--line)); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.ma-vazio { border-style: dashed; }
+.ma p { margin: 0; }
+.ma-tit { font-weight: 750; font-size: 15px; color: var(--ink); }
+.ma-item { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; background: var(--surface); }
+.ma-item > summary { cursor: pointer; font-size: 14px; font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ma-item[open] > summary { margin-bottom: 6px; }
+.ma-conf { border-radius: 999px; padding: 1px 9px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
+.ma-conf.certo { background: color-mix(in srgb, var(--ok, #1f8a4c) 16%, var(--surface)); color: var(--ok, #1f8a4c); }
+.ma-conf.provavel { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); color: #8a6200; }
+.ma .d-pos { color: var(--ok, #1f8a4c); }
+.ma .d-neg { color: var(--bad, #c0392b); }
+.ma-conta { font-size: 14px; }
+.ma-conta.ok b:last-child { color: var(--ok, #1f8a4c); }
+.ma-acao { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ma-fonte { font-size: 12px; }
+.ma-pdf { display: inline-flex; cursor: pointer; }
+.fs-res .ma { margin-top: 10px; }

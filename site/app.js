@@ -526,8 +526,8 @@
         ? `<div class="field"><label aria-hidden="true">&nbsp;</label><button class="btn add-maq" type="button" data-act="add-maq">+ Adicionar maquininha</button></div>`
         : ""
     }
-    <div class="result"><span><b>1 · Zé pago pelo app</b></span><span>Zé Delivery no Linx: <b>${brl(c.linxZe)}</b></span><span>Pedidos do Zé pagos online: <b>${brl(c.tot.online)}</b></span>${c.ifNoLinx && c.ifLinx ? `<span>+ iFood lançado no Linx como Zé: <b>${brl(c.ifLinx)}</b></span>${c.ifLinxSemPg ? `<span class="d-bad" style="flex-basis:100%">${c.ifLinxSemPg} pedido(s) do iFood ainda estão sem o valor pago pelo cliente (o site está usando o líquido, que é menor). Envie a lista do iFood de novo, pelo "Enviar ao caixa", para trazer o valor certo.</span>` : ""}` : ""}<span>Diferença: <b class="${dcls(c.zeDif)}">${dtxt(c.zeDif)}</b></span>${htmlBaixa("ze", c, dis)}${(t.ifoodPedidos || []).some((p) => !p.cancel && p.cod === "app") || e.ifoodNoLinx ? `<label class="foot" style="flex-basis:100%;display:flex;gap:8px;align-items:center"><input type="checkbox" data-iflinx="1" ${c.ifNoLinx ? "checked" : ""} ${dis || (adm ? "" : "disabled")}> Os pedidos do iFood pagos no app foram lançados no Linx como Zé Delivery${adm ? "" : " <small>(só o administrador muda)</small>"}</label>` : ""}${diagnosticoZe(t, c) ? `<details class="diag-ze"><summary>🔎 Por que o Zé não bateu?</summary>${diagnosticoZe(t, c)}</details>` : ""}</div>
-    <div class="result"><span><b>2 · Cartão e Pix</b></span><span>No Linx: <b>${brl(bT.maquininha)}</b></span><span>+ cartão do iFood: <b>${brl(iT.maquininha)}</b></span><span>= esperado: <b>${brl(c.balMaqEsp)}</b></span><span>Stones do balcão: <b>${brl(c.balStone)}</b></span><span>+ Stones dos motoboys: <b>${brl(c.motoStone)}</b></span><span>= recebido: <b>${brl(c.totStone)}</b></span><span>Diferença: <b class="${dcls(c.balMaqDif)}">${dtxt(c.balMaqDif)}</b></span>${htmlBaixa("maq", c, dis)}</div>
+    <div class="result"><span><b>1 · Zé pago pelo app</b></span><span>Zé Delivery no Linx: <b>${brl(c.linxZe)}</b></span><span>Pedidos do Zé pagos online: <b>${brl(c.tot.online)}</b></span>${c.ifNoLinx && c.ifLinx ? `<span>+ iFood lançado no Linx como Zé: <b>${brl(c.ifLinx)}</b></span>${c.ifLinxSemPg ? `<span class="d-bad" style="flex-basis:100%">${c.ifLinxSemPg} pedido(s) do iFood ainda estão sem o valor pago pelo cliente (o site está usando o líquido, que é menor). Envie a lista do iFood de novo, pelo "Enviar ao caixa", para trazer o valor certo.</span>` : ""}` : ""}<span>Diferença: <b class="${dcls(c.zeDif)}">${dtxt(c.zeDif)}</b></span>${htmlBaixa("ze", c, dis)}${htmlMotivoAchado(t, c, "ze", dis)}${(t.ifoodPedidos || []).some((p) => !p.cancel && p.cod === "app") || e.ifoodNoLinx ? `<label class="foot" style="flex-basis:100%;display:flex;gap:8px;align-items:center"><input type="checkbox" data-iflinx="1" ${c.ifNoLinx ? "checked" : ""} ${dis || (adm ? "" : "disabled")}> Os pedidos do iFood pagos no app foram lançados no Linx como Zé Delivery${adm ? "" : " <small>(só o administrador muda)</small>"}</label>` : ""}${diagnosticoZe(t, c) ? `<details class="diag-ze"><summary>🔎 Por que o Zé não bateu?</summary>${diagnosticoZe(t, c)}</details>` : ""}</div>
+    <div class="result"><span><b>2 · Cartão e Pix</b></span><span>No Linx: <b>${brl(bT.maquininha)}</b></span><span>+ cartão do iFood: <b>${brl(iT.maquininha)}</b></span><span>= esperado: <b>${brl(c.balMaqEsp)}</b></span><span>Stones do balcão: <b>${brl(c.balStone)}</b></span><span>+ Stones dos motoboys: <b>${brl(c.motoStone)}</b></span><span>= recebido: <b>${brl(c.totStone)}</b></span><span>Diferença: <b class="${dcls(c.balMaqDif)}">${dtxt(c.balMaqDif)}</b></span>${htmlBaixa("maq", c, dis)}${htmlMotivoAchado(t, c, "maq", dis)}</div>
     <div class="result"><span><b>3 · Dinheiro</b></span><span>Dinheiro no Linx: <b>${brl(bT.dinheiro)}</b></span></div>
     <div class="result"><span><b>4 · Vendas do balcão</b></span><span>Digitado: <b>${c.loja ? brl(c.loja.total) : "—"}</b></span><span>Pelo Linx (Linx sem o Zé − Zé pago na entrega): <b>${c.lojaLinx != null ? brl(c.lojaLinx) : "—"}</b></span>${c.lojaDif != null ? `<span>Diferença: <b class="${dcls(c.lojaDif)}">${dtxt(c.lojaDif)}</b></span>` : ""}</div></div>`;
     // iFood: a loja só recebe pago no app; outras formas só aparecem em dia antigo que já tenha valor nelas
@@ -1836,13 +1836,13 @@
     if (c.balMaqDif != null)
       lst.push(
         ok(c.balMaqDif)
-          ? item(true, "Cartão e Pix: certo")
-          : item(false, `Cartão e Pix: ${c.balMaqDif > 0 ? "maquininhas com" : "maquininhas com menos"} ${brl(Math.abs(c.balMaqDif))}${c.balMaqDif > 0 ? " a mais" : ""}`, "Confira o total de cada maquininha. Se estiver certo, alguma venda no cartão pode ter ido para o Linx como dinheiro (ou o contrário).", `<button class="btn small" type="button" data-fs="ir" data-i="${(S.fs.passos || PASSOS_FC).findIndex((p) => p.maqs) + 1}">Ver maquininhas</button>`),
+          ? item(true, "Cartão e Pix: certo", c.maqBaixa && c.maqBaixa.motivo ? "Baixa dada · " + esc(c.maqBaixa.motivo) : "")
+          : item(false, `Cartão e Pix: ${c.balMaqDif > 0 ? "maquininhas com" : "maquininhas com menos"} ${brl(Math.abs(c.balMaqDif))}${c.balMaqDif > 0 ? " a mais" : ""}`, "Confira o total de cada maquininha. Se estiver certo, alguma venda no cartão pode ter ido para o Linx como dinheiro (ou o contrário).", `<button class="btn small" type="button" data-fs="ir" data-i="${(S.fs.passos || PASSOS_FC).findIndex((p) => p.maqs) + 1}">Ver maquininhas</button>` + htmlMotivoAchado(t, c, "maq", false)),
       );
     if (c.linxZe != null) {
       if (!c.tot.n)
         lst.push(item(false, "Zé: os pedidos não foram recebidos", "Sem os pedidos do Zé o site não confere a linha Zé Delivery do Linx.", '<button class="btn small" type="button" data-act="receber">Receber pedidos agora</button>'));
-      else if (ok(c.zeDif)) lst.push(item(true, "Zé pago pelo app: certo"));
+      else if (ok(c.zeDif)) lst.push(item(true, "Zé pago pelo app: certo", c.zeBaixa && c.zeBaixa.motivo ? "Baixa dada · " + esc(c.zeBaixa.motivo) : ""));
       else
         lst.push(
           item(
@@ -1851,7 +1851,7 @@
             c.zeDif < 0
               ? "O Linx tem MENOS na forma Zé Delivery do que os pedidos pagos no app. Algum pedido não foi lançado no Linx, ou foi lançado como dinheiro, cartão ou Pix. Compare a lista abaixo com o Linx, lance o que faltar e aperte Puxar do Linx de novo."
               : "O Linx tem MAIS na forma Zé Delivery do que os pedidos pagos no app: pedido lançado duas vezes, venda do balcão finalizada como Zé, ou pedido cancelado que ficou no Linx.",
-            (htmlMotivosLinx(t, c) || "") + (diagnosticoZe(t, c) ? `<details class="diag-ze"><summary>Ver mais pistas</summary>${diagnosticoZe(t, c)}</details>` : ""),
+            (htmlMotivoAchado(t, c, "ze", false) || htmlMotivosLinx(t, c) || "") + (diagnosticoZe(t, c) ? `<details class="diag-ze"><summary>Ver mais pistas</summary>${diagnosticoZe(t, c)}</details>` : ""),
           ),
         );
     }
@@ -2443,6 +2443,327 @@
     for (const x of semPedido)
       motivos.push({ k: "sem", on: null, v: null, txt: `Venda de origem Zé Delivery às ${hm(x.dt)} de ${brl(x.v)} não tem pedido no Zé com esse valor${its(x) ? ` (${its(x)})` : ""}: venda do balcão lançada como Zé, iFood, ou pedido de outro dia.` });
     return { n: vendas.length, nZe: lz.length, ok: ok.length, motivos, lidoEm: lx.lidoEm };
+  }
+  // ---- v2026.12.14e: "Motivo encontrado" — o site acha sozinho o motivo da sobra/falta do caixa ----
+  // Fonte: relatório do Linx "Vendas por Formas de Pagamento" (cada venda com forma, nº da nota, cliente e valor).
+  // Chega pelo robô do caixa (linx.pagamentos) ou arrastando o PDF no site (entradas.linxPag).
+  // Cruza venda a venda: pedidos do Zé pagos no app × forma Delivery do Linx; iFood; pedidos de ontem; cancelados;
+  // repetidos; centavos. Cada motivo leva "certo" ou "provável" e a conta tem que fechar no centavo.
+  function parseFormasLinx(linhas) {
+    const num = (s) => Number(String(s).replace(/\./g, "").replace(",", "."));
+    const FK = (n) => {
+      const s = String(n).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+      return /deliv|^ze/.test(s) ? "ze" : /dinheiro/.test(s) ? "din" : /credito/.test(s) ? "cre" : /debito/.test(s) ? "deb" : /pix/.test(s) ? "pix" : s.replace(/\W+/g, "").slice(0, 20);
+    };
+    const out = { vendas: [], formas: {}, nomes: {}, filtro: "", turnos: "", totalGeral: null };
+    let f = null, espera = true, ult = null, filtros = false;
+    for (const raw of linhas) {
+      const c = String(raw).split("\t").map((x) => x.trim()).filter(Boolean);
+      if (!c.length) continue;
+      const l = c.join(" ");
+      if (/^Filtros de Pesquisa/i.test(l)) { filtros = true; continue; }
+      if (filtros) {
+        if (/^Emiss[ãa]o entre/i.test(l)) out.filtro = l.slice(0, 120);
+        else if (/^Turnos selecionados/i.test(l)) out.turnos = l;
+        else if (out.turnos && !/^(Tipo|Maquinas)/i.test(l) && !/P[áa]gina \d+ de/.test(l)) out.turnos += " " + l;
+        continue;
+      }
+      if (/P[áa]gina \d+ de \d+/.test(l) || /^Vendas por Formas de Pagamento$/i.test(l) || /^Forma de pagamento$/i.test(l) || /^Doc\. Fiscal/i.test(l)) { ult = null; continue; }
+      if (/^Total geral:?/i.test(c[0])) { out.totalGeral = num(c[c.length - 1]); ult = null; continue; }
+      if (/^Total:?$/i.test(c[0])) { if (f) out.formas[f].pdf = num(c[c.length - 1]); espera = true; ult = null; continue; }
+      const m = l.match(/^(\d{3,})\s+(-?[\d.]+,\d{2})\s+(-?[\d.]+,\d{2})\s+(\d{2}\/\d{2}\/\d{4})\s+(\d{2}\/\d{2}\/\d{4})\s*(.*)$/);
+      if (m && f) {
+        const resto = m[6] || "";
+        const mc = resto.match(/(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})/);
+        const iso = (d) => d.slice(6, 10) + "-" + d.slice(3, 5) + "-" + d.slice(0, 2);
+        ult = { d: m[1], f, v: num(m[3]), em: iso(m[4]), ve: iso(m[5]), cl: (mc ? resto.slice(0, mc.index) : resto.replace(/N[ÃA]O INFORMADO.*$/i, "")).trim().slice(0, 50), cpf: mc ? mc[1] : "" };
+        out.vendas.push(ult);
+        out.formas[f].n++;
+        out.formas[f].soma = r2(out.formas[f].soma + ult.v);
+        continue;
+      }
+      if (espera && c.length >= 3 && /^-?[\d.]+,\d{2}$/.test(c[c.length - 1]) && !/^\d/.test(c[0])) {
+        f = FK(c[0]);
+        out.nomes[f] = c[0].slice(0, 30);
+        out.formas[f] = out.formas[f] || { n: 0, soma: 0, pdf: null };
+        espera = false;
+        ult = null;
+        continue;
+      }
+      // nome do cliente que quebrou em 2 linhas
+      if (ult && c.length === 1 && /^[A-ZÀ-Ú' .-]+$/.test(c[0]) && c[0].length < 40) ult.cl = (ult.cl + " " + c[0]).slice(0, 50);
+    }
+    return out;
+  }
+  // texto do PDF em linhas (pdf.js): junta os pedaços de texto da mesma altura, da esquerda para a direita
+  async function linhasDoPdf(buf) {
+    const pdfjs = await import("./pdf.min.js");
+    pdfjs.GlobalWorkerOptions.workerSrc = "./pdf.worker.min.js";
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
+    const out = [];
+    for (let p = 1; p <= doc.numPages; p++) {
+      const tc = await (await doc.getPage(p)).getTextContent();
+      const rows = [];
+      for (const it of tc.items) {
+        if (!it.str || !it.str.trim()) continue;
+        const y = Math.round(it.transform[5]);
+        let r = rows.find((x) => Math.abs(x.y - y) <= 2);
+        if (!r) rows.push((r = { y, its: [] }));
+        r.its.push({ x: it.transform[4], s: it.str.trim() });
+      }
+      rows.sort((a, b) => b.y - a.y).forEach((r) => out.push(r.its.sort((a, b) => a.x - b.x).map((i) => i.s).join("\t")));
+    }
+    return out;
+  }
+  const FORMA_NOME = { ze: "Zé Delivery", din: "Dinheiro", cre: "Crédito", deb: "Débito", pix: "Pix" };
+  const nomeFormaLinx = (f) => FORMA_NOME[f] || f;
+  // vendas do turno vindas do relatório de formas (robô ou PDF): a mais nova das duas
+  function pagLinx(t) {
+    const e = (t && t.entradas) || {};
+    const a = e.linxPag && Array.isArray(e.linxPag.vendas) ? e.linxPag : null;
+    const b = e.linx && e.linx.pagamentos && Array.isArray(e.linx.pagamentos.vendas) ? { ...e.linx.pagamentos, em: e.linx.lidoEm, origem: "robô do Linx" } : null;
+    if (!a) return b;
+    if (!b) return a;
+    return String(a.em || "") >= String(b.em || "") ? a : b;
+  }
+  // nomes parecidos: quantas palavras (3+ letras) em comum
+  const palavrasNome = (s) =>
+    String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().split(/[^A-Z]+/).filter((w) => w.length >= 3 && !["DOS", "DAS", "CONSUMIDOR", "FINAL"].includes(w));
+  const notaNome = (a, b) => {
+    const A = palavrasNome(a), B = new Set(palavrasNome(b));
+    return A.filter((w) => B.has(w)).length;
+  };
+  const ehCF = (x) => /consumidor final/i.test(x.cl || "") || !palavrasNome(x.cl).length;
+  const cts = (v) => Math.round((v || 0) * 100);
+  const somaV = (l, k) => r2(l.reduce((a, x) => a + (x[k || "v"] || 0), 0));
+
+  function motivoZe(t, c, tAnt) {
+    const pag = pagLinx(t);
+    if (!pag || c.linxZe == null || c.zeDifBruto == null) return null;
+    const dia = String(t.data || "").slice(0, 10);
+    const vs = pag.vendas.filter((x) => !x.ve || x.ve === dia);
+    if (!vs.length) return { semDia: true, pag };
+    const D = vs.filter((x) => x.f === "ze").map((x) => ({ ...x, u: null }));
+    const outras = vs.filter((x) => x.f !== "ze").map((x) => ({ ...x, u: null }));
+    const P = (t.pedidos || []).filter((p) => entregue(p) && ONLINE.includes(p.p)).map((p) => ({ ...p, u: null }));
+    const ifd = (tt, canc) => ((tt && tt.ifoodPedidos) || []).filter((p) => (canc ? p.cancel : !p.cancel) && p.cod === "app" && (p.pg != null || p.v != null)).map((p) => ({ n: p.n, dt: p.dt || "", t: p.pg != null ? p.pg : p.v, u: null }));
+    const IF = ifd(t, false);
+    const itens = [];
+    const add = (k, conf, v, tit, lin, dica) => itens.push({ k, conf, v: r2(v), tit, lin, dica: dica || "" });
+    const livre = (l) => l.filter((x) => !x.u);
+    const acha = (pool, alvo, ok) => pool.find((x) => !x.u && cts(x.v != null ? x.v : x.t) === cts(alvo) && (!ok || ok(x)));
+    // 1) pedido do Zé × venda Delivery com o mesmo valor (primeiro com o nome parecido, depois qualquer nome)
+    for (const p of P) { const x = acha(D, p.t, (x) => notaNome(x.cl, p.cl) > 0); if (x) { x.u = p; p.u = x; } }
+    for (const p of livre(P)) { const x = acha(D, p.t); if (x) { x.u = p; p.u = x; } }
+    // 2) iFood pago no app × venda Delivery "Consumidor Final" com o mesmo valor
+    for (const q of IF) { const x = acha(D, q.t, ehCF) || acha(D, q.t); if (x) { x.u = q; q.u = x; x.ifood = true; } }
+    // 3) mesmo cliente com valor um pouco diferente (centavos, frete, desconto)
+    const linD = (x) => ({ nota: x.d, cl: x.cl, forma: nomeFormaLinx(x.f), v: x.v });
+    const linP = (p, extra) => ({ ped: p.n, hora: String(p.dt || "").slice(11, 16), cl: p.cl || "", forma: PG[p.p] || p.p, v: p.t, ...(extra || {}) });
+    const linI = (q, extra) => ({ ped: "iFood #" + q.n, hora: String(q.dt || "").slice(11, 16), cl: "iFood", forma: "iFood pago no app", v: q.t, ...(extra || {}) });
+    for (const p of livre(P)) {
+      let m = null;
+      for (const x of livre(D)) if (notaNome(x.cl, p.cl) > 0 && Math.abs(x.v - p.t) <= Math.max(1, p.t * 0.3) && (!m || Math.abs(x.v - p.t) < Math.abs(m.v - p.t))) m = x;
+      if (m) {
+        m.u = p; p.u = m;
+        const dv = r2(m.v - p.t);
+        add(Math.abs(dv) < 1 ? "cent" : "valor", Math.abs(dv) < 1 || notaNome(m.cl, p.cl) >= 2 ? "certo" : "provavel", dv, Math.abs(dv) < 1 ? "Diferença de centavos" : "Pedido lançado com valor diferente", [linP(p, { linx: m.v, nota: m.d })]);
+      }
+    }
+    for (const q of livre(IF)) {
+      let m = null;
+      for (const x of livre(D)) if (ehCF(x) && Math.abs(x.v - q.t) < 1 && (!m || Math.abs(x.v - q.t) < Math.abs(m.v - q.t))) m = x;
+      if (m) { m.u = q; q.u = m; m.ifood = true; m.dv = r2(m.v - q.t); }
+    }
+    // iFood: se o site já desconta o iFood do Zé do Linx (caixa marcada), o que achou é o esperado; senão vira motivo
+    const ifAchados = D.filter((x) => x.ifood);
+    const centIf = ifAchados.filter((x) => x.dv);
+    if (c.ifNoLinx) {
+      if (centIf.length) add("cent", "certo", somaV(centIf, "dv"), "Diferença de centavos (iFood)", centIf.map((x) => linI(x.u, { linx: x.v, nota: x.d })));
+    } else if (ifAchados.length) {
+      add("ifood", ifAchados.every(ehCF) ? "certo" : "provavel", somaV(ifAchados), `${ifAchados.length} ${plural(ifAchados.length, "venda do iFood lançada", "vendas do iFood lançadas")} no Linx como Zé Delivery`, ifAchados.map((x) => linI(x.u, { linx: x.v, nota: x.d })), "O iFood pago no app foi finalizado no Linx na forma Zé Delivery.");
+    }
+    // 4) pedido do Zé pago no app que não está no Delivery do Linx
+    const semLanc = [], outraF = [];
+    for (const p of livre(P)) {
+      const x = acha(outras, p.t, (x) => notaNome(x.cl, p.cl) > 0) || acha(outras, p.t, (x) => !ehCF(x) && false);
+      if (x) { x.u = p; outraF.push({ p, x }); } else semLanc.push(p);
+    }
+    if (outraF.length)
+      add("outraForma", "certo", -somaV(outraF.map((o) => o.p), "t"), `${outraF.length} ${plural(outraF.length, "pedido pago no app foi lançado", "pedidos pagos no app foram lançados")} com outra forma no Linx`, outraF.map(({ p, x }) => linP(p, { linx: x.v, nota: x.d, formaLinx: nomeFormaLinx(x.f) })), "No Linx deveria ser Zé Delivery.");
+    if (semLanc.length) {
+      const algumIgual = semLanc.some((p) => vs.some((x) => cts(x.v) === cts(p.t)));
+      add("naoLancado", algumIgual ? "provavel" : "certo", -somaV(semLanc, "t"), `${semLanc.length} ${plural(semLanc.length, "pedido do Zé pago no app não foi lançado", "pedidos do Zé pagos no app não foram lançados")} no Linx`, semLanc.map((p) => linP(p)), "Nenhuma venda no Linx com esse valor e esse cliente.");
+    }
+    // 5) iFood descontado pelo site (caixa marcada) que não está no Delivery
+    if (c.ifNoLinx) {
+      const r = livre(IF);
+      const fora = r.map((q) => ({ q, x: acha(outras, q.t, ehCF) })).filter((o) => o.x);
+      fora.forEach((o) => (o.x.u = o.q));
+      const nada = r.filter((q) => !fora.some((o) => o.q === q));
+      if (fora.length) add("ifoodOutra", "certo", -somaV(fora.map((o) => o.q), "t"), `${fora.length} ${plural(fora.length, "venda do iFood foi lançada", "vendas do iFood foram lançadas")} com outra forma (não como Zé)`, fora.map(({ q, x }) => linI(q, { linx: x.v, nota: x.d, formaLinx: nomeFormaLinx(x.f) })), "O site desconta do Zé todo o iFood pago no app; estas entraram no Linx em outra forma.");
+      if (nada.length) add("ifoodNao", "provavel", -somaV(nada, "t"), `${nada.length} ${plural(nada.length, "venda do iFood não aparece", "vendas do iFood não aparecem")} no Linx com o valor pago`, nada.map((q) => linI(q)), "Pode ter sido lançada com outro valor (cupom) ou não lançada.");
+    }
+    // 6) vendas Delivery do Linx sem pedido: de onde vieram?
+    const resto = livre(D);
+    const grupo = (k, conf, tit, l, dica) => l.length && add(k, conf, somaV(l.map((o) => o.x)), tit, l.map((o) => o.lin), dica);
+    const sobra = { entrega: [], canc: [], ifCanc: [], ifOntem: [], zeOntem: [], dup: [], cf: [], sem: [] };
+    const naEntrega = (t.pedidos || []).filter((p) => entregue(p) && !ONLINE.includes(p.p)).map((p) => ({ ...p, u: null }));
+    const cancZe = (t.pedidos || []).filter((p) => !entregue(p)).map((p) => ({ ...p, u: null }));
+    const ifC = [...ifd(t, true), ...ifd(tAnt, true)];
+    const ifA = ifd(tAnt, false);
+    const zeA = ((tAnt && tAnt.pedidos) || []).filter((p) => entregue(p)).map((p) => ({ ...p, u: null }));
+    const ok = D.filter((x) => x.u && !x.ifood);
+    for (const x of resto) {
+      let y;
+      if ((y = acha(naEntrega, x.v, (p) => notaNome(x.cl, p.cl) > 0))) { y.u = x; sobra.entrega.push({ x, lin: linP(y, { nota: x.d }) }); continue; }
+      if ((y = acha(cancZe, x.v))) { y.u = x; sobra.canc.push({ x, lin: linP(y, { nota: x.d, st: y.st || "cancelado" }), certo: notaNome(x.cl, y.cl) > 0 }); continue; }
+      if (ehCF(x) && (y = acha(ifC, x.v))) { y.u = x; sobra.ifCanc.push({ x, lin: linI(y, { nota: x.d, st: "cancelado no iFood" }) }); continue; }
+      if (ehCF(x) && (y = acha(ifA, x.v))) { y.u = x; sobra.ifOntem.push({ x, lin: linI(y, { nota: x.d, ontem: true }) }); continue; }
+      if (!ehCF(x) && (y = acha(zeA, x.v, (p) => notaNome(x.cl, p.cl) > 0))) { y.u = x; sobra.zeOntem.push({ x, lin: linP(y, { nota: x.d, ontem: true }) }); continue; }
+      const d = ok.find((o) => cts(o.v) === cts(x.v) && ((o.cpf && o.cpf === x.cpf) || notaNome(o.cl, x.cl) >= 2));
+      if (d) { sobra.dup.push({ x, lin: { nota: x.d, cl: x.cl, v: x.v, dup: d.d } }); continue; }
+      (ehCF(x) ? sobra.cf : sobra.sem).push({ x, lin: linD(x) });
+    }
+    const pl = (l, um, varios) => `${l.length} ${plural(l.length, um, varios)}`;
+    grupo("entregaComoZe", "certo", pl(sobra.entrega, "pedido pago na entrega foi lançado", "pedidos pagos na entrega foram lançados") + " como Zé Delivery", sobra.entrega, "Foi pago na entrega (dinheiro/cartão), mas no Linx entrou como pago no app.");
+    grupo("cancFicou", sobra.canc.every((o) => o.certo) ? "certo" : "provavel", pl(sobra.canc, "pedido cancelado no Zé ficou", "pedidos cancelados no Zé ficaram") + " no Linx", sobra.canc, "Cancelar a venda no Linx ou dar baixa.");
+    grupo("ifoodCanc", "provavel", pl(sobra.ifCanc, "iFood cancelado ficou", "iFood cancelados ficaram") + " no Linx", sobra.ifCanc, "Cancelar a venda no Linx ou dar baixa.");
+    grupo("ifoodOntem", "provavel", pl(sobra.ifOntem, "venda do iFood de ontem foi lançada", "vendas do iFood de ontem foram lançadas") + " hoje como Zé", sobra.ifOntem, "Confira no iFood de ontem: são os mesmos valores.");
+    grupo("zeOntem", "provavel", pl(sobra.zeOntem, "pedido do Zé de ontem foi lançado", "pedidos do Zé de ontem foram lançados") + " hoje", sobra.zeOntem, "Mesmo cliente e mesmo valor de um pedido de ontem.");
+    grupo("dup", "certo", pl(sobra.dup, "venda foi lançada duas vezes", "vendas foram lançadas duas vezes"), sobra.dup, "Mesmo cliente e mesmo valor em duas notas.");
+    grupo("cfSemPedido", "provavel", pl(sobra.cf, 'venda "Consumidor Final" lançada', 'vendas "Consumidor Final" lançadas') + " como Zé sem pedido no Zé", sobra.cf, "Sem nome de cliente: costuma ser iFood (de outro dia) ou balcão finalizado como Zé.");
+    grupo("semPedido", "provavel", pl(sobra.sem, "venda Zé no Linx não tem", "vendas Zé no Linx não têm") + " pedido no site", sobra.sem, "Pode ser pedido de outro dia ou pedido que não foi recebido no site.");
+    // conta: o que o PDF tem no Delivery tem que ser o mesmo Zé do fechamento do Linx
+    const somaD = somaV(D);
+    const dPdf = r2(c.linxZe - somaD);
+    if (Math.abs(dPdf) > 0.02) add("pdf", "provavel", dPdf, "O relatório de formas não tem o mesmo Zé do fechamento", [{ cl: `Delivery no relatório ${brl(somaD)} × Zé do fechamento ${brl(c.linxZe)}`, v: dPdf }], "Puxe de novo o relatório do mesmo turno.");
+    const soma = somaV(itens);
+    const falta = r2(c.zeDifBruto - soma);
+    const fecha = Math.abs(falta) <= 0.02;
+    return { pag, itens, soma, falta, fecha, certo: fecha && itens.length > 0 && itens.every((i) => i.conf === "certo"), dif: c.zeDifBruto, n: { D: D.length, P: P.length, ok: ok.length } };
+  }
+
+  // Cartão e Pix: vendas de Crédito/Débito/Pix do Linx × vendas da Stone (se importadas venda a venda)
+  function motivoCartao(t, c) {
+    const pag = pagLinx(t);
+    if (!pag || c.balMaqDifBruto == null) return null;
+    const dia = String(t.data || "").slice(0, 10);
+    const vs = pag.vendas.filter((x) => !x.ve || x.ve === dia);
+    const L = vs.filter((x) => ["cre", "deb", "pix"].includes(x.f)).map((x) => ({ ...x, u: null }));
+    const din = vs.filter((x) => x.f === "din").map((x) => ({ ...x, u: null }));
+    const trans = (((t.entradas || {}).stone || {}).trans || []).map((x) => ({ ...x, u: null }));
+    const itens = [];
+    const add = (k, conf, v, tit, lin, dica) => itens.push({ k, conf, v: r2(v), tit, lin, dica: dica || "" });
+    const linD = (x, extra) => ({ nota: x.d, cl: x.cl, forma: nomeFormaLinx(x.f), v: x.v, ...(extra || {}) });
+    const dif = c.balMaqDifBruto;
+    if (trans.length) {
+      const tp = (s) => (/d[ée]b/i.test(s) ? "deb" : /cr[ée]d/i.test(s) ? "cre" : /pix/i.test(s) ? "pix" : "");
+      for (const x of L) { const s = trans.find((s) => !s.u && cts(s.v) === cts(x.v) && tp(s.tp) === x.f) || trans.find((s) => !s.u && cts(s.v) === cts(x.v)); if (s) { s.u = x; x.u = s; } }
+      // pago na entrega com cartão passa na maquininha do motoboy (não está nas vendas do balcão)
+      const ent = (t.pedidos || []).filter((p) => entregue(p) && p.p === "cartao").map((p) => ({ ...p, u: null }));
+      for (const x of L.filter((x) => !x.u)) { const p = ent.find((p) => !p.u && cts(p.t) === cts(x.v)); if (p) { p.u = x; x.u = p; } }
+      const semStone = L.filter((x) => !x.u);
+      const semLinx = trans.filter((s) => !s.u);
+      const comoDin = semLinx.map((s) => ({ s, x: din.find((x) => !x.u && cts(x.v) === cts(s.v)) })).filter((o) => o.x);
+      comoDin.forEach((o) => (o.x.u = o.s));
+      const sl = semLinx.filter((s) => !comoDin.some((o) => o.s === s));
+      if (comoDin.length) add("cartaoComoDin", "provavel", somaV(comoDin.map((o) => o.s)), `${comoDin.length} ${plural(comoDin.length, "venda passou", "vendas passaram")} no cartão e ${plural(comoDin.length, "foi lançada", "foram lançadas")} como Dinheiro`, comoDin.map((o) => linD(o.x, { st: "Stone " + String(o.s.dt || "").slice(11, 16) })), "Mesmo valor no Dinheiro do Linx e na maquininha.");
+      if (sl.length) add("stoneSemLinx", "provavel", somaV(sl), `${sl.length} ${plural(sl.length, "venda da maquininha não está", "vendas da maquininha não estão")} no Linx como cartão/Pix`, sl.map((s) => ({ hora: String(s.dt || "").slice(11, 16), cl: s.tp || "Stone", v: s.v })), "Venda não lançada, ou lançada com outro valor ou outra forma.");
+      if (semStone.length) add("linxSemStone", "provavel", -somaV(semStone), `${semStone.length} ${plural(semStone.length, "venda no Linx como cartão/Pix não passou", "vendas no Linx como cartão/Pix não passaram")} na maquininha`, semStone.map((x) => linD(x)), "Pode ter sido paga em dinheiro, Pix direto na conta, ou lançada duas vezes.");
+    } else {
+      // sem o extrato da Stone: aponta só o que se repete (pista para conferir na Stone)
+      const rep = [];
+      const ord = L.slice().sort((a, b) => Number(a.d) - Number(b.d));
+      for (let i = 0; i < ord.length; i++)
+        for (let j = i + 1; j < ord.length && Number(ord[j].d) - Number(ord[i].d) <= 15; j++)
+          if (cts(ord[i].v) === cts(ord[j].v) && !ord[j].u) { ord[j].u = ord[i]; rep.push({ a: ord[i], b: ord[j] }); }
+      if (rep.length) {
+        const pool = rep.map((r) => ({ ...r, t: r.b.v }));
+        const cb = dif < 0 ? combos(pool, -dif, Math.min(4, pool.length), 1)[0] : null;
+        add("repetido", "provavel", 0, `${rep.length} ${plural(rep.length, "valor repetido", "valores repetidos")} em notas seguidas`, rep.map((r) => linD(r.b, { dup: r.a.d, formaA: nomeFormaLinx(r.a.f) })), (cb ? `Juntos, ${cb.length === rep.length ? "eles" : "alguns deles"} somam exatamente a falta. ` : "") + "Confira na Stone se passou uma vez só (pagamento dividido ou lançamento duplicado).");
+      }
+    }
+    const soma = somaV(itens);
+    const falta = r2(dif - soma);
+    const fecha = trans.length > 0 && Math.abs(falta) <= 0.02;
+    return { pag, itens, soma, falta, fecha, certo: fecha && itens.length > 0 && itens.every((i) => i.conf === "certo"), dif, semStone: !trans.length };
+  }
+  // texto curto para a baixa (máx. 500)
+  function textoMotivo(r) {
+    const partes = r.itens.filter((i) => i.v).map((i) => {
+      const ids = i.lin.slice(0, 4).map((l) => [l.ped ? (String(l.ped).startsWith("iFood") ? l.ped : nfPed(l.ped)) : l.nota ? "nota " + l.nota : "", brl(l.v)].filter(Boolean).join(" ")).join("; ");
+      return `${i.tit} (${ids}${i.lin.length > 4 ? "; …" : ""}): ${i.v > 0 ? "+" : "−"}${brl(Math.abs(i.v))}`;
+    });
+    return ("Motivo achado pelo site: " + partes.join(" · ")).slice(0, 500);
+  }
+  // quadro "Motivo encontrado" (k = "ze" ou "maq"); onde = "painel" ou "fechar"
+  function htmlMotivoAchado(t, c, k, dis) {
+    const tol = S.cfg.tol || 0;
+    const bruto = k === "ze" ? c.zeDifBruto : c.balMaqDifBruto;
+    if (bruto == null || Math.abs(bruto) <= tol) return "";
+    const jaBx = k === "ze" ? c.zeBaixa : c.maqBaixa;
+    if (jaBx && Math.abs(r2(bruto - jaBx.valor)) <= tol) return "";
+    const pag = pagLinx(t);
+    const subir = dis ? "" : `<label class="ma-pdf"><input type="file" accept="application/pdf,.pdf" data-pdf-formas="1" hidden><span class="btn small">📄 Enviar o PDF "Vendas por Formas de Pagamento"</span></label>`;
+    if (!pag)
+      return `<div class="ma ma-vazio"><p class="ma-tit">🔎 Achar o motivo sozinho</p><p class="foot">Falta o relatório do Linx <b>Vendas por Formas de Pagamento</b> deste turno (o robô traz ao apertar Puxar do Linx). Se preferir, envie o PDF aqui.</p>${subir}</div>`;
+    const tAnt = S.turnos[idDiaAntes("t-" + String(t.data || "").slice(0, 10))];
+    const r = k === "ze" ? motivoZe(t, c, tAnt) : motivoCartao(t, c);
+    if (!r) return "";
+    if (r.semDia) return `<div class="ma ma-vazio"><p class="ma-tit">🔎 Achar o motivo sozinho</p><p class="foot">O relatório de formas que chegou (${esc(r.pag.filtro || "")}) não tem vendas deste turno. Envie o do dia certo.</p>${subir}</div>`;
+    const sinal = (v) => `<b class="${v > 0 ? "d-pos" : v < 0 ? "d-neg" : ""}">${v > 0 ? "+" : v < 0 ? "−" : ""}${brl(Math.abs(v))}</b>`;
+    const tab = (lin) =>
+      `<div class="dz-tab"><table><thead><tr><th>Pedido / nota</th><th>Cliente</th><th>Como está</th><th class="r">Valor</th></tr></thead><tbody>${lin
+        .map(
+          (l) =>
+            `<tr><td class="num">${esc([l.ped ? (String(l.ped).startsWith("iFood") ? l.ped : nfPed(l.ped)) : "", l.hora ? l.hora + (l.ontem ? " (ontem)" : "") : "", l.nota ? "nota " + l.nota : ""].filter(Boolean).join(" · "))}</td><td>${esc(l.cl || "")}</td><td>${esc(
+              [l.formaLinx ? "no Linx como " + l.formaLinx : l.forma || "", l.st || "", l.dup ? "repete a nota " + l.dup + (l.formaA ? " (" + l.formaA + ")" : "") : "", l.linx != null && cts(l.linx) !== cts(l.v) ? "no Linx " + brl(l.linx) : ""].filter(Boolean).join(" · "),
+            )}</td><td class="r num">${brl(l.v)}</td></tr>`,
+        )
+        .join("")}</tbody></table></div>`;
+    const itensH = r.itens
+      .map(
+        (i) =>
+          `<details class="ma-item"${r.itens.length <= 2 && !$("#modal .fs-box") ? " open" : ""}><summary><span class="ma-conf ${i.conf}">${i.conf === "certo" ? "certo" : "provável"}</span> ${esc(i.tit)} ${i.v ? sinal(i.v) : ""}</summary>${i.dica ? `<p class="foot">${esc(i.dica)}</p>` : ""}${tab(i.lin)}</details>`,
+      )
+      .join("");
+    const nome = k === "ze" ? "Zé" : "Cartão e Pix";
+    const conta = r.itens.filter((i) => i.v).map((i) => sinal(i.v)).join(" ");
+    let fim;
+    if (r.fecha) fim = `<p class="ma-conta ok">${dtxt(r.dif)} = ${conta} <b>✓ fecha no centavo</b></p>`;
+    else if (k === "maq" && r.semStone) fim = `<p class="ma-conta">Para fechar o ${nome}, falta o <b>extrato da Stone venda a venda</b> deste turno (Importar planilha da Stone). Com ele o site compara cada venda.</p>`;
+    else fim = `<p class="ma-conta">${conta ? `Achado: ${conta}. ` : ""}Ainda falta explicar <b>${dtxt(r.falta)}</b>.</p>`;
+    const adm = S.usuario && S.usuario.admin;
+    // baixa: qualquer pessoa quando a conta fecha e tudo é "certo"; com "provável", só o administrador
+    const podeBx = !dis && r.fecha && r.itens.some((i) => i.v) && (r.certo || adm);
+    const bx = podeBx
+      ? `<div class="ma-acao"><button class="btn small primary" type="button" data-act="baixa-auto" data-k="${k}" data-motivo="${esc(textoMotivo(r))}">Dar baixa com este motivo</button>${r.certo ? "" : ' <small class="foot">tem motivo "provável": confira antes</small>'}</div>`
+      : r.fecha && !dis && !r.certo ? '<p class="foot">Tem motivo "provável": peça ao administrador para conferir e dar a baixa.</p>' : "";
+    const titulo = r.fecha ? (r.certo ? "Motivo encontrado" : "Motivo provável encontrado") : r.itens.some((i) => i.v) ? "Motivo encontrado em parte" : r.itens.length ? "Pistas para conferir" : "Motivo ainda não encontrado";
+    return `<div class="ma${r.fecha ? (r.certo ? " ma-certo" : " ma-prov") : ""}"><p class="ma-tit">🔎 ${titulo} · ${nome} ${dtxt(r.dif)}</p>${itensH}${fim}${bx}<p class="foot ma-fonte">Pelo relatório Vendas por Formas de Pagamento (${esc(r.pag.origem || "PDF")}${r.pag.em ? " · " + esc(String(r.pag.em).slice(8, 10) + "/" + String(r.pag.em).slice(5, 7) + " " + String(r.pag.em).slice(11, 16)) : ""})${k === "ze" && r.n ? ` · ${r.n.ok} de ${r.n.P} pedidos pagos no app achados no Linx` : ""}.</p>${pag && !dis ? subir.replace("📄 Enviar o PDF", "📄 Trocar o PDF") : ""}</div>`;
+  }
+  // PDF enviado pelo site: separa as vendas por turno (vencimento = dia do turno) e guarda em cada turno aberto
+  async function receberPdfFormas(arq) {
+    try {
+      if (!arq || !/pdf/i.test(arq.type || arq.name || "")) return msg("Escolha o PDF do relatório Vendas por Formas de Pagamento.");
+      msg("Lendo o PDF…", "info");
+      const r = parseFormasLinx(await linhasDoPdf(await arq.arrayBuffer()));
+      if (!r.vendas.length) return msg("Não achei vendas nesse PDF. É o relatório Vendas por Formas de Pagamento, tipo Analítico?");
+      const dias = [...new Set(r.vendas.map((x) => x.ve))].sort();
+      const ok = [], fora = [];
+      for (const d of dias) {
+        const id = "t-" + d;
+        const t = S.turnos[id];
+        if (!t) { fora.push(d); continue; }
+        const vs = r.vendas.filter((x) => x.ve === d);
+        setEntradas(id, [[["linxPag"], { vendas: vs, filtro: r.filtro, origem: "PDF " + String(arq.name || "").slice(0, 40), em: new Date().toLocaleString("sv-SE", { timeZone: "America/Sao_Paulo" }).replace(" ", "T"), por: (S.usuario && S.usuario.nome) || "" }]]);
+        ok.push(`${d.slice(8, 10)}/${d.slice(5, 7)} (${vs.length} vendas)`);
+      }
+      msg(ok.length ? `PDF lido: ${ok.join(", ")}. O site já cruzou com os pedidos.` + (fora.length ? ` Sem turno no site: ${fora.join(", ")}.` : "") : "Os dias desse PDF não têm turno no site.", ok.length ? "ok" : "info");
+    } catch (e) {
+      msg("Não consegui ler o PDF: " + esc(e.message || String(e)));
+    }
   }
   // texto curto dos motivos (tela, fechamento e mensagem do WhatsApp)
   function htmlMotivosLinx(t, c) {
@@ -7139,6 +7460,17 @@
       msg("Diferença baixada.", "ok");
       return;
     }
+    if (b && b.dataset.act === "baixa-auto" && BAIXA[b.dataset.k]) {
+      const k = b.dataset.k;
+      const id = S.sel;
+      const c = calc(S.turnos[id]);
+      const valor = c[BAIXA[k].bruto];
+      if (valor == null) return;
+      setEntradas(id, [[k === "ze" ? ["zeBaixa"] : ["baixas", k], { valor, motivo: String(b.dataset.motivo || "").slice(0, 500), por: (S.usuario && S.usuario.nome) || "", em: new Date().toISOString(), auto: true }]]);
+      msg(`Baixa dada: ${k === "ze" ? "Zé" : "Cartão e Pix"} ${dtxt(valor)} com o motivo encontrado.`, "ok");
+      if ($("#modal .fs-box") && S.fs) desenhaFS();
+      return;
+    }
     if (b && b.dataset.act === "linx-lancar") {
       const pre = b.dataset.pre;
       if (!$(`#${pre}-cat`).value) {
@@ -7467,6 +7799,13 @@
     }
   });
   document.addEventListener("change", async (ev) => {
+    if (ev.target.dataset && ev.target.dataset.pdfFormas) {
+      const arq = ev.target.files && ev.target.files[0];
+      ev.target.value = "";
+      await receberPdfFormas(arq);
+      if ($("#modal .fs-box") && S.fs) desenhaFS();
+      return;
+    }
     if (ev.target.id === "vs-f-st") {
       S.vas.status = ev.target.value;
       carregarVasilhames();

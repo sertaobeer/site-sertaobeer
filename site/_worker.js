@@ -435,6 +435,21 @@ async function roboLinx(db, env, req, dados) {
           it: (Array.isArray(x.it) ? x.it : []).slice(0, 12).map((i) => [String((i && i[0]) || "").slice(0, 40), num(i && i[1])]),
         })).filter((x) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(x.dt) && x.v != null)
       : null,
+    // v2026.12.14e: relatório "Vendas por Formas de Pagamento" (cada venda: nota, forma, valor, cliente, dia do turno)
+    pagamentos: dados.pagamentos && Array.isArray(dados.pagamentos.vendas)
+      ? {
+          filtro: String(dados.pagamentos.filtro || "").slice(0, 120),
+          vendas: dados.pagamentos.vendas.slice(0, 1500).map((x) => ({
+            d: String(x.d || "").slice(0, 12),
+            f: String(x.f || "").slice(0, 20),
+            v: num(x.v),
+            em: String(x.em || "").slice(0, 10),
+            ve: String(x.ve || "").slice(0, 10),
+            cl: String(x.cl || "").slice(0, 50),
+            cpf: String(x.cpf || "").slice(0, 20),
+          })).filter((x) => x.v != null && (!x.ve || x.ve === dia)),
+        }
+      : null,
   };
   const linha = await db.prepare("SELECT doc FROM turnos WHERE id=?").bind(tid).first();
   const doc = linha ? JSON.parse(linha.doc) : { data: dia, pedidos: [], arquivo: null, importadoEm: null, status: "aberto", entradas: { entregadores: {}, gaveta: {} } };
