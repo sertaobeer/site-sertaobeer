@@ -1398,7 +1398,10 @@ async function zeChamar(query, variables, token) {
 }
 // hora do Zé (UTC) → hora de Brasília no formato do site (AAAA-MM-DDTHH:MM:00)
 function zeHoraLocal(iso) {
-  const ms = Date.parse(iso);
+  // o Zé pode mandar a hora como texto ISO ("2026-12-13T21:15:00Z") ou como número (milissegundos/segundos)
+  let ms = typeof iso === "number" || /^\d{10,13}$/.test(String(iso || "")) ? Number(iso) : Date.parse(iso);
+  if (Number.isFinite(ms) && ms < 1e11) ms *= 1000;
+  if (Number.isFinite(ms) && typeof iso === "string" && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(iso) && /T\d{2}:/.test(iso)) ms = Date.parse(iso + "Z"); // sem fuso = UTC
   if (!Number.isFinite(ms)) return null;
   return new Date(ms - 3 * 3600000).toISOString().slice(0, 16) + ":00";
 }
@@ -1428,12 +1431,17 @@ async function zeBuscarPedidos(env, dia) {
   const token = login.login && login.login.accessToken;
   if (!token) throw new Erro(502, "o Seu Zé não aceitou o login guardado no Cloudflare (confira ZE_USUARIO e ZE_SENHA)");
   const ini = Date.parse(`${dia}T06:00:00-03:00`);
-  const period = { start: new Date(ini).toISOString(), end: new Date(ini + 24 * 3600000 - 1000).toISOString() };
+  // período em datas (igual ao robô dos motoboys, que funciona): do dia do turno até o dia seguinte; o corte das 6h é feito aqui embaixo
+  const diaSeg = new Date(ini + 24 * 3600000).toISOString().slice(0, 10);
+  const period = { start: dia, end: diaSeg };
   const POR = 50;
   const vistos = new Map();
+  let lidos = 0, exemploData = null;
   for (let pagina = 1; pagina <= 40; pagina++) {
     const lote = (await zeChamar(ZE_HIST, { pagination: { page: pagina, perPage: POR }, period }, token)).orderHistory || [];
     const antes = vistos.size;
+    lidos += lote.length;
+    if (lote[0] && exemploData == null) exemploData = String(lote[0].date).slice(0, 40);
     for (const o of lote) {
       const p = zeParaSite(o);
       if (p) vistos.set(p.n, p);
@@ -1443,7 +1451,7 @@ async function zeBuscarPedidos(env, dia) {
   const fim = new Date(ini + 24 * 3600000 - 3 * 3600000).toISOString().slice(0, 19);
   const comeco = `${dia}T06:00:00`;
   const pedidos = [...vistos.values()].filter((p) => p.dt >= comeco && p.dt < fim).sort((a, b) => (a.dt < b.dt ? -1 : 1));
-  return { dia, pedidos, total: pedidos.length, entregues: pedidos.filter((p) => p.st === "Entregue").length, buscadoEm: agora() };
+  return { dia, lidos, exemploData, periodo: period, pedidos, total: pedidos.length, entregues: pedidos.filter((p) => p.st === "Entregue").length, buscadoEm: agora() };
 }
 
 // ---- iFood: pedido para a extensão (mesmo jeito do "Puxar da Stone")
