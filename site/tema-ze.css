@@ -161,3 +161,47 @@ body.sem-rolagem { overflow: auto; }
   .modal { padding: 10px 8px 40px; }
   .modal > .modal-box { padding: 14px 16px 22px; border-radius: 20px; }
 }
+
+/* ---- v2026.12.14d: painel "Por que o Zé não bateu?" em blocos ---- */
+.diag-ze > summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font-weight: 650; font-size: 13.5px; }
+.diag-ze > summary::-webkit-details-marker { display: none; }
+.diag-ze > summary::after { content: "▾"; font-size: 11px; color: var(--muted); transition: transform .15s; }
+.diag-ze[open] > summary::after { transform: rotate(180deg); }
+.diag-ze > summary:hover { border-color: var(--accent); }
+.dz { color: var(--ink); display: flex; flex-direction: column; gap: 10px; margin-top: 4px; font-size: 14px; line-height: 1.45; }
+.dz p { margin: 0 0 6px; }
+.dz p:last-child { margin-bottom: 0; }
+.dz-resumo { border-radius: 16px; padding: 14px 16px; background: var(--sunk); border: 1px solid var(--line); }
+.dz-resumo.dz-sobra { border-left: 5px solid #2f6fdb; }
+.dz-resumo.dz-falta { border-left: 5px solid var(--bad); }
+.dz-num { font-size: 19px; font-weight: 800; letter-spacing: -0.01em; }
+.dz-sobra .dz-num { color: #2f6fdb; }
+.dz-falta .dz-num { color: var(--bad); }
+.dz-conta { color: var(--muted); font-size: 13.5px; }
+.dz-conta b { color: var(--ink); font-weight: 650; }
+.dz-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.dz-chips span { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 12.5px; color: var(--muted); }
+.dz-dica { margin-top: 10px !important; font-size: 13px; color: var(--warn); }
+.dz-aviso { font-size: 13px; color: var(--muted); }
+.dz-sec { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 6px 0 0 !important; }
+.dz-bloco { border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; background: var(--surface); }
+.dz-bloco.dz-causa { border-color: color-mix(in srgb, var(--accent) 65%, var(--line)); background: color-mix(in srgb, var(--accent) 9%, var(--surface)); box-shadow: 0 8px 22px -16px rgba(180, 120, 0, .45); }
+.dz-tit { font-weight: 750; font-size: 15px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px !important; }
+.dz-tag { background: var(--accent); color: var(--accent-ink); border-radius: 999px; padding: 2px 9px; font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
+.dz-sub { font-size: 13.5px; color: var(--muted); }
+.dz-sub b { color: var(--ink); }
+.dz-op { font-size: 12px; font-weight: 750; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 10px 0 4px !important; }
+.dz-passos { margin: 4px 0 8px; padding-left: 20px; }
+.dz-passos li { margin: 3px 0; }
+.dz-tab { overflow-x: auto; margin: 4px 0 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.dz-tab table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.dz-tab th { text-align: left; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: var(--sunk); padding: 7px 10px; white-space: nowrap; }
+.dz-tab td { padding: 7px 10px; border-top: 1px solid var(--line); white-space: nowrap; }
+.dz-tab .r { text-align: right; }
+.dz-tab tfoot td { font-weight: 750; background: var(--sunk); }
+.dz-st { display: inline-block; background: color-mix(in srgb, var(--bad) 12%, var(--surface)); color: var(--bad); border-radius: 999px; padding: 1px 8px; font-size: 12px; font-weight: 600; }
+.dz-mais { border: 1px dashed var(--line-strong); border-radius: 14px; padding: 10px 14px; }
+.dz-mais > summary { cursor: pointer; font-weight: 650; font-size: 13.5px; }
+.dz-mais[open] > summary { margin-bottom: 8px; }
+.dz .fc-pista { border-radius: 16px; }
+.dz-tit { color: var(--ink); }

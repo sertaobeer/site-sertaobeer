@@ -526,7 +526,7 @@
         ? `<div class="field"><label aria-hidden="true">&nbsp;</label><button class="btn add-maq" type="button" data-act="add-maq">+ Adicionar maquininha</button></div>`
         : ""
     }
-    <div class="result"><span><b>1 · Zé pago pelo app</b></span><span>Zé Delivery no Linx: <b>${brl(c.linxZe)}</b></span><span>Pedidos do Zé pagos online: <b>${brl(c.tot.online)}</b></span>${c.ifNoLinx && c.ifLinx ? `<span>+ iFood lançado no Linx como Zé: <b>${brl(c.ifLinx)}</b></span>${c.ifLinxSemPg ? `<span class="d-bad" style="flex-basis:100%">${c.ifLinxSemPg} pedido(s) do iFood ainda estão sem o valor pago pelo cliente (o site está usando o líquido, que é menor). Envie a lista do iFood de novo, pelo "Enviar ao caixa", para trazer o valor certo.</span>` : ""}` : ""}<span>Diferença: <b class="${dcls(c.zeDif)}">${dtxt(c.zeDif)}</b></span>${htmlBaixa("ze", c, dis)}${(t.ifoodPedidos || []).some((p) => !p.cancel && p.cod === "app") || e.ifoodNoLinx ? `<label class="foot" style="flex-basis:100%;display:flex;gap:8px;align-items:center"><input type="checkbox" data-iflinx="1" ${c.ifNoLinx ? "checked" : ""} ${dis || (adm ? "" : "disabled")}> Os pedidos do iFood pagos no app foram lançados no Linx como Zé Delivery${adm ? "" : " <small>(só o administrador muda)</small>"}</label>` : ""}${diagnosticoZe(t, c) ? `<details class="diag-ze"><summary>Por que o Zé não bateu?</summary>${diagnosticoZe(t, c)}</details>` : ""}</div>
+    <div class="result"><span><b>1 · Zé pago pelo app</b></span><span>Zé Delivery no Linx: <b>${brl(c.linxZe)}</b></span><span>Pedidos do Zé pagos online: <b>${brl(c.tot.online)}</b></span>${c.ifNoLinx && c.ifLinx ? `<span>+ iFood lançado no Linx como Zé: <b>${brl(c.ifLinx)}</b></span>${c.ifLinxSemPg ? `<span class="d-bad" style="flex-basis:100%">${c.ifLinxSemPg} pedido(s) do iFood ainda estão sem o valor pago pelo cliente (o site está usando o líquido, que é menor). Envie a lista do iFood de novo, pelo "Enviar ao caixa", para trazer o valor certo.</span>` : ""}` : ""}<span>Diferença: <b class="${dcls(c.zeDif)}">${dtxt(c.zeDif)}</b></span>${htmlBaixa("ze", c, dis)}${(t.ifoodPedidos || []).some((p) => !p.cancel && p.cod === "app") || e.ifoodNoLinx ? `<label class="foot" style="flex-basis:100%;display:flex;gap:8px;align-items:center"><input type="checkbox" data-iflinx="1" ${c.ifNoLinx ? "checked" : ""} ${dis || (adm ? "" : "disabled")}> Os pedidos do iFood pagos no app foram lançados no Linx como Zé Delivery${adm ? "" : " <small>(só o administrador muda)</small>"}</label>` : ""}${diagnosticoZe(t, c) ? `<details class="diag-ze"><summary>🔎 Por que o Zé não bateu?</summary>${diagnosticoZe(t, c)}</details>` : ""}</div>
     <div class="result"><span><b>2 · Cartão e Pix</b></span><span>No Linx: <b>${brl(bT.maquininha)}</b></span><span>+ cartão do iFood: <b>${brl(iT.maquininha)}</b></span><span>= esperado: <b>${brl(c.balMaqEsp)}</b></span><span>Stones do balcão: <b>${brl(c.balStone)}</b></span><span>+ Stones dos motoboys: <b>${brl(c.motoStone)}</b></span><span>= recebido: <b>${brl(c.totStone)}</b></span><span>Diferença: <b class="${dcls(c.balMaqDif)}">${dtxt(c.balMaqDif)}</b></span>${htmlBaixa("maq", c, dis)}</div>
     <div class="result"><span><b>3 · Dinheiro</b></span><span>Dinheiro no Linx: <b>${brl(bT.dinheiro)}</b></span></div>
     <div class="result"><span><b>4 · Vendas do balcão</b></span><span>Digitado: <b>${c.loja ? brl(c.loja.total) : "—"}</b></span><span>Pelo Linx (Linx sem o Zé − Zé pago na entrega): <b>${c.lojaLinx != null ? brl(c.lojaLinx) : "—"}</b></span>${c.lojaDif != null ? `<span>Diferença: <b class="${dcls(c.lojaDif)}">${dtxt(c.lojaDif)}</b></span>` : ""}</div></div>`;
@@ -2242,27 +2242,57 @@
     d.setUTCDate(d.getUTCDate() - 1);
     return "t-" + d.toISOString().slice(0, 10);
   }
+  // ---- v2026.12.14d: painel "Por que o Zé não bateu?" em blocos (resumo, causa provável, tabelinhas) ----
+  const formaPed = (p) => (p.p === "ifood" ? "iFood (pago no app)" : PG[p.p] || p.p);
+  // tabelinha de pedidos: hora, pedido, cliente, pagamento, situação (se houver) e valor, com total
+  function tabPeds(lista, comTotal) {
+    if (!lista || !lista.length) return "";
+    const temSt = lista.some((p) => p.st && !entregue(p));
+    const linhas = lista
+      .map(
+        (p) =>
+          `<tr><td class="num">${esc(String(p.dt || "").slice(11, 16))}</td><td class="num">${esc(nfPed(p.n))}</td><td>${esc(p.p === "ifood" ? "iFood" : p.cl || "")}</td><td>${esc(formaPed(p))}</td>${
+            temSt ? `<td>${p.st && !entregue(p) ? `<span class="dz-st">${esc(p.st)}</span>` : ""}</td>` : ""
+          }<td class="r num">${brl(p.t)}</td></tr>`,
+      )
+      .join("");
+    const tot = r2(lista.reduce((a, p) => a + (p.t || 0), 0));
+    return `<div class="dz-tab"><table><thead><tr><th>Hora</th><th>Pedido</th><th>Cliente</th><th>Pagamento</th>${temSt ? "<th>Situação</th>" : ""}<th class="r">Valor</th></tr></thead><tbody>${linhas}</tbody>${
+      comTotal !== false && lista.length > 1 ? `<tfoot><tr><td colspan="${temSt ? 5 : 4}">Total</td><td class="r num">${brl(tot)}</td></tr></tfoot>` : ""
+    }</table></div>`;
+  }
+  // uma ou mais combinações que somam o valor: "Opção 1", "Opção 2"...
+  const opcoesPeds = (cs) =>
+    cs.length === 1 ? tabPeds(cs[0]) : cs.map((cb, i) => `<p class="dz-op">Opção ${i + 1}</p>${tabPeds(cb)}`).join("");
+  // bloco do painel: causa = "Causa provável" em destaque
+  const blocoZe = (causa, tit, corpo) =>
+    `<section class="dz-bloco${causa ? " dz-causa" : ""}"><p class="dz-tit">${causa ? '<span class="dz-tag">Causa provável</span>' : ""}${tit}</p>${corpo}</section>`;
+  const plural = (n, um, varios) => (n === 1 ? um : varios);
   function pistasSobraZe(t, c) {
     const dif = c.zeDifBruto;
     const tol = S.cfg.tol || 0;
     const out = { html: [], resumo: [] };
     if (dif == null || Math.abs(dif) <= tol) return out;
     const v = brl(Math.abs(dif));
-    const linha = (p) => `<li>${esc(pedTxt(p))}${p.st && !entregue(p) ? ` · <i>${esc(p.st)}</i>` : ""}</li>`;
     const bate = (pool, alvo) => (pool.length ? combos(pool, alvo, Math.min(4, pool.length), 3) : []);
-    const mostra = (cs) => cs.map((cb) => `<ul class="fc-pistas">${cb.map(linha).join("")}</ul>`).join('<p class="foot">ou</p>');
     // 1) pagos no app que ficaram fora da conta
     const foraOn = (t.pedidos || []).filter((p) => !entregue(p) && ONLINE.includes(p.p));
     if (dif > 0 && foraOn.length) {
       const soma = r2(foraOn.reduce((a, p) => a + p.t, 0));
       const cs = bate(foraOn, dif);
       const exato = cs.length > 0 || Math.abs(soma - dif) <= tol;
-      out.resumo.push(`Pagos no app fora da conta: ${foraOn.length} (${brl(soma)})`);
+      const n = foraOn.length;
+      out.resumo.push(`Pagos no app fora da conta: ${n} (${brl(soma)})`);
       out.html.push(
-        `<p><b>${exato ? "Causa provável: " : ""}${foraOn.length} pedido${foraOn.length > 1 ? "s" : ""} pago${foraOn.length > 1 ? "s" : ""} no app ficou${foraOn.length > 1 ? "aram" : ""} fora da conta do site</b> (somam ${brl(soma)}; a sobra é ${v}). ` +
-          `Se o pedido foi <b>cancelado no Zé</b> depois de entrar no Linx, a venda continua no Linx como Zé Delivery e vira sobra: cancele a venda no Linx (ou dê baixa com o motivo). ` +
-          `Se no portal ele aparece como <b>Entregue</b>, a situação foi mal lida: abra a aba Pedidos e clique em <b>Voltar a contar</b>.</p>` +
-          (cs.length ? `<p class="foot">Estes somam exatamente ${v}:</p>${mostra(cs)}` : `<ul class="fc-pistas">${foraOn.map(linha).join("")}</ul>`),
+        blocoZe(
+          exato,
+          `${n} ${plural(n, "pedido pago no app ficou", "pedidos pagos no app ficaram")} fora da conta`,
+          `<p>${plural(n, "Ele foi cancelado ou expirou", "Foram cancelados ou expiraram")} no Zé, por isso o site não ${plural(n, "o conta", "os conta")}. Só ${plural(n, "explica", "explicam")} a sobra se a venda tiver ficado no Linx mesmo assim.${
+            exato ? "" : ` ${plural(n, "O valor dele não é igual à sobra", "Nenhuma combinação deles dá a sobra")} de ${v}, então ${plural(n, "provavelmente não é ele", "provavelmente não são eles")}.`
+          }</p>` +
+            `<ul class="dz-passos"><li>Se no portal do Zé ${plural(n, "ele aparece", "algum aparece")} como <b>Entregue</b>: na aba Pedidos, clique em <b>Voltar a contar</b>.</li><li>Se a venda ficou no Linx: cancele no Linx ou dê baixa com o motivo.</li></ul>` +
+            (cs.length ? `<p class="dz-sub">Somam exatamente ${v}:</p>${opcoesPeds(cs)}` : tabPeds(foraOn)),
+        ),
       );
     }
     // 2) iFood pago no app (o Linx só tem a forma Zé Delivery para pedido pago online)
@@ -2272,10 +2302,19 @@
       const soma = r2(pool.reduce((a, p) => a + p.t, 0));
       const cs = bate(pool, dif);
       out.resumo.push(`iFood pago no app: ${ifOn.length} (${brl(soma)} pago pelo cliente)`);
+      const tudoFalta = r2(dif - soma);
       if (cs.length || Math.abs(soma - dif) <= Math.max(5, dif * 0.1))
         out.html.push(
-          `<p><b>${cs.length ? "Causa provável: pedido" : "Pedido"} do iFood finalizado no Linx como Zé Delivery.</b> Os pedidos do iFood pagos no app somam ${brl(soma)} (valor pago pelo cliente), perto da sobra de ${v}. No Linx, confira a forma de pagamento das vendas de origem iFood. Se a loja lança o iFood no Linx como Zé Delivery, marque a opção abaixo da diferença do Zé ou <button class="btn small" type="button" data-act="iflinx-on">Contar o iFood no Zé do Linx</button></p>` +
-            (cs.length ? `<p class="foot">Estes somam exatamente ${v}:</p>${mostra(cs.map((cb) => cb.map((p) => ({ ...p, dt: p.dt }))))}` : ""),
+          blocoZe(
+            cs.length > 0,
+            "Pedido do iFood lançado no Linx como Zé Delivery",
+            `<p>${cs.length ? `Alguns pedidos do iFood pagos no app somam <b>exatamente ${v}</b>, o valor da sobra.` : `Os pedidos do iFood pagos no app somam ${brl(soma)}, perto da sobra de ${v}.`} Se no Linx eles foram finalizados na forma <b>Zé Delivery</b>, o Zé do Linx fica maior que os pedidos do Zé.</p>` +
+              (cs.length && tudoFalta < -tol
+                ? `<p class="dz-sub">Neste turno o iFood pago no app soma ${brl(soma)} (${ifOn.length} ${plural(ifOn.length, "pedido", "pedidos")}). Se todos tivessem entrado como Zé, faltaria ${brl(-tudoFalta)}. Então só uma parte foi lançada como Zé (provavelmente estes abaixo) e o resto com outra forma de pagamento.</p>`
+                : "") +
+              `<p class="dz-sub"><b>Como confirmar:</b> no Linx, abra as vendas destes horários e veja a forma de pagamento.${cs.length ? "" : ` Se a loja lançou todo o iFood como Zé, clique em <button class="btn small" type="button" data-act="iflinx-on">Contar o iFood no Zé do Linx</button>.`}</p>` +
+              (cs.length ? `<p class="dz-sub">Somam exatamente ${v}:</p>${opcoesPeds(cs)}` : ""),
+          ),
         );
     }
     // 2b) iFood cancelado depois de lançado no Linx: a venda continua no Linx e vira sobra
@@ -2283,13 +2322,19 @@
     if (dif > 0 && ifCanc.length) {
       const jaNoLinx = c.ifNoLinx ? 0 : r2(ifOn.reduce((a, p) => a + (p.pg != null ? p.pg : p.v), 0));
       const alvo = r2(dif - jaNoLinx);
-      const poolC = ifCanc.map((p) => ({ n: p.n, dt: p.dt || t.data + "T00:00:00", cl: "iFood #" + p.n + " (cancelado)", p: "ifood", t: p.pg, st: "" }));
+      const poolC = ifCanc.map((p) => ({ n: p.n, dt: p.dt || t.data + "T00:00:00", cl: "iFood #" + p.n, p: "ifood", t: p.pg, st: "Cancelado no iFood" }));
       const somaC = r2(poolC.reduce((a, p) => a + p.t, 0));
       const csC = alvo > 0 ? bate(poolC, alvo) : [];
-      out.resumo.push(`iFood cancelado: ${ifCanc.length} (${brl(somaC)})`);
+      const n = ifCanc.length;
+      out.resumo.push(`iFood cancelado: ${n} (${brl(somaC)})`);
       out.html.push(
-        `<p><b>${csC.length ? "Causa provável: pedido" : "Pedido"}${ifCanc.length > 1 ? "s" : ""} do iFood cancelado${ifCanc.length > 1 ? "s" : ""}.</b> ${ifCanc.length} pedido(s) cancelado(s) no iFood somam ${brl(somaC)} (valor que o cliente tinha pago). Se foram lançados no Linx antes de cancelar, a venda fica no Linx e vira sobra: cancele a venda no Linx ou dê baixa com o motivo.${alvo > 0 && jaNoLinx ? ` Descontando o iFood concluído (${brl(jaNoLinx)}), a sobra que sobra é ${brl(alvo)}.` : ""}</p>` +
-          (csC.length ? `<p class="foot">Estes somam exatamente ${brl(alvo)}:</p>${mostra(csC)}` : `<ul class="fc-pistas">${poolC.map(linha).join("")}</ul>`),
+        blocoZe(
+          csC.length > 0,
+          `${n} ${plural(n, "pedido do iFood cancelado", "pedidos do iFood cancelados")}`,
+          `<p>${plural(n, "Ele soma", "Eles somam")} ${brl(somaC)} (o que o cliente tinha pago). Se ${plural(n, "foi lançado", "foram lançados")} no Linx antes de cancelar, a venda ficou no Linx e vira sobra: cancele no Linx ou dê baixa com o motivo.${
+            alvo > 0 && jaNoLinx ? ` Tirando o iFood concluído (${brl(jaNoLinx)}), ainda restam ${brl(alvo)} de sobra.` : ""
+          }</p>` + (csC.length ? `<p class="dz-sub">Somam exatamente ${brl(alvo)}:</p>${opcoesPeds(csC)}` : tabPeds(poolC)),
+        ),
       );
     }
     // 3) horário do caixa do Linx × turno do site (06h às 05h59)
@@ -2311,12 +2356,16 @@
         const hm = (s) => s.slice(8, 10) + "/" + s.slice(5, 7) + " " + s.slice(11, 16);
         const sobraHorario = Math.abs(ajuste - dif) <= tol;
         out.html.push(
-          `<p><b>${sobraHorario ? "Causa provável: horário" : "Horário"} do caixa do Linx.</b> O caixa do Linx deste turno ficou aberto de ${hm(jan.ab)} a ${hm(jan.fe)}; o site conta os pedidos de 06h às 05h59. Pedido pago no app fora do horário do caixa entra em outro caixa do Linx.` +
-            `${vieram.length ? ` <b>${vieram.length}</b> pedido(s) do turno anterior (${brl(sv(vieram))}) foram feitos depois que aquele caixa fechou e devem ter entrado neste.` : ""}` +
-            `${depois.length ? ` <b>${depois.length}</b> pedido(s) deste turno (${brl(sv(depois))}) foram feitos depois que o caixa fechou e devem ter ido para o próximo.` : ""}` +
-            `${antes.length ? ` <b>${antes.length}</b> pedido(s) (${brl(sv(antes))}) foram feitos antes de o caixa abrir.` : ""}` +
-            ` Somando, explica ${ajuste >= 0 ? "uma sobra" : "uma falta"} de ${brl(Math.abs(ajuste))}${sobraHorario ? " — exatamente a diferença" : ""}.</p>` +
-            (vieram.length || depois.length || antes.length ? `<details class="fc-mais"><summary>Ver esses pedidos</summary><ul class="fc-pistas">${[...vieram, ...antes, ...depois].map(linha).join("")}</ul></details>` : ""),
+          blocoZe(
+            sobraHorario,
+            "Horário do caixa do Linx",
+            `<p>O caixa do Linx ficou aberto de <b>${hm(jan.ab)}</b> a <b>${hm(jan.fe)}</b>; o site conta os pedidos das 06h às 05h59. Pedido pago no app fora do horário do caixa entra em outro caixa do Linx.</p><ul class="dz-passos">` +
+              `${vieram.length ? `<li>${vieram.length} ${plural(vieram.length, "pedido", "pedidos")} do turno anterior (${brl(sv(vieram))}) ${plural(vieram.length, "foi feito", "foram feitos")} depois que aquele caixa fechou e ${plural(vieram.length, "deve ter entrado", "devem ter entrado")} neste.</li>` : ""}` +
+              `${depois.length ? `<li>${depois.length} ${plural(depois.length, "pedido", "pedidos")} deste turno (${brl(sv(depois))}) ${plural(depois.length, "foi feito", "foram feitos")} depois que o caixa fechou e ${plural(depois.length, "deve ter ido", "devem ter ido")} para o próximo.</li>` : ""}` +
+              `${antes.length ? `<li>${antes.length} ${plural(antes.length, "pedido", "pedidos")} (${brl(sv(antes))}) ${plural(antes.length, "foi feito", "foram feitos")} antes de o caixa abrir.</li>` : ""}` +
+              `</ul><p class="dz-sub">Somando, explica ${ajuste >= 0 ? "uma sobra" : "uma falta"} de ${brl(Math.abs(ajuste))}${sobraHorario ? ", exatamente a diferença" : ""}.</p>` +
+              `<details class="dz-mais"><summary>Ver esses pedidos</summary>${tabPeds([...vieram, ...antes, ...depois])}</details>`,
+          ),
         );
       }
     }
@@ -2434,12 +2483,16 @@
       const cupom = r2(comIt.reduce((a, p) => a + (p.it + (p.en || 0) - p.pg), 0));
       if (comIt.length && Math.abs(cupom) > tol && Math.sign(cupom) === Math.sign(dif))
         itens.push(
-          `<p><b>${Math.abs(cupom - dif) <= Math.max(1, tol) ? "Causa provável: " : ""}cupom ou desconto do iFood.</b> Nos pedidos do iFood pagos no app, o cliente pagou ${brl(Math.abs(cupom))} ${cupom > 0 ? "a menos" : "a mais"} que o valor dos produtos com a entrega (cupom pago pelo iFood ou pela loja). Se no Linx a venda foi lançada pelo preço dos produtos, e não pelo <b>total pago pelo cliente</b>, a diferença aparece aqui. Lance o iFood no Linx pelo total pago pelo cliente, ou dê baixa com o motivo "cupom do iFood".</p>`,
+          blocoZe(
+            Math.abs(cupom - dif) <= Math.max(1, tol),
+            "Cupom ou desconto do iFood",
+            `<p>Nos pedidos do iFood pagos no app, o cliente pagou ${brl(Math.abs(cupom))} ${cupom > 0 ? "a menos" : "a mais"} que o valor dos produtos com a entrega (cupom pago pelo iFood ou pela loja). Se no Linx a venda foi lançada pelo preço dos produtos, e não pelo <b>total pago pelo cliente</b>, a diferença aparece aqui.</p><p class="dz-sub">Lance o iFood no Linx pelo total pago pelo cliente, ou dê baixa com o motivo "cupom do iFood".</p>`,
+          ),
         );
       if (dif > 0) {
         const dupIf = combos(ifPool, dif, Math.min(2, ifPool.length), 4);
         if (dupIf.length)
-          itens.push(`<p><b>Pedido do iFood lançado duas vezes no Linx?</b> Estes pedidos do iFood somam exatamente ${v}:</p>${dupIf.map((cb) => `<ul class="fc-pistas">${cb.map((p) => `<li>${esc(pedTxt(p))}</li>`).join("")}</ul>`).join('<p class="foot">ou</p>')}`);
+          itens.push(blocoZe(false, "Pedido do iFood lançado duas vezes no Linx?", `<p class="dz-sub">Estes pedidos do iFood somam exatamente ${v}:</p>${opcoesPeds(dupIf)}`));
       }
     }
     // agrupa combinações com os mesmos valores (ex.: vários pedidos de R$ 11,94) para não repetir a lista
@@ -2451,54 +2504,76 @@
         if (!grupos.has(key)) grupos.set(key, { vals: cb.map((p) => p.t).sort((x, y) => x - y), cbs: [] });
         grupos.get(key).cbs.push(cb);
       }
-      const itensL = [...grupos.values()].slice(0, max).map((g) => {
-        if (g.cbs.length === 1) return `<li>${g.cbs[0].map((p) => esc(pedTxt(p))).join("<br>+ ")}</li>`;
+      const gs = [...grupos.values()].slice(0, max);
+      const itensL = gs.map((g, i) => {
+        const rot = gs.length > 1 ? `<p class="dz-op">Opção ${i + 1}</p>` : "";
+        if (g.cbs.length === 1) return rot + tabPeds(g.cbs[0]);
         const valores = [...new Set(g.vals.map((x) => Math.round(x * 100)))];
-        const peds = (t.pedidos || []).filter((p) => entregue(p) && valores.includes(Math.round(p.t * 100)) && g.cbs.some((cb) => cb.includes(p)));
-        return `<li><b>${g.vals.map(brl).join(" + ")}</b> — há ${peds.length} pedidos com ${valores.length > 1 ? "esses valores" : "esse valor"}: ${peds.map((p) => `${p.dt.slice(11, 16)} ${esc(p.cl || nfPed(p.n))}`).join(", ")}</li>`;
+        const pp = (t.pedidos || []).filter((p) => entregue(p) && valores.includes(Math.round(p.t * 100)) && g.cbs.some((cb) => cb.includes(p)));
+        return `${rot}<p class="dz-sub"><b>${g.vals.map(brl).join(" + ")}</b>: há ${pp.length} pedidos com ${valores.length > 1 ? "esses valores" : "esse valor"}.</p>${tabPeds(pp, false)}`;
       });
-      return `<ul class="fc-pistas">${itensL.join("")}</ul>${grupos.size > max ? '<p class="foot">Há outras combinações possíveis; confira estas primeiro.</p>' : ""}`;
+      return itensL.join("") + (grupos.size > max ? '<p class="dz-sub">Há outras combinações possíveis; confira estas primeiro.</p>' : "");
     };
     const desconto = dif < 0 && c.linxDesc > 0 && Math.abs(Math.abs(dif) - c.linxDesc) <= Math.max(5, c.linxDesc * 0.05);
     if (desconto)
       itens.push(
-        `<p><b>Desconto dado no Linx em pedido do Zé.</b> A falta (${v}) é quase igual aos descontos do Linx (${brl(c.linxDesc)}). Pedido pago pelo app vai para o Linx pelo valor do app, sem desconto.</p>`,
+        blocoZe(
+          true,
+          "Desconto dado no Linx em pedido do Zé",
+          `<p>A falta (${v}) é quase igual aos descontos do Linx (${brl(c.linxDesc)}). Pedido pago pelo app vai para o Linx pelo valor do app, sem desconto.</p>`,
+        ),
       );
     if (dq != null && dq > 0 && dif > 0) {
       const dup = dq <= 3 ? combos(online.concat(ifPool), dif, dq, 6) : [];
       const forma = dq <= 3 ? combos(entrega, dif, dq, 6) : [];
       itens.push(
-        `<p><b>O Linx tem ${dq} venda${dq > 1 ? "s" : ""} a mais na forma Zé Delivery</b> (${q} no Linx × ${txtEsp}), somando ${v}. Ou algum pedido foi lançado duas vezes, ou uma venda paga de outro jeito foi finalizada como Zé Delivery.</p>` +
-          (dup.length ? `<p class="foot"><b>Lançado duas vezes?</b> Estes pedidos pagos no app somam exatamente ${v}:</p>${lista(dup, 4)}` : "") +
-          (forma.length ? `<p class="foot"><b>Forma errada?</b> Estes pedidos pagos na entrega somam exatamente ${v}:</p>${lista(forma, 4)}` : "") +
-          (!dup.length && !forma.length ? '<p class="foot">No Linx, procure na forma Zé Delivery vendas repetidas (mesmo valor, uma logo depois da outra) ou vendas que não sejam de pedido pago no app.</p>' : ""),
+        blocoZe(
+          false,
+          `O Linx tem ${dq} ${plural(dq, "venda", "vendas")} a mais na forma Zé Delivery`,
+          `<p>${q} no Linx × ${txtEsp}, somando ${v}. Ou algum pedido foi lançado duas vezes, ou uma venda paga de outro jeito foi finalizada como Zé Delivery.</p>` +
+            (dup.length ? `<p class="dz-sub"><b>Lançado duas vezes?</b> Estes pedidos pagos no app somam exatamente ${v}:</p>${lista(dup, 4)}` : "") +
+            (forma.length ? `<p class="dz-sub"><b>Forma de pagamento errada?</b> Estes pedidos pagos na entrega somam exatamente ${v}:</p>${lista(forma, 4)}` : "") +
+            (!dup.length && !forma.length ? '<p class="dz-sub">No Linx, procure na forma Zé Delivery vendas repetidas (mesmo valor, uma logo depois da outra) ou vendas que não sejam de pedido pago no app.</p>' : ""),
+        ),
       );
     } else if (dq != null && dq < 0 && dif < 0 && !desconto) {
       const k = -dq;
       const falt = k <= 3 ? combos(online.concat(ifPool), -dif, k, 6) : [];
       itens.push(
-        `<p><b>Falta${k > 1 ? "m" : ""} ${k} pedido${k > 1 ? "s" : ""} pago${k > 1 ? "s" : ""} no app na forma Zé Delivery do Linx</b> (${q} no Linx × ${txtEsp}), somando ${v}. Ou não ${k > 1 ? "foram lançados" : "foi lançado"}, ou ${k > 1 ? "foram finalizados" : "foi finalizado"} como dinheiro, cartão ou Pix.</p>` +
-          (falt.length ? `<p class="foot">Estes pedidos somam exatamente ${v}. Procure-os no Linx:</p>${lista(falt, 4)}` : ""),
+        blocoZe(
+          false,
+          `${plural(k, "Falta", "Faltam")} ${k} ${plural(k, "pedido pago", "pedidos pagos")} no app na forma Zé Delivery do Linx`,
+          `<p>${q} no Linx × ${txtEsp}, somando ${v}. Ou não ${plural(k, "foi lançado", "foram lançados")}, ou ${plural(k, "foi finalizado", "foram finalizados")} como dinheiro, cartão ou Pix.</p>` +
+            (falt.length ? `<p class="dz-sub">Estes pedidos somam exatamente ${v}. Procure-os no Linx:</p>${lista(falt, 4)}` : ""),
+        ),
       );
     } else if (dq === 0 && !desconto) {
       itens.push(
-        `<p><b>A quantidade bate (${q} vendas), mas o valor não.</b> Algum pedido foi lançado no Linx com valor diferente do app${c.linxDesc > 0 ? " (veja os descontos do Linx)" : " (desconto ou preço diferente)"}.</p>`,
+        blocoZe(
+          false,
+          `A quantidade bate (${q} vendas), mas o valor não`,
+          `<p>Algum pedido foi lançado no Linx com valor diferente do app${c.linxDesc > 0 ? " (veja os descontos do Linx)" : " (desconto ou preço diferente)"}.</p>`,
+        ),
       );
     } else if (!desconto) {
       const pool = dif > 0 ? entrega : online;
       const cs = combos(pool, Math.abs(dif), 2, 4);
       itens.push(
-        `<p>${
-          dif > 0
-            ? `O Linx tem <b>${v} a mais</b> em Zé Delivery: uma venda paga de outro jeito foi finalizada como Zé Delivery, ou um pedido foi lançado duas vezes.`
-            : `O Linx tem <b>${v} a menos</b> em Zé Delivery: algum pedido pago no app não foi lançado, ou foi finalizado como dinheiro, cartão ou Pix.`
-        }${q == null ? " <b>Digite a quantidade de vendas Zé do Linx</b> (coluna Qtde da tela Fechamento de Caixa): com ela o site aponta a causa." : ""}</p>` +
-          (cs.length ? `<p class="foot">Estes pedidos somam exatamente ${v}:</p>${lista(cs, 4)}` : ""),
+        blocoZe(
+          false,
+          "Outras possibilidades",
+          `<p>${
+            dif > 0
+              ? `O Linx tem <b>${v} a mais</b> em Zé Delivery. Pode ser uma venda paga de outro jeito (balcão, iFood) finalizada como Zé Delivery, ou um pedido lançado duas vezes.`
+              : `O Linx tem <b>${v} a menos</b> em Zé Delivery. Algum pedido pago no app não foi lançado, ou foi finalizado como dinheiro, cartão ou Pix.`
+          }</p>` + (cs.length ? `<p class="dz-sub">${dif > 0 ? "Pedidos pagos na entrega" : "Pedidos pagos no app"} que somam exatamente ${v}:</p>${lista(cs, 4)}` : ""),
+        ),
       );
     }
     // v2026.12.10f: falta grande (mais que alguns pedidos) costuma ser um bloco de pedidos que não chegou ao Linx
     // (lançado em outro caixa/operador, deixado para depois, ou Linx lido antes de terminar). Mostra o período
     // de cada lado e os pedidos pagos no app hora a hora, para comparar com as vendas Zé Delivery do Linx.
+    const recolhe = [];
     if (dif < 0 && online.length) {
       const lx = ((t.entradas || {}).linx) || null;
       const ops = lx ? (lx.operadores || []).map((o) => `${esc(o.operador)} (aberto ${esc(o.entrada || "?")}${o.saida ? `, fechado ${esc(o.saida)}` : ", sem horário de fechamento"})`).join("; ") : "";
@@ -2511,25 +2586,41 @@
         porHora[k].n++;
         porHora[k].v = r2(porHora[k].v + p.t);
       }
-      const horas = Object.entries(porHora).map(([k, x]) => `<li>${k.slice(8, 10)}/${k.slice(5, 7)} das ${k.slice(11, 13)}h: ${x.n} pedido${x.n > 1 ? "s" : ""} · ${brl(x.v)}</li>`).join("");
+      const horas = Object.entries(porHora)
+        .map(([k, x]) => `<tr><td>${k.slice(8, 10)}/${k.slice(5, 7)} das ${k.slice(11, 13)}h</td><td class="r num">${x.n}</td><td class="r num">${brl(x.v)}</td></tr>`)
+        .join("");
       if (Math.abs(dif) >= 300)
         itens.push(
-          `<p><b>Diferença grande (${v}).</b> Costuma ser um grupo de pedidos que não entrou no Linx deste caixa: lançados em outro caixa ou com outro usuário, deixados para o dia seguinte, ou o Linx foi lido antes de lançar tudo.</p>` +
-            `<p class="foot">${ops ? `O robô leu o caixa do Linx de: ${ops}${lx.lidoEm ? ` (leitura em ${esc(quandoLinx(lx))})` : ""}. ` : ""}Os pedidos do Zé pagos no app deste turno vão de ${hm(ord[0].dt)} a ${hm(ord[ord.length - 1].dt)}.</p>`,
+          blocoZe(
+            false,
+            `Diferença grande (${v})`,
+            `<p>Costuma ser um grupo de pedidos que não entrou no Linx deste caixa: lançados em outro caixa ou com outro usuário, deixados para o dia seguinte, ou o Linx foi lido antes de lançar tudo.</p>` +
+              `<p class="dz-sub">${ops ? `O robô leu o caixa do Linx de: ${ops}${lx.lidoEm ? ` (leitura em ${esc(quandoLinx(lx))})` : ""}. ` : ""}Os pedidos do Zé pagos no app deste turno vão de ${hm(ord[0].dt)} a ${hm(ord[ord.length - 1].dt)}.</p>`,
+          ),
         );
-      itens.push(`<details class="fc-mais"><summary>Pedidos pagos no app, hora a hora (compare com as vendas Zé Delivery do Linx)</summary><ul class="fc-pistas">${horas}</ul></details>`);
+      recolhe.push(
+        `<details class="dz-mais"><summary>Pedidos pagos no app, hora a hora</summary><div class="dz-tab"><table><thead><tr><th>Hora</th><th class="r">Pedidos</th><th class="r">Valor</th></tr></thead><tbody>${horas}</tbody></table></div></details>`,
+      );
     }
-    const tabela = online
-      .concat(ifPool)
-      .slice()
-      .sort((a, b) => (a.dt < b.dt ? -1 : 1))
-      .map((p) => `<tr><td class="num">${p.dt.slice(11, 16)}</td><td class="num">${nfPed(p.n)}</td><td>${esc(p.cl || "")}</td><td class="r num">${brl(p.t)}</td></tr>`)
-      .join("");
-    return `<div class="fc-pista"><p class="fc-pista-tit">Por que o Zé não bateu</p>${itens.join("")}${
-      tabela
-        ? `<details class="fc-mais"><summary>Ver os ${nEsp} pedidos pagos no app${ifPool.length ? " (Zé e iFood)" : ""}, para comparar com o Linx</summary><div class="tablewrap"><table><thead><tr><th>Hora</th><th>Pedido</th><th>Cliente</th><th class="r">Valor</th></tr></thead><tbody>${tabela}</tbody></table></div></details>`
-        : ""
-    }</div>`;
+    const todos = online.concat(ifPool).slice().sort((a, b) => (a.dt < b.dt ? -1 : 1));
+    if (todos.length)
+      recolhe.push(`<details class="dz-mais"><summary>Ver os ${nEsp} pedidos pagos no app${ifPool.length ? " (Zé e iFood)" : ""}, para comparar com o Linx</summary>${tabPeds(todos)}</details>`);
+    // resumo no topo: a conta e o que o site já sabe
+    const conta =
+      `Zé Delivery no Linx <b>${brl(c.linxZe)}</b> − pedidos do Zé pagos no app <b>${brl(c.tot.online)}</b>` +
+      (c.ifNoLinx && c.ifLinx ? ` − iFood lançado como Zé <b>${brl(c.ifLinx)}</b>` : "");
+    const ifTodos = (t.ifoodPedidos || []).filter((p) => !p.cancel && p.cod === "app");
+    const chips = [
+      `${online.length} pedidos do Zé pagos no app`,
+      ifTodos.length ? `${ifTodos.length} do iFood pagos no app (${c.ifNoLinx ? "contados no Zé" : "não contados no Zé"})` : "",
+      q != null ? `${q} vendas Zé no Linx` : "",
+    ].filter(Boolean);
+    const dica = q == null ? `<p class="dz-dica">Dica: digite a <b>quantidade de vendas Zé Delivery</b> do Linx (coluna Qtde da tela Fechamento de Caixa). Com ela o site acha a causa com mais certeza.</p>` : "";
+    const causas = itens.filter((h) => h.includes("dz-causa") || h.includes("Motivo encontrado"));
+    const outras = itens.filter((h) => !causas.includes(h));
+    const resumo = `<div class="dz-resumo ${dif > 0 ? "dz-sobra" : "dz-falta"}"><p class="dz-num">${dif > 0 ? "Sobra" : "Falta"} de ${v} no Zé</p><p class="dz-conta">${conta}</p><div class="dz-chips">${chips.map((x) => `<span>${esc(x)}</span>`).join("")}</div>${dica}</div>`;
+    const semCausa = !causas.length ? `<p class="dz-aviso">O site ainda não achou uma causa certa. Veja as pistas abaixo.</p>` : "";
+    return `<div class="dz">${resumo}${semCausa}${causas.join("")}${outras.length && causas.length ? `<p class="dz-sec">Outras pistas</p>` : ""}${outras.join("")}${recolhe.join("")}</div>`;
   }
   const pistasZe = diagnosticoZe;
   function pistasGaveta(c) {
