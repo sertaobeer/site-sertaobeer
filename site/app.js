@@ -6405,43 +6405,65 @@
     const dia = bpDia();
     const linha = (q) => `<p style="flex-basis:100%;margin:0" class="bp-st${S.bp && S.bp[q] && S.bp[q].ruim ? " d-bad" : ""}" id="bp-${q}">${S.bp && S.bp[q] ? S.bp[q].html : ""}</p>`;
     return `<div class="bp-box" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:12px 14px;margin:8px 0 12px;border-radius:12px;background:rgba(255,204,0,.14);border:1px solid rgba(0,0,0,.08)">
-      <button class="btn primary" type="button" data-buscar-pedidos ${S.bpRodando ? "disabled" : ""}>🤖 Buscar pedidos agora</button>
+      <button class="btn primary" type="button" data-buscar-pedidos data-dia="${dia}" ${S.bpRodando ? "disabled" : ""}>🤖 Buscar pedidos agora</button>
+      <button class="btn" type="button" data-cancelar-busca ${S.bpRodando ? "" : "hidden"}>✕ Cancelar</button>
       <span class="foot">Turno de <b>${dia.slice(8, 10)}/${dia.slice(5, 7)}</b>. O robô pega os pedidos do Zé e do iFood sozinho.</span>
       ${linha("ze")}${linha("ifood")}
     </div>`;
   }
-  async function buscarPedidosAgora() {
+  function bpBotoes() {
+    document.querySelectorAll("[data-buscar-pedidos]").forEach((b) => (b.disabled = !!S.bpRodando));
+    document.querySelectorAll("[data-cancelar-busca]").forEach((b) => (b.hidden = !S.bpRodando));
+  }
+  async function buscarPedidosAgora(diaBotao) {
     if (S.bpRodando) return;
     S.bpRodando = true;
-    document.querySelectorAll("[data-buscar-pedidos]").forEach((b) => (b.disabled = true));
-    const dia = bpDia();
+    const run = (S.bpRun = {}); // cada busca tem a sua marca: "Cancelar" ou uma busca nova param a anterior
+    bpBotoes();
+    // o dia é o que está escrito ao lado do botão (não muda se a tela for atualizada no meio)
+    const dia = /^\d{4}-\d{2}-\d{2}$/.test(diaBotao || "") ? diaBotao : bpDia();
     try {
       await Promise.all([bpZe(dia), bpIfood()]);
     } finally {
-      S.bpRodando = false;
-      document.querySelectorAll("[data-buscar-pedidos]").forEach((b) => (b.disabled = false));
+      if (S.bpRun === run) {
+        S.bpRodando = false;
+        bpBotoes();
+      }
     }
   }
+  function cancelarBusca() {
+    if (!S.bpRodando) return;
+    S.bpRun = null;
+    api("POST", "/api/ifood/cancelar", {}).catch(() => {});
+    bpStatus("ifood", "iFood: cancelado.");
+    if (S.bp && S.bp.ze && /buscando/.test(S.bp.ze.html)) bpStatus("ze", "Zé: cancelado.");
+    S.bpRodando = false;
+    bpBotoes();
+  }
   async function bpZe(dia) {
+    const run = S.bpRun;
     bpStatus("ze", "Zé: buscando no Seu Zé…");
     try {
       const r = await api("POST", "/api/ze/buscar", { dia });
+      if (S.bpRun !== run) return;
       const ped = (r.pedidos || []).filter((p) => p && p.n && p.dt);
       if (!ped.length)
-        return bpStatus("ze", r.lidos ? `Zé: o Seu Zé mandou ${r.lidos} pedido(s), mas nenhum caiu no turno de ${dia.slice(8, 10)}/${dia.slice(5, 7)} (hora recebida: ${esc(r.exemploData || "?")}). Mande este print ao Claude.` : `Zé: o Seu Zé não mandou nenhum pedido para ${dia.slice(8, 10)}/${dia.slice(5, 7)}. Se teve venda nesse dia, mande este print ao Claude.`, !!r.lidos);
+        return bpStatus("ze", r.lidos ? `Zé: o Seu Zé mandou ${r.lidos} pedido(s), mas nenhum caiu no turno de ${dia.slice(8, 10)}/${dia.slice(5, 7)} (hora recebida: ${esc(r.exemploData || "?")}). Mande este print ao Claude.` : `Zé: o Seu Zé não mandou nenhum pedido para ${dia.slice(8, 10)}/${dia.slice(5, 7)} (período pedido: ${esc(JSON.stringify(r.periodo || {}))}). Se teve venda nesse dia, mande este print ao Claude.`, !!r.lidos);
       const modal = $("#modal");
       await gravarPedidos(ped, "Zé (Buscar pedidos)", false);
       // gravarPedidos redesenha a tela; a janela continua aberta
       if (modal && !$("#modal")) document.body.appendChild(modal);
       bpStatus("ze", `✓ Zé: ${ped.length} pedidos importados (${r.entregues || 0} entregues), às ${String(r.buscadoEm || "").slice(11, 16)}.`);
     } catch (e) {
+      if (S.bpRun !== run) return;
       bpStatus("ze", `Zé: não deu certo. ${esc(e.message || String(e))} Use o <b>Enviar ao caixa</b> no portal do Zé enquanto isso.`, true);
     }
   }
   // a extensão pergunta ao site de 1 em 1 minuto: antes de dizer que o computador está desligado, espera ela aparecer
-  async function bpEsperaExtensao(em) {
+  async function bpEsperaExtensao(em, run) {
     const inicio = Date.now();
     while (Date.now() - inicio < 75000) {
+      if (S.bpRun !== run) return true;
       bpStatus("ifood", `iFood: esperando a extensão do iFood responder (até 1 min)… ${Math.round((Date.now() - inicio) / 1000)} s`);
       await new Promise((ok) => setTimeout(ok, 5000));
       const e = await api("GET", "/api/ifood/buscar").catch(() => null);
@@ -6450,17 +6472,20 @@
     return false;
   }
   async function bpIfood() {
+    const run = S.bpRun;
     const hm = (iso) => (iso ? String(iso).slice(11, 16) : "");
     const vivo = (e) => e && e.visto && Date.parse(String(e.agora) + "-03:00") - Date.parse(String(e.visto.em) + "-03:00") < 7 * 60000;
     bpStatus("ifood", "iFood: pedindo ao computador com a extensão do iFood…");
     try {
       const em = (await api("POST", "/api/ifood/buscar", {})).pedido.em;
       const e0 = await api("GET", "/api/ifood/buscar").catch(() => null);
-      if (e0 && !vivo(e0) && !(await bpEsperaExtensao(em)))
+      if (e0 && !vivo(e0) && !(await bpEsperaExtensao(em, run)))
         return bpStatus("ifood", `iFood: o computador com a extensão do iFood não está respondendo${e0.visto ? ` (último contato às ${hm(e0.visto.em)})` : " (a extensão nova ainda não foi instalada?)"}. Use o <b>Enviar ao caixa</b> no Portal do Parceiro.`, true);
+      if (S.bpRun !== run) return;
       const inicio = Date.now();
-      while (Date.now() - inicio < 4 * 60000) {
+      while (Date.now() - inicio < 7 * 60000) {
         await new Promise((ok) => setTimeout(ok, 5000));
+        if (S.bpRun !== run) return;
         const e = await api("GET", "/api/ifood/buscar?pedido=" + encodeURIComponent(em)).catch(() => null);
         if (!e || !e.pedido || e.pedido.em !== em) continue;
         const st = e.estado && e.estado.pedidoEm === em ? e.estado : null;
@@ -6476,27 +6501,33 @@
             abrirIfood(e.fila.texto);
             return;
           }
+          if (S.bpRun !== run) return;
           const modal = $("#modal");
           S.ifLista = peds;
           await importarIfood();
           if (modal && !$("#modal")) document.body.appendChild(modal);
-          bpStatus("ifood", `✓ iFood: ${validos.length} pedidos lançados nos turnos${peds.length > validos.length ? ` (${peds.length - validos.length} cancelado(s) fora da conta)` : ""}, às ${hm(st.em)}.`);
+          bpStatus("ifood", `✓ iFood: ${validos.length} pedidos lançados nos turnos${peds.length > validos.length ? ` (${peds.length - validos.length} cancelado(s) fora da conta)` : ""}, às ${hm(st.em)} · ${st.paginas || 1} página(s) lida(s).${st.diag ? ` <small>(${esc(st.diag)})</small>` : ""}`);
           return;
         }
         const seg = Math.round((Date.now() - inicio) / 1000);
         const an = e.andamento && e.andamento.pedidoEm === em ? e.andamento.texto : "";
         bpStatus("ifood", `iFood: pedido enviado há ${seg} s. ${an ? "Extensão: " + esc(an) : e.pedido.atendidoEm ? "A extensão pegou o pedido…" : "Esperando a extensão pegar (até 1 min)…"}`);
       }
-      bpStatus("ifood", "iFood: a extensão não respondeu em 4 minutos. Use o <b>Enviar ao caixa</b> no Portal do Parceiro.", true);
+      bpStatus("ifood", "iFood: a extensão não respondeu em 7 minutos. Use o <b>Enviar ao caixa</b> no Portal do Parceiro.", true);
     } catch (e) {
       bpStatus("ifood", `iFood: não consegui pedir. ${esc(e.message || String(e))}`, true);
     }
   }
   document.addEventListener("click", (ev) => {
+    if (ev.target.closest && ev.target.closest("[data-cancelar-busca]")) {
+      ev.preventDefault();
+      cancelarBusca();
+      return;
+    }
     const b = ev.target.closest && ev.target.closest("[data-buscar-pedidos]");
     if (!b) return;
     ev.preventDefault();
-    buscarPedidosAgora();
+    buscarPedidosAgora(b.dataset.dia);
   });
 
   function abrirReceber() {

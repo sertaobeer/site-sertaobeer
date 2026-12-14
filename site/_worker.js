@@ -1432,22 +1432,34 @@ async function zeBuscarPedidos(env, dia) {
   if (!token) throw new Erro(502, "o Seu Zé não aceitou o login guardado no Cloudflare (confira ZE_USUARIO e ZE_SENHA)");
   const ini = Date.parse(`${dia}T06:00:00-03:00`);
   // período em datas (igual ao robô dos motoboys, que funciona): do dia do turno até o dia seguinte; o corte das 6h é feito aqui embaixo
-  const diaSeg = new Date(ini + 24 * 3600000).toISOString().slice(0, 10);
+  // (vai até 2 dias depois: se o Zé contar o fim em UTC ou sem incluir o último dia, a madrugada não fica de fora)
+  const diaSeg = new Date(ini + 48 * 3600000).toISOString().slice(0, 10);
   const period = { start: dia, end: diaSeg };
   const POR = 50;
-  const vistos = new Map();
-  let lidos = 0, exemploData = null;
-  for (let pagina = 1; pagina <= 40; pagina++) {
-    const lote = (await zeChamar(ZE_HIST, { pagination: { page: pagina, perPage: POR }, period }, token)).orderHistory || [];
-    const antes = vistos.size;
-    lidos += lote.length;
-    if (lote[0] && exemploData == null) exemploData = String(lote[0].date).slice(0, 40);
-    for (const o of lote) {
-      const p = zeParaSite(o);
-      if (p) vistos.set(p.n, p);
+  // lê todas as páginas de um período; se o Zé não mandar nada com datas, tenta com data+hora (como a página do portal)
+  const lerPeriodo = async (periodo) => {
+    const vistos = new Map();
+    let lidos = 0, exemploData = null;
+    for (let pagina = 1; pagina <= 40; pagina++) {
+      const lote = (await zeChamar(ZE_HIST, { pagination: { page: pagina, perPage: POR }, period: periodo }, token)).orderHistory || [];
+      const antes = vistos.size;
+      lidos += lote.length;
+      if (lote[0] && exemploData == null) exemploData = String(lote[0].date).slice(0, 40);
+      for (const o of lote) {
+        const p = zeParaSite(o);
+        if (p) vistos.set(p.n, p);
+      }
+      if (lote.length < POR || vistos.size === antes) break; // última página (ou o Zé repetiu a mesma página)
     }
-    if (lote.length < POR || vistos.size === antes) break; // última página (ou o Zé repetiu a mesma página)
+    return { vistos, lidos, exemploData };
+  };
+  let lido = await lerPeriodo(period);
+  if (!lido.lidos) {
+    const outro = { start: new Date(ini).toISOString(), end: new Date(ini + 24 * 3600000 - 1000).toISOString() };
+    const l2 = await lerPeriodo(outro).catch(() => null);
+    if (l2 && l2.lidos) { lido = l2; period.start = outro.start; period.end = outro.end; }
   }
+  const { vistos, lidos, exemploData } = lido;
   const fim = new Date(ini + 24 * 3600000 - 3 * 3600000).toISOString().slice(0, 19);
   const comeco = `${dia}T06:00:00`;
   const pedidos = [...vistos.values()].filter((p) => p.dt >= comeco && p.dt < fim).sort((a, b) => (a.dt < b.dt ? -1 : 1));
@@ -1459,6 +1471,11 @@ async function ifoodPedidosPedir(db, usuario) {
   const p = { em: agora(), por: usuario };
   await db.batch([sqlMeta(db, "ifoodped_pedido", p)]);
   return { ok: true, pedido: p };
+}
+async function ifoodPedidosCancelar(db, usuario) {
+  const p = await lerMeta(db, "ifoodped_pedido");
+  if (p && !p.cancelado) await db.batch([sqlMeta(db, "ifoodped_pedido", { ...p, atendidoEm: p.atendidoEm || agora(), cancelado: agora(), canceladoPor: usuario })]);
+  return { ok: true };
 }
 async function ifoodPedidosEstado(db, url) {
   const [pedido, estado, visto, andamento] = await Promise.all([lerMeta(db, "ifoodped_pedido"), lerMeta(db, "ifoodped_estado"), lerMeta(db, "ifoodped_visto"), lerMeta(db, "ifoodped_andamento")]);
@@ -1492,6 +1509,8 @@ async function roboIfoodPedidosReceber(db, env, req, dados) {
     await db.batch([...marca, sqlMeta(db, "ifoodped_estado", { em: agora(), pedidoEm, erro: String(dados.erro).slice(0, 300) })]);
     return { ok: true };
   }
+  // cancelado no site ("Cancelar"): a extensão terminou depois, mas a lista não é usada
+  if (pedido && pedido.em === pedidoEm && pedido.cancelado) return { ok: true, cancelado: true };
   const texto = String(dados.texto || "");
   if (texto.length < 20 || texto.length > 3000000) throw new Erro(400, "texto dos pedidos do iFood inválido");
   const dia = agora().slice(0, 10);
@@ -1499,7 +1518,7 @@ async function roboIfoodPedidosReceber(db, env, req, dados) {
   const filaId = r && r.meta ? r.meta.last_row_id : null;
   await db.batch([
     ...marca,
-    sqlMeta(db, "ifoodped_estado", { em: agora(), pedidoEm, filaId, chars: texto.length, url: String(dados.url || "").slice(0, 200) }),
+    sqlMeta(db, "ifoodped_estado", { em: agora(), pedidoEm, filaId, chars: texto.length, paginas: Number(dados.paginas) || 1, diag: String(dados.diag || "").slice(0, 600), url: String(dados.url || "").slice(0, 200) }),
     db.prepare("DELETE FROM robo_fila WHERE tipo='ifood' AND aplicado IN (1,2,3) AND dia < date(?, '-30 days')").bind(dia),
   ]);
   return { ok: true, filaId };
@@ -1638,6 +1657,7 @@ async function api(req, env, url) {
   if (metodo === "POST" && caminho === "/api/ze/buscar") return zeBuscarPedidos(env, (await corpo()).dia);
   if (metodo === "POST" && caminho === "/api/ifood/buscar") return ifoodPedidosPedir(db, usuario);
   if (metodo === "GET" && caminho === "/api/ifood/buscar") return ifoodPedidosEstado(db, url);
+  if (metodo === "POST" && caminho === "/api/ifood/cancelar") return ifoodPedidosCancelar(db, usuario);
   if (metodo === "GET" && caminho === "/api/stone/estado") return { pedido: await lerMeta(db, "stone_pedido"), estado: await lerMeta(db, "stone_robo"), visto: await lerMeta(db, "stone_visto"), andamento: await lerMeta(db, "stone_andamento"), agora: agora() };
   if (metodo === "GET" && caminho === "/api/robo/pendentes")
     return (await db.prepare("SELECT id, tipo, dia, texto, recebido_em AS recebidoEm FROM robo_fila WHERE aplicado=0 ORDER BY dia DESC LIMIT 5").all()).results;
