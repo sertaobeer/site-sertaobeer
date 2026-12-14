@@ -1,0 +1,167 @@
+/* v2026.12.14v (+14h) · Vigia dos robôs
+   Arquivo separado do app.js: luz verde/vermelha de cada robô (menu › Robôs) e faixa vermelha no topo
+   quando algum robô parou. Só para administradores. Os dados vêm de GET /api/vigia (_worker.js). */
+(function () {
+  "use strict";
+  var CADA = 5 * 60000; // busca o estado a cada 5 min
+  var estado = null, ultimaBusca = 0, sessaoVista = "";
+  function $(s) { return document.querySelector(s); }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function sessao() {
+    try { var g = JSON.parse(localStorage.getItem("conf-sessao") || "null"); return g && g.t && g.u && g.u.admin ? g.t : ""; } catch (e) { return ""; }
+  }
+  function api(met, url, body) {
+    return fetch(url, { method: met, headers: { "Content-Type": "application/json", "X-Sessao": encodeURIComponent(sessao()) }, body: body === undefined ? undefined : JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.erro || "erro " + r.status); return j; }); });
+  }
+  function quando(iso) {
+    if (!iso) return "nunca";
+    var hoje = new Date(), d = iso.slice(0, 10);
+    var ymd = function (x) { return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
+    var ontem = new Date(hoje.getTime() - 86400000);
+    var h = iso.slice(11, 16);
+    if (d === ymd(hoje)) return "hoje às " + h;
+    if (d === ymd(ontem)) return "ontem às " + h;
+    return d.slice(8, 10) + "/" + d.slice(5, 7) + " às " + h;
+  }
+  function vermelhos() { return estado ? estado.robos.filter(function (r) { return r.cor === "vermelho"; }) : []; }
+
+  /* ---------- estilo (fica aqui para não mexer no estilo.css) ---------- */
+  var css = document.createElement("style");
+  css.textContent =
+    ".vg-faixa{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;background:var(--bad-bg);color:var(--bad);border-radius:14px;padding:12px 18px;margin:0 0 12px;font-size:14px}" +
+    ".vg-faixa b{font-weight:700}.vg-faixa .btn{margin-left:auto}.vg-faixa .vg-x{background:none;border:0;color:inherit;font-size:20px;line-height:1;cursor:pointer;padding:0 4px}" +
+    ".vg-lista{display:flex;flex-direction:column;gap:8px}" +
+    ".vg-item{display:grid;grid-template-columns:18px 1fr auto;gap:4px 12px;align-items:start;border:1px solid var(--line);border-radius:14px;padding:12px 14px}" +
+    ".vg-item.vermelho{border-color:var(--bad);background:var(--bad-bg)}" +
+    ".vg-luz{width:14px;height:14px;border-radius:50%;margin-top:3px;background:var(--line-strong)}" +
+    ".vg-luz.verde{background:#1fa463;box-shadow:0 0 0 3px rgba(31,164,99,.18)}.vg-luz.vermelho{background:var(--bad);box-shadow:0 0 0 3px rgba(192,54,44,.2)}" +
+    ".vg-nome{font-weight:700}.vg-sub{color:var(--muted);font-size:12.5px}.vg-quando{font-size:13px;text-align:right;white-space:nowrap}" +
+    ".vg-motivo{grid-column:2/4;font-size:13.5px;color:var(--bad)}.vg-item:not(.vermelho) .vg-motivo{color:var(--muted)}.vg-fazer{grid-column:2/4;font-size:13.5px}" +
+    ".vg-acoes{grid-column:2/4;display:flex;gap:8px;align-items:center}.vg-acoes .link{font-size:12px;color:var(--muted)}" +
+    ".vg-whats{border-top:1px solid var(--line);padding-top:12px;font-size:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}" +
+    ".vg-ponto{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--bad);margin-left:6px;vertical-align:middle}";
+  document.head.appendChild(css);
+
+  /* ---------- botão no menu (Gestão) ---------- */
+  function botaoMenu() {
+    var b = $("#btn-vigia");
+    if (b) return b;
+    var antes = $("#btn-sangrias") || $("#btn-config");
+    if (!antes || !antes.parentNode) return null;
+    b = document.createElement("button");
+    b.className = "mi";
+    b.id = "btn-vigia";
+    b.type = "button";
+    b.hidden = true;
+    b.innerHTML = '<span class="mi-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="8" width="14" height="11" rx="3" /><path d="M12 4v4M9 13h.01M15 13h.01M9.5 16.5h5M3 12v3M21 12v3" /></svg></span>' +
+      '<span class="mi-t"><b>Robôs<span id="vg-ponto"></span></b><small>Verde = funcionando · vermelho = parou</small></span>';
+    antes.parentNode.insertBefore(b, antes);
+    b.addEventListener("click", function () {
+      var f = $("#btn-menu-fechar");
+      if (f) f.click();
+      abrir();
+    });
+    return b;
+  }
+
+  /* ---------- faixa vermelha no topo ---------- */
+  function faixa() {
+    var msg = $("#msg");
+    if (!msg) return;
+    var el = $("#vigia-faixa");
+    var vs = sessao() ? vermelhos() : [];
+    var chave = vs.map(function (r) { return r.id; }).join(",");
+    if (!vs.length || sessionStorage.getItem("vigia-x") === chave) { if (el) el.remove(); return; }
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "vigia-faixa";
+      msg.parentNode.insertBefore(el, msg);
+    }
+    var nomes = vs.map(function (r) { return r.nome; });
+    el.innerHTML = '<div class="vg-faixa" role="alert"><span>🔴 <b>' + (vs.length === 1 ? "Robô parado: " : vs.length + " robôs parados: ") + esc(nomes.join(", ")) + "</b>" +
+      (vs.length === 1 && vs[0].motivo ? " · " + esc(vs[0].motivo) : "") + '</span><button class="btn small" type="button" id="vg-ver">Ver robôs</button><button class="vg-x" type="button" id="vg-x" title="Esconder até mudar" aria-label="Esconder aviso">×</button></div>';
+    $("#vg-ver").onclick = abrir;
+    $("#vg-x").onclick = function () { sessionStorage.setItem("vigia-x", chave); faixa(); };
+  }
+
+  /* ---------- janela "Robôs" ---------- */
+  function htmlLista() {
+    if (!estado) return '<p class="foot">Carregando…</p>';
+    var itens = estado.robos.map(function (r) {
+      var acao = r.silenciado
+        ? '<button class="link" type="button" data-vg-sil="' + r.id + '" data-v="0">Voltar a vigiar</button><span class="vg-sub">Não está sendo vigiado</span>'
+        : '<button class="link" type="button" data-vg-sil="' + r.id + '" data-v="1">Não vigiar este robô</button>';
+      return '<div class="vg-item ' + r.cor + '">' +
+        '<span class="vg-luz ' + r.cor + '" aria-label="' + r.cor + '"></span>' +
+        '<div><div class="vg-nome">' + esc(r.nome) + '</div><div class="vg-sub">' + esc(r.onde) + "</div></div>" +
+        '<div class="vg-quando"><span class="vg-sub">Última notícia</span><br><b>' + esc(quando(r.ultimo)) + "</b></div>" +
+        (r.motivo ? '<div class="vg-motivo">' + esc(r.motivo) + "</div>" : "") +
+        (r.fazer ? '<div class="vg-fazer"><b>O que fazer:</b> ' + esc(r.fazer) + "</div>" : "") +
+        (r.info ? '<div class="vg-fazer vg-sub">' + esc(r.info) + "</div>" : "") +
+        '<div class="vg-acoes">' + acao + "</div></div>";
+    }).join("");
+    var w = estado.whats || {};
+    var whats = w.ligado
+      ? "📲 <b>Aviso no WhatsApp: ligado.</b> Quando um robô fica vermelho, chega mensagem (das 7h às 22h; repete a cada 6 h se continuar parado)." +
+        (w.ultimoEnvio ? " Último aviso: " + esc(quando(w.ultimoEnvio)) + "." : "") +
+        (w.erro ? ' <span style="color:var(--bad)">Falhou ' + esc(quando(w.erroEm)) + ": " + esc(w.erro) + "</span>" : "") +
+        ' <button class="btn small" type="button" id="vg-teste">Mandar teste</button>'
+      : "📲 <b>Aviso no WhatsApp: desligado.</b> Falta configurar no Cloudflare (GREEN_ID_INSTANCE, GREEN_TOKEN e VIGIA_WHATS). Enquanto isso, o aviso aparece só aqui no site.";
+    return '<div class="vg-lista">' + itens + '</div><div class="vg-whats">' + whats + '</div><p class="foot" id="vg-st"></p>';
+  }
+  function abrir() {
+    var velho = $("#modal");
+    if (velho) velho.remove();
+    var div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = '<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="vg-t" style="max-width:720px">' +
+      '<h3 id="vg-t">Robôs</h3><p class="foot">🟢 em dia · 🔴 parado ou com erro · ⚪ sem vigiar ou sem notícia. Atualiza sozinho a cada 5 minutos.</p>' +
+      '<div id="vg-corpo">' + htmlLista() + "</div>" +
+      '<div class="actions"><button class="btn" type="button" id="vg-atualizar">Atualizar</button><button class="btn primary" type="button" data-act="fechar-modal">Fechar</button></div></div>';
+    document.body.appendChild(div);
+    div.addEventListener("click", function (ev) {
+      if (ev.target === div) div.remove();
+      var b = ev.target.closest && ev.target.closest("button");
+      if (!b) return;
+      if (b.id === "vg-atualizar") buscar(true);
+      if (b.id === "vg-teste") {
+        b.disabled = true;
+        api("POST", "/api/vigia/teste", {}).then(function () { st("✓ Mensagem de teste enviada. Confira no WhatsApp."); }).catch(function (e) { st(e.message, true); }).then(function () { b.disabled = false; });
+      }
+      if (b.dataset.vgSil) {
+        api("POST", "/api/vigia/silenciar", { id: b.dataset.vgSil, silenciar: b.dataset.v === "1" }).then(function () { buscar(true); }).catch(function (e) { st(e.message, true); });
+      }
+    });
+    buscar(true);
+  }
+  function st(t, ruim) { var el = $("#vg-st"); if (el) { el.textContent = t; el.style.color = ruim ? "var(--bad)" : "var(--ok)"; } }
+  function desenhar() {
+    // v2026.12.14h: avisa o "O que falta hoje" (app.js) quando o estado dos robôs muda
+    window.vigiaEstado = estado;
+    try { document.dispatchEvent(new Event("vigia:estado")); } catch (e) {}
+    var c = $("#vg-corpo");
+    if (c) c.innerHTML = htmlLista();
+    var p = $("#vg-ponto");
+    if (p) p.className = vermelhos().length ? "vg-ponto" : "";
+    faixa();
+  }
+
+  /* ---------- busca ---------- */
+  function buscar(forcar) {
+    var s = sessao();
+    var b = botaoMenu();
+    if (b) b.hidden = !s;
+    if (!s) { estado = null; desenhar(); return; }
+    if (!forcar && Date.now() - ultimaBusca < CADA && s === sessaoVista) return;
+    ultimaBusca = Date.now();
+    sessaoVista = s;
+    api("GET", "/api/vigia").then(function (j) { estado = j; desenhar(); }).catch(function (e) { if ($("#vg-corpo")) st("Não consegui ler os robôs: " + e.message, true); });
+  }
+  function ciclo() { buscar(false); }
+  setInterval(ciclo, 30000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) ciclo(); });
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { setTimeout(ciclo, 1500); });
+  else setTimeout(ciclo, 1500);
+})();
