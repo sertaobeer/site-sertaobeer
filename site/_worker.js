@@ -1357,6 +1357,146 @@ async function stoneConciliacao(db, env, url) {
   };
 }
 
+// ------------------------------------------------------------ v2026.12.14p: botão "Buscar pedidos agora"
+// Zé: o site busca direto no Seu Zé, pela mesma "porta" que a página Histórico de pedidos usa
+// (seller-api.ze.delivery/graphql), com o login guardado como SEGREDO no Cloudflare (ZE_USUARIO e ZE_SENHA).
+// A senha nunca vai para o navegador de ninguém nem aparece no site. Só LÊ: não aceita, não cancela, não muda nada.
+// iFood: o login pede código, então quem lê é a extensão do iFood (navegador já logado): o site deixa um pedido,
+// a extensão vê em até 1 minuto, abre a página Pedidos do portal, copia a lista e manda para cá.
+const ZE_API = "https://seller-api.ze.delivery/graphql";
+const ZE_LOGIN = "mutation sellerLogin($username: String!, $password: String!) { login(username: $username, password: $password) { accessToken } }";
+const ZE_HIST = `query sellerOrderHistory($pagination: PaginationInput! $period: PeriodInput!) {
+  orderHistory(pagination: $pagination period: $period) {
+    id number date customer { name } delivery { type } payment { type } charging { discount total } status courierEmail } }`;
+// mesmos nomes que o portal do Zé mostra na tela (assim o site trata igual ao "Enviar ao caixa")
+const ZE_SITUACAO = {
+  DELIVERED: "Entregue", POC_ACCEPTED: "Aceito", USER_CANCELLED: "Cancelado pelo usuário", POC_REJECT: "Rejeitado",
+  POC_PICKED_UP: "Retirado", SUSPECT: "Desconsiderado", DM_ACCEPTED: "Entregador Aceitou", DM_PICKED_UP: "Entregador Retirou",
+  DM_EN_ROUTE: "Entregador a caminho", DM_CANCELLATION_REQUEST: "Cancelado pelo Entregador", POC_ABANDONED: "Cancelado pelo PDV",
+  POC_EXPIRED: "Expirado", PENDING: "Pedido colocado", TRANSFERED: "Transferido", POC_SCHEDULED: "Programado",
+  CS_CANCELLEDOC: "Cancelado", DM_REJECT: "Rejeitado", DM_EXPIRED: "Expirado",
+};
+const ZE_PAGAMENTO = {
+  DEBIT_CARD: "cartao", CREDIT_CARD: "cartao", CASH: "dinheiro", ONLINE_PAYMENT: "credito_online", PIX: "pix",
+  NUPAY: "nubank", NUPAY_CREDIT: "nubank", NUPAY_DEBIT: "nubank", EXTERNAL_PAYMENT: "outro",
+};
+const ZE_ENTREGA = { RECEIVE: "Comum", SCHEDULED: "Programado", PICKUP: "Retirada", TURBO: "Turbo", ECONOMY: "Econômico" };
+
+async function zeChamar(query, variables, token) {
+  const cab = { "Content-Type": "application/json", Accept: "application/json" };
+  if (token) cab.Authorization = "Bearer " + token;
+  let r;
+  try {
+    r = await fetch(ZE_API, { method: "POST", headers: cab, body: JSON.stringify({ query, variables }) });
+  } catch (e) {
+    throw new Erro(502, "não consegui falar com o Seu Zé (" + (e.message || e) + ")");
+  }
+  const j = await r.json().catch(() => null);
+  if (!j) throw new Erro(502, `o Seu Zé respondeu ${r.status} sem dados (pode ter bloqueado o acesso automático)`);
+  if (j.errors && j.errors.length) throw new Erro(502, "o Seu Zé recusou: " + j.errors.map((e) => e.message || "?").join("; ").slice(0, 200));
+  return j.data || {};
+}
+// hora do Zé (UTC) → hora de Brasília no formato do site (AAAA-MM-DDTHH:MM:00)
+function zeHoraLocal(iso) {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms - 3 * 3600000).toISOString().slice(0, 16) + ":00";
+}
+function zeParaSite(o) {
+  const n = String(o.number || "").replace(/\D/g, "");
+  const dt = zeHoraLocal(o.date);
+  const total = Number(o.charging && o.charging.total);
+  if (!n || !dt || !Number.isFinite(total)) return null;
+  const v = Math.round(total * 100) / 100;
+  return {
+    n, dt,
+    e: String(o.courierEmail || "").trim(),
+    p: ZE_PAGAMENTO[o.payment && o.payment.type] || "outro",
+    s: v, d: 0, f: 0, t: v,
+    st: ZE_SITUACAO[o.status] || String(o.status || "Sem situação (confira no portal)"),
+    en: ZE_ENTREGA[o.delivery && o.delivery.type] || "",
+    cl: String((o.customer && o.customer.name) || "").slice(0, 60),
+  };
+}
+// todos os pedidos do turno (dia D 06:00 até D+1 05:59, horário de Brasília)
+async function zeBuscarPedidos(env, dia) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dia || ""))) throw new Erro(400, "dia inválido");
+  const usuario = String(env.ZE_USUARIO || "").trim();
+  const senha = String(env.ZE_SENHA || "").trim();
+  if (!usuario || !senha) throw new Erro(400, "falta guardar o login do Seu Zé no Cloudflare (segredos ZE_USUARIO e ZE_SENHA). Peça ao administrador.");
+  const login = await zeChamar(ZE_LOGIN, { username: usuario, password: senha });
+  const token = login.login && login.login.accessToken;
+  if (!token) throw new Erro(502, "o Seu Zé não aceitou o login guardado no Cloudflare (confira ZE_USUARIO e ZE_SENHA)");
+  const ini = Date.parse(`${dia}T06:00:00-03:00`);
+  const period = { start: new Date(ini).toISOString(), end: new Date(ini + 24 * 3600000 - 1000).toISOString() };
+  const POR = 50;
+  const vistos = new Map();
+  for (let pagina = 1; pagina <= 40; pagina++) {
+    const lote = (await zeChamar(ZE_HIST, { pagination: { page: pagina, perPage: POR }, period }, token)).orderHistory || [];
+    const antes = vistos.size;
+    for (const o of lote) {
+      const p = zeParaSite(o);
+      if (p) vistos.set(p.n, p);
+    }
+    if (lote.length < POR || vistos.size === antes) break; // última página (ou o Zé repetiu a mesma página)
+  }
+  const fim = new Date(ini + 24 * 3600000 - 3 * 3600000).toISOString().slice(0, 19);
+  const comeco = `${dia}T06:00:00`;
+  const pedidos = [...vistos.values()].filter((p) => p.dt >= comeco && p.dt < fim).sort((a, b) => (a.dt < b.dt ? -1 : 1));
+  return { dia, pedidos, total: pedidos.length, entregues: pedidos.filter((p) => p.st === "Entregue").length, buscadoEm: agora() };
+}
+
+// ---- iFood: pedido para a extensão (mesmo jeito do "Puxar da Stone")
+async function ifoodPedidosPedir(db, usuario) {
+  const p = { em: agora(), por: usuario };
+  await db.batch([sqlMeta(db, "ifoodped_pedido", p)]);
+  return { ok: true, pedido: p };
+}
+async function ifoodPedidosEstado(db, url) {
+  const [pedido, estado, visto, andamento] = await Promise.all([lerMeta(db, "ifoodped_pedido"), lerMeta(db, "ifoodped_estado"), lerMeta(db, "ifoodped_visto"), lerMeta(db, "ifoodped_andamento")]);
+  const out = { pedido, estado, visto, andamento, agora: agora() };
+  // quando a lista já chegou, devolve o texto junto (só para quem pediu este pedido)
+  const pid = String(url.searchParams.get("pedido") || "");
+  if (estado && estado.filaId && pedido && pid === pedido.em && estado.pedidoEm === pedido.em) {
+    const f = await db.prepare("SELECT id, dia, texto FROM robo_fila WHERE id=?").bind(estado.filaId).first();
+    if (f) out.fila = f;
+  }
+  return out;
+}
+async function roboIfoodPedidosVer(db, env, req) {
+  exigirRobo(env, req);
+  const pedido = await lerMeta(db, "ifoodped_pedido");
+  // a extensão está viva? (no máximo 1 gravação a cada 5 min)
+  const visto = await lerMeta(db, "ifoodped_visto");
+  if (!visto || Date.now() - msDe(visto.em) > 5 * 60000) await db.batch([sqlMeta(db, "ifoodped_visto", { em: agora(), versao: String(req.headers.get("x-extensao") || "").slice(0, 20) })]);
+  return { ok: true, pedido: pedido && !pedido.atendidoEm && (Date.now() - msDe(pedido.em)) / 60000 < 10 ? pedido : null };
+}
+async function roboIfoodPedidosReceber(db, env, req, dados) {
+  exigirRobo(env, req);
+  const pedido = await lerMeta(db, "ifoodped_pedido");
+  const pedidoEm = String(dados.pedidoEm || "").slice(0, 30);
+  const marca = pedido && pedido.em === pedidoEm && !pedido.atendidoEm ? [sqlMeta(db, "ifoodped_pedido", { ...pedido, atendidoEm: agora() })] : [];
+  if (dados.andamento) {
+    await db.batch([...marca, sqlMeta(db, "ifoodped_andamento", { em: agora(), pedidoEm, texto: String(dados.andamento).slice(0, 200) })]);
+    return { ok: true };
+  }
+  if (dados.erro) {
+    await db.batch([...marca, sqlMeta(db, "ifoodped_estado", { em: agora(), pedidoEm, erro: String(dados.erro).slice(0, 300) })]);
+    return { ok: true };
+  }
+  const texto = String(dados.texto || "");
+  if (texto.length < 20 || texto.length > 3000000) throw new Erro(400, "texto dos pedidos do iFood inválido");
+  const dia = agora().slice(0, 10);
+  const r = await db.prepare("INSERT INTO robo_fila (tipo, dia, texto, recebido_em, aplicado) VALUES ('ifood',?,?,?,3)").bind(dia, texto, agora()).run(); // 3 = fica fora da fila do Zé (o site abre direto)
+  const filaId = r && r.meta ? r.meta.last_row_id : null;
+  await db.batch([
+    ...marca,
+    sqlMeta(db, "ifoodped_estado", { em: agora(), pedidoEm, filaId, chars: texto.length, url: String(dados.url || "").slice(0, 200) }),
+    db.prepare("DELETE FROM robo_fila WHERE tipo='ifood' AND aplicado IN (1,2,3) AND dia < date(?, '-30 days')").bind(dia),
+  ]);
+  return { ok: true, filaId };
+}
+
 // ------------------------------------------------------------ rotas /api
 async function api(req, env, url) {
   const db = env.DB;
@@ -1400,6 +1540,9 @@ async function api(req, env, url) {
   if (metodo === "GET" && caminho === "/api/robo/gelar/ifood") return roboGelarIfoodPedidos(db, env, req);
   if (metodo === "POST" && caminho === "/api/robo/gelar/ifood") return roboGelarIfoodResultado(db, env, req, await corpo());
   if (caminho === "/api/robo/motoboys" && (metodo === "GET" || metodo === "POST")) return roboMotoboys(db, env, req, metodo, url, corpo);
+  // v2026.12.14p: extensão do iFood pergunta se tem pedido de "Buscar pedidos agora" e manda a lista
+  if (metodo === "GET" && caminho === "/api/robo/ifood-pedidos") return roboIfoodPedidosVer(db, env, req);
+  if (metodo === "POST" && caminho === "/api/robo/ifood-pedidos") return roboIfoodPedidosReceber(db, env, req, await corpo());
 
   const sessao = await sessaoAtual(db, req);
   const usuario = sessao.nome;
@@ -1483,6 +1626,10 @@ async function api(req, env, url) {
     exigirAdmin(sessao);
     return stoneConciliacao(db, env, url);
   }
+  // v2026.12.14p: botão "Buscar pedidos agora" (qualquer pessoa logada; só lê)
+  if (metodo === "POST" && caminho === "/api/ze/buscar") return zeBuscarPedidos(env, (await corpo()).dia);
+  if (metodo === "POST" && caminho === "/api/ifood/buscar") return ifoodPedidosPedir(db, usuario);
+  if (metodo === "GET" && caminho === "/api/ifood/buscar") return ifoodPedidosEstado(db, url);
   if (metodo === "GET" && caminho === "/api/stone/estado") return { pedido: await lerMeta(db, "stone_pedido"), estado: await lerMeta(db, "stone_robo"), visto: await lerMeta(db, "stone_visto"), andamento: await lerMeta(db, "stone_andamento"), agora: agora() };
   if (metodo === "GET" && caminho === "/api/robo/pendentes")
     return (await db.prepare("SELECT id, tipo, dia, texto, recebido_em AS recebidoEm FROM robo_fila WHERE aplicado=0 ORDER BY dia DESC LIMIT 5").all()).results;
