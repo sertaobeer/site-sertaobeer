@@ -988,7 +988,7 @@ async function faltaHoje(db) {
 }
 async function notasFotosLista(db) {
   const r = await db
-    .prepare("SELECT id, criado_em AS criadoEm, por, chave, status, detalhe, atualizado_em AS atualizadoEm FROM notas_fotos WHERE status<>'descartada' ORDER BY id DESC LIMIT 15")
+    .prepare("SELECT id, criado_em AS criadoEm, por, chave, status, detalhe, atualizado_em AS atualizadoEm FROM notas_fotos WHERE status<>'descartada' ORDER BY (status IN ('nova','lida','esperando','ilegivel','erro','manual')) DESC, id DESC LIMIT 30")
     .all();
   return { itens: r.results || [], disparo: await lerNotasDisparo(db), grupo: await lerMeta(db, "notas_grupo"), agora: agora() };
 }
