@@ -6960,7 +6960,7 @@
       // e se NENHUM pedido veio como pago no app (impossível num dia normal), também não importa
       const onl0 = ped.filter((p) => ONLINE.includes(p.p)).length;
       if ((r.desconhecidos || []).length || ped.some((p) => !p.p) || (ped.length >= 15 && !onl0))
-        return bpStatus("ze", `Zé: trouxe ${ped.length} pedidos, mas <b>não importei</b>, para não estragar a conta: as formas de pagamento vieram diferentes do esperado (${esc(JSON.stringify(r.tipos || {}))}). Mande este print ao Claude.`, true);
+        return bpStatus("ze", `Zé: trouxe ${ped.length} pedidos, mas <b>não importei</b>, para não estragar a conta: as formas de pagamento vieram diferentes do esperado (${esc(JSON.stringify(r.tipos || {}))}).${r.diagPag ? ` <small>Diagnóstico: ${esc(JSON.stringify(r.diagPag)).slice(0, 400)}</small>` : ""} Use o <b>Enviar ao caixa</b> no portal do Zé por enquanto e mande este print ao Claude.`, true);
       // trava contra pedido duplicado: o site junta pelo número do pedido. Se o turno já tem pedidos e quase nenhum número
       // bate com os que vieram agora, o número veio num formato diferente → não importa (senão duplicaria tudo)
       const ja = new Set(((S.turnos["t-" + dia] || {}).pedidos || []).map((p) => String(p.n)));

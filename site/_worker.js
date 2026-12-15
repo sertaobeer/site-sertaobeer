@@ -1676,9 +1676,10 @@ async function roboPulso(db, env, req, d) {
 // a extensão vê em até 1 minuto, abre a página Pedidos do portal, copia a lista e manda para cá.
 const ZE_API = "https://seller-api.ze.delivery/graphql";
 const ZE_LOGIN = "mutation sellerLogin($username: String!, $password: String!) { login(username: $username, password: $password) { accessToken } }";
-const ZE_HIST = `query sellerOrderHistory($pagination: PaginationInput! $period: PeriodInput!) {
+const zeHistQuery = (pagto = "type") => `query sellerOrderHistory($pagination: PaginationInput! $period: PeriodInput!) {
   orderHistory(pagination: $pagination period: $period) {
-    id number date customer { name } delivery { type } payment { type } charging { discount total } status courierEmail } }`;
+    id number date customer { name } delivery { type } payment { ${pagto} } charging { discount total } status courierEmail } }`;
+const ZE_HIST = zeHistQuery();
 // mesmos nomes que o portal do Zé mostra na tela (assim o site trata igual ao "Enviar ao caixa")
 const ZE_SITUACAO = {
   DELIVERED: "Entregue", POC_ACCEPTED: "Aceito", USER_CANCELLED: "Cancelado pelo usuário", POC_REJECT: "Rejeitado",
@@ -1739,6 +1740,29 @@ function zeHoraLocal(iso) {
   if (!Number.isFinite(ms)) return null;
   return new Date(ms - 3 * 3600000).toISOString().slice(0, 16) + ":00";
 }
+// v2026.12.15: se o Zé mandar "payment.type" vazio (aconteceu com os pedidos do turno recém-fechado), procura a forma
+// de pagamento em outros campos do mesmo pedido; só aceita valor que o site reconhece
+function zeAchaPagamento(o) {
+  const cand = [];
+  const pay = o.payment;
+  if (pay && typeof pay === "object") {
+    for (const [k, v] of Object.entries(pay)) if (typeof v === "string" && v) cand.push([k, v]);
+  } else if (typeof pay === "string" && pay) cand.push(["payment", pay]);
+  for (const [k, v] of Object.entries(o)) {
+    if (k === "payment") continue;
+    if (/pay|pagam|forma|method|metodo/i.test(k)) {
+      if (typeof v === "string" && v) cand.push([k, v]);
+      else if (v && typeof v === "object") for (const [k2, v2] of Object.entries(v)) if (typeof v2 === "string" && v2) cand.push([k + "." + k2, v2]);
+    }
+  }
+  const tipo = o.payment && o.payment.type;
+  if (tipo) return { p: zePagamento(tipo), pgBruto: String(tipo).slice(0, 40) };
+  for (const [, v] of cand) {
+    const c = zePagamento(v);
+    if (c) return { p: c, pgBruto: String(v).slice(0, 40) };
+  }
+  return { p: null, pgBruto: cand.length ? cand.map(([k, v]) => k + "=" + v).join(",").slice(0, 60) : "(vazio)" };
+}
 function zeParaSite(o) {
   const n = String(o.number || "").replace(/\D/g, "");
   const dt = zeHoraLocal(o.date);
@@ -1748,8 +1772,7 @@ function zeParaSite(o) {
   return {
     n, dt,
     e: String(o.courierEmail || "").trim(),
-    p: zePagamento(o.payment && o.payment.type),
-    pgBruto: String((o.payment && o.payment.type) || "(vazio)").slice(0, 40),
+    ...zeAchaPagamento(o),
     s: v, d: 0, f: 0, t: v,
     st: ZE_SITUACAO[o.status] || String(o.status || "Sem situação (confira no portal)"),
     en: ZE_ENTREGA[o.delivery && o.delivery.type] || "",
@@ -1772,11 +1795,11 @@ async function zeBuscarPedidos(env, dia) {
   const period = { start: `${dia}T06:00:00-03:00`, end: `${diaSeg}T05:59:59.999000-03:00` };
   const POR = 50;
   // lê todas as páginas de um período; se o Zé não mandar nada com datas, tenta com data+hora (como a página do portal)
-  const lerPeriodo = async (periodo) => {
+  const lerPeriodo = async (periodo, consulta = ZE_HIST) => {
     const vistos = new Map();
     let lidos = 0, exemploData = null;
     for (let pagina = 1; pagina <= 40; pagina++) {
-      const lote = (await zeChamar(ZE_HIST, { pagination: { page: pagina, perPage: POR }, period: periodo }, token, cookies)).orderHistory || [];
+      const lote = (await zeChamar(consulta, { pagination: { page: pagina, perPage: POR }, period: periodo }, token, cookies)).orderHistory || [];
       const antes = vistos.size;
       lidos += lote.length;
       if (lote[0] && exemploData == null) exemploData = String(lote[0].date).slice(0, 40);
@@ -1795,7 +1818,39 @@ async function zeBuscarPedidos(env, dia) {
     const l2 = await lerPeriodo(outro).catch(() => null);
     if (l2 && l2.lidos) { lido = l2; period.start = outro.start; period.end = outro.end; }
   }
-  const { vistos, lidos, exemploData } = lido;
+  let { vistos, lidos, exemploData } = lido;
+  // v2026.12.15: pagamento vazio em (quase) todos? pergunta ao Zé quais campos o "payment" tem e tenta de novo com eles
+  let diagPag = null;
+  const semPag = () => [...vistos.values()].filter((p) => !p.p).length;
+  if (vistos.size && semPag() >= vistos.size * 0.5) {
+    diagPag = {};
+    try {
+      const sc = (t) => (t && (t.name || (t.ofType && sc(t.ofType)))) || null;
+      const q = await zeChamar('query { __type(name: "Payment") { fields { name type { name kind ofType { name kind } } } } }', {}, token, cookies);
+      let campos = (q.__type && q.__type.fields) || [];
+      if (!campos.length) {
+        const o = await zeChamar('query { __schema { queryType { fields { name type { name kind ofType { name kind ofType { name kind ofType { name } } } } } } } }', {}, token, cookies);
+        const f = ((o.__schema && o.__schema.queryType && o.__schema.queryType.fields) || []).find((x) => x.name === "orderHistory");
+        diagPag.orderHistoryTipo = f ? sc(f.type) : null;
+        if (diagPag.orderHistoryTipo) {
+          const t = await zeChamar(`query { __type(name: "${diagPag.orderHistoryTipo}") { fields { name type { name kind ofType { name kind ofType { name kind } } } } } }`, {}, token, cookies);
+          const pf = ((t.__type && t.__type.fields) || []).find((x) => x.name === "payment");
+          const nomeTipo = pf ? sc(pf.type) : null;
+          diagPag.pagamentoTipo = nomeTipo;
+          if (nomeTipo) {
+            const t2 = await zeChamar(`query { __type(name: "${nomeTipo}") { fields { name type { name kind ofType { name kind } } } } }`, {}, token, cookies);
+            campos = (t2.__type && t2.__type.fields) || [];
+          }
+        }
+      }
+      const simples = campos.filter((c) => /^[A-Za-z_]+$/.test(c.name) && (c.type.kind === "SCALAR" || c.type.kind === "ENUM" || (c.type.ofType && (c.type.ofType.kind === "SCALAR" || c.type.ofType.kind === "ENUM")))).map((c) => c.name);
+      diagPag.campos = campos.map((c) => c.name);
+      if (simples.length) {
+        const l3 = await lerPeriodo(period, zeHistQuery(simples.join(" ")));
+        if (l3.vistos.size && [...l3.vistos.values()].filter((p) => !p.p).length < semPag()) { vistos = l3.vistos; diagPag.usou = simples; }
+      }
+    } catch (e) { diagPag.erro = String((e && e.message) || e).slice(0, 160); }
+  }
   // nada em nenhum formato: diagnóstico curto para o Claude (a loja tem pedidos abertos agora? e nos últimos 7 dias?)
   let diag = null;
   if (!lidos) {
@@ -1820,7 +1875,7 @@ async function zeBuscarPedidos(env, dia) {
   for (const p of pedidos) tipos[p.pgBruto] = (tipos[p.pgBruto] || 0) + 1;
   const desconhecidos = [...new Set(pedidos.filter((p) => !p.p).map((p) => p.pgBruto))];
   for (const p of pedidos) delete p.pgBruto;
-  return { dia, lidos, exemploData, periodo: period, cookies: cookies.length, diag, tipos, desconhecidos, pedidos, total: pedidos.length, entregues: pedidos.filter((p) => p.st === "Entregue").length, buscadoEm: agora() };
+  return { dia, lidos, exemploData, periodo: period, cookies: cookies.length, diag, diagPag, tipos, desconhecidos, pedidos, total: pedidos.length, entregues: pedidos.filter((p) => p.st === "Entregue").length, buscadoEm: agora() };
 }
 
 // ---- iFood: pedido para a extensão (mesmo jeito do "Puxar da Stone")
