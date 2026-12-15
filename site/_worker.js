@@ -1744,25 +1744,22 @@ function zeHoraLocal(iso) {
 // v2026.12.15: se o Zé mandar "payment.type" vazio (aconteceu com os pedidos do turno recém-fechado), procura a forma
 // de pagamento em outros campos do mesmo pedido; só aceita valor que o site reconhece
 function zeAchaPagamento(o) {
-  const cand = [];
-  const pay = o.payment;
-  if (pay && typeof pay === "object") {
-    for (const [k, v] of Object.entries(pay)) if (typeof v === "string" && v) cand.push([k, v]);
-  } else if (typeof pay === "string" && pay) cand.push(["payment", pay]);
+  // o Zé manda "payment" como LISTA: [{"type":"CREDIT_CARD"}] (pagamento dividido tem mais de um item)
+  const itens = Array.isArray(o.payment) ? o.payment : o.payment ? [o.payment] : [];
+  const tipos = itens.map((x) => (x && typeof x === "object" ? x.type : x)).filter((t) => typeof t === "string" && t);
+  const codigos = [...new Set(tipos.map((t) => zePagamento(t)))];
+  if (tipos.length) {
+    // mais de uma forma diferente (pagamento dividido) ou forma desconhecida: não decide por conta própria
+    if (codigos.length === 1 && codigos[0]) return { p: codigos[0], pgBruto: tipos.join("+").slice(0, 40) };
+    return { p: null, pgBruto: tipos.join("+").slice(0, 40) };
+  }
+  // sem "type": procura em outros campos do pedido; só aceita valor que o site reconhece
   for (const [k, v] of Object.entries(o)) {
-    if (k === "payment") continue;
-    if (/pay|pagam|forma|method|metodo/i.test(k)) {
-      if (typeof v === "string" && v) cand.push([k, v]);
-      else if (v && typeof v === "object") for (const [k2, v2] of Object.entries(v)) if (typeof v2 === "string" && v2) cand.push([k + "." + k2, v2]);
-    }
-  }
-  const tipo = o.payment && o.payment.type;
-  if (tipo) return { p: zePagamento(tipo), pgBruto: String(tipo).slice(0, 40) };
-  for (const [, v] of cand) {
+    if (k === "payment" || !/pay|pagam|forma|method|metodo/i.test(k) || typeof v !== "string" || !v) continue;
     const c = zePagamento(v);
-    if (c) return { p: c, pgBruto: String(v).slice(0, 40) };
+    if (c) return { p: c, pgBruto: v.slice(0, 40) };
   }
-  return { p: null, pgBruto: cand.length ? cand.map(([k, v]) => k + "=" + v).join(",").slice(0, 60) : "(vazio)" };
+  return { p: null, pgBruto: "(vazio)" };
 }
 function zeParaSite(o) {
   const n = String(o.number || "").replace(/\D/g, "");
@@ -1800,7 +1797,7 @@ async function zeBuscarPedidos(env, dia) {
   const lerPeriodo = async (periodo, consulta = ZE_HIST) => {
     const vistos = new Map();
     let lidos = 0, exemploData = null;
-    for (let pagina = 1; pagina <= 40; pagina++) {
+    for (let pagina = 1; pagina <= 60; pagina++) {
       const lote = (await zeChamar(consulta, { pagination: { page: pagina, perPage: POR }, period: periodo }, token, cookies)).orderHistory || [];
       const antes = vistos.size;
       lidos += lote.length;
@@ -1809,7 +1806,7 @@ async function zeBuscarPedidos(env, dia) {
         const p = zeParaSite(o);
         if (p) vistos.set(p.n, p);
       }
-      if (lote.length < POR || vistos.size === antes) break; // última página (ou o Zé repetiu a mesma página)
+      if (!lote.length || vistos.size === antes) break; // para só quando a página vem vazia ou repetida (o Zé pode entregar menos de 50 por página)
     }
     return { vistos, lidos, exemploData };
   };
@@ -1836,11 +1833,10 @@ async function zeBuscarPedidos(env, dia) {
         if (k === 0) diagPag.amostraDetalhe = JSON.stringify(r.a0 === undefined ? "(sem resposta)" : r.a0).slice(0, 80);
         lote.forEach((p, n) => {
           const d = r["a" + n];
-          const tipo = d && d.payment && d.payment.type;
-          if (tipo) {
-            const c = zePagamento(tipo);
-            p.pgBruto = String(tipo).slice(0, 40);
-            if (c) { p.p = c; diagPag.achadosNoDetalhe++; }
+          const r2 = d ? zeAchaPagamento(d) : null;
+          if (r2 && r2.pgBruto !== "(vazio)") {
+            p.pgBruto = r2.pgBruto;
+            if (r2.p) { p.p = r2.p; diagPag.achadosNoDetalhe++; }
           }
         });
       }
