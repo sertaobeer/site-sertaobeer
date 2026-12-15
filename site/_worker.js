@@ -1707,7 +1707,7 @@ function zePagamento(tipo) {
   return null;
 }
 async function zeChamar(query, variables, token, cookies) {
-  const cab = { "Content-Type": "application/json", Accept: "application/json" };
+  const cab = { "Content-Type": "application/json", Accept: "application/json", Origin: "https://seu.ze.delivery", Referer: "https://seu.ze.delivery/", withcredentials: "true" };
   if (token) cab.Authorization = "Bearer " + token;
   // o login do Zé também devolve "cookies" de sessão; o robô dos motoboys (que funciona) manda eles de volta
   if (cookies && cookies.length) cab.Cookie = cookies.join("; ");
@@ -1771,7 +1771,7 @@ function zeParaSite(o) {
   if (!n || !dt || !Number.isFinite(total)) return null;
   const v = Math.round(total * 100) / 100;
   return {
-    n, dt, _num: String(o.number || ""),
+    n, dt, _num: String(o.number || ""), _pg: JSON.stringify(o.payment === undefined ? "(sem campo)" : o.payment).slice(0, 80),
     e: String(o.courierEmail || "").trim(),
     ...zeAchaPagamento(o),
     s: v, d: 0, f: 0, t: v,
@@ -1790,6 +1790,7 @@ async function zeBuscarPedidos(env, dia) {
   const login = await zeChamar(ZE_LOGIN, { username: usuario, password: senha }, null, cookies);
   const token = login.login && login.login.accessToken;
   if (!token) throw new Erro(502, "o Seu Zé não aceitou o login guardado no Cloudflare (confira ZE_USUARIO e ZE_SENHA)");
+  cookies.push("seu_ze_access_token=" + token); // o portal manda o login também em cookie (v2026.12.15c)
   const ini = Date.parse(`${dia}T06:00:00-03:00`);
   // período no mesmo formato do robô dos motoboys, que funciona: data e hora com o fuso de Brasília (-03:00)
   const diaSeg = new Date(ini + 24 * 3600000).toISOString().slice(0, 10);
@@ -1825,13 +1826,14 @@ async function zeBuscarPedidos(env, dia) {
   let diagPag = null;
   const faltam = () => [...vistos.values()].filter((p) => !p.p);
   if (vistos.size && faltam().length) {
-    diagPag = { semPagamentoNaLista: faltam().length, achadosNoDetalhe: 0 };
+    diagPag = { semPagamentoNaLista: faltam().length, achadosNoDetalhe: 0, amostraLista: [...new Set(faltam().slice(0, 5).map((p) => p._pg))] };
     try {
       const lista = faltam().slice(0, 240);
       for (let k = 0; k < lista.length; k += 40) {
         const lote = lista.slice(k, k + 40);
         const corpo = lote.map((p, n) => `a${n}: sellerOrderDetail(number: ${JSON.stringify(p._num || p.n)}) { payment { type } }`).join(" ");
         const r = await zeChamar(`query { ${corpo} }`, {}, token, cookies);
+        if (k === 0) diagPag.amostraDetalhe = JSON.stringify(r.a0 === undefined ? "(sem resposta)" : r.a0).slice(0, 80);
         lote.forEach((p, n) => {
           const d = r["a" + n];
           const tipo = d && d.payment && d.payment.type;
@@ -1867,7 +1869,7 @@ async function zeBuscarPedidos(env, dia) {
   const tipos = {};
   for (const p of pedidos) tipos[p.pgBruto] = (tipos[p.pgBruto] || 0) + 1;
   const desconhecidos = [...new Set(pedidos.filter((p) => !p.p).map((p) => p.pgBruto))];
-  for (const p of pedidos) { delete p.pgBruto; delete p._num; }
+  for (const p of pedidos) { delete p.pgBruto; delete p._num; delete p._pg; }
   return { dia, lidos, exemploData, periodo: period, cookies: cookies.length, diag, diagPag, tipos, desconhecidos, pedidos, total: pedidos.length, entregues: pedidos.filter((p) => p.st === "Entregue").length, buscadoEm: agora() };
 }
 
