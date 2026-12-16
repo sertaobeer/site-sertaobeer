@@ -414,6 +414,7 @@ async function roboLinx(db, env, req, dados) {
     formas,
     ze: num(mov.ze),
     pixCalculado: !!mov.pixCalculado,
+    pixDireto: num(mov.pixDireto),
     outras: mov.outras && typeof mov.outras === "object" ? Object.fromEntries(Object.entries(mov.outras).slice(0, 20).map(([k, v]) => [String(k).slice(0, 30), num(v)])) : {},
     operadores: (Array.isArray(mov.operadores) ? mov.operadores : []).slice(0, 10).map((o) => ({ operador: String(o.operador || "").slice(0, 60), entrada: String(o.entrada || "").slice(0, 25), saida: String(o.saida || "").slice(0, 25) })),
     sangrias: limpaLista(dados.sangrias),
@@ -432,7 +433,9 @@ async function roboLinx(db, env, req, dados) {
           o: String(x.o || "").slice(0, 20),
           v: num(x.v),
           n: Math.max(0, Math.round(Number(x.n) || 0)),
-          it: (Array.isArray(x.it) ? x.it : []).slice(0, 12).map((i) => [String((i && i[0]) || "").slice(0, 40), num(i && i[1])]),
+          // v46: bruto, cancelado, desconto, margem do grupo
+          br: num(x.br), ca: num(x.ca), de: num(x.de), mg: num(x.mg),
+          it: (Array.isArray(x.it) ? x.it : []).slice(0, 12).map((i) => [String((i && i[0]) || "").slice(0, 40), num(i && i[1]), String((i && i[2]) || "").slice(0, 20), num(i && i[3])]),
         })).filter((x) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(x.dt) && x.v != null)
       : null,
     // v2026.12.14e: relatório "Vendas por Formas de Pagamento" (cada venda: nota, forma, valor, cliente, dia do turno)

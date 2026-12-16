@@ -72,6 +72,9 @@
   const rotForma = (f) => (f.id === "pix" ? "Pix" : f.nome);
   // vendas só do balcão (sem os pedidos do Zé): um campo só, o total
   const LOJA = [["total", "Total das vendas do balcão"]];
+  // A partir deste turno, a loja lança o iFood pago no app no Linx como venda de BALCÃO (antes: como Zé Delivery ou balcão, sem regra).
+  // Vale só como padrão: o administrador muda por turno ("Como o iFood foi lançado no Linx").
+  const IFOOD_BALCAO_DESDE = "2026-12-16";
   // Maquininhas Stone do balcão (o administrador renomeia em Equipe e ajustes → Maquininhas do balcão)
   const MAQS_PADRAO = [1, 2, 3, 4].map((i) => ({ id: "m" + i, nome: "Maquininha " + i, ativo: true }));
   const maqs = () => (S.cfg.maquininhas && S.cfg.maquininhas.length ? S.cfg.maquininhas : MAQS_PADRAO);
@@ -241,6 +244,18 @@
     const ifd = e.ifood || {};
     const bT = porTipo(bal.vendas);
     const iT = porTipo(ifd.vendas);
+    // iFood pago no app lançado no Linx como venda de BALCÃO: o Linx não tem forma "iFood", então o valor entrou numa forma
+    // (Pix, dinheiro, cartão). Ele não passa pela gaveta nem pela Stone, por isso sai da conta dessas formas.
+    const ifModo = modoIfood(t, e);
+    const ifBal = ifModo === "balcao" ? ifoodNoBalcao(t, e) : null;
+    const ifBalPor = { dinheiro: 0, maquininha: 0, outro: 0 };
+    if (ifBal)
+      for (const [id, v] of Object.entries(ifBal.por)) {
+        const fm = formas().find((f) => f.id === id) || FORMAS_PADRAO.find((f) => f.id === id);
+        const tp = fm ? fm.tipo : "outro";
+        ifBalPor[tp === "dinheiro" || tp === "maquininha" ? tp : "outro"] += v;
+      }
+    for (const k of Object.keys(ifBalPor)) ifBalPor[k] = r2(ifBalPor[k]);
     // turnos antigos tinham só o campo "balcão em dinheiro" dentro da gaveta
     const balDin = bT.temDin ? bT.dinheiro : g.balcao || 0;
     // Stone do balcão: soma das maquininhas (turnos antigos tinham um campo só, "maquininha")
@@ -260,7 +275,7 @@
     const motoStoneLanc = linhas.some((l) => l.ic != null);
     const motoStone = r2(linhas.reduce((a, l) => a + (l.ic || 0), 0));
     const totStone = balStone == null && !motoStoneLanc ? null : r2((balStone || 0) + motoStone);
-    const balMaqEsp = r2(bT.maquininha + iT.maquininha);
+    const balMaqEsp = r2(bT.maquininha - ifBalPor.maquininha + iT.maquininha);
     // baixa = diferença já explicada, aceita por um administrador com motivo (fica registrada)
     const bx = (k) => {
       const b = k === "ze" ? e.zeBaixa : (e.baixas || {})[k];
@@ -272,14 +287,13 @@
     if (balMaqDif != null && Math.abs(balMaqDif) > tol) comDif = true;
     const linxZe = bal.ze != null ? bal.ze : null;
     const zeBaixa = bx("ze");
-    // iFood pago no app que a loja lançou no Linx como "Zé Delivery": o valor que o cliente pagou, sem cancelados.
-    // Desde a v2026.12.07b vem marcado por padrão (a loja sempre lança assim); só fica de fora se alguém desmarcar.
-    // Turno já fechado continua como foi fechado (só conta se estava marcado).
-    const ifNoLinx = e.ifoodNoLinx === true || (e.ifoodNoLinx == null && t.status !== "fechado");
+    // iFood pago no app que a loja lançou no Linx como "Zé Delivery" (modo "ze", o jeito antigo): o valor que o cliente pagou, sem cancelados.
+    // No modo "balcao" (regra atual) o iFood NÃO entra na conta do Zé: ele está nas formas do balcão (veja ifBal acima).
+    const ifNoLinx = ifModo === "ze";
     const ifLinx = ifNoLinx
       ? r2((t.ifoodPedidos || []).filter((p) => !p.cancel && p.cod === "app").reduce((a, p) => a + (p.pg != null ? p.pg : p.v || 0), 0))
       : 0;
-    const ifLinxSemPg = ifNoLinx ? (t.ifoodPedidos || []).filter((p) => !p.cancel && p.cod === "app" && p.pg == null).length : 0;
+    const ifLinxSemPg = ifModo !== "nao" ? (t.ifoodPedidos || []).filter((p) => !p.cancel && p.cod === "app" && p.pg == null).length : 0;
     const zeDifBruto = linxZe != null ? r2(linxZe - tot.online - ifLinx) : null;
     const zeDif = zeDifBruto != null ? r2(zeDifBruto - (zeBaixa ? zeBaixa.valor : 0)) : null;
     if (zeDif != null && Math.abs(zeDif) > tol) comDif = true;
@@ -289,7 +303,7 @@
       gDif = null,
       gDifBruto = null;
     if (g.saldoInicial != null) {
-      gEsp = r2((g.saldoInicial || 0) + (linxDin ? 0 : dinEntregueTot) + balDin + iT.dinheiro - sangriaUsada);
+      gEsp = r2((g.saldoInicial || 0) + (linxDin ? 0 : dinEntregueTot) + balDin - (linxDin ? ifBalPor.dinheiro : 0) + iT.dinheiro - sangriaUsada);
       if (g.contagem != null) {
         gDifBruto = r2(g.contagem - gEsp);
         gDif = r2(gDifBruto - (gBaixa ? gBaixa.valor : 0));
@@ -356,7 +370,9 @@
     // balcão pelo Linx = tudo do Linx fora a linha Zé − pedidos do Zé pagos na entrega
     const lojaLinx = bT.n ? r2(bT.total - tot.entrega) : null;
     const lojaDif = loja && lojaLinx != null ? r2(loja.total - lojaLinx) : null;
-    return { loja, lojaLinx, lojaDif, stoneImp, linxDesc, linxZeQtd, maqBaixa, balMaqDifBruto, gBaixa, gDifBruto, tot, pg, linhas, retir, g, gEsp, gDif, status, alerts, bal, ifd, bT, iT, balDin, balStone, balMaqEsp, balMaqDif, dinMot: r2(dinEntregueTot), motoStone, totStone, linxZe, ifNoLinx, ifLinx, ifLinxSemPg, zeDif, zeDifBruto, zeBaixa, linxDin, saidas, somaSaidas, semDestino };
+    const valsLinxSemIf = Object.assign({}, bal.vendas || {});
+    if (ifBal) for (const [id, v] of Object.entries(ifBal.por)) if (valsLinxSemIf[id] != null) valsLinxSemIf[id] = r2(valsLinxSemIf[id] - v);
+    return { ifModo, ifBal, ifBalPor, valsLinxSemIf, loja, lojaLinx, lojaDif, stoneImp, linxDesc, linxZeQtd, maqBaixa, balMaqDifBruto, gBaixa, gDifBruto, tot, pg, linhas, retir, g, gEsp, gDif, status, alerts, bal, ifd, bT, iT, balDin, balStone, balMaqEsp, balMaqDif, dinMot: r2(dinEntregueTot), motoStone, totStone, linxZe, ifNoLinx, ifLinx, ifLinxSemPg, zeDif, zeDifBruto, zeBaixa, linxDin, saidas, somaSaidas, semDestino };
   }
   const PILL = {
     pend: ["p-pend", "Pendente"],
@@ -499,7 +515,7 @@
     const gaveta = `<div class="gaveta">${gf("saldoInicial", "Saldo inicial (troco)")}${gf("sangria", "Sangria no Linx (total)")}${gf("contagem", "Contagem cega da gaveta")}
     ${
       c.linxDin
-        ? `<div class="result"><span>Dinheiro no Linx (balcão + motoboys): <b>${brl(c.balDin)}</b></span><span>Dinheiro do iFood: <b>${brl(c.iT.dinheiro)}</b></span></div>
+        ? `<div class="result"><span>Dinheiro no Linx (balcão + motoboys): <b>${brl(c.balDin)}</b></span>${c.ifBalPor.dinheiro ? `<span>− iFood lançado como balcão: <b>${brl(c.ifBalPor.dinheiro)}</b></span>` : ""}<span>Dinheiro do iFood: <b>${brl(c.iT.dinheiro)}</b></span></div>
     <div class="result"><span>Esperado na gaveta: <b>${brl(c.gEsp)}</b></span><span>Diferença: <b class="${dcls(c.gDif)}">${dtxt(c.gDif)}</b></span>${htmlBaixa("gaveta", c, dis)}</div></div>`
         : `<div class="result"><span>Dinheiro dos motoboys (Zé): <b>${brl(c.dinMot)}</b></span><span>Dinheiro do balcão: <b>${brl(c.balDin)}</b>${g.balcao != null ? " (lançado no campo antigo)" : ""}</span><span>Dinheiro do iFood: <b>${brl(c.iT.dinheiro)}</b></span></div>
     <div class="result"><span>Esperado na gaveta: <b>${brl(c.gEsp)}</b></span><span>Diferença: <b class="${dcls(c.gDif)}">${dtxt(c.gDif)}</b></span>${htmlBaixa("gaveta", c, dis)}</div></div>`
@@ -526,9 +542,10 @@
         ? `<div class="field"><label aria-hidden="true">&nbsp;</label><button class="btn add-maq" type="button" data-act="add-maq">+ Adicionar maquininha</button></div>`
         : ""
     }
-    <div class="result"><span><b>1 · Zé pago pelo app</b></span><span>Zé Delivery no Linx: <b>${brl(c.linxZe)}</b></span><span>Pedidos do Zé pagos online: <b>${brl(c.tot.online)}</b></span>${c.ifNoLinx && c.ifLinx ? `<span>+ iFood lançado no Linx como Zé: <b>${brl(c.ifLinx)}</b></span>${c.ifLinxSemPg ? `<span class="d-bad" style="flex-basis:100%">${c.ifLinxSemPg} pedido(s) do iFood ainda estão sem o valor pago pelo cliente (o site está usando o líquido, que é menor). Envie a lista do iFood de novo, pelo "Enviar ao caixa", para trazer o valor certo.</span>` : ""}` : ""}<span>Diferença: <b class="${dcls(c.zeDif)}">${dtxt(c.zeDif)}</b></span>${htmlBaixa("ze", c, dis)}${htmlMotivoAchado(t, c, "ze", dis)}${(t.ifoodPedidos || []).some((p) => !p.cancel && p.cod === "app") || e.ifoodNoLinx ? `<label class="foot" style="flex-basis:100%;display:flex;gap:8px;align-items:center"><input type="checkbox" data-iflinx="1" ${c.ifNoLinx ? "checked" : ""} ${dis || (adm ? "" : "disabled")}> Os pedidos do iFood pagos no app foram lançados no Linx como Zé Delivery${adm ? "" : " <small>(só o administrador muda)</small>"}</label>` : ""}${diagnosticoZe(t, c) ? `<details class="diag-ze"><summary>🔎 Por que o Zé não bateu?</summary>${diagnosticoZe(t, c)}</details>` : ""}</div>
-    <div class="result"><span><b>2 · Cartão e Pix</b></span><span>No Linx: <b>${brl(bT.maquininha)}</b></span><span>+ cartão do iFood: <b>${brl(iT.maquininha)}</b></span><span>= esperado: <b>${brl(c.balMaqEsp)}</b></span><span>Stones do balcão: <b>${brl(c.balStone)}</b></span><span>+ Stones dos motoboys: <b>${brl(c.motoStone)}</b></span><span>= recebido: <b>${brl(c.totStone)}</b></span><span>Diferença: <b class="${dcls(c.balMaqDif)}">${dtxt(c.balMaqDif)}</b></span>${htmlBaixa("maq", c, dis)}${htmlMotivoAchado(t, c, "maq", dis)}</div>
-    <div class="result"><span><b>3 · Dinheiro</b></span><span>Dinheiro no Linx: <b>${brl(bT.dinheiro)}</b></span></div>
+    <div class="result"><span><b>1 · Zé pago pelo app</b></span><span>Zé Delivery no Linx: <b>${brl(c.linxZe)}</b></span><span>Pedidos do Zé pagos online: <b>${brl(c.tot.online)}</b></span>${c.ifNoLinx && c.ifLinx ? `<span>+ iFood lançado no Linx como Zé: <b>${brl(c.ifLinx)}</b></span>${c.ifLinxSemPg ? `<span class="d-bad" style="flex-basis:100%">${c.ifLinxSemPg} pedido(s) do iFood ainda estão sem o valor pago pelo cliente (o site está usando o líquido, que é menor). Envie a lista do iFood de novo, pelo "Enviar ao caixa", para trazer o valor certo.</span>` : ""}` : ""}<span>Diferença: <b class="${dcls(c.zeDif)}">${dtxt(c.zeDif)}</b></span>${htmlBaixa("ze", c, dis)}${htmlMotivoAchado(t, c, "ze", dis)}${diagnosticoZe(t, c) ? `<details class="diag-ze"><summary>🔎 Por que o Zé não bateu?</summary>${diagnosticoZe(t, c)}</details>` : ""}</div>
+    ${c.ifBal && c.ifBal.n ? `<div class="result"><span><b>iFood no balcão</b></span><span>Pago no app pelos clientes: <b>${brl(c.ifBal.total)}</b> (${c.ifBal.n} ${c.ifBal.n === 1 ? "pedido" : "pedidos"})</span><span>${c.ifBal.manual ? "Forma escolhida: " : "Achado no Linx: "}<b>${Object.keys(c.ifBal.por).length ? Object.entries(c.ifBal.por).map(([id, v]) => esc(nomeForma(id) || id) + " " + brl(v)).join(" · ") : "—"}</b></span>${c.ifBal.faltaN ? `<span class="d-bad" style="flex-basis:100%">${c.ifBal.semRelatorio ? "O site ainda não sabe em qual forma do Linx o iFood foi lançado (falta o relatório de formas de pagamento): aperte Puxar do Linx ou escolha a forma acima." : `${c.ifBal.faltaN} ${c.ifBal.faltaN === 1 ? "pedido do iFood não foi achado" : "pedidos do iFood não foram achados"} nas vendas do Linx (${brl(c.ifBal.faltaV)}): confira se foram lançados, ou escolha a forma acima.`} Enquanto isso, esse valor fica na diferença do Cartão e Pix ou da gaveta.</span>` : ""}${c.ifLinxSemPg ? `<span class="d-bad" style="flex-basis:100%">${c.ifLinxSemPg} pedido(s) do iFood ainda estão sem o valor pago pelo cliente (o site está usando o líquido, que é menor). Envie a lista do iFood de novo, pelo "Enviar ao caixa", para trazer o valor certo.</span>` : ""}</div>` : ""}
+    <div class="result"><span><b>2 · Cartão e Pix</b></span><span>No Linx: <b>${brl(bT.maquininha)}</b></span>${c.ifBalPor.maquininha ? `<span>− iFood lançado como balcão (Pix/cartão): <b>${brl(c.ifBalPor.maquininha)}</b></span>` : ""}<span>+ cartão do iFood: <b>${brl(iT.maquininha)}</b></span><span>= esperado: <b>${brl(c.balMaqEsp)}</b></span><span>Stones do balcão: <b>${brl(c.balStone)}</b></span><span>+ Stones dos motoboys: <b>${brl(c.motoStone)}</b></span><span>= recebido: <b>${brl(c.totStone)}</b></span><span>Diferença: <b class="${dcls(c.balMaqDif)}">${dtxt(c.balMaqDif)}</b></span>${htmlBaixa("maq", c, dis)}${htmlMotivoAchado(t, c, "maq", dis)}</div>
+    <div class="result"><span><b>3 · Dinheiro</b></span><span>Dinheiro no Linx: <b>${brl(bT.dinheiro)}</b></span>${c.ifBalPor.dinheiro ? `<span>− iFood lançado como balcão (dinheiro): <b>${brl(c.ifBalPor.dinheiro)}</b></span>` : ""}</div>
     <div class="result"><span><b>4 · Vendas do balcão</b></span><span>Digitado: <b>${c.loja ? brl(c.loja.total) : "—"}</b></span><span>Pelo Linx (Linx sem o Zé − Zé pago na entrega): <b>${c.lojaLinx != null ? brl(c.lojaLinx) : "—"}</b></span>${c.lojaDif != null ? `<span>Diferença: <b class="${dcls(c.lojaDif)}">${dtxt(c.lojaDif)}</b></span>` : ""}</div></div>`;
     // iFood: a loja só recebe pago no app; outras formas só aparecem em dia antigo que já tenha valor nelas
     const ifood = `<div class="gaveta"><p class="subt">Total do iFood no portal (pago no app)</p>${camposForma(c.ifd.vendas, "ifd", (f) => f.tipo === "online" || (c.ifd.vendas || {})[f.id] != null)}
@@ -1513,7 +1530,9 @@
   /* ---------- tela do caixa (equipe) e visão geral (administradores) ---------- */
   function vendasDia(c) {
     const temLinx = c.bT.n > 0 || !!c.loja;
-    const balcao = c.loja ? c.loja.total : temLinx ? r2(c.bT.total - c.tot.entrega) : null;
+    const balcaoLinx = c.loja ? c.loja.total : temLinx ? r2(c.bT.total - c.tot.entrega) : null;
+    // iFood lançado no Linx como balcão: já está no balcão do Linx e entra em "iFood" pelo valor do portal
+    const balcao = balcaoLinx != null && c.ifBal ? r2(balcaoLinx - c.ifBal.total) : balcaoLinx;
     return { temLinx, balcao, total: r2(c.tot.total + c.iT.total + (balcao || 0)) };
   }
   const difTxt = (v) => `${v > 0 ? "sobra" : "falta"} de ${brl(Math.abs(v))}`;
@@ -2589,7 +2608,7 @@
               (cs.length && tudoFalta < -tol
                 ? `<p class="dz-sub">Neste turno o iFood pago no app soma ${brl(soma)} (${ifOn.length} ${plural(ifOn.length, "pedido", "pedidos")}). Se todos tivessem entrado como Zé, faltaria ${brl(-tudoFalta)}. Então só uma parte foi lançada como Zé (provavelmente estes abaixo) e o resto com outra forma de pagamento.</p>`
                 : "") +
-              `<p class="dz-sub"><b>Como confirmar:</b> no Linx, abra as vendas destes horários e veja a forma de pagamento.${cs.length ? "" : ` Se a loja lançou todo o iFood como Zé, clique em <button class="btn small" type="button" data-act="iflinx-on">Contar o iFood no Zé do Linx</button>.`}</p>` +
+              `<p class="dz-sub"><b>Como confirmar:</b> no Linx, abra as vendas destes horários e veja a forma de pagamento.${cs.length ? "" : ` ${c.ifModo === "balcao" ? "A regra agora é lançar o iFood como venda de balcão: se foi lançado como Zé, corrija no Linx ou dê baixa com o motivo." : ""}`}</p>` +
               (cs.length ? `<p class="dz-sub">Somam exatamente ${v}:</p>${opcoesPeds(cs)}` : ""),
           ),
         );
@@ -2802,6 +2821,55 @@
     if (!a) return b;
     if (!b) return a;
     return String(a.em || "") >= String(b.em || "") ? a : b;
+  }
+  // Como o iFood pago no app foi lançado no Linx neste turno: "balcao" (regra atual), "ze" (jeito antigo) ou "nao" (não contar).
+  // Turno que já tinha a caixa antiga marcada ou desmarcada continua como estava.
+  function modoIfood(t, e) {
+    const m = e.ifoodModo;
+    if (m === "balcao" || m === "ze" || m === "nao") return m;
+    if (e.ifoodNoLinx === true) return "ze";
+    if (e.ifoodNoLinx === false) return "nao";
+    if (String(t.data || "") >= IFOOD_BALCAO_DESDE) return "balcao";
+    return t.status === "fechado" ? "nao" : "ze";
+  }
+  // iFood lançado como balcão: em qual forma do Linx caiu? 1º a escolha do administrador; senão procura, nas vendas do Linx
+  // (relatório Formas de Pagamento), uma venda que não seja Zé com o mesmo valor de cada pedido do iFood (Consumidor Final primeiro).
+  // Devolve o valor por forma (o valor que ficou no Linx) e o que não foi encontrado.
+  function ifoodNoBalcao(t, e) {
+    const peds = (t.ifoodPedidos || []).filter((p) => !p.cancel && p.cod === "app" && (p.pg != null || p.v != null)).map((p) => ({ n: p.n, v: p.pg != null ? p.pg : p.v }));
+    const total = r2(peds.reduce((a, p) => a + p.v, 0));
+    const out = { total, n: peds.length, por: {}, achados: 0, faltaN: 0, faltaV: 0, manual: null, semRelatorio: false };
+    const man = e.ifoodForma;
+    if (man && formas().some((f) => f.id === man && f.tipo !== "online")) {
+      out.manual = man;
+      out.por[man] = total;
+      out.achados = peds.length;
+      return out;
+    }
+    const pag = pagLinx(t);
+    if (!pag) {
+      out.faltaN = peds.length;
+      out.faltaV = total;
+      out.semRelatorio = true;
+      return out;
+    }
+    const dia = String(t.data || "").slice(0, 10);
+    const pool = pag.vendas.filter((x) => (!x.ve || x.ve === dia) && x.f !== "ze").map((x) => ({ ...x, u: false }));
+    const resto = [];
+    for (const q of peds) {
+      const x = pool.find((y) => !y.u && cts(y.v) === cts(q.v) && ehCF(y)) || pool.find((y) => !y.u && cts(y.v) === cts(q.v));
+      if (x) { x.u = true; out.por[x.f] = r2((out.por[x.f] || 0) + x.v); out.achados++; } else resto.push(q);
+    }
+    // centavos de diferença (até R$ 1) numa venda sem nome de cliente
+    const sobrou = [];
+    for (const q of resto) {
+      let m = null;
+      for (const y of pool) if (!y.u && ehCF(y) && Math.abs(y.v - q.v) < 1 && (!m || Math.abs(y.v - q.v) < Math.abs(m.v - q.v))) m = y;
+      if (m) { m.u = true; out.por[m.f] = r2((out.por[m.f] || 0) + m.v); out.achados++; } else sobrou.push(q);
+    }
+    out.faltaN = sobrou.length;
+    out.faltaV = r2(sobrou.reduce((a, q) => a + q.v, 0));
+    return out;
   }
   // nomes parecidos: quantas palavras (3+ letras) em comum
   const palavrasNome = (s) =>
@@ -3351,12 +3419,13 @@
   }
   function htmlResumo(t, c) {
     const temLinx = c.bT.n > 0;
-    const Lx = quebraFormas(c.bal.vendas),
+    const Lx = quebraFormas(c.valsLinxSemIf),
       If = quebraFormas(c.ifd.vendas);
     const nIf = (t.ifoodPedidos || []).filter((p) => !p.cancel).length;
     const ze = c.tot.total,
       ifd = c.iT.total;
-    const balcao = c.loja ? c.loja.total : temLinx ? r2(c.bT.total - c.tot.entrega) : null;
+    const balcaoLinx = c.loja ? c.loja.total : temLinx ? r2(c.bT.total - c.tot.entrega) : null;
+    const balcao = balcaoLinx != null && c.ifBal ? r2(balcaoLinx - c.ifBal.total) : balcaoLinx;
     const total = r2(ze + ifd + (balcao || 0));
     const pct = (v) => (total > 0 && v > 0 ? Math.max(2, Math.round((v / total) * 100)) : 0);
     const linha = (nome, sub, v, extra) =>
@@ -3399,14 +3468,16 @@
             temLinx
               ? `<tr><td>+ Vendas no balcão (cliente comprando na loja, sem Zé e sem iFood)</td><td class="r num">${brl(balcao)}</td></tr>
           <tr class="sub"><td>· dinheiro + cartão + Pix do Linx</td><td class="r num">${brl(c.bT.total)}</td></tr>
-          <tr class="sub"><td>· menos o Zé pago na entrega, que também cai no Linx nessas formas (já contado no Zé)</td><td class="r num">− ${brl(c.tot.entrega)}</td></tr>`
+          <tr class="sub"><td>· menos o Zé pago na entrega, que também cai no Linx nessas formas (já contado no Zé)</td><td class="r num">− ${brl(c.tot.entrega)}</td></tr>${c.ifBal ? `<tr class="sub"><td>· menos o iFood lançado no Linx como balcão (já contado em iFood)</td><td class="r num">− ${brl(c.ifBal.total)}</td></tr>` : ""}`
               : `<tr><td>+ Vendas no balcão</td><td class="r num">falta o Linx</td></tr>`
           }
           <tr class="tot"><td>= Vendas do dia</td><td class="r num">${brl(total)}</td></tr>
         </tbody></table>
         ${
           temLinx && c.linxZe != null
-            ? `<p class="foot">Prova com o Linx: total do Linx ${brl(r2(c.bT.total + c.linxZe))} + iFood ${brl(ifd)}${c.zeDifBruto || c.ifLinx ? ` − Zé do Linx acima dos pedidos do Zé ${brl(r2((c.zeDifBruto || 0) + (c.ifLinx || 0)))}` : ""} = <b>${brl(r2(c.bT.total + c.linxZe + ifd - (c.zeDifBruto || 0) - (c.ifLinx || 0)))}</b>. Nada é contado duas vezes: o Zé pago na entrega sai da conta da loja, e ${c.ifLinx ? "o iFood que foi lançado no Linx como Zé também sai (o iFood já está na conta pelo valor do portal)" : "o iFood não entra no Linx"}.</p>`
+            ? c.ifBal
+              ? `<p class="foot">Prova com o Linx: total do Linx ${brl(r2(c.bT.total + c.linxZe))}${c.zeDifBruto ? ` − Zé do Linx acima dos pedidos do Zé ${brl(c.zeDifBruto)}` : ""} = <b>${brl(r2(c.bT.total + c.linxZe - (c.zeDifBruto || 0)))}</b>. Nesse total o iFood (${brl(c.ifBal.total)}) já está dentro das vendas do balcão do Linx, e o iFood entra na conta uma vez só, pelo valor do portal.</p>`
+              : `<p class="foot">Prova com o Linx: total do Linx ${brl(r2(c.bT.total + c.linxZe))} + iFood ${brl(ifd)}${c.zeDifBruto || c.ifLinx ? ` − Zé do Linx acima dos pedidos do Zé ${brl(r2((c.zeDifBruto || 0) + (c.ifLinx || 0)))}` : ""} = <b>${brl(r2(c.bT.total + c.linxZe + ifd - (c.zeDifBruto || 0) - (c.ifLinx || 0)))}</b>. Nada é contado duas vezes: o Zé pago na entrega sai da conta da loja, e ${c.ifLinx ? "o iFood que foi lançado no Linx como Zé também sai (o iFood já está na conta pelo valor do portal)" : "o iFood não entra no Linx"}.</p>`
             : ""
         }
       </details>
@@ -5514,7 +5585,7 @@
     if (lx.sangria != null && g.sangria != null && Math.abs(g.sangria - lx.sangria) > 0.009) dif.push(`Sangria: digitado ${brl(g.sangria)}, Linx ${brl(lx.sangria)}`);
     if (lx.suprimento != null && g.saldoInicial != null && Math.abs(g.saldoInicial - lx.suprimento) > 0.009) dif.push(`Troco inicial: digitado ${brl(g.saldoInicial)}, Linx (suprimento) ${brl(lx.suprimento)}`);
     const ops = (lx.operadores || []).map((o) => `${esc(o.operador)} (${esc(o.entrada)} → ${esc(o.saida)})`).join(", ");
-    return `<p class="auto-tag">🤖 Lido no Linx pelo robô em ${quandoLinx(lx)}: recebido ${brl(lx.recebido)}${lx.pixCalculado ? " · Pix calculado (recebido menos as outras formas)" : ""}${ops ? ` · turno: ${ops}` : ""}. Os campos vazios foram preenchidos sozinhos; dá para corrigir à mão.</p>${
+    return `<p class="auto-tag">🤖 Lido no Linx pelo robô em ${quandoLinx(lx)}: recebido ${brl(lx.recebido)}${lx.pixDireto != null ? " · Pix direto do relatório de Formas de Pagamento" : lx.pixCalculado ? " · Pix calculado (recebido menos as outras formas)" : ""}${ops ? ` · turno: ${ops}` : ""}. Os campos vazios foram preenchidos sozinhos; dá para corrigir à mão.</p>${
       dif.length ? `<div class="alert">⚠️ Diferente do Linx: ${dif.map(esc).join(" · ")}</div>` : ""
     }${(lx.alteracoes || []).length ? `<div class="alert info">Trocas de forma de pagamento no Linx: ${lx.alteracoes.map(esc).join(" · ")}</div>` : ""}`;
   }
@@ -5532,16 +5603,18 @@
   // cada parte é lançada com o nº da sangria; a linha só fica completa quando as partes somam o valor do Linx
   // tipo da sangria pelo que o operador escreveu em "Observações" no Linx
   function tipoPorObs(obs) {
-    const t = String(obs || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-    if (!t.trim()) return "";
+    const t = String(obs || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+    if (!t) return "";
+    // v46: toler\u00e2ncia a erros ortogr\u00e1ficos comuns dos operadores
+    // ordem importa: "motoboys" antes de "metas" para pegar "META MOTOBOY" corretamente
     const R = [
-      ["motoboys", /moto ?boy|motoqueiro|entregador|entrega/],
-      ["recolhimento", /deposito|cofre|banco|recolh/],
+      ["motoboys", /moto\s?boy|motoqueiro|entregador|entrega|pagamento\s+d[oae]s?\s+moto/],
+      ["recolhimento", /deposito|cofre|banco|recolh|sangria.*cofre/],
       ["vale", /\bvale\b|adiant/],
-      ["ajudante", /diaria|ajudante/],
-      ["metas", /\bmeta|bonifica|bonus|premio/],
-      ["funcionario", /salario|funcionari|folha|pagamento d[oa] /],
-      ["compra", /compra|agua|gelo|material|limpeza|fornecedor|mercado|\bgas\b|sacola|copo|carvao|papel|lanche|consumo/],
+      ["ajudante", /diaria|ajudante|diarista/],
+      ["metas", /\bmet[a\u00e3]\b|b[ao]t[iu]d[ao]|bonifica|bonus|premio/],
+      ["funcionario", /salario|funcionari|folha|pagamento d[oa] |pgto?\s+func/],
+      ["compra", /compra|agua|gelo|material|limpeza|fornecedor|mercado|\bgas\b|sacola|copo|carvao|papel|lanche|consumo|torre[s]?\b|cubo|saco\b|descart|embala|garrafa|refriger/],
     ];
     for (const [k, re] of R) if (re.test(t)) return k;
     return "outros";
@@ -8370,7 +8443,7 @@
     } else if (b.dataset.rmIf) {
       removerPedidoIfood(b.dataset.rmIf);
     } else if (b.dataset.act === "iflinx-on") {
-      setEntradas(S.sel, [[["ifoodNoLinx"], true]]);
+      setEntradas(S.sel, [[["ifoodModo"], "ze"], [["ifoodNoLinx"], true]]);
     } else if (b.dataset.act === "novo-pedido") {
       abrirNovoPedido();
     } else if (b.dataset.act === "cancelar-pedido") {
@@ -8573,9 +8646,14 @@
     }
     const el = ev.target;
     if (el.dataset && (el.dataset.fsmaq !== undefined || el.dataset.fsloja !== undefined)) return;
-    if (el.dataset && el.dataset.iflinx) {
+    if (el.dataset && el.dataset.ifmodo) {
       el.blur();
-      setEntradas(S.sel, [[["ifoodNoLinx"], !!el.checked]]);
+      setEntradas(S.sel, [[["ifoodModo"], el.value], [["ifoodNoLinx"], el.value === "ze"]]);
+      return;
+    }
+    if (el.dataset && el.dataset.ifforma) {
+      el.blur();
+      setEntradas(S.sel, [[["ifoodForma"], el.value || null]]);
       return;
     }
     if (el.id === "fc-turno") {
