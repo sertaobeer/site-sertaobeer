@@ -743,7 +743,7 @@ async function roboIfoodEntregar(db, env, req) {
 }
 
 // ------------------------------------------------------------ status dos produtos Zé × iFood
-// O robô dos produtos (GitHub, de hora em hora) manda a planilha pronta (.xlsx, comparação lado a lado);
+// O robô dos produtos (GitHub, de 30 em 30 min) manda a planilha pronta (.xlsx, comparação lado a lado);
 // o botão "Status dos produtos" do menu baixa a última. Qualquer pessoa logada pode baixar.
 async function roboProdutosReceber(db, env, req, dados) {
   exigirRobo(env, req);
@@ -757,9 +757,12 @@ async function roboProdutosReceber(db, env, req, dados) {
     ligadoZe: Number(dados.ligadoZe) || 0,
     ligadoIfood: Number(dados.ligadoIfood) || 0,
   };
+  // v2026.12.17e: o robô também manda a mensagem pronta (a mesma do grupo CAIXA) para copiar no site
+  const mensagem = String(dados.mensagem || "").slice(0, 20000);
   await db.batch([
     db.prepare("INSERT OR REPLACE INTO meta (chave, valor) VALUES ('produtos_info', ?)").bind(JSON.stringify(info)),
     db.prepare("INSERT OR REPLACE INTO meta (chave, valor) VALUES ('produtos_planilha', ?)").bind(b64),
+    db.prepare("INSERT OR REPLACE INTO meta (chave, valor) VALUES ('produtos_mensagem', ?)").bind(mensagem),
   ]);
   return { ok: true, ...info };
 }
@@ -767,7 +770,8 @@ async function produtosPlanilha(db) {
   const i = await db.prepare("SELECT valor FROM meta WHERE chave='produtos_info'").first();
   if (!i) return { info: null };
   const p = await db.prepare("SELECT valor FROM meta WHERE chave='produtos_planilha'").first();
-  return { info: JSON.parse(i.valor), base64: p ? p.valor : null };
+  const m = await db.prepare("SELECT valor FROM meta WHERE chave='produtos_mensagem'").first();
+  return { info: JSON.parse(i.valor), base64: p ? p.valor : null, mensagem: m ? m.valor : "" };
 }
 
 // ------------------------------------------------------------ desligado com estoque (v2026.12.14g)
@@ -1636,7 +1640,7 @@ async function vigiaDepoisRobo(env, metodo, caminho) {
     await vigiaChecar(db, env);
   } catch (_) {}
 }
-// ---- v2026.12.17b: abertura e fechamento do caixa no grupo CAIXA do WhatsApp (Green API, a mesma do vigia)
+// ---- v2026.12.17b/17c (17c: qualquer pessoa logada escolhe o grupo e testa): abertura e fechamento do caixa no grupo CAIXA do WhatsApp (Green API, a mesma do vigia)
 // Precisa no Pages: GREEN_ID_INSTANCE e GREEN_TOKEN (já usados pelo vigia). O grupo é escolhido no site (Equipe e ajustes).
 function cxWhatsLigado(env) {
   return !!(String(env.GREEN_ID_INSTANCE || "").trim() && String(env.GREEN_TOKEN || "").trim());
@@ -1645,14 +1649,29 @@ function cxGreenUrl(env, metodo) {
   const base = String(env.GREEN_API_URL || "https://api.green-api.com").trim().replace(/\/+$/, "");
   return `${base}/waInstance${String(env.GREEN_ID_INSTANCE || "").trim()}/${metodo}/${String(env.GREEN_TOKEN || "").trim()}`;
 }
+// v2026.12.17d: o grupo é sempre o CAIXA: o site acha sozinho, pelo nome, na lista da Green API (procura de novo no máx. a cada 10 min)
+async function cxAcharGrupo(db, env, cfg) {
+  if (cfg.grupo && cfg.grupo.id) return cfg;
+  if (!cxWhatsLigado(env)) return cfg;
+  if (cfg.buscaEm && Date.now() - msDe(cfg.buscaEm) < 10 * 60000) return cfg;
+  cfg.buscaEm = agora();
+  try {
+    const r = await fetch(cxGreenUrl(env, "getContacts"));
+    const l = r.ok ? await r.json().catch(() => []) : [];
+    const gs = (Array.isArray(l) ? l : []).filter((c) => c && String(c.id || "").endsWith("@g.us") && /caixa/i.test(String(c.name || c.contactName || "")));
+    gs.sort((a, b) => (/^\s*caixa/i.test(b.name || "") ? 1 : 0) - (/^\s*caixa/i.test(a.name || "") ? 1 : 0));
+    if (gs.length) cfg.grupo = { id: String(gs[0].id), nome: String(gs[0].name || gs[0].contactName || "CAIXA").slice(0, 80), auto: true };
+  } catch (e) {}
+  await db.batch([sqlMeta(db, "caixa_whats", cfg)]);
+  return cfg;
+}
 async function cxWhatsApi(db, env, sessao, metodo, caminho, corpo) {
   if (metodo === "GET" && caminho === "/api/caixa-whats") {
-    const cfg = (await lerMeta(db, "caixa_whats")) || {};
+    const cfg = await cxAcharGrupo(db, env, (await lerMeta(db, "caixa_whats")) || {});
     return { ligado: cxWhatsLigado(env), grupo: cfg.grupo || null, envios: cfg.envios || {} };
   }
   if (!cxWhatsLigado(env)) throw new Erro(400, "o WhatsApp ainda não foi configurado no Cloudflare (GREEN_ID_INSTANCE e GREEN_TOKEN)");
   if (metodo === "GET" && caminho === "/api/caixa-whats/grupos") {
-    exigirAdmin(sessao);
     const r = await fetch(cxGreenUrl(env, "getContacts"));
     if (!r.ok) throw new Erro(502, "a Green API respondeu " + r.status);
     const l = await r.json().catch(() => []);
@@ -1664,7 +1683,6 @@ async function cxWhatsApi(db, env, sessao, metodo, caminho, corpo) {
     };
   }
   if (metodo === "POST" && caminho === "/api/caixa-whats/grupo") {
-    exigirAdmin(sessao);
     const d = await corpo();
     const id = String(d.id || "").trim();
     if (!/^[\d-]+@g\.us$/.test(id)) throw new Erro(400, "grupo inválido");
@@ -1679,11 +1697,10 @@ async function cxWhatsApi(db, env, sessao, metodo, caminho, corpo) {
     if (!["abertura", "fechamento", "teste"].includes(tipo)) throw new Erro(400, "tipo inválido");
     const turno = String(d.turno || "");
     if (tipo !== "teste" && !/^t-\d{4}-\d{2}-\d{2}$/.test(turno)) throw new Erro(400, "turno inválido");
-    if (tipo === "teste") exigirAdmin(sessao);
     const texto = String(d.texto || "").trim().slice(0, 6000);
     if (!texto) throw new Erro(400, "mensagem vazia");
-    const cfg = (await lerMeta(db, "caixa_whats")) || {};
-    if (!cfg.grupo || !cfg.grupo.id) throw new Erro(400, "o administrador ainda não escolheu o grupo do caixa (Equipe e ajustes)");
+    const cfg = await cxAcharGrupo(db, env, (await lerMeta(db, "caixa_whats")) || {});
+    if (!cfg.grupo || !cfg.grupo.id) throw new Erro(400, "não achei o grupo CAIXA no WhatsApp: o número da Green API precisa estar no grupo");
     cfg.envios = cfg.envios || {};
     const chave = turno + "|" + tipo;
     // automático só sai uma vez por turno; o botão pode mandar de novo

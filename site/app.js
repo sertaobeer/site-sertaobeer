@@ -1851,7 +1851,7 @@
         ${cardIni('data-act="sangria-rapida"', 4, IC_INI.sg, "Registrar sangria", saidas.length ? `Hoje: ${brl(somaS)} em ${saidas.length} ${saidas.length === 1 ? "saída" : "saídas"}` : "Saiu dinheiro da gaveta? Registre na hora")}
         ${cardIni('data-act="fechar-caixa"', 5, IC_INI.fc, "Fechar o caixa", subFc, feito && !fechado && difAgora ? "destaque" : fechado || feito ? "feito" : noite ? "destaque" : "")}
         ${cardIni(`data-act="puxar-linx" data-t="${id}"`, 6, IC_INI.lx, "Puxar do Linx", lido ? `Lido às ${horaLinx(e.linx.lidoEm)} ✓` : "Depois de encerrar o caixa no Linx", lido ? "feito" : "")}
-        ${cardIni('data-act="produtos"', 7, IC_INI.prod, "Status dos produtos", "Zé × iFood: baixa a planilha")}
+        ${cardIni('data-act="produtos"', 7, IC_INI.prod, "Status dos produtos", "Zé × iFood: mensagem e planilha")}
         ${cardIni('data-act="sangrias"', 8, IC_INI.desp, "Sangrias e despesas", "Para onde foi o dinheiro")}
         ${cardIni('data-act="online"', 9, IC_INI.onl, "Online", "Conferir repasses do app")}
         ${cardIni('data-act="nota-foto"', 10, IC_INI.nf, "Lançar notas fiscais", "Foto da nota no grupo · o robô lança")}
@@ -1896,7 +1896,7 @@
         ${cardIni('data-act="nota-foto"', 7, IC_INI.nf, "Notas fiscais", "Ver se as notas do grupo já foram lançadas")}
         ${cardIni('data-act="vasilhames"', 8, IC_VAS, "Vasilhames", "Caixas e cascos devendo")}
         ${cardIni('data-ver="pedidos"', 9, IC_INI.ped, "Ver pedidos", nZe || nIf ? `${nZe + nIf} pedidos hoje` : "Aparecem depois de receber")}
-        ${cardIni('data-act="produtos"', 10, IC_INI.prod, "Status dos produtos", "Zé × iFood: baixa a planilha")}
+        ${cardIni('data-act="produtos"', 10, IC_INI.prod, "Status dos produtos", "Zé × iFood: mensagem e planilha")}
       </div>`;
   }
   // resumo de hoje para o funcionário (abaixo dos cards, no lugar da Visão geral do admin)
@@ -1962,6 +1962,7 @@
       <div class="p-lista">${linhas}</div>` : htmlEquipeResumo();
     return `<div class="sx-topo ini-topo"><h2>Olá, ${esc((S.usuario && S.usuario.nome) || "")}</h2><p class="lead">${sub}</p></div>
       ${htmlFaltaFaixa()}
+      ${htmlCxwFaixa()}
       ${atalhos}
       ${visaoGeral}`;
   }
@@ -2346,6 +2347,7 @@
     return `<div class="sx">
       <div class="sx-topo"><h2>Olá, ${esc((S.usuario && S.usuario.nome) || "")}</h2><p class="lead">Caixa de ${L.wd} ${L.curto}</p></div>
       ${htmlFaltaFaixa()}
+      ${htmlCxwFaixa()}
       <div class="sx-grade">
         ${card('data-act="abrir-caixa"', 1, IC_ABR, "Abrir o caixa", subAbr, abCx ? "feito" : new Date().getHours() < 19 ? "destaque" : "")}
         ${card('data-act="receber"', 2, IC.rec, "Receber pedidos", subRec, !nZe ? "chama" : "")}
@@ -2356,7 +2358,7 @@
         ${card('data-act="nota-foto"', 7, IC_INI.nf, "Notas fiscais", "Ver se as notas do grupo já foram lançadas", "meio")}
         ${card('data-act="vasilhames"', 8, IC_VAS, "Vasilhames", "Caixas e cascos devendo", "meio")}
         ${card('data-ver="pedidos"', 9, IC.ped, "Ver pedidos", nZe || nIf ? `${nZe + nIf} pedidos hoje` : "Aparecem depois de receber", "meio")}
-        ${card('data-act="produtos"', 10, IC_INI.prod, "Status dos produtos", "Zé × iFood: baixa a planilha", "meio")}
+        ${card('data-act="produtos"', 10, IC_INI.prod, "Status dos produtos", "Zé × iFood: mensagem e planilha", "meio")}
       </div>
       ${faltaSg ? `<section class="cx-card"><h3>Sangrias do Linx: confira e aperte Lançar</h3>${htmlLinxSangrias(e, saidas, false, id)}</section>` : ""}
       <h3 class="sx-sec">Resumo de hoje</h3>
@@ -5454,8 +5456,9 @@
     try {
       S.cxw = await api("GET", "/api/caixa-whats");
     } catch (e) {
-      S.cxw = S.cxw || null;
+      S.cxw = S.cxw || { ligado: false, envios: {} };
     }
+    pintaCxwFaixa();
     return S.cxw;
   }
   async function cxwEnviar(id, tipo, texto, auto) {
@@ -5463,6 +5466,7 @@
     S.cxw = S.cxw || { ligado: true, envios: {} };
     S.cxw.envios = S.cxw.envios || {};
     if (r.envio) S.cxw.envios[id + "|" + tipo] = r.envio;
+    pintaCxwFaixa();
     return r;
   }
   function cxwStatus(id, tipo) {
@@ -5524,6 +5528,7 @@
     cxwEnviar(id, "fechamento", textoResumo(id), true)
       .then((r) => {
         if (!r.ja) msg("📲 Mensagem do fechamento enviada no grupo do caixa.", "ok");
+        render();
       })
       .catch((err) => msg(`Não deu para enviar a mensagem do fechamento no grupo (${esc(err.message)}). Abra <b>Mensagem do fechamento</b> e use Copiar.`, ""));
   }
@@ -5602,19 +5607,27 @@
       if (st) st.innerHTML = cxwStatus(id, "abertura");
     });
   }
+  // v2026.12.17c: faixa visível na tela inicial (equipe e admin) com o grupo do WhatsApp e o que já foi enviado hoje
+  // v2026.12.17d: o grupo é sempre o CAIXA (o site acha sozinho). A faixa só aparece quando há problema.
+  function htmlCxwFaixa() {
+    const w = S.cxw;
+    const ic = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.3-3.9A8 8 0 1 1 8 19z" /><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.5-2-1-1 .8a4 4 0 0 1-1.8-1.8l.8-1-1-2z" /></svg>';
+    let txt = "";
+    if (w && !w.ligado) txt = "<b>O WhatsApp do caixa não está configurado</b><small>A abertura e o fechamento não vão sozinhos. Use Copiar e cole no grupo CAIXA.</small>";
+    else if (w && !w.grupo) txt = "<b>Não achei o grupo CAIXA no WhatsApp</b><small>O número que envia as mensagens precisa estar dentro do grupo CAIXA. Enquanto isso, use Copiar e cole no grupo.</small>";
+    return txt ? `<div class="cxw-faixa alerta"><span class="cxw-ic">${ic}</span><span class="cxw-tx">${txt}</span></div>` : '<div class="cxw-faixa" hidden></div>';
+  }
+  function pintaCxwFaixa() {
+    document.querySelectorAll(".cxw-faixa").forEach((el) => (el.outerHTML = htmlCxwFaixa()));
+  }
   // ajustes (admin): escolher o grupo do caixa e testar
   function htmlCxwCfg() {
     const w = S.cxw;
     const g = w && w.grupo;
     return `<section class="sec" style="width:100%" id="sec-cxw"><h3>WhatsApp do caixa · abertura e fechamento</h3>
-      <p class="lead">A abertura e a mensagem do fechamento vão sozinhas para este grupo (uma vez por dia). Nas janelas também tem o botão <b>Enviar no grupo</b> e o <b>Copiar</b>. O número da Green API precisa estar dentro do grupo.</p>
-      <div id="cxw-cfg">${
-        !w
-          ? '<p class="foot">Carregando…</p>'
-          : !w.ligado
-            ? '<p class="foot">⚠️ Falta configurar a Green API no Cloudflare (GREEN_ID_INSTANCE e GREEN_TOKEN).</p>'
-            : `<p class="foot">Grupo escolhido: <b>${g ? esc(g.nome || g.id) : "nenhum"}</b></p><div class="actions"><button class="btn small" type="button" data-cxw="grupos">Escolher o grupo</button>${g ? '<button class="btn small" type="button" data-cxw="teste">Enviar teste</button>' : ""}</div><div id="cxw-lista"></div>`
-      }</div></section>`;
+      <p class="lead">A abertura e a mensagem do fechamento vão sozinhas para o grupo CAIXA (uma vez por dia). Nas janelas também tem <b>Enviar no grupo</b> e <b>Copiar</b>.</p>
+      <p class="foot">${!w ? "Carregando…" : !w.ligado ? "⚠️ Falta configurar a Green API no Cloudflare (GREEN_ID_INSTANCE e GREEN_TOKEN)." : g ? `Grupo: <b>${esc(g.nome || "CAIXA")}</b> ✓` : "⚠️ Não achei o grupo CAIXA: o número da Green API precisa estar no grupo."}</p>
+      ${g ? '<div class="actions"><button class="btn small" type="button" data-cxw="teste">Enviar teste</button></div>' : ""}</section>`;
   }
   async function cliqueCxw(b) {
     const a = b.dataset.cxw;
@@ -5624,7 +5637,7 @@
       try {
         const r = await api("GET", "/api/caixa-whats/grupos");
         box.innerHTML = r.grupos.length
-          ? `<ul class="cxw-grupos">${r.grupos.map((g) => `<li><button class="btn small" type="button" data-cxw="escolher" data-id="${esc(g.id)}" data-nome="${esc(g.nome)}">${esc(g.nome)}</button></li>`).join("")}</ul>`
+          ? `<ul class="cxw-grupos">${r.grupos.map((g) => `<li><button class="btn ${/caixa/i.test(g.nome) ? "primary" : ""}" type="button" data-cxw="escolher" data-id="${esc(g.id)}" data-nome="${esc(g.nome)}">${esc(g.nome)}</button></li>`).join("")}</ul>`
           : '<p class="foot">Nenhum grupo encontrado. O número da Green API está em algum grupo?</p>';
       } catch (e) {
         box.innerHTML = `<p class="foot">⚠️ ${esc(e.message)}</p>`;
@@ -5632,7 +5645,9 @@
     } else if (a === "escolher") {
       try {
         await api("POST", "/api/caixa-whats/grupo", { id: b.dataset.id, nome: b.dataset.nome });
+        if ($("#cg-t")) fecharModal();
         await cxwCarregar(true);
+        cxwAutoFechamento();
         const sec = $("#sec-cxw");
         if (sec) sec.outerHTML = htmlCxwCfg();
         msg(`Grupo do caixa: ${esc(b.dataset.nome)}.`, "ok");
@@ -5650,7 +5665,7 @@
       b.disabled = false;
     }
   }
-  document.head.insertAdjacentHTML("beforeend", '<style id="cxw-css">.cxw-st{margin:.4rem 0;font-size:.92rem}.cxw-st.ok{color:#1f7a3a;font-weight:600}.cxw-st.erro{color:#b42318;font-weight:600}.cxw-grupos{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:.4rem}</style>');
+  document.head.insertAdjacentHTML("beforeend", '<style id="cxw-css">.cxw-st{margin:.4rem 0;font-size:.92rem}.cxw-st.ok{color:#1f7a3a;font-weight:600}.cxw-st.erro{color:#b42318;font-weight:600}.cxw-grupos{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:.5rem}.cxw-faixa[hidden]{display:none!important}.cxw-faixa{display:flex;align-items:center;gap:14px;margin:0;padding:14px 18px;border:1px solid #e7e5df;border-radius:18px;background:#fff}.cxw-faixa.ok{border-color:#bfe3c9;background:#f1faf3}.cxw-faixa.alerta{border-color:#ffcc00;background:#fff8d6}.cxw-ic{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:#25d366;color:#fff}.cxw-ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.cxw-tx{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}.cxw-tx small{color:#555}.cxw-bts{display:flex;gap:8px;flex-wrap:wrap}@media (max-width:600px){.cxw-faixa{flex-wrap:wrap}.cxw-bts{width:100%}}</style>');
   function textoResumo(id) {
     const t = S.turnos[id];
     const c = calc(t);
@@ -7103,18 +7118,50 @@
      Dispara o robô de notas fiscais (fotos.yml, modo auto) na hora, sem esperar os horários agendados.
      O robô avisa o resultado pelo WhatsApp; esta janela só acompanha se a rodada no GitHub já terminou. */
   const NT_MAX_MS = 15 * 60 * 1000;
-  // ---- Status dos produtos Zé × iFood: baixa a última planilha que o robô dos produtos mandou (de hora em hora)
+  // ---- Status dos produtos Zé × iFood (v2026.12.17e): janela com a mensagem pronta para copiar + baixar a planilha.
+  // A mensagem é a mesma que o robô dos produtos manda no grupo CAIXA (de 30 em 30 min, das 9h30 às 22h).
   async function baixarStatusProdutos() {
     const dm = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); };
-    msg("Buscando a planilha dos produtos…");
+    fecharModal();
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="sp-t" style="max-width:620px"><h3 id="sp-t">Status dos produtos · Zé × iFood</h3><div id="sp-corpo"><p class="foot">Buscando a última comparação…</p></div></div>`;
+    document.body.appendChild(div);
+    div.addEventListener("click", (ev) => { if (ev.target === div) fecharModal(); });
+    const corpo = $("#sp-corpo");
+    let r;
     try {
-      const r = await api("GET", "/api/produtos/planilha");
-      if (!r.info || !r.base64) { msg("O robô dos produtos ainda não mandou nenhuma comparação. Ela chega de hora em hora, das 9h às 23h.", "info"); return; }
+      r = await api("GET", "/api/produtos/planilha");
+    } catch (e) {
+      corpo.innerHTML = `<p class="foot">${e.sessao ? "Sua sessão expirou: entre de novo." : "Não consegui buscar a comparação dos produtos: " + esc(e.message || String(e))}</p><div class="actions"><button class="btn" type="button" id="sp-fechar">Fechar</button></div>`;
+      $("#sp-fechar").addEventListener("click", fecharModal);
+      return;
+    }
+    if (!r.info) {
+      corpo.innerHTML = `<p class="foot">O robô dos produtos ainda não mandou nenhuma comparação. Ela chega de 30 em 30 min, das 9h30 às 22h.</p><div class="actions"><button class="btn" type="button" id="sp-fechar">Fechar</button></div>`;
+      $("#sp-fechar").addEventListener("click", fecharModal);
+      return;
+    }
+    const d = new Date(r.info.quando);
+    const n = r.info.diferencas || 0;
+    const velho = Date.now() - d.getTime() > 90 * 60 * 1000;
+    const tx = String(r.mensagem || "").trim();
+    corpo.innerHTML = `<p class="foot">Comparação de <b>${dm(r.info.quando)}</b>: ${n ? `<b>${n} produto${n > 1 ? "s" : ""} com status diferente</b> no Zé e no iFood.` : "tudo igual nos dois apps ✅"}${velho ? ' <b>Atenção:</b> essa comparação tem mais de 1h30 (o robô dos produtos parou?).' : ""}</p>
+      ${tx ? `<textarea id="sp-tx" class="rs-tx" rows="${Math.min(18, tx.split("\n").length + 1)}" readonly>${esc(tx)}</textarea><p class="foot">Clique em <b>Copiar mensagem</b> e cole no WhatsApp (Ctrl+V).</p>` : '<p class="foot">A mensagem pronta aparece aqui depois da próxima rodada do robô dos produtos. A planilha já pode ser baixada.</p>'}
+      <div class="actions"><button class="btn" type="button" id="sp-fechar">Fechar</button>${r.base64 ? '<button class="btn" type="button" id="sp-baixar">Baixar planilha</button>' : ""}${tx ? '<button class="btn primary" type="button" id="sp-copiar">Copiar mensagem</button>' : ""}</div>`;
+    $("#sp-fechar").addEventListener("click", fecharModal);
+    if (tx) $("#sp-copiar").addEventListener("click", async (ev) => {
+      const b = ev.currentTarget;
+      const ok = await copiarTexto(tx);
+      if (!ok) $("#sp-tx").select();
+      b.textContent = ok ? "Copiado ✓" : "Selecione e copie (Ctrl+C)";
+    });
+    if (r.base64) $("#sp-baixar").addEventListener("click", (ev) => {
       const bin = atob(r.base64);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-      const d = new Date(r.info.quando);
       const nome = `status-produtos-ze-ifood_${isNaN(d) ? "ultimo" : d.toLocaleDateString("sv-SE") + "_" + String(d.getHours()).padStart(2, "0") + "h" + String(d.getMinutes()).padStart(2, "0")}.xlsx`;
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
@@ -7123,12 +7170,8 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-      const n = r.info.diferencas || 0;
-      const velho = Date.now() - d.getTime() > 3 * 3600 * 1000;
-      msg(`Planilha baixada: comparação de ${dm(r.info.quando)}, ${n ? `<b>${n} produto${n > 1 ? "s" : ""} com status diferente</b> no Zé e no iFood` : "tudo igual nos dois apps ✅"}.${velho ? " Atenção: essa comparação tem mais de 3 horas (o robô dos produtos parou?)." : ""}`, velho ? "info" : "ok");
-    } catch (e) {
-      msg(e.sessao ? "Sua sessão expirou: entre de novo para baixar a planilha." : "Não consegui baixar a planilha dos produtos: " + esc(e.message || String(e)), "info");
-    }
+      ev.currentTarget.textContent = "Planilha baixada ✓";
+    });
   }
   function abrirNotasRobo() {
     fecharModal();
