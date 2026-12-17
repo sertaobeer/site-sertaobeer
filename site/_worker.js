@@ -766,6 +766,30 @@ async function roboProdutosReceber(db, env, req, dados) {
   ]);
   return { ok: true, ...info };
 }
+// v2026.12.17g: botão "Enviar no grupo CAIXA" da janela Status dos produtos (qualquer pessoa logada).
+// Manda a mesma mensagem que o robô monta, pelo mesmo WhatsApp e grupo da abertura/fechamento.
+async function produtosEnviarGrupo(db, env, sessao) {
+  if (!cxWhatsLigado(env)) throw new Erro(400, "o WhatsApp ainda não foi configurado no Cloudflare (GREEN_ID_INSTANCE e GREEN_TOKEN)");
+  const info = (await lerMeta(db, "produtos_info")) || null;
+  const m = await db.prepare("SELECT valor FROM meta WHERE chave='produtos_mensagem'").first();
+  const texto = String((m && m.valor) || "").trim();
+  if (!info || !texto) throw new Erro(400, "ainda não há mensagem pronta: espere a próxima rodada do robô dos produtos");
+  const idadeMin = (Date.now() - Date.parse(info.quando)) / 60000;
+  if (idadeMin > 120) throw new Erro(400, "essa comparação tem mais de 2 horas; espere a próxima rodada do robô dos produtos para mandar a lista certa");
+  const ult = (await lerMeta(db, "produtos_envio_site")) || {};
+  if (ult.quando === info.quando && ult.em && Date.now() - msDe(ult.em) < 60000) return { ok: true, ja: true, envio: ult };
+  const cfg = await cxAcharGrupo(db, env, (await lerMeta(db, "caixa_whats")) || {});
+  if (!cfg.grupo || !cfg.grupo.id) throw new Erro(400, "não achei o grupo CAIXA no WhatsApp: o número da Green API precisa estar no grupo");
+  const r = await fetch(cxGreenUrl(env, "sendMessage"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chatId: cfg.grupo.id, message: texto }),
+  });
+  if (!r.ok) throw new Erro(502, "o WhatsApp não aceitou a mensagem (Green API " + r.status + ")");
+  const envio = { em: agora(), por: sessao.nome, quando: info.quando };
+  await db.batch([sqlMeta(db, "produtos_envio_site", envio), sqlRegistro(db, sessao.nome, null, "enviou no grupo CAIXA os produtos diferentes Zé × iFood", null)]);
+  return { ok: true, envio, grupo: cfg.grupo.nome || "CAIXA" };
+}
 async function produtosPlanilha(db) {
   const i = await db.prepare("SELECT valor FROM meta WHERE chave='produtos_info'").first();
   if (!i) return { info: null };
@@ -1665,10 +1689,77 @@ async function cxAcharGrupo(db, env, cfg) {
   await db.batch([sqlMeta(db, "caixa_whats", cfg)]);
   return cfg;
 }
+// v2026.12.17f: ABERTURA SOZINHA. No horário de abrir (ter–sex 10h, seg 18h, sáb/dom 9h; até 3 h depois) o site manda no grupo
+// CAIXA "Abrir o caixa com R$ X" (X = gaveta contada no último fechamento). Roda quando qualquer robô/extensão ou pessoa fala com o site
+// (a extensão do iFood fala a cada minuto), no máx. 1 checagem a cada 5 min por servidor. À noite a mensagem do fechamento confere o Linx.
+const CX_ABRE = [9, 18, 10, 10, 10, 10, 9]; // dom..sáb
+const CX_DIAS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+let cxAbChecado = 0;
+const cxBrl = (v) => "R$ " + Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const cxDiaTxt = (id) => {
+  const [y, m, d] = id.slice(2).split("-").map(Number);
+  return `${CX_DIAS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}`;
+};
+// último turno antes de "id" com a gaveta contada
+async function cxUltimoFech(db, id) {
+  const l = await db.prepare("SELECT id, doc FROM turnos WHERE id < ? ORDER BY id DESC LIMIT 7").bind(id).all();
+  for (const r of l.results || []) {
+    let d = null;
+    try {
+      d = JSON.parse(r.doc);
+    } catch (e) {}
+    const e = (d && d.entradas) || {};
+    const g = e.gaveta || {};
+    if (g.contagem == null) continue;
+    const ops = (e.linx && e.linx.operadores) || [];
+    return { id: r.id, contado: Number(g.contagem), por: (e.caixaFechadoPor && e.caixaFechadoPor.por) || (ops.length ? ops[ops.length - 1].operador : "") || "" };
+  }
+  return null;
+}
+function cxTextoAbertura(id, f) {
+  const l = [`🔓 *Abertura do caixa · ${cxDiaTxt(id)}*`];
+  if (f) {
+    l.push(`💵 Abrir com: *${cxBrl(f.contado)}*`);
+    l.push(`   (contado no fechamento de ${cxDiaTxt(f.id)}${f.por ? " · " + f.por : ""})`);
+    l.push(`👉 Lance ${cxBrl(f.contado)} como troco inicial (suprimento) no Linx.`);
+  } else {
+    l.push("⚠️ O último fechamento não está registrado no site.", "👉 Conte a gaveta e lance o valor como troco inicial (suprimento) no Linx.");
+  }
+  return l.join("\n");
+}
+async function cxAberturaAuto(env) {
+  try {
+    if (Date.now() - cxAbChecado < 5 * 60000) return;
+    cxAbChecado = Date.now();
+    const db = env.DB;
+    if (!db || !cxWhatsLigado(env)) return;
+    const a = agora();
+    const id = "t-" + a.slice(0, 10);
+    const [y, m, d] = a.slice(0, 10).split("-").map(Number);
+    const abre = CX_ABRE[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+    const h = Number(a.slice(11, 13));
+    if (h < abre || h >= abre + 3) return;
+    const cfg0 = (await lerMeta(db, "caixa_whats")) || {};
+    if ((cfg0.envios || {})[id + "|abertura"]) return;
+    const cfg = await cxAcharGrupo(db, env, cfg0);
+    if (!cfg.grupo || !cfg.grupo.id) return;
+    const texto = cxTextoAbertura(id, await cxUltimoFech(db, id));
+    const r = await fetch(cxGreenUrl(env, "sendMessage"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: cfg.grupo.id, message: texto }) });
+    if (!r.ok) return;
+    cfg.envios = cfg.envios || {};
+    cfg.envios[id + "|abertura"] = { em: agora(), por: "site", auto: true, texto };
+    await db.batch([sqlMeta(db, "caixa_whats", cfg), sqlRegistro(db, "site", id, "enviou a abertura do caixa no WhatsApp (sozinho)", null)]);
+  } catch (e) {}
+}
 async function cxWhatsApi(db, env, sessao, metodo, caminho, corpo) {
   if (metodo === "GET" && caminho === "/api/caixa-whats") {
     const cfg = await cxAcharGrupo(db, env, (await lerMeta(db, "caixa_whats")) || {});
     return { ligado: cxWhatsLigado(env), grupo: cfg.grupo || null, envios: cfg.envios || {} };
+  }
+  if (metodo === "GET" && caminho === "/api/caixa-whats/abertura") {
+    const a = agora();
+    const id = "t-" + a.slice(0, 10);
+    return { id, texto: cxTextoAbertura(id, await cxUltimoFech(db, id)) };
   }
   if (!cxWhatsLigado(env)) throw new Erro(400, "o WhatsApp ainda não foi configurado no Cloudflare (GREEN_ID_INSTANCE e GREEN_TOKEN)");
   if (metodo === "GET" && caminho === "/api/caixa-whats/grupos") {
@@ -1712,7 +1803,7 @@ async function cxWhatsApi(db, env, sessao, metodo, caminho, corpo) {
     });
     if (!r.ok) throw new Erro(502, "o WhatsApp não aceitou a mensagem (Green API " + r.status + ")");
     if (tipo === "teste") return { ok: true };
-    const envio = { em: agora(), por: sessao.nome, auto: !!d.auto };
+    const envio = { em: agora(), por: sessao.nome, auto: !!d.auto, texto: texto.slice(0, 1500) };
     cfg.envios[chave] = envio;
     // guarda só os últimos 60 envios
     const ks = Object.keys(cfg.envios).sort();
@@ -2073,6 +2164,7 @@ async function api(req, env, url) {
   if (caminho === "/api/vigia" || caminho.startsWith("/api/vigia/")) return vigiaApi(db, env, sessao, metodo, caminho, corpo); // v2026.12.14v
   if (caminho === "/api/caixa-whats" || caminho.startsWith("/api/caixa-whats/")) return cxWhatsApi(db, env, sessao, metodo, caminho, corpo); // v2026.12.17b
   if (metodo === "GET" && caminho === "/api/produtos/planilha") return produtosPlanilha(db);
+  if (metodo === "POST" && caminho === "/api/produtos/enviar-grupo") return produtosEnviarGrupo(db, env, sessao); // v2026.12.17g
   // margem dos produtos do iFood: catálogo do iFood (da extensão) + custos do Linx (Posição de Estoque importada no site)
   if (metodo === "GET" && caminho === "/api/margem") {
     exigirAdmin(sessao);
@@ -2680,6 +2772,7 @@ export default {
       const r = await api(req, env, url);
       // v2026.12.14v vigia: robô falou com o site e deu certo → marca a hora (sem atrasar a resposta)
       if (url.pathname.startsWith("/api/robo/") && ctx && ctx.waitUntil && env.DB) ctx.waitUntil(vigiaDepoisRobo(env, req.method.toUpperCase(), url.pathname));
+      if (ctx && ctx.waitUntil && Date.now() - cxAbChecado >= 5 * 60000) ctx.waitUntil(cxAberturaAuto(env)); // v2026.12.17f abertura sozinha
       return new Response(JSON.stringify(r), {
         headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...SEGURANCA },
       });

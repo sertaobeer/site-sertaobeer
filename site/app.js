@@ -1882,12 +1882,14 @@
     const subLx = lido ? `Linx lido às ${horaLinx(e.linx.lidoEm)} ✓` : "Depois de encerrar o caixa no Linx";
     // v2026.12.17b: abertura do caixa e envio da mensagem do fechamento no grupo
     const idAb = turnoHojeCal();
-    const abCx = ((S.turnos[idAb] || {}).entradas || {}).abertura;
-    const subAbr = abCx ? `Aberto por ${esc(abCx.por || "")} às ${hhmm(abCx.em)} ✓` : "Conte a gaveta · vai para o grupo CAIXA";
+    const abEnv = S.cxw && S.cxw.envios && S.cxw.envios[idAb + "|abertura"];
+    const abCx = abEnv || ((S.turnos[idAb] || {}).entradas || {}).abertura;
+    const hAbre = CX_ABRE_H[new Date().getDay()];
+    const subAbr = abEnv ? `Enviada no grupo às ${hhmm(abEnv.em)} ✓` : new Date().getHours() < hAbre ? `Sai sozinha às ${hAbre}h no grupo CAIXA` : "Vai sozinha para o grupo CAIXA";
     const envFech = S.cxw && S.cxw.envios && S.cxw.envios[id + "|fechamento"];
     const subMsgCx = envFech ? `Enviada no grupo às ${hhmm(envFech.em)} ✓` : feito ? "Vai sozinha para o grupo CAIXA · ou envie/copie" : "Por último: vai para o grupo CAIXA";
     return `<div class="sx-grade ini-grade">
-        ${cardIni('data-act="abrir-caixa"', 1, IC_ABR, "Abrir o caixa", subAbr, abCx ? "feito" : new Date().getHours() < 19 ? "destaque" : "")}
+        ${cardIni('data-act="abrir-caixa"', 1, IC_ABR, "Abertura do caixa", subAbr, abCx ? "feito" : "")}
         ${cardIni('data-act="receber"', 2, IC_INI.rec, "Receber pedidos", subRec, !nZe ? "chama" : "")}
         ${cardIni(`data-act="puxar-linx" data-t="${id}"`, 3, IC_INI.lx, "Puxar do Linx", faltaSg ? "Agora lance as sangrias aqui embaixo ↓" : subLx, lido && !faltaSg ? "feito" : noite || faltaSg ? "destaque" : "")}
         ${cardIni('data-act="fechar-caixa"', 4, IC_INI.fc, "Fechar o caixa", subFc, feito && !fechado && difAgora ? "destaque" : fechado || feito ? "feito" : noite && lido && !faltaSg ? "destaque" : "")}
@@ -2340,8 +2342,10 @@
     const subFc = fechado ? "Caixa conferido ✓" : feito ? (difAgora ? `⚠️ Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)}, mas tem diferença: abra e confira` : `Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)} ✓`) : noite ? "Hora de fechar: antes do Linx" : "No fim do dia, antes de fechar o Linx";
     // v2026.12.17b: abertura do caixa e envio da mensagem do fechamento no grupo
     const idAb = turnoHojeCal();
-    const abCx = ((S.turnos[idAb] || {}).entradas || {}).abertura;
-    const subAbr = abCx ? `Aberto por ${esc(abCx.por || "")} às ${hhmm(abCx.em)} ✓` : "Conte a gaveta · vai para o grupo CAIXA";
+    const abEnv = S.cxw && S.cxw.envios && S.cxw.envios[idAb + "|abertura"];
+    const abCx = abEnv || ((S.turnos[idAb] || {}).entradas || {}).abertura;
+    const hAbre = CX_ABRE_H[new Date().getDay()];
+    const subAbr = abEnv ? `Enviada no grupo às ${hhmm(abEnv.em)} ✓` : new Date().getHours() < hAbre ? `Sai sozinha às ${hAbre}h no grupo CAIXA` : "Vai sozinha para o grupo CAIXA";
     const envFech = S.cxw && S.cxw.envios && S.cxw.envios[id + "|fechamento"];
     const subMsgCx = envFech ? `Enviada no grupo às ${hhmm(envFech.em)} ✓` : feito ? "Vai sozinha para o grupo CAIXA · ou envie/copie" : "Por último: vai para o grupo CAIXA";
     return `<div class="sx">
@@ -2349,7 +2353,7 @@
       ${htmlFaltaFaixa()}
       ${htmlCxwFaixa()}
       <div class="sx-grade">
-        ${card('data-act="abrir-caixa"', 1, IC_ABR, "Abrir o caixa", subAbr, abCx ? "feito" : new Date().getHours() < 19 ? "destaque" : "")}
+        ${card('data-act="abrir-caixa"', 1, IC_ABR, "Abertura do caixa", subAbr, abCx ? "feito" : "")}
         ${card('data-act="receber"', 2, IC.rec, "Receber pedidos", subRec, !nZe ? "chama" : "")}
         ${card(`data-act="puxar-linx" data-t="${id}"`, 3, IC.lx, "Puxar do Linx", faltaSg ? "Agora lance as sangrias aqui embaixo ↓" : e.linx && e.linx.lidoEm ? subLx : "Depois de fechar o caixa no Linx", e.linx && e.linx.lidoEm && !faltaSg ? "feito" : noite || faltaSg ? "destaque" : "")}
         ${card('data-act="fechar-caixa"', 4, IC.fc, "Fechar o caixa", fechado || feito ? subFc : "Só as maquininhas e a gaveta", feito && !fechado && difAgora ? "destaque" : fechado || feito ? "feito" : noite && e.linx && e.linx.lidoEm && !faltaSg ? "destaque" : "")}
@@ -5426,6 +5430,13 @@
       return l;
     }
     if (f.troco != null) l.push(`   • Troco inicial: ${brl(f.troco)}`);
+    // v2026.12.17f: o troco inicial (suprimento do Linx) tem que ser o que ficou na gaveta no fechamento anterior
+    const lxSup = e.linx && e.linx.suprimento != null ? e.linx.suprimento : f.troco;
+    const ant = ultimoFech(id);
+    if (ant && lxSup != null) {
+      const dAb = r2(lxSup - ant.contado);
+      l.push(Math.abs(dAb) <= (S.cfg.tol || 0) ? `   ✅ Abriu com o valor do fechamento de ${nomeDiaCx(ant.id)}` : `   ⚠️ Abriu com ${brl(lxSup)}, mas o fechamento de ${nomeDiaCx(ant.id)} deixou ${brl(ant.contado)} (${dAb > 0 ? "a mais" : "a menos"}: ${brl(Math.abs(dAb))})`);
+    }
     if (f.din != null) l.push(`   • Entrou em dinheiro: ${brl(f.din)}`);
     if (f.sang) l.push(`   • Sangrias: −${brl(f.sang)}`);
     if (f.esp != null) l.push(`   • Esperado: ${brl(f.esp)}`);
@@ -5453,12 +5464,15 @@
     if (!S.usuario) return null;
     if (!forcar && S.cxw && Date.now() - (S.cxwEm || 0) < 5 * 60000) return S.cxw;
     S.cxwEm = Date.now();
+    const antes = JSON.stringify((S.cxw && S.cxw.envios) || null);
     try {
       S.cxw = await api("GET", "/api/caixa-whats");
     } catch (e) {
       S.cxw = S.cxw || { ligado: false, envios: {} };
     }
     pintaCxwFaixa();
+    // v2026.12.17f: se chegou envio novo (ex.: abertura que saiu sozinha), atualiza os cards
+    if (JSON.stringify(S.cxw.envios || null) !== antes && !document.getElementById("modal")) render();
     return S.cxw;
   }
   async function cxwEnviar(id, tipo, texto, auto) {
@@ -5531,6 +5545,35 @@
         render();
       })
       .catch((err) => msg(`Não deu para enviar a mensagem do fechamento no grupo (${esc(err.message)}). Abra <b>Mensagem do fechamento</b> e use Copiar.`, ""));
+  }
+  // v2026.12.17f: a abertura sai SOZINHA no horário de abrir (o servidor manda "Abrir o caixa com R$ X").
+  // Esta janela só mostra a mensagem, se já foi enviada, e tem Enviar no grupo / Copiar se precisar.
+  const CX_ABRE_H = [9, 18, 10, 10, 10, 10, 9]; // dom..sáb
+  async function abrirAberturaAuto() {
+    fecharModal();
+    const id = turnoHojeCal();
+    await cxwCarregar(true);
+    const ev = S.cxw && S.cxw.envios && S.cxw.envios[id + "|abertura"];
+    let tx = ev && ev.texto;
+    if (!tx) {
+      try {
+        tx = (await api("GET", "/api/caixa-whats/abertura")).texto;
+      } catch (e) {
+        tx = "";
+      }
+    }
+    const h = CX_ABRE_H[new Date().getDay()];
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="ab-t" style="max-width:560px"><h3 id="ab-t">Abertura do caixa · ${esc(nomeDiaCx(id))}</h3>
+      <p class="lead">Sai sozinha no grupo CAIXA às ${h}h, com o valor que ficou na gaveta no último fechamento. À noite, a mensagem do fechamento confere se o troco inicial lançado no Linx bateu.</p>
+      <div id="cxw-st">${cxwStatus(id, "abertura")}</div>
+      <textarea id="ab-tx" class="rs-tx" rows="6" readonly>${esc(tx)}</textarea>
+      <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Fechar</button><button class="btn" type="button" id="ab-copiar">Copiar</button><button class="btn primary" type="button" id="ab-enviar">📲 Enviar no grupo</button></div></div>`;
+    document.body.appendChild(div);
+    $("#ab-copiar").addEventListener("click", (ev2) => copiarDe($("#ab-tx"), ev2.currentTarget));
+    $("#ab-enviar").addEventListener("click", (ev2) => cxwBotaoEnviar(ev2.currentTarget, id, "abertura", $("#ab-tx").value));
   }
   // janela "Abrir o caixa": conta a gaveta, compara com o último fechamento e manda no grupo
   async function abrirAbertura(refazer) {
@@ -7149,8 +7192,25 @@
     const tx = String(r.mensagem || "").trim();
     corpo.innerHTML = `<p class="foot">Comparação de <b>${dm(r.info.quando)}</b>: ${n ? `<b>${n} produto${n > 1 ? "s" : ""} com status diferente</b> no Zé e no iFood.` : "tudo igual nos dois apps ✅"}${velho ? ' <b>Atenção:</b> essa comparação tem mais de 1h30 (o robô dos produtos parou?).' : ""}</p>
       ${tx ? `<textarea id="sp-tx" class="rs-tx" rows="${Math.min(18, tx.split("\n").length + 1)}" readonly>${esc(tx)}</textarea><p class="foot">Clique em <b>Copiar mensagem</b> e cole no WhatsApp (Ctrl+V).</p>` : '<p class="foot">A mensagem pronta aparece aqui depois da próxima rodada do robô dos produtos. A planilha já pode ser baixada.</p>'}
-      <div class="actions"><button class="btn" type="button" id="sp-fechar">Fechar</button>${r.base64 ? '<button class="btn" type="button" id="sp-baixar">Baixar planilha</button>' : ""}${tx ? '<button class="btn primary" type="button" id="sp-copiar">Copiar mensagem</button>' : ""}</div>`;
+      <div class="actions"><button class="btn" type="button" id="sp-fechar">Fechar</button>${r.base64 ? '<button class="btn" type="button" id="sp-baixar">Baixar planilha</button>' : ""}${tx ? '<button class="btn" type="button" id="sp-enviar">Enviar no grupo CAIXA</button><button class="btn primary" type="button" id="sp-copiar">Copiar mensagem</button>' : ""}</div><p class="foot" id="sp-res"></p>`;
     $("#sp-fechar").addEventListener("click", fecharModal);
+    // v2026.12.17g: manda a mesma mensagem no grupo CAIXA (pelo WhatsApp do site)
+    if (tx) $("#sp-enviar").addEventListener("click", async (ev) => {
+      const b = ev.currentTarget;
+      const res = $("#sp-res");
+      b.disabled = true;
+      b.textContent = "Enviando…";
+      try {
+        const j = await api("POST", "/api/produtos/enviar-grupo", {});
+        const hr = j.envio && j.envio.em ? String(j.envio.em).slice(11, 16) : "";
+        b.textContent = "Enviada ✓";
+        res.innerHTML = j.ja ? `Essa mesma lista já foi enviada no grupo às <b>${esc(hr)}</b>.` : `Enviada no grupo <b>${esc(j.grupo || "CAIXA")}</b> às <b>${esc(hr)}</b>.`;
+      } catch (e) {
+        b.disabled = false;
+        b.textContent = "Enviar no grupo CAIXA";
+        res.innerHTML = `<b>Não enviei:</b> ${esc(e.message || String(e))}. Use <b>Copiar mensagem</b> e cole no grupo.`;
+      }
+    });
     if (tx) $("#sp-copiar").addEventListener("click", async (ev) => {
       const b = ev.currentTarget;
       const ok = await copiarTexto(tx);
@@ -8593,7 +8653,7 @@
     }
     if (b && b.dataset.act === "abrir-caixa") {
       fecharMenu();
-      abrirAbertura(false);
+      abrirAberturaAuto();
       return;
     }
     if (b && b.dataset.cxw) {
