@@ -5339,64 +5339,80 @@
       <div class="sgs-grid">${coluna(`${L.wd} ${L.curto}`, "o dia", dia)}${coluna("Semana até agora", `de ${fmt(de)} a ${fmt(ate)} · ${ids.length} ${ids.length === 1 ? "dia" : "dias"}`, sem)}</div></section>`;
   }
   // texto pronto para o grupo dos chefes: pedidos, faturamento, caixa e sangrias do dia e da semana
+  // v2026.12.17a: mensagem do fechamento mais limpa (Tálisson 17/12): só o necessário e o motivo resumido
+  function resumoMotivoMsg(txt, max = 3) {
+    let s = String(txt || "").trim();
+    if (!/^Motivo achado pelo site:/i.test(s)) return s ? [s.length > 90 ? s.slice(0, 88) + "…" : s] : [];
+    s = s.replace(/^Motivo achado pelo site:\s*/i, "");
+    const itens = s.split(" · ").map((p) => {
+      const m = p.match(/^(.*)\s\([^()]*\):\s*([+−-])\s*(R\$\s?[\d.,]+)\s*$/);
+      if (m) return { t: m[1].trim(), v: m[2] + m[3], n: Number(m[3].replace(/[^\d,]/g, "").replace(",", ".")) || 0 };
+      const t = p.replace(/\s\([^()]*$/, "").replace(/\s\([^()]*\)\s*$/, "").trim();
+      return t ? { t, v: "", n: 0 } : null;
+    }).filter(Boolean);
+    // o texto guardado é cortado em 500 letras: o item cortado fica sem valor, mas costuma ser o maior → vai primeiro
+    itens.sort((a, b) => (a.v ? 0 : 1) - (b.v ? 0 : 1) ? (b.v ? 0 : 1) - (a.v ? 0 : 1) : b.n - a.n);
+    const out = itens.slice(0, max).map((x) => `   • ${x.t.replace(/&#34;|"/g, "")}${x.v ? ": " + x.v.replace("−", "−") : ""}`);
+    if (itens.length > max) out.push(`   • e mais ${itens.length - max} ${itens.length - max === 1 ? "motivo" : "motivos"} menor${itens.length - max === 1 ? "" : "es"}`);
+    return out;
+  }
   function textoResumo(id) {
     const t = S.turnos[id];
     const c = calc(t);
     const L = dLabel(id);
-    const WD = { dom: "Domingo", seg: "Segunda-feira", ter: "Terça-feira", qua: "Quarta-feira", qui: "Quinta-feira", sex: "Sexta-feira", "sáb": "Sábado" };
+    const WD = { dom: "Domingo", seg: "Segunda", ter: "Terça", qua: "Quarta", qui: "Quinta", sex: "Sexta", "sáb": "Sábado" };
     const peds = (t.pedidos || []).filter(entregue);
     const nOn = peds.filter((p) => ONLINE.includes(p.p)).length;
     const nIf = (t.ifoodPedidos || []).filter((p) => !p.cancel).length;
     const v = vendasDia(c);
     const tol = S.cfg.tol || 0;
     const fora = (t.pedidos || []).filter((p) => !entregue(p));
-    const linhaDif = (nome, bruto, baixa, fim) => {
-      if (bruto == null) return `⏳ ${nome}: ainda não conferido`;
-      if (Math.abs(bruto) <= tol) return `✅ ${nome}: bateu${bruto ? ` (${bruto > 0 ? "+" : "−"}${brl(Math.abs(bruto))})` : ""}`;
+    const l = [];
+    const linhaDif = (nome, bruto, baixa, extra) => {
+      if (bruto == null) return l.push(`⏳ ${nome}: ainda não conferido`);
+      if (Math.abs(bruto) <= tol) return l.push(`✅ ${nome}: bateu`);
       const tx = `${bruto > 0 ? "sobra" : "falta"} de ${brl(Math.abs(bruto))}`;
-      return baixa ? `✅ ${nome}: ${tx}, explicada (${baixa.motivo || baixa.desc || "baixa dada"})` : `⚠️ ${nome}: ${tx} em verificação${fim || ""}`;
+      if (baixa) {
+        const mot = String(baixa.motivo || baixa.desc || "").trim();
+        if (/^Motivo achado pelo site:/i.test(mot)) {
+          l.push(`✅ ${nome}: ${tx} (explicada)`);
+          l.push(...resumoMotivoMsg(mot));
+        } else l.push(`✅ ${nome}: ${tx} (${mot ? (mot.length > 70 ? mot.slice(0, 68) + "…" : mot) : "explicada"})`);
+      } else {
+        l.push(`⚠️ ${nome}: ${tx} em verificação`);
+        if (extra) l.push(...extra);
+      }
     };
     const { de, ate } = semanaAte(id);
     const ids = Object.keys(S.turnos).filter((k) => k.slice(2) >= de && k.slice(2) <= ate).sort();
     const dia = somaSangrias([id]);
     const sem = somaSangrias(ids);
     const fmt = (x) => x.split("-").reverse().slice(0, 2).join("/");
-    const desp = (r) =>
+    // sangrias por tipo, do maior para o menor (sem repetir o texto de cada uma)
+    const porCat = (r) =>
       CAT_SAIDA.filter(([k]) => k !== "recolhimento" && r.cats[k])
-        .map(([k]) => `   • ${curtoCat(k)}: ${brl(r.cats[k])}`)
-        .join("\n");
-    const motivos = dia.itens
-      .filter(([, x]) => x.cat !== "recolhimento")
-      .map(([, x]) => `   • ${curtoCat(x.cat)}${x.desc ? " (" + x.desc + ")" : ""}: ${brl(x.valor)}`)
-      .join("\n");
-    const l = [];
-    l.push(`🍺 *Fechamento do dia — ${WD[L.wd] || L.wd}, ${L.curto}/${L.ano}*`, "");
-    l.push("📦 *Pedidos*");
-    l.push(`🛵 Zé Delivery: ${c.tot.n} (${nOn} pagos no app · ${c.tot.n - nOn} pagos na entrega)`);
-    l.push(`🍔 iFood: ${nIf}`);
-    if (fora.length) l.push(`🚫 Cancelados no Zé (fora da conta): ${fora.length}`);
-    l.push("", "💰 *Faturamento*");
-    l.push(`🛵 Zé Delivery: ${brl(c.tot.total)}`);
-    l.push(`🍔 iFood: ${brl(c.iT.total)}`);
-    l.push(`🏪 Loja: ${v.temLinx ? brl(v.balcao) : "falta o fechamento do Linx"}`);
-    l.push(`📊 *Total: ${brl(v.total)}*`);
+        .sort((a, b) => r.cats[b[0]] - r.cats[a[0]])
+        .map(([k]) => `   • ${curtoCat(k)}: ${brl(r.cats[k])}`);
+    const blocoSangria = (tit, r, semDestTxt) => {
+      l.push("", `💸 *${tit}: ${brl(r.total)}*`);
+      if (r.dep > 0) l.push(`   • Cofre: ${brl(r.dep)}`);
+      l.push(...porCat(r));
+      if (r.semDest > 0) l.push(`   ⚠️ ${semDestTxt}: ${brl(r.semDest)}`);
+    };
+    l.push(`🍺 *Fechamento · ${WD[L.wd] || L.wd}, ${L.curto}/${L.ano}*`);
+    l.push("", `💰 *Faturamento: ${brl(v.total)}*`);
+    l.push(`   • Zé: ${brl(c.tot.total)} · ${c.tot.n} pedidos (${nOn} no app, ${c.tot.n - nOn} na entrega)`);
+    l.push(`   • iFood: ${brl(c.iT.total)} · ${nIf} pedidos`);
+    l.push(`   • Loja: ${v.temLinx ? brl(v.balcao) : "falta o fechamento do Linx"}`);
+    if (fora.length) l.push(`   • Cancelados no Zé (fora da conta): ${fora.length}`);
     l.push("", "🧾 *Caixa*");
-    l.push(linhaDif("Gaveta", c.gDifBruto, c.gBaixa));
-    l.push(linhaDif("Maquininhas", c.balMaqDifBruto, c.maqBaixa));
-    l.push(linhaDif("Zé no Linx × app", c.zeDifBruto, c.zeBaixa));
+    linhaDif("Gaveta", c.gDifBruto, c.gBaixa);
+    linhaDif("Maquininhas", c.balMaqDifBruto, c.maqBaixa);
     const aLx = analisarLinx(t);
-    if (aLx && aLx.motivos.length && c.zeDifBruto != null && Math.abs(c.zeDifBruto) > tol) for (const m of aLx.motivos.slice(0, 5)) l.push(`   🔎 ${m.txt}`);
-    l.push("", `💸 *Sangrias do dia: ${brl(dia.total)}*`);
-    l.push(`🏦 Depósito (cofre): ${brl(dia.dep)}`);
-    l.push(`🧾 Despesas: ${brl(dia.desp)}`);
-    if (motivos) l.push(motivos);
-    if (dia.semDest > 0) l.push(`⚠️ Sem destino: ${brl(dia.semDest)}`);
-    l.push("", `📅 *Sangrias da semana (${fmt(de)} a ${fmt(ate)}): ${brl(sem.total)}*`);
-    l.push(`🏦 Depósito (cofre): ${brl(sem.dep)}`);
-    l.push(`🧾 Despesas: ${brl(sem.desp)}`);
-    const dp = desp(sem);
-    if (dp) l.push(dp);
-    if (sem.semDest > 0) l.push(`⚠️ Sem destino na semana: ${brl(sem.semDest)}`);
+    const pistas = aLx && aLx.motivos.length ? aLx.motivos.slice(0, 3).map((m) => `   • ${m.txt}`) : null;
+    linhaDif("Zé (Linx × app)", c.zeDifBruto, c.zeBaixa, pistas);
+    blocoSangria("Sangrias do dia", dia, "Sem destino");
+    blocoSangria(`Sangrias da semana (${fmt(de)} a ${fmt(ate)})`, sem, "Sem destino na semana");
     return l.join("\n");
   }
   // resumo da semana (segunda até o dia escolhido): totais, dia a dia, caixa e sangrias
