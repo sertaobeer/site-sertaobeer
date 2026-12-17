@@ -384,6 +384,7 @@
     atualizaFC();
     atualizaLembrete();
     pintaStoneStatus();
+    if (S.usuario) cxwCarregar().then(cxwAutoFechamento); // v2026.12.17b
   }
   // A partir das 22h (até o corte da madrugada), lembra de fazer o "Fechar o caixa" antes de fechar o Linx
   function atualizaLembrete() {
@@ -1859,6 +1860,7 @@
       </div>`;
   }
   // atalhos do funcionário, no mesmo formato grande dos atalhos do administrador
+  const IC_ABR = '<rect x="3" y="7" width="18" height="13" rx="2" /><path d="M7 7V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2M12 11v5M9.5 13.5h5" />'; // v2026.12.17b
   function htmlAtalhosEquipe() {
     const id = turnoAgora();
     const t = S.turnos[id];
@@ -1878,16 +1880,23 @@
     const lido = e.linx && e.linx.lidoEm;
     const faltaSg = !fechado && !!(c && c.semDestino != null && c.semDestino > tolS && e.linx && (e.linx.sangrias || []).length);
     const subLx = lido ? `Linx lido às ${horaLinx(e.linx.lidoEm)} ✓` : "Depois de encerrar o caixa no Linx";
+    // v2026.12.17b: abertura do caixa e envio da mensagem do fechamento no grupo
+    const idAb = turnoHojeCal();
+    const abCx = ((S.turnos[idAb] || {}).entradas || {}).abertura;
+    const subAbr = abCx ? `Aberto por ${esc(abCx.por || "")} às ${hhmm(abCx.em)} ✓` : "Conte a gaveta · vai para o grupo CAIXA";
+    const envFech = S.cxw && S.cxw.envios && S.cxw.envios[id + "|fechamento"];
+    const subMsgCx = envFech ? `Enviada no grupo às ${hhmm(envFech.em)} ✓` : feito ? "Vai sozinha para o grupo CAIXA · ou envie/copie" : "Por último: vai para o grupo CAIXA";
     return `<div class="sx-grade ini-grade">
-        ${cardIni('data-act="receber"', 1, IC_INI.rec, "Receber pedidos", subRec, !nZe ? "chama" : "")}
-        ${cardIni(`data-act="puxar-linx" data-t="${id}"`, 2, IC_INI.lx, "Puxar do Linx", faltaSg ? "Agora lance as sangrias aqui embaixo ↓" : subLx, lido && !faltaSg ? "feito" : noite || faltaSg ? "destaque" : "")}
-        ${cardIni('data-act="fechar-caixa"', 3, IC_INI.fc, "Fechar o caixa", subFc, feito && !fechado && difAgora ? "destaque" : fechado || feito ? "feito" : noite && lido && !faltaSg ? "destaque" : "")}
-        ${cardIni(`data-act="copiar-resumo" data-t="${id}"`, 4, IC_INI.wpp, "Mensagem do fechamento", feito ? "Copie e cole no grupo CAIXA" : "Por último: copiar e colar no grupo CAIXA", feito && !fechado && !faltaSg ? "destaque" : "")}
-        ${cardIni('data-act="desativado"', 5, IC_DES, "Avisar produto desativado", "Mensagem pronta para o grupo DESATIVADOS")}
-        ${cardIni('data-act="nota-foto"', 6, IC_INI.nf, "Notas fiscais", "Ver se as notas do grupo já foram lançadas")}
-        ${cardIni('data-act="vasilhames"', 7, IC_VAS, "Vasilhames", "Caixas e cascos devendo")}
-        ${cardIni('data-ver="pedidos"', 8, IC_INI.ped, "Ver pedidos", nZe || nIf ? `${nZe + nIf} pedidos hoje` : "Aparecem depois de receber")}
-        ${cardIni('data-act="produtos"', 9, IC_INI.prod, "Status dos produtos", "Zé × iFood: baixa a planilha")}
+        ${cardIni('data-act="abrir-caixa"', 1, IC_ABR, "Abrir o caixa", subAbr, abCx ? "feito" : new Date().getHours() < 19 ? "destaque" : "")}
+        ${cardIni('data-act="receber"', 2, IC_INI.rec, "Receber pedidos", subRec, !nZe ? "chama" : "")}
+        ${cardIni(`data-act="puxar-linx" data-t="${id}"`, 3, IC_INI.lx, "Puxar do Linx", faltaSg ? "Agora lance as sangrias aqui embaixo ↓" : subLx, lido && !faltaSg ? "feito" : noite || faltaSg ? "destaque" : "")}
+        ${cardIni('data-act="fechar-caixa"', 4, IC_INI.fc, "Fechar o caixa", subFc, feito && !fechado && difAgora ? "destaque" : fechado || feito ? "feito" : noite && lido && !faltaSg ? "destaque" : "")}
+        ${cardIni(`data-act="copiar-resumo" data-t="${id}"`, 5, IC_INI.wpp, "Mensagem do fechamento", subMsgCx, feito && !fechado && !faltaSg ? "destaque" : "")}
+        ${cardIni('data-act="desativado"', 6, IC_DES, "Avisar produto desativado", "Mensagem pronta para o grupo DESATIVADOS")}
+        ${cardIni('data-act="nota-foto"', 7, IC_INI.nf, "Notas fiscais", "Ver se as notas do grupo já foram lançadas")}
+        ${cardIni('data-act="vasilhames"', 8, IC_VAS, "Vasilhames", "Caixas e cascos devendo")}
+        ${cardIni('data-ver="pedidos"', 9, IC_INI.ped, "Ver pedidos", nZe || nIf ? `${nZe + nIf} pedidos hoje` : "Aparecem depois de receber")}
+        ${cardIni('data-act="produtos"', 10, IC_INI.prod, "Status dos produtos", "Zé × iFood: baixa a planilha")}
       </div>`;
   }
   // resumo de hoje para o funcionário (abaixo dos cards, no lugar da Visão geral do admin)
@@ -2328,19 +2337,26 @@
     const tolS = S.cfg.tol || 0;
     const difAgora = !!(c && [c.gDif, c.balMaqDif, c.tot.n ? c.zeDif : null].some((v) => v != null && Math.abs(v) > tolS));
     const subFc = fechado ? "Caixa conferido ✓" : feito ? (difAgora ? `⚠️ Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)}, mas tem diferença: abra e confira` : `Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)} ✓`) : noite ? "Hora de fechar: antes do Linx" : "No fim do dia, antes de fechar o Linx";
+    // v2026.12.17b: abertura do caixa e envio da mensagem do fechamento no grupo
+    const idAb = turnoHojeCal();
+    const abCx = ((S.turnos[idAb] || {}).entradas || {}).abertura;
+    const subAbr = abCx ? `Aberto por ${esc(abCx.por || "")} às ${hhmm(abCx.em)} ✓` : "Conte a gaveta · vai para o grupo CAIXA";
+    const envFech = S.cxw && S.cxw.envios && S.cxw.envios[id + "|fechamento"];
+    const subMsgCx = envFech ? `Enviada no grupo às ${hhmm(envFech.em)} ✓` : feito ? "Vai sozinha para o grupo CAIXA · ou envie/copie" : "Por último: vai para o grupo CAIXA";
     return `<div class="sx">
       <div class="sx-topo"><h2>Olá, ${esc((S.usuario && S.usuario.nome) || "")}</h2><p class="lead">Caixa de ${L.wd} ${L.curto}</p></div>
       ${htmlFaltaFaixa()}
       <div class="sx-grade">
-        ${card('data-act="receber"', 1, IC.rec, "Receber pedidos", subRec, !nZe ? "chama" : "")}
-        ${card(`data-act="puxar-linx" data-t="${id}"`, 2, IC.lx, "Puxar do Linx", faltaSg ? "Agora lance as sangrias aqui embaixo ↓" : e.linx && e.linx.lidoEm ? subLx : "Depois de fechar o caixa no Linx", e.linx && e.linx.lidoEm && !faltaSg ? "feito" : noite || faltaSg ? "destaque" : "")}
-        ${card('data-act="fechar-caixa"', 3, IC.fc, "Fechar o caixa", fechado || feito ? subFc : "Só as maquininhas e a gaveta", feito && !fechado && difAgora ? "destaque" : fechado || feito ? "feito" : noite && e.linx && e.linx.lidoEm && !faltaSg ? "destaque" : "")}
-        ${card(`data-act="copiar-resumo" data-t="${id}"`, 4, IC_INI.wpp, "Mensagem do fechamento", feito ? "Copie e cole no grupo CAIXA" : "Por último: copiar e colar no grupo CAIXA", feito && !fechado && !faltaSg ? "destaque" : "")}
-        ${card('data-act="desativado"', 5, IC_DES, "Avisar produto desativado", "Mensagem pronta para o grupo DESATIVADOS", "meio")}
-        ${card('data-act="nota-foto"', 6, IC_INI.nf, "Notas fiscais", "Ver se as notas do grupo já foram lançadas", "meio")}
-        ${card('data-act="vasilhames"', 7, IC_VAS, "Vasilhames", "Caixas e cascos devendo", "meio")}
-        ${card('data-ver="pedidos"', 8, IC.ped, "Ver pedidos", nZe || nIf ? `${nZe + nIf} pedidos hoje` : "Aparecem depois de receber", "meio")}
-        ${card('data-act="produtos"', 9, IC_INI.prod, "Status dos produtos", "Zé × iFood: baixa a planilha", "meio")}
+        ${card('data-act="abrir-caixa"', 1, IC_ABR, "Abrir o caixa", subAbr, abCx ? "feito" : new Date().getHours() < 19 ? "destaque" : "")}
+        ${card('data-act="receber"', 2, IC.rec, "Receber pedidos", subRec, !nZe ? "chama" : "")}
+        ${card(`data-act="puxar-linx" data-t="${id}"`, 3, IC.lx, "Puxar do Linx", faltaSg ? "Agora lance as sangrias aqui embaixo ↓" : e.linx && e.linx.lidoEm ? subLx : "Depois de fechar o caixa no Linx", e.linx && e.linx.lidoEm && !faltaSg ? "feito" : noite || faltaSg ? "destaque" : "")}
+        ${card('data-act="fechar-caixa"', 4, IC.fc, "Fechar o caixa", fechado || feito ? subFc : "Só as maquininhas e a gaveta", feito && !fechado && difAgora ? "destaque" : fechado || feito ? "feito" : noite && e.linx && e.linx.lidoEm && !faltaSg ? "destaque" : "")}
+        ${card(`data-act="copiar-resumo" data-t="${id}"`, 5, IC_INI.wpp, "Mensagem do fechamento", subMsgCx, feito && !fechado && !faltaSg ? "destaque" : "")}
+        ${card('data-act="desativado"', 6, IC_DES, "Avisar produto desativado", "Mensagem pronta para o grupo DESATIVADOS", "meio")}
+        ${card('data-act="nota-foto"', 7, IC_INI.nf, "Notas fiscais", "Ver se as notas do grupo já foram lançadas", "meio")}
+        ${card('data-act="vasilhames"', 8, IC_VAS, "Vasilhames", "Caixas e cascos devendo", "meio")}
+        ${card('data-ver="pedidos"', 9, IC.ped, "Ver pedidos", nZe || nIf ? `${nZe + nIf} pedidos hoje` : "Aparecem depois de receber", "meio")}
+        ${card('data-act="produtos"', 10, IC_INI.prod, "Status dos produtos", "Zé × iFood: baixa a planilha", "meio")}
       </div>
       ${faltaSg ? `<section class="cx-card"><h3>Sangrias do Linx: confira e aperte Lançar</h3>${htmlLinxSangrias(e, saidas, false, id)}</section>` : ""}
       <h3 class="sx-sec">Resumo de hoje</h3>
@@ -5356,6 +5372,285 @@
     if (itens.length > max) out.push(`   • e mais ${itens.length - max} ${itens.length - max === 1 ? "motivo" : "motivos"} menor${itens.length - max === 1 ? "" : "es"}`);
     return out;
   }
+  /* ---------- v2026.12.17b: abertura e fechamento do caixa no grupo CAIXA do WhatsApp ---------- */
+  // O dinheiro que fica na gaveta no fechamento é o troco que abre o dia seguinte.
+  // Envio pela Green API (a mesma do vigia). Automático 1 vez por turno + botão "Enviar no grupo" + Copiar.
+  const WD_CX = { dom: "Domingo", seg: "Segunda", ter: "Terça", qua: "Quarta", qui: "Quinta", sex: "Sexta", "sáb": "Sábado" };
+  // turno de hoje pelo calendário (no fim de semana a loja abre às 9h, antes da hora em que o site troca de turno)
+  const turnoHojeCal = () => turnoDe(isoLocal(new Date()));
+  const nomeDiaCx = (id) => `${WD_CX[dLabel(id).wd] || dLabel(id).wd} ${dLabel(id).curto}`;
+  // gaveta no fechamento de um turno: troco, dinheiro que entrou, sangrias, esperado e contado
+  function gavetaFech(id) {
+    const t = S.turnos[id];
+    if (!t) return null;
+    const e = t.entradas || {};
+    const g = e.gaveta || {};
+    if (g.contagem == null) return null;
+    const c = calc(t);
+    const sang = r2(g.sangria != null ? g.sangria : (c.saidas || []).length ? c.somaSaidas : 0);
+    const ops = (e.linx && e.linx.operadores) || [];
+    const por = (e.caixaFechadoPor && e.caixaFechadoPor.por) || (ops.length ? ops[ops.length - 1].operador : "") || "";
+    return {
+      id,
+      troco: g.saldoInicial != null ? g.saldoInicial : null,
+      din: c.gEsp != null ? r2(c.gEsp - (g.saldoInicial || 0) + sang) : null,
+      sang,
+      esp: c.gEsp,
+      contado: g.contagem,
+      dif: c.gDifBruto,
+      por,
+      em: e.caixaFechadoPor ? e.caixaFechadoPor.em : null,
+    };
+  }
+  // último turno antes de "id" com a gaveta contada
+  function ultimoFech(id) {
+    for (const k of Object.keys(S.turnos).filter((x) => x < id).sort().reverse()) {
+      const f = gavetaFech(k);
+      if (f) return f;
+    }
+    return null;
+  }
+  const cxDif = (v) => (v == null ? "" : Math.abs(v) <= (S.cfg.tol || 0) ? "bateu" : `${v > 0 ? "sobra" : "falta"} de ${brl(Math.abs(v))}`);
+  // bloco do dinheiro da gaveta, no começo da mensagem do fechamento (como o cupom do Linx)
+  function linhasGavetaFech(id) {
+    const f = gavetaFech(id);
+    const e = (S.turnos[id] && S.turnos[id].entradas) || {};
+    const l = [];
+    const por = f ? f.por : (e.caixaFechadoPor && e.caixaFechadoPor.por) || "";
+    if (por) l.push(`👤 Responsável: ${por}${f && f.em ? ` · ${hhmm(f.em)}` : ""}`);
+    l.push("", "💵 *Dinheiro na gaveta*");
+    if (!f) {
+      l.push("   ⏳ A gaveta ainda não foi contada (Fechar o caixa)");
+      return l;
+    }
+    if (f.troco != null) l.push(`   • Troco inicial: ${brl(f.troco)}`);
+    if (f.din != null) l.push(`   • Entrou em dinheiro: ${brl(f.din)}`);
+    if (f.sang) l.push(`   • Sangrias: −${brl(f.sang)}`);
+    if (f.esp != null) l.push(`   • Esperado: ${brl(f.esp)}`);
+    l.push(`   • Contado: ${brl(f.contado)}${f.dif != null ? ` (${cxDif(f.dif)})` : ""}`);
+    l.push(`➡️ *Abrir o próximo caixa com: ${brl(f.contado)}*`);
+    return l;
+  }
+  function textoAbertura(id) {
+    const a = ((S.turnos[id] || {}).entradas || {}).abertura;
+    if (!a) return "";
+    const l = [`🔓 *Abertura do caixa · ${nomeDiaCx(id)} · ${hhmm(a.em)}*`, `👤 Responsável: ${a.por || ""}`];
+    if (a.fechou) {
+      l.push(`💵 Fechou ${nomeDiaCx(a.fechou.id)} com: ${brl(a.fechou.contado)}${a.fechou.por ? ` (${a.fechou.por})` : ""}`);
+      l.push(`✋ Contado agora: ${brl(a.contado)}`);
+      const d = r2(a.contado - a.fechou.contado);
+      l.push(Math.abs(d) <= (S.cfg.tol || 0) ? "✅ Bateu com o fechamento" : `⚠️ ${d > 0 ? "Sobra" : "Falta"} de ${brl(Math.abs(d))} em relação ao fechamento`);
+    } else {
+      l.push(`✋ Contado agora: ${brl(a.contado)}`, "⚠️ O fechamento anterior não está no site para comparar");
+    }
+    l.push(`👉 Troco inicial no Linx: ${brl(a.contado)}`);
+    if (a.obs) l.push(`📝 ${a.obs}`);
+    return l.join("\n");
+  }
+  async function cxwCarregar(forcar) {
+    if (!S.usuario) return null;
+    if (!forcar && S.cxw && Date.now() - (S.cxwEm || 0) < 5 * 60000) return S.cxw;
+    S.cxwEm = Date.now();
+    try {
+      S.cxw = await api("GET", "/api/caixa-whats");
+    } catch (e) {
+      S.cxw = S.cxw || null;
+    }
+    return S.cxw;
+  }
+  async function cxwEnviar(id, tipo, texto, auto) {
+    const r = await api("POST", "/api/caixa-whats/enviar", { turno: id, tipo, texto, auto: !!auto });
+    S.cxw = S.cxw || { ligado: true, envios: {} };
+    S.cxw.envios = S.cxw.envios || {};
+    if (r.envio) S.cxw.envios[id + "|" + tipo] = r.envio;
+    return r;
+  }
+  function cxwStatus(id, tipo) {
+    const w = S.cxw;
+    const ev = w && w.envios && w.envios[id + "|" + tipo];
+    if (ev) return `<p class="cxw-st ok">✅ Enviado no grupo ${esc((w.grupo && w.grupo.nome) || "do caixa")} às ${hhmm(ev.em)}${ev.auto ? " (automático)" : ev.por ? " por " + esc(ev.por) : ""}.</p>`;
+    if (!w) return '<p class="cxw-st">Não consegui ver o WhatsApp agora. Use <b>Copiar</b> e cole no grupo.</p>';
+    if (!w.ligado) return '<p class="cxw-st">O WhatsApp automático não está configurado. Use <b>Copiar</b> e cole no grupo.</p>';
+    if (!w.grupo) return '<p class="cxw-st">O administrador ainda não escolheu o grupo (Equipe e ajustes). Use <b>Copiar</b> e cole no grupo.</p>';
+    return `<p class="cxw-st">Ainda não foi enviado no grupo ${esc(w.grupo.nome || "")}.</p>`;
+  }
+  async function copiarDe(el, b) {
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(el.value);
+      ok = true;
+    } catch (e) {
+      el.select();
+      try {
+        ok = document.execCommand("copy");
+      } catch (e2) {}
+    }
+    b.textContent = ok ? "Copiado ✓" : "Selecione e copie (Ctrl+C)";
+    if (!ok) el.select();
+  }
+  // botão "Enviar no grupo" dentro de uma janela (abertura ou fechamento)
+  async function cxwBotaoEnviar(b, id, tipo, texto) {
+    const st = $("#cxw-st");
+    b.disabled = true;
+    b.textContent = "Enviando…";
+    try {
+      await cxwEnviar(id, tipo, texto, false);
+      b.textContent = "Enviado ✓";
+    } catch (e) {
+      b.textContent = "Enviar de novo";
+      if (st) st.innerHTML = `<p class="cxw-st erro">⚠️ Não foi: ${esc(e.message)}. Use <b>Copiar</b> e cole no grupo.</p>`;
+      b.disabled = false;
+      return;
+    }
+    if (st) st.innerHTML = cxwStatus(id, tipo);
+    b.disabled = false;
+  }
+  // fechamento automático: quando o caixa foi fechado, o Linx foi lido e as sangrias lançadas (1 vez por turno)
+  function cxwAutoFechamento() {
+    const w = S.cxw;
+    if (!S.usuario || !w || !w.ligado || !w.grupo) return;
+    const id = turnoAgora();
+    const t = S.turnos[id];
+    const e = (t && t.entradas) || {};
+    if (!t || !e.caixaFechadoPor || !(e.linx && e.linx.lidoEm)) return;
+    if ((w.envios || {})[id + "|fechamento"]) return;
+    // só depois de passar uns minutos do Concluir (dá tempo de puxar o Linx e lançar as sangrias)
+    const c = calc(t);
+    const faltaSg = t.status !== "fechado" && c.semDestino != null && c.semDestino > (S.cfg.tol || 0) && (e.linx.sangrias || []).length;
+    if (faltaSg) return;
+    S.cxwAuto = S.cxwAuto || {};
+    if (S.cxwAuto[id]) return;
+    S.cxwAuto[id] = 1;
+    cxwEnviar(id, "fechamento", textoResumo(id), true)
+      .then((r) => {
+        if (!r.ja) msg("📲 Mensagem do fechamento enviada no grupo do caixa.", "ok");
+      })
+      .catch((err) => msg(`Não deu para enviar a mensagem do fechamento no grupo (${esc(err.message)}). Abra <b>Mensagem do fechamento</b> e use Copiar.`, ""));
+  }
+  // janela "Abrir o caixa": conta a gaveta, compara com o último fechamento e manda no grupo
+  async function abrirAbertura(refazer) {
+    fecharModal();
+    const id = turnoHojeCal();
+    await garantirTurno(id);
+    cxwCarregar(true).then(() => {
+      const st = $("#cxw-st");
+      if (st) st.innerHTML = cxwStatus(id, "abertura");
+    });
+    const t = S.turnos[id];
+    const a = ((t && t.entradas) || {}).abertura;
+    const f = ultimoFech(id);
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    if (a && !refazer) {
+      const tx = textoAbertura(id);
+      div.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="ab-t" style="max-width:560px"><h3 id="ab-t">Caixa aberto · ${esc(nomeDiaCx(id))}</h3>
+        <div id="cxw-st">${cxwStatus(id, "abertura")}</div>
+        <textarea id="ab-tx" class="rs-tx" rows="7" readonly>${esc(tx)}</textarea>
+        <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Fechar</button><button class="btn" type="button" id="ab-refazer">Contar de novo</button><button class="btn" type="button" id="ab-copiar">Copiar</button><button class="btn primary" type="button" id="ab-enviar">📲 Enviar no grupo</button></div></div>`;
+      document.body.appendChild(div);
+      $("#ab-copiar").addEventListener("click", (ev) => copiarDe($("#ab-tx"), ev.currentTarget));
+      $("#ab-enviar").addEventListener("click", (ev) => cxwBotaoEnviar(ev.currentTarget, id, "abertura", $("#ab-tx").value));
+      $("#ab-refazer").addEventListener("click", () => abrirAbertura(true));
+      return;
+    }
+    const fechTx = f
+      ? `<p class="lead">O caixa fechou <b>${esc(nomeDiaCx(f.id))}</b> com <b>${brl(f.contado)}</b> na gaveta${f.por ? ` (${esc(f.por)})` : ""}.</p>`
+      : '<p class="lead">Não achei no site o fechamento anterior. Conte a gaveta mesmo assim.</p>';
+    div.innerHTML = `<form class="modal-box" id="f-abertura" role="dialog" aria-modal="true" aria-labelledby="ab-t" style="max-width:520px" autocomplete="off"><h3 id="ab-t">Abrir o caixa · ${esc(nomeDiaCx(id))}</h3>
+      ${fechTx}
+      <div class="field"><label for="ab-val">Quanto tem de dinheiro na gaveta agora?</label><input class="money" inputmode="decimal" id="ab-val" placeholder="R$" required></div>
+      <div class="field"><label for="ab-obs">Observação (se não bater)</label><input id="ab-obs" maxlength="200" placeholder="Opcional"></div>
+      <p class="foot">Responsável: <b>${esc((S.usuario && S.usuario.nome) || "")}</b>. Ao confirmar, a mensagem vai para o grupo do caixa.</p>
+      <p class="cxw-st erro" id="ab-erro" hidden></p>
+      <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Cancelar</button><button class="btn primary" type="submit">Abrir o caixa</button></div></form>`;
+    document.body.appendChild(div);
+    $("#ab-val").focus();
+    $("#f-abertura").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const v = parseMoney($("#ab-val").value);
+      const er = $("#ab-erro");
+      if (v == null || v < 0) {
+        er.hidden = false;
+        er.textContent = "Digite o valor contado (ex.: 1.797,98).";
+        return;
+      }
+      const obs = $("#ab-obs").value.trim();
+      if (f && Math.abs(v - f.contado) > (S.cfg.tol || 0) && obs.length < 5) {
+        er.hidden = false;
+        er.textContent = `Não bateu com o fechamento (${cxDif(r2(v - f.contado))}). Conte de novo ou escreva uma observação.`;
+        $("#ab-obs").focus();
+        return;
+      }
+      const ab = { contado: v, por: (S.usuario && S.usuario.nome) || "", em: new Date().toISOString(), fechou: f ? { id: f.id, contado: f.contado, por: f.por } : null };
+      if (obs) ab.obs = obs.slice(0, 200);
+      const mud = [[["abertura"], ab]];
+      const g = (S.turnos[id].entradas || {}).gaveta || {};
+      // o troco do dia é o que foi contado na abertura (o Linx/robô ainda confere com o suprimento)
+      if (g.saldoInicial == null || refazer) mud.push([["gaveta", "saldoInicial"], v]);
+      setEntradas(id, mud);
+      fecharModal();
+      abrirAbertura(false);
+      try {
+        await cxwCarregar(true);
+        const r = await cxwEnviar(id, "abertura", textoAbertura(id), !refazer);
+        msg(r.ja ? "Caixa aberto. A abertura de hoje já tinha sido enviada no grupo: use Enviar no grupo para mandar de novo." : "📲 Caixa aberto e mensagem enviada no grupo do caixa.", "ok");
+      } catch (e) {
+        msg(`Caixa aberto, mas a mensagem não foi para o grupo (${esc(e.message)}). Use Copiar e cole no grupo.`, "");
+      }
+      const st = $("#cxw-st");
+      if (st) st.innerHTML = cxwStatus(id, "abertura");
+    });
+  }
+  // ajustes (admin): escolher o grupo do caixa e testar
+  function htmlCxwCfg() {
+    const w = S.cxw;
+    const g = w && w.grupo;
+    return `<section class="sec" style="width:100%" id="sec-cxw"><h3>WhatsApp do caixa · abertura e fechamento</h3>
+      <p class="lead">A abertura e a mensagem do fechamento vão sozinhas para este grupo (uma vez por dia). Nas janelas também tem o botão <b>Enviar no grupo</b> e o <b>Copiar</b>. O número da Green API precisa estar dentro do grupo.</p>
+      <div id="cxw-cfg">${
+        !w
+          ? '<p class="foot">Carregando…</p>'
+          : !w.ligado
+            ? '<p class="foot">⚠️ Falta configurar a Green API no Cloudflare (GREEN_ID_INSTANCE e GREEN_TOKEN).</p>'
+            : `<p class="foot">Grupo escolhido: <b>${g ? esc(g.nome || g.id) : "nenhum"}</b></p><div class="actions"><button class="btn small" type="button" data-cxw="grupos">Escolher o grupo</button>${g ? '<button class="btn small" type="button" data-cxw="teste">Enviar teste</button>' : ""}</div><div id="cxw-lista"></div>`
+      }</div></section>`;
+  }
+  async function cliqueCxw(b) {
+    const a = b.dataset.cxw;
+    const box = $("#cxw-lista");
+    if (a === "grupos") {
+      box.innerHTML = '<p class="foot">Procurando os grupos…</p>';
+      try {
+        const r = await api("GET", "/api/caixa-whats/grupos");
+        box.innerHTML = r.grupos.length
+          ? `<ul class="cxw-grupos">${r.grupos.map((g) => `<li><button class="btn small" type="button" data-cxw="escolher" data-id="${esc(g.id)}" data-nome="${esc(g.nome)}">${esc(g.nome)}</button></li>`).join("")}</ul>`
+          : '<p class="foot">Nenhum grupo encontrado. O número da Green API está em algum grupo?</p>';
+      } catch (e) {
+        box.innerHTML = `<p class="foot">⚠️ ${esc(e.message)}</p>`;
+      }
+    } else if (a === "escolher") {
+      try {
+        await api("POST", "/api/caixa-whats/grupo", { id: b.dataset.id, nome: b.dataset.nome });
+        await cxwCarregar(true);
+        const sec = $("#sec-cxw");
+        if (sec) sec.outerHTML = htmlCxwCfg();
+        msg(`Grupo do caixa: ${esc(b.dataset.nome)}.`, "ok");
+      } catch (e) {
+        msg(esc(e.message), "");
+      }
+    } else if (a === "teste") {
+      b.disabled = true;
+      try {
+        await api("POST", "/api/caixa-whats/enviar", { tipo: "teste", texto: "✅ Teste do site da Sertão Beer: a abertura e o fechamento do caixa vão chegar aqui." });
+        b.textContent = "Teste enviado ✓";
+      } catch (e) {
+        b.textContent = "Não foi: " + e.message;
+      }
+      b.disabled = false;
+    }
+  }
+  document.head.insertAdjacentHTML("beforeend", '<style id="cxw-css">.cxw-st{margin:.4rem 0;font-size:.92rem}.cxw-st.ok{color:#1f7a3a;font-weight:600}.cxw-st.erro{color:#b42318;font-weight:600}.cxw-grupos{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:.4rem}</style>');
   function textoResumo(id) {
     const t = S.turnos[id];
     const c = calc(t);
@@ -5399,7 +5694,8 @@
       l.push(...porCat(r));
       if (r.semDest > 0) l.push(`   ⚠️ ${semDestTxt}: ${brl(r.semDest)}`);
     };
-    l.push(`🍺 *Fechamento · ${WD[L.wd] || L.wd}, ${L.curto}/${L.ano}*`);
+    l.push(`🔒 *Fechamento do caixa · ${WD[L.wd] || L.wd}, ${L.curto}/${L.ano}*`);
+    l.push(...linhasGavetaFech(id)); // v2026.12.17b: dinheiro da gaveta e com quanto abrir o próximo caixa
     l.push("", `💰 *Faturamento: ${brl(v.total)}*`);
     l.push(`   • Zé: ${brl(c.tot.total)} · ${c.tot.n} pedidos (${nOn} no app, ${c.tot.n - nOn} na entrega)`);
     l.push(`   • iFood: ${brl(c.iT.total)} · ${nIf} pedidos`);
@@ -5498,8 +5794,15 @@
     const div = document.createElement("div");
     div.id = "modal";
     div.className = "modal";
-    div.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="rs-t" style="max-width:620px"><h3 id="rs-t">Resumo ${semana ? "da semana" : "do dia"} para o WhatsApp</h3><p class="foot">Pedidos, faturamento, caixa e sangrias${semana ? " da semana, dia a dia" : " do dia e da semana"}. Clique em <b>Copiar</b> e cole no grupo (Ctrl+V).</p><textarea id="rs-tx" class="rs-tx" rows="22" readonly>${esc(tx)}</textarea><div class="actions"><button class="btn" type="button" data-act="fechar-modal">Fechar</button><button class="btn primary" type="button" id="rs-copiar">Copiar</button></div></div>`;
+    div.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="rs-t" style="max-width:620px"><h3 id="rs-t">Resumo ${semana ? "da semana" : "do dia"} para o WhatsApp</h3><p class="foot">Pedidos, faturamento, caixa e sangrias${semana ? " da semana, dia a dia" : " do dia e da semana"}. Clique em <b>Copiar</b> e cole no grupo (Ctrl+V).</p>${semana ? "" : `<div id="cxw-st">${cxwStatus(id, "fechamento")}</div>`}<textarea id="rs-tx" class="rs-tx" rows="22" readonly>${esc(tx)}</textarea><div class="actions"><button class="btn" type="button" data-act="fechar-modal">Fechar</button><button class="btn ${semana ? "primary" : ""}" type="button" id="rs-copiar">Copiar</button>${semana ? "" : '<button class="btn primary" type="button" id="rs-enviar">📲 Enviar no grupo</button>'}</div></div>`;
     document.body.appendChild(div);
+    if (!semana) {
+      $("#rs-enviar").addEventListener("click", (ev) => cxwBotaoEnviar(ev.currentTarget, id, "fechamento", $("#rs-tx").value));
+      cxwCarregar(true).then(() => {
+        const st = $("#cxw-st");
+        if (st) st.innerHTML = cxwStatus(id, "fechamento");
+      });
+    }
     $("#rs-copiar").addEventListener("click", async (ev) => {
       const b = ev.currentTarget;
       const el = $("#rs-tx");
@@ -7759,7 +8062,7 @@
   <section class="sec" style="width:100%" id="sec-formas"><h3>Formas de pagamento · balcão e iFood</h3><p class="lead">Estas formas aparecem nas seções "Vendas de balcão" e "iFood" de cada turno. O tipo define a conta: dinheiro entra na gaveta, maquininha é conferida com a Stone, online vem por repasse e outro só fica registrado. Mudar o tipo refaz a conta de todos os turnos.</p><div id="formas">${htmlFormas()}</div></section>
   <section class="sec" style="width:100%" id="sec-maqs"><h3>Maquininhas do balcão</h3><p class="lead">Campos para os relatórios Stone das máquinas que ficam com a atendente, em "Fechamento do Linx". Como as máquinas revezam entre atendente e entregadores, nomes genéricos (Máquina 1, Máquina 2…) funcionam bem. A máquina de um entregador é lançada na linha dele.</p><div id="maqs">${htmlMaqs()}</div></section>`
       : "";
-    $("#cfg").innerHTML = `<div class="cfg-topo"><button class="btn small voltar" type="button" data-act="voltar-inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>Voltar ao caixa</button><h2>Equipe e ajustes</h2><p class="lead">Pessoas e PINs, formas de pagamento, maquininhas, corte, tolerância e backup.</p></div><div class="cfg">${secAdm}<div class="field"><label for="c-corte">Corte da madrugada (hora)</label><input id="c-corte" type="number" min="0" max="12" value="${S.cfg.corte}" ${dis}></div>
+    $("#cfg").innerHTML = `<div class="cfg-topo"><button class="btn small voltar" type="button" data-act="voltar-inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>Voltar ao caixa</button><h2>Equipe e ajustes</h2><p class="lead">Pessoas e PINs, formas de pagamento, maquininhas, corte, tolerância e backup.</p></div><div class="cfg">${secAdm}${adm ? htmlCxwCfg() : ""}<div class="field"><label for="c-corte">Corte da madrugada (hora)</label><input id="c-corte" type="number" min="0" max="12" value="${S.cfg.corte}" ${dis}></div>
   <div class="field"><label for="c-tol">Tolerância de diferença (R$)</label><input id="c-tol" inputmode="decimal" value="${fmtIn(S.cfg.tol)}" ${dis}></div>
   <p class="foot" style="max-width:52ch;margin:0">Pedidos feitos antes do corte entram no turno da noite anterior. Diferenças até a tolerância aparecem como OK.${adm ? "" : " Só o administrador muda esses ajustes."}</p>
   ${
@@ -7768,6 +8071,11 @@
   <section class="sec" style="width:100%"><h3>Histórico geral</h3><p class="lead">Tudo o que foi feito no sistema, por quem e quando.</p><div id="hist-geral"></div></section>`
       : ""
   }</div>`;
+    if (adm)
+      cxwCarregar(true).then(() => {
+        const sec = $("#sec-cxw");
+        if (sec) sec.outerHTML = htmlCxwCfg();
+      });
     return adm ? renderEquipe().then(() => renderHistGeral("")) : Promise.resolve();
   }
   function htmlFormas() {
@@ -8238,6 +8546,15 @@
     }
     if (b && b.dataset.sgDe) {
       abrirSangrias(b.dataset.sgDe, b.dataset.sgAte);
+      return;
+    }
+    if (b && b.dataset.act === "abrir-caixa") {
+      fecharMenu();
+      abrirAbertura(false);
+      return;
+    }
+    if (b && b.dataset.cxw) {
+      cliqueCxw(b);
       return;
     }
     if (b && b.dataset.act === "copiar-resumo") {

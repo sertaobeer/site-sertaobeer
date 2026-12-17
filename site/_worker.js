@@ -1636,6 +1636,75 @@ async function vigiaDepoisRobo(env, metodo, caminho) {
     await vigiaChecar(db, env);
   } catch (_) {}
 }
+// ---- v2026.12.17b: abertura e fechamento do caixa no grupo CAIXA do WhatsApp (Green API, a mesma do vigia)
+// Precisa no Pages: GREEN_ID_INSTANCE e GREEN_TOKEN (já usados pelo vigia). O grupo é escolhido no site (Equipe e ajustes).
+function cxWhatsLigado(env) {
+  return !!(String(env.GREEN_ID_INSTANCE || "").trim() && String(env.GREEN_TOKEN || "").trim());
+}
+function cxGreenUrl(env, metodo) {
+  const base = String(env.GREEN_API_URL || "https://api.green-api.com").trim().replace(/\/+$/, "");
+  return `${base}/waInstance${String(env.GREEN_ID_INSTANCE || "").trim()}/${metodo}/${String(env.GREEN_TOKEN || "").trim()}`;
+}
+async function cxWhatsApi(db, env, sessao, metodo, caminho, corpo) {
+  if (metodo === "GET" && caminho === "/api/caixa-whats") {
+    const cfg = (await lerMeta(db, "caixa_whats")) || {};
+    return { ligado: cxWhatsLigado(env), grupo: cfg.grupo || null, envios: cfg.envios || {} };
+  }
+  if (!cxWhatsLigado(env)) throw new Erro(400, "o WhatsApp ainda não foi configurado no Cloudflare (GREEN_ID_INSTANCE e GREEN_TOKEN)");
+  if (metodo === "GET" && caminho === "/api/caixa-whats/grupos") {
+    exigirAdmin(sessao);
+    const r = await fetch(cxGreenUrl(env, "getContacts"));
+    if (!r.ok) throw new Erro(502, "a Green API respondeu " + r.status);
+    const l = await r.json().catch(() => []);
+    return {
+      grupos: (Array.isArray(l) ? l : [])
+        .filter((c) => c && String(c.id || "").endsWith("@g.us"))
+        .map((c) => ({ id: String(c.id), nome: String(c.name || c.contactName || c.id).slice(0, 80) }))
+        .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
+    };
+  }
+  if (metodo === "POST" && caminho === "/api/caixa-whats/grupo") {
+    exigirAdmin(sessao);
+    const d = await corpo();
+    const id = String(d.id || "").trim();
+    if (!/^[\d-]+@g\.us$/.test(id)) throw new Erro(400, "grupo inválido");
+    const cfg = (await lerMeta(db, "caixa_whats")) || {};
+    cfg.grupo = { id, nome: String(d.nome || "").slice(0, 80) };
+    await db.batch([sqlMeta(db, "caixa_whats", cfg), sqlRegistro(db, sessao.nome, null, "escolheu o grupo do WhatsApp do caixa", { nome: cfg.grupo.nome })]);
+    return { ok: true, grupo: cfg.grupo };
+  }
+  if (metodo === "POST" && caminho === "/api/caixa-whats/enviar") {
+    const d = await corpo();
+    const tipo = String(d.tipo || "");
+    if (!["abertura", "fechamento", "teste"].includes(tipo)) throw new Erro(400, "tipo inválido");
+    const turno = String(d.turno || "");
+    if (tipo !== "teste" && !/^t-\d{4}-\d{2}-\d{2}$/.test(turno)) throw new Erro(400, "turno inválido");
+    if (tipo === "teste") exigirAdmin(sessao);
+    const texto = String(d.texto || "").trim().slice(0, 6000);
+    if (!texto) throw new Erro(400, "mensagem vazia");
+    const cfg = (await lerMeta(db, "caixa_whats")) || {};
+    if (!cfg.grupo || !cfg.grupo.id) throw new Erro(400, "o administrador ainda não escolheu o grupo do caixa (Equipe e ajustes)");
+    cfg.envios = cfg.envios || {};
+    const chave = turno + "|" + tipo;
+    // automático só sai uma vez por turno; o botão pode mandar de novo
+    if (d.auto && cfg.envios[chave]) return { ok: true, ja: true, envio: cfg.envios[chave] };
+    const r = await fetch(cxGreenUrl(env, "sendMessage"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chatId: cfg.grupo.id, message: texto }),
+    });
+    if (!r.ok) throw new Erro(502, "o WhatsApp não aceitou a mensagem (Green API " + r.status + ")");
+    if (tipo === "teste") return { ok: true };
+    const envio = { em: agora(), por: sessao.nome, auto: !!d.auto };
+    cfg.envios[chave] = envio;
+    // guarda só os últimos 60 envios
+    const ks = Object.keys(cfg.envios).sort();
+    for (const k of ks.slice(0, Math.max(0, ks.length - 60))) delete cfg.envios[k];
+    await db.batch([sqlMeta(db, "caixa_whats", cfg), sqlRegistro(db, sessao.nome, turno, tipo === "abertura" ? "enviou a abertura do caixa no WhatsApp" : "enviou o fechamento do caixa no WhatsApp", { auto: !!d.auto })]);
+    return { ok: true, envio };
+  }
+  throw new Erro(404, "endereço não encontrado");
+}
 async function vigiaApi(db, env, sessao, metodo, caminho, corpo) {
   exigirAdmin(sessao);
   if (metodo === "GET" && caminho === "/api/vigia") {
@@ -1985,6 +2054,7 @@ async function api(req, env, url) {
 
   if (caminho === "/api/eu") return { nome: sessao.nome, admin: sessao.admin };
   if (caminho === "/api/vigia" || caminho.startsWith("/api/vigia/")) return vigiaApi(db, env, sessao, metodo, caminho, corpo); // v2026.12.14v
+  if (caminho === "/api/caixa-whats" || caminho.startsWith("/api/caixa-whats/")) return cxWhatsApi(db, env, sessao, metodo, caminho, corpo); // v2026.12.17b
   if (metodo === "GET" && caminho === "/api/produtos/planilha") return produtosPlanilha(db);
   // margem dos produtos do iFood: catálogo do iFood (da extensão) + custos do Linx (Posição de Estoque importada no site)
   if (metodo === "GET" && caminho === "/api/margem") {
