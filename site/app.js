@@ -3097,9 +3097,26 @@
       const cb = combos(pool, -dif, Math.min(2, pool.length), 3);
       if (cb.length === 1) add("candidatas", "provavel", 0, `${plural(cb[0].length, "Esta venda tem", "Estas vendas somam")} exatamente o valor da falta`, cb[0].map((x) => linD(x)), "Pode ter sido paga em dinheiro, Pix direto na conta da loja, ou não passou na maquininha. Confira na Stone.");
     }
+    // v2026.12.18a: uma forma INTEIRA do Linx não passou nas maquininhas (ex.: Vale-refeição R$ 90,36 lançado no Linx, nada na Stone).
+    // Se a falta é o total dessa forma (até 50 centavos de diferença), o motivo é certo e a equipe já pode dar baixa.
+    let formaInt = false;
+    if (dif < 0 && !itens.some((i) => i.v)) {
+      const vend = (((t.entradas || {}).balcao || {}).vendas) || {};
+      const FORMAS = [["vale", "Vale-refeição / alimentação", "Foi passado na maquininha própria do vale (fora da Stone) ou a forma de pagamento foi escolhida errada no Linx."], ["pix", "Pix", "Pago fora das maquininhas (Pix direto na conta da loja) ou forma escolhida errada no Linx."], ["cre", "Crédito", "Passado em outra maquininha (que não está no site) ou forma escolhida errada no Linx."], ["deb", "Débito", "Passado em outra maquininha (que não está no site) ou forma escolhida errada no Linx."]];
+      for (const [k, nome, dica] of FORMAS) {
+        const v = r2(Number(vend[k] || 0));
+        if (!(v > 0) || Math.abs(r2(dif + v)) > 0.5) continue;
+        const lin = vs.filter((x) => x.f === k).map((x) => linD(x));
+        add("formaInteira", "certo", -v, `Todo o ${nome} do Linx (${brl(v)}) não passou nas maquininhas Stone`, lin.length ? lin : [{ cl: nome + " no Linx", v }], dica);
+        const res = r2(dif + v);
+        if (Math.abs(res) > 0.009) add("centavos", "certo", res, "Centavos de arredondamento", [{ cl: "diferença pequena", v: Math.abs(res) }], "");
+        formaInt = true;
+        break;
+      }
+    }
     const soma = somaV(itens);
     const falta = r2(dif - soma);
-    const fecha = (trans.length > 0 || troca) && Math.abs(falta) <= 0.02;
+    const fecha = (trans.length > 0 || troca || formaInt) && Math.abs(falta) <= 0.02;
     return { pag, itens, soma, falta, fecha, certo: fecha && itens.length > 0 && itens.every((i) => i.conf === "certo"), dif, semStone: !trans.length };
   }
   // texto curto para a baixa (máx. 500)

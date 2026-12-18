@@ -1123,6 +1123,7 @@ async function roboGelarChegadas(db, env, req, dados) {
   const notas = (Array.isArray(dados.notas) ? dados.notas : []).slice(0, 30);
   const cmds = [];
   const resumo = [];
+  const avisos = [];
   for (const n of notas) {
     const ch = String(n.chave || "").replace(/\D/g, "");
     if (!chaveValida(ch)) continue;
@@ -1151,9 +1152,73 @@ async function roboGelarChegadas(db, env, req, dados) {
       );
     });
     resumo.push({ chave: ch, itens: itens.length, ligaEm: liga });
+    avisos.push({ chave: ch, fornecedor: String(n.fornecedor || "").slice(0, 80), chegou, liga, itens });
   }
   if (cmds.length) await db.batch(cmds);
-  return { ok: true, notas: resumo };
+  let caixa = null;
+  if (avisos.length) caixa = await gelarAvisarCaixa(db, env, avisos);
+  return { ok: true, notas: resumo, caixa };
+}
+// v2026.12.17h: quando a nota é lançada (o robô de notas manda os itens), avisa no grupo CAIXA quais bebidas GELADAS
+// têm que ser ativadas no Zé e no iFood daqui a 8 h. Bebida quente (destilado) e o que não é bebida ficam fora.
+const GELAR_FORA = [
+  /\b(whisk[e]?y|uisque|vodka|vodca|cacha[cç]a|pinga|aguardente|\bgin\b|\brum\b|conhaque|cognac|licor|tequila|steinhaeger|campari|aperol|martini|vermute|velho barreiro|ypioca|sao joao da barra|jagermeister|absolut|smirnoff (?!ice)|johnnie|jack daniel|ballantine|chivas|red label|black label|white horse|old parr|tanqueray|bacardi|montilla|dreher)\b/i,
+  /\b(carv[aã]o|cigarr|isqueiro|seda|copo|canudo|guardanapo|chocolate|lacta|bombom|bala|chiclete|amendoim|batata|salgadinho|doritos|ruffles|pringles|biscoito|bolacha|sacola|tampa|caixa de papel|vasilhame|engradado|garrafeira|pallet)/i,
+];
+function gelarEhGelada(nome) {
+  const t = String(nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (/\bice\b|beats|skol beats|sub ?zero/i.test(t)) return true; // vodka ice / Beats: vai gelado
+  return !GELAR_FORA.some((re) => re.test(t));
+}
+function gelarHoraTxt(liga) {
+  const hoje = agora().slice(0, 10);
+  const dia = liga.slice(0, 10);
+  const amanha = somaHoras(hoje + "T12:00:00", 24).slice(0, 10);
+  const hh = liga.slice(11, 16);
+  if (dia === hoje) return `hoje às ${hh}`;
+  if (dia === amanha) return `amanhã (${cxDiaTxt("t-" + dia).toLowerCase()}) às ${hh}`;
+  if (dia === somaHoras(hoje + "T12:00:00", -24).slice(0, 10)) return `ontem às ${hh}`;
+  return `${cxDiaTxt("t-" + dia)} às ${hh}`;
+}
+function gelarTextoCaixa(a) {
+  const nf = String(Number(a.chave.slice(25, 34)) || "");
+  const geladas = a.itens.filter((it) => String(it.nome || "").trim() && gelarEhGelada(it.nome));
+  if (!geladas.length) return null;
+  const l = [`🧊 *Mercadoria chegou: colocar para GELAR*`];
+  l.push(`Nota ${nf ? "nº " + nf + " " : ""}${a.fornecedor ? "· " + a.fornecedor : ""}`.trim());
+  l.push(`Chegou ${gelarHoraTxt(a.chegou)}.`);
+  l.push("");
+  if (msDe(a.liga) <= Date.now()) l.push(`⏰ *Já passou de 8 h da chegada: pode ativar AGORA* no Zé e no iFood:`);
+  else l.push(`⏰ *${gelarHoraTxt(a.liga).replace(/^./, (c) => c.toUpperCase())}* ativar no Zé e no iFood:`);
+  for (const it of geladas.slice(0, 60)) {
+    const q = String(it.qtd ?? "").trim();
+    l.push(`• ${String(it.nome).trim()}${q ? " (" + q.replace(/\.0+$/, "") + ")" : ""}`);
+  }
+  if (geladas.length > 60) l.push(`… e mais ${geladas.length - 60} itens (ver no site, Bebidas gelando)`);
+  l.push("");
+  l.push("Só ativar o que estiver DESATIVADO. Bebida quente não precisa esperar.");
+  return l.join("\n");
+}
+async function gelarAvisarCaixa(db, env, avisos) {
+  const res = [];
+  try {
+    if (!cxWhatsLigado(env)) return { enviado: false, motivo: "WhatsApp não configurado" };
+    const cfg = await cxAcharGrupo(db, env, (await lerMeta(db, "caixa_whats")) || {});
+    if (!cfg.grupo || !cfg.grupo.id) return { enviado: false, motivo: "grupo CAIXA não achado" };
+    for (const a of avisos) {
+      const texto = gelarTextoCaixa(a);
+      if (!texto) {
+        res.push({ chave: a.chave, enviado: false, motivo: "nota sem bebida gelada" });
+        continue;
+      }
+      const r = await fetch(cxGreenUrl(env, "sendMessage"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: cfg.grupo.id, message: texto }) });
+      res.push({ chave: a.chave, enviado: r.ok });
+      if (r.ok) await db.batch([sqlRegistro(db, "site", null, "avisou no grupo CAIXA as bebidas para gelar", { chave: a.chave })]);
+    }
+  } catch (e) {
+    res.push({ erro: String((e && e.message) || e).slice(0, 200) });
+  }
+  return res;
 }
 // robô dos produtos: pega o que está gelando (para achar o par e, na hora, ligar)
 async function roboGelarLer(db, env, req) {
