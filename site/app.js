@@ -5435,30 +5435,26 @@
   }
   const cxDif = (v) => (v == null ? "" : Math.abs(v) <= (S.cfg.tol || 0) ? "bateu" : `${v > 0 ? "sobra" : "falta"} de ${brl(Math.abs(v))}`);
   // bloco do dinheiro da gaveta, no começo da mensagem do fechamento (como o cupom do Linx)
+  // v2026.12.18b: versão enxuta (pedido 18/12): a conta da gaveta numa linha só
   function linhasGavetaFech(id) {
     const f = gavetaFech(id);
     const e = (S.turnos[id] && S.turnos[id].entradas) || {};
     const l = [];
-    const por = f ? f.por : (e.caixaFechadoPor && e.caixaFechadoPor.por) || "";
-    if (por) l.push(`👤 Responsável: ${por}${f && f.em ? ` · ${hhmm(f.em)}` : ""}`);
-    l.push("", "💵 *Dinheiro na gaveta*");
-    if (!f) {
-      l.push("   ⏳ A gaveta ainda não foi contada (Fechar o caixa)");
-      return l;
-    }
-    if (f.troco != null) l.push(`   • Troco inicial: ${brl(f.troco)}`);
-    // v2026.12.17f: o troco inicial (suprimento do Linx) tem que ser o que ficou na gaveta no fechamento anterior
+    if (!f) { l.push("", "💵 *GAVETA*", "• Ainda não contada"); return l; }
+    l.push("", "💵 *GAVETA*");
+    if (f.troco != null) l.push(`• Troco inicial: ${brl(f.troco)}`);
+    if (f.din != null) l.push(`• Dinheiro: + ${brl(f.din)}`);
+    if (f.sang) l.push(`• Sangrias: − ${brl(f.sang)}`);
+    const ok = f.dif == null || Math.abs(f.dif) <= (S.cfg.tol || 0);
+    l.push(`• Contado: ${brl(f.contado)} ${ok ? "✅ bateu" : `⚠️ ${cxDif(f.dif)}${f.esp != null ? ` (esperado ${brl(f.esp)})` : ""}`}`);
+    // o troco inicial tem que ser o que ficou na gaveta no fechamento anterior: só aparece se NÃO bateu
     const lxSup = e.linx && e.linx.suprimento != null ? e.linx.suprimento : f.troco;
     const ant = ultimoFech(id);
     if (ant && lxSup != null) {
       const dAb = r2(lxSup - ant.contado);
-      l.push(Math.abs(dAb) <= (S.cfg.tol || 0) ? `   ✅ Abriu com o valor do fechamento de ${nomeDiaCx(ant.id)}` : `   ⚠️ Abriu com ${brl(lxSup)}, mas o fechamento de ${nomeDiaCx(ant.id)} deixou ${brl(ant.contado)} (${dAb > 0 ? "a mais" : "a menos"}: ${brl(Math.abs(dAb))})`);
+      if (Math.abs(dAb) > (S.cfg.tol || 0)) l.push(`⚠️ Abriu ${brl(Math.abs(dAb))} ${dAb > 0 ? "a mais" : "a menos"} que o fechamento de ${nomeDiaCx(ant.id)}`);
     }
-    if (f.din != null) l.push(`   • Entrou em dinheiro: ${brl(f.din)}`);
-    if (f.sang) l.push(`   • Sangrias: −${brl(f.sang)}`);
-    if (f.esp != null) l.push(`   • Esperado: ${brl(f.esp)}`);
-    l.push(`   • Contado: ${brl(f.contado)}${f.dif != null ? ` (${cxDif(f.dif)})` : ""}`);
-    l.push(`➡️ *Abrir o próximo caixa com: ${brl(f.contado)}*`);
+    l.push(`➡️ *Próximo caixa abre com ${brl(f.contado)}*`);
     return l;
   }
   function textoAbertura(id) {
@@ -5731,59 +5727,62 @@
     const c = calc(t);
     const L = dLabel(id);
     const WD = { dom: "Domingo", seg: "Segunda", ter: "Terça", qua: "Quarta", qui: "Quinta", sex: "Sexta", "sáb": "Sábado" };
-    const peds = (t.pedidos || []).filter(entregue);
-    const nOn = peds.filter((p) => ONLINE.includes(p.p)).length;
     const nIf = (t.ifoodPedidos || []).filter((p) => !p.cancel).length;
     const v = vendasDia(c);
     const tol = S.cfg.tol || 0;
-    const fora = (t.pedidos || []).filter((p) => !entregue(p));
     const l = [];
+    const e = t.entradas || {};
+    const f = gavetaFech(id);
+    const por = f ? f.por : (e.caixaFechadoPor && e.caixaFechadoPor.por) || "";
+    // v2026.12.18c: blocos fixos (GAVETA, FATURAMENTO, CONFERÊNCIA, SANGRIAS), 1 informação por linha
     const linhaDif = (nome, bruto, baixa, extra) => {
-      if (bruto == null) return l.push(`⏳ ${nome}: ainda não conferido`);
+      if (bruto == null) return l.push(`⏳ ${nome}: não conferido`);
       if (Math.abs(bruto) <= tol) return l.push(`✅ ${nome}: bateu`);
       const tx = `${bruto > 0 ? "sobra" : "falta"} de ${brl(Math.abs(bruto))}`;
       if (baixa) {
         const mot = String(baixa.motivo || baixa.desc || "").trim();
-        if (/^Motivo achado pelo site:/i.test(mot)) {
-          l.push(`✅ ${nome}: ${tx} (explicada)`);
-          l.push(...resumoMotivoMsg(mot));
-        } else l.push(`✅ ${nome}: ${tx} (${mot ? (mot.length > 70 ? mot.slice(0, 68) + "…" : mot) : "explicada"})`);
+        let curto = "";
+        if (/^Motivo achado pelo site:/i.test(mot)) curto = (resumoMotivoMsg(mot, 1)[0] || "").replace(/^\s*•\s*/, "").replace(/:\s*[+−-]\s*R\$\s?[\d.,]+$/, "");
+        else curto = mot;
+        curto = curto.replace(/\s*\([^()]*\)/g, "").replace(/^Todo o /, "").replace(/\s+/g, " ").trim();
+        if (curto.length > 75) curto = curto.slice(0, 73) + "…";
+        l.push(`✅ ${nome}: ${tx}`);
+        if (curto) l.push(`   ↳ ${curto}`);
       } else {
-        l.push(`⚠️ ${nome}: ${tx} em verificação`);
-        if (extra) l.push(...extra);
+        l.push(`⚠️ ${nome}: ${tx} (em verificação)`);
+        if (extra) l.push(...extra.slice(0, 2).map((x) => "   ↳ " + String(x).replace(/^\s*•\s*/, "")));
       }
     };
     const { de, ate } = semanaAte(id);
     const ids = Object.keys(S.turnos).filter((k) => k.slice(2) >= de && k.slice(2) <= ate).sort();
     const dia = somaSangrias([id]);
     const sem = somaSangrias(ids);
-    const fmt = (x) => x.split("-").reverse().slice(0, 2).join("/");
-    // sangrias por tipo, do maior para o menor (sem repetir o texto de cada uma)
-    const porCat = (r) =>
+    const dd = (x) => x.split("-").reverse().slice(0, 2).join("/");
+    const brlC = (x) => brl(x).replace(/,00$/, "");
+    const cats = (r) =>
       CAT_SAIDA.filter(([k]) => k !== "recolhimento" && r.cats[k])
         .sort((a, b) => r.cats[b[0]] - r.cats[a[0]])
-        .map(([k]) => `   • ${curtoCat(k)}: ${brl(r.cats[k])}`);
-    const blocoSangria = (tit, r, semDestTxt) => {
-      l.push("", `💸 *${tit}: ${brl(r.total)}*`);
-      if (r.dep > 0) l.push(`   • Cofre: ${brl(r.dep)}`);
-      l.push(...porCat(r));
-      if (r.semDest > 0) l.push(`   ⚠️ ${semDestTxt}: ${brl(r.semDest)}`);
-    };
-    l.push(`🔒 *Fechamento do caixa · ${WD[L.wd] || L.wd}, ${L.curto}/${L.ano}*`);
-    l.push(...linhasGavetaFech(id)); // v2026.12.17b: dinheiro da gaveta e com quanto abrir o próximo caixa
-    l.push("", `💰 *Faturamento: ${brl(v.total)}*`);
-    l.push(`   • Zé: ${brl(c.tot.total)} · ${c.tot.n} pedidos (${nOn} no app, ${c.tot.n - nOn} na entrega)`);
-    l.push(`   • iFood: ${brl(c.iT.total)} · ${nIf} pedidos`);
-    l.push(`   • Loja: ${v.temLinx ? brl(v.balcao) : "falta o fechamento do Linx"}`);
-    if (fora.length) l.push(`   • Cancelados no Zé (fora da conta): ${fora.length}`);
-    l.push("", "🧾 *Caixa*");
+        .map(([k]) => `${curtoCat(k)} ${brlC(r.cats[k])}`);
+    const detSang = (r) => [...(r.dep > 0 ? [`Cofre ${brlC(r.dep)}`] : []), ...cats(r), ...(r.semDest > 0 ? [`⚠️ sem destino ${brlC(r.semDest)}`] : [])];
+    l.push("🔒 *FECHAMENTO DO CAIXA*");
+    l.push(`📅 ${WD[L.wd] || L.wd}, ${L.curto}${por ? ` · 👤 ${por}` : ""}`);
+    l.push(...linhasGavetaFech(id));
+    l.push("", `💰 *FATURAMENTO: ${brl(v.total)}*`);
+    l.push(`• Zé: ${brl(c.tot.total)} (${c.tot.n} pedidos)`);
+    l.push(`• iFood: ${brl(c.iT.total)} (${nIf} pedidos)`);
+    l.push(`• Loja: ${v.temLinx ? brl(v.balcao) : "falta o Linx"}`);
+    l.push("", "🧾 *CONFERÊNCIA*");
     linhaDif("Gaveta", c.gDifBruto, c.gBaixa);
     linhaDif("Maquininhas", c.balMaqDifBruto, c.maqBaixa);
     const aLx = analisarLinx(t);
-    const pistas = aLx && aLx.motivos.length ? aLx.motivos.slice(0, 3).map((m) => `   • ${m.txt}`) : null;
-    linhaDif("Zé (Linx × app)", c.zeDifBruto, c.zeBaixa, pistas);
-    blocoSangria("Sangrias do dia", dia, "Sem destino");
-    blocoSangria(`Sangrias da semana (${fmt(de)} a ${fmt(ate)})`, sem, "Sem destino na semana");
+    const pistas = aLx && aLx.motivos.length ? aLx.motivos.slice(0, 2).map((m) => m.txt) : null;
+    linhaDif("Zé", c.zeDifBruto, c.zeBaixa, pistas);
+    l.push("", "💸 *SANGRIAS*");
+    const dDia = detSang(dia);
+    l.push(`• Hoje: ${brl(dia.total)}${dDia.length ? ` (${dDia.length === 1 ? dDia[0].replace(/ R\$.*$/, "") : dDia.join(" · ")})` : ""}`);
+    const dSem = detSang(sem);
+    l.push(`• Semana ${dd(de)} a ${dd(ate)}: ${brl(sem.total)}`);
+    if (dSem.length) l.push(`   ${dSem.join(" · ")}`);
     return l.join("\n");
   }
   // resumo da semana (segunda até o dia escolhido): totais, dia a dia, caixa e sangrias

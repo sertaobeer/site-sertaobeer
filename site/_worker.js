@@ -1754,6 +1754,30 @@ async function cxAcharGrupo(db, env, cfg) {
   await db.batch([sqlMeta(db, "caixa_whats", cfg)]);
   return cfg;
 }
+// v2026.12.18b: abertura e fechamento vão para o grupo "Zé Delivery / Ifood" (pedido do Tálisson 18/12); os outros avisos
+// (bebidas geladas, produtos) continuam no CAIXA. Se o grupo não for achado, cai no CAIXA.
+async function cxAcharGrupoAbFe(db, env, cfg) {
+  if (cfg.grupoAbFe && cfg.grupoAbFe.id) return cfg;
+  if (!cxWhatsLigado(env)) return cfg;
+  if (!(cfg.buscaAbFeEm && Date.now() - msDe(cfg.buscaAbFeEm) < 10 * 60000)) {
+    cfg.buscaAbFeEm = agora();
+    try {
+      const r = await fetch(cxGreenUrl(env, "getContacts"));
+      const l = r.ok ? await r.json().catch(() => []) : [];
+      const sem = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      const g = (Array.isArray(l) ? l : []).find((c) => c && String(c.id || "").endsWith("@g.us") && /ze\s*delivery\s*\/\s*ifood/.test(sem(c.name || c.contactName)));
+      if (g) cfg.grupoAbFe = { id: String(g.id), nome: String(g.name || g.contactName || "Zé Delivery / Ifood").slice(0, 80), auto: true };
+    } catch (e) {}
+    await db.batch([sqlMeta(db, "caixa_whats", cfg)]);
+  }
+  return cfg;
+}
+async function cxGrupoAbFe(db, env, cfg0) {
+  const cfg = await cxAcharGrupoAbFe(db, env, cfg0);
+  if (cfg.grupoAbFe && cfg.grupoAbFe.id) return { cfg, grupo: cfg.grupoAbFe };
+  const c2 = await cxAcharGrupo(db, env, cfg);
+  return { cfg: c2, grupo: c2.grupo || null };
+}
 // v2026.12.17f: ABERTURA SOZINHA. No horário de abrir (ter–sex 10h, seg 18h, sáb/dom 9h; até 3 h depois) o site manda no grupo
 // CAIXA "Abrir o caixa com R$ X" (X = gaveta contada no último fechamento). Roda quando qualquer robô/extensão ou pessoa fala com o site
 // (a extensão do iFood fala a cada minuto), no máx. 1 checagem a cada 5 min por servidor. À noite a mensagem do fechamento confere o Linx.
@@ -1806,10 +1830,10 @@ async function cxAberturaAuto(env) {
     if (h < abre || h >= abre + 3) return;
     const cfg0 = (await lerMeta(db, "caixa_whats")) || {};
     if ((cfg0.envios || {})[id + "|abertura"]) return;
-    const cfg = await cxAcharGrupo(db, env, cfg0);
-    if (!cfg.grupo || !cfg.grupo.id) return;
+    const { cfg, grupo } = await cxGrupoAbFe(db, env, cfg0);
+    if (!grupo || !grupo.id) return;
     const texto = cxTextoAbertura(id, await cxUltimoFech(db, id));
-    const r = await fetch(cxGreenUrl(env, "sendMessage"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: cfg.grupo.id, message: texto }) });
+    const r = await fetch(cxGreenUrl(env, "sendMessage"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: grupo.id, message: texto }) });
     if (!r.ok) return;
     cfg.envios = cfg.envios || {};
     cfg.envios[id + "|abertura"] = { em: agora(), por: "site", auto: true, texto };
@@ -1818,8 +1842,8 @@ async function cxAberturaAuto(env) {
 }
 async function cxWhatsApi(db, env, sessao, metodo, caminho, corpo) {
   if (metodo === "GET" && caminho === "/api/caixa-whats") {
-    const cfg = await cxAcharGrupo(db, env, (await lerMeta(db, "caixa_whats")) || {});
-    return { ligado: cxWhatsLigado(env), grupo: cfg.grupo || null, envios: cfg.envios || {} };
+    const { cfg, grupo } = await cxGrupoAbFe(db, env, (await lerMeta(db, "caixa_whats")) || {});
+    return { ligado: cxWhatsLigado(env), grupo: grupo || null, grupoCaixa: cfg.grupo || null, envios: cfg.envios || {} };
   }
   if (metodo === "GET" && caminho === "/api/caixa-whats/abertura") {
     const a = agora();
@@ -1855,8 +1879,8 @@ async function cxWhatsApi(db, env, sessao, metodo, caminho, corpo) {
     if (tipo !== "teste" && !/^t-\d{4}-\d{2}-\d{2}$/.test(turno)) throw new Erro(400, "turno inválido");
     const texto = String(d.texto || "").trim().slice(0, 6000);
     if (!texto) throw new Erro(400, "mensagem vazia");
-    const cfg = await cxAcharGrupo(db, env, (await lerMeta(db, "caixa_whats")) || {});
-    if (!cfg.grupo || !cfg.grupo.id) throw new Erro(400, "não achei o grupo CAIXA no WhatsApp: o número da Green API precisa estar no grupo");
+    const { cfg, grupo } = await cxGrupoAbFe(db, env, (await lerMeta(db, "caixa_whats")) || {});
+    if (!grupo || !grupo.id) throw new Erro(400, "não achei o grupo Zé Delivery / Ifood nem o CAIXA no WhatsApp: o número da Green API precisa estar no grupo");
     cfg.envios = cfg.envios || {};
     const chave = turno + "|" + tipo;
     // automático só sai uma vez por turno; o botão pode mandar de novo
@@ -1864,7 +1888,7 @@ async function cxWhatsApi(db, env, sessao, metodo, caminho, corpo) {
     const r = await fetch(cxGreenUrl(env, "sendMessage"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chatId: cfg.grupo.id, message: texto }),
+      body: JSON.stringify({ chatId: grupo.id, message: texto }),
     });
     if (!r.ok) throw new Erro(502, "o WhatsApp não aceitou a mensagem (Green API " + r.status + ")");
     if (tipo === "teste") return { ok: true };
