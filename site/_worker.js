@@ -2211,6 +2211,7 @@ async function api(req, env, url) {
   if (metodo === "POST" && caminho === "/api/robo/ze-status") return roboZeStatus(db, env, req, await corpo()); // v2026.12.14g desligado com estoque
   if (metodo === "GET" && caminho === "/api/robo/notas-fotos") return roboNotasFotos(db, env, req);
   if (metodo === "POST" && caminho === "/api/robo/notas-fotos") return roboNotasResultado(db, env, req, await corpo());
+  if (metodo === "GET" && caminho === "/api/robo/linx-produtos") { exigirRobo(env, req); const e = (await lerMeta(db, "estoque_linx")) || {}; return { quando: e.quando || null, itens: (e.itens || []).map((x) => [x[0], x[1]]) }; } // v2026.12.18a: robô de notas associa pelo nome
   if (metodo === "POST" && caminho === "/api/robo/gelar/chegadas") return roboGelarChegadas(db, env, req, await corpo());
   if (metodo === "GET" && caminho === "/api/robo/gelar") return roboGelarLer(db, env, req);
   if (metodo === "POST" && caminho === "/api/robo/gelar") return roboGelarGravar(db, env, req, await corpo());
