@@ -453,7 +453,8 @@ async function roboLinx(db, env, req, dados) {
             ve: String(x.ve || "").slice(0, 10),
             cl: String(x.cl || "").slice(0, 50),
             cpf: String(x.cpf || "").slice(0, 20),
-          })).filter((x) => x.v != null && (!x.ve || x.ve === dia)),
+          // v21f: guarda TODAS as vendas do horário (antes jogava fora as de outro caixa do Linx e o site não conseguia separar o dia)
+          })).filter((x) => x.v != null),
         }
       : null,
   };

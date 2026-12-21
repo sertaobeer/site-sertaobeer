@@ -497,9 +497,9 @@
     ${
       c.linxDin
         ? `<div class="result"><span>Dinheiro no Linx (balcão + motoboys): <b>${brl(c.balDin)}</b></span><span>Dinheiro do iFood: <b>${brl(c.iT.dinheiro)}</b></span></div>
-    <div class="result"><span>Esperado na gaveta: <b>${brl(c.gEsp)}</b></span><span>Diferença: <b class="${dcls(c.gDif)}">${dtxt(c.gDif)}</b></span>${c.g.contagem1 != null && Math.abs(c.g.contagem1 - (c.g.contagem || 0)) > 0.009 ? `<span class="foot" style="flex-basis:100%">1ª contagem: ${brl(c.g.contagem1)} (recontaram depois)</span>` : ""}${causaProvavel("gaveta", c.gDif, t, c) ? `<span class="foot" style="flex-basis:100%">🔎 ${esc(causaProvavel("gaveta", c.gDif, t, c))}</span>` : ""}${htmlBaixa("gaveta", c, dis)}</div></div>`
+    <div class="result"><span>Esperado na gaveta: <b>${brl(c.gEsp)}</b></span><span>Diferença: <b class="${dcls(c.gDif)}">${dtxt(c.gDif)}</b></span>${c.g.contagem1 != null && Math.abs(c.g.contagem1 - (c.g.contagem || 0)) > 0.009 ? `<span class="foot" style="flex-basis:100%">1ª contagem: ${brl(c.g.contagem1)} (recontaram depois)</span>` : ""}${htmlBaixa("gaveta", c, dis)}${htmlMotivoAchado(t, c, "gaveta", dis)}</div></div>`
         : `<div class="result"><span>Dinheiro dos motoboys (Zé): <b>${brl(c.dinMot)}</b></span><span>Dinheiro do balcão: <b>${brl(c.balDin)}</b>${g.balcao != null ? " (lançado no campo antigo)" : ""}</span><span>Dinheiro do iFood: <b>${brl(c.iT.dinheiro)}</b></span></div>
-    <div class="result"><span>Esperado na gaveta: <b>${brl(c.gEsp)}</b></span><span>Diferença: <b class="${dcls(c.gDif)}">${dtxt(c.gDif)}</b></span>${c.g.contagem1 != null && Math.abs(c.g.contagem1 - (c.g.contagem || 0)) > 0.009 ? `<span class="foot" style="flex-basis:100%">1ª contagem: ${brl(c.g.contagem1)} (recontaram depois)</span>` : ""}${causaProvavel("gaveta", c.gDif, t, c) ? `<span class="foot" style="flex-basis:100%">🔎 ${esc(causaProvavel("gaveta", c.gDif, t, c))}</span>` : ""}${htmlBaixa("gaveta", c, dis)}</div></div>`
+    <div class="result"><span>Esperado na gaveta: <b>${brl(c.gEsp)}</b></span><span>Diferença: <b class="${dcls(c.gDif)}">${dtxt(c.gDif)}</b></span>${c.g.contagem1 != null && Math.abs(c.g.contagem1 - (c.g.contagem || 0)) > 0.009 ? `<span class="foot" style="flex-basis:100%">1ª contagem: ${brl(c.g.contagem1)} (recontaram depois)</span>` : ""}${htmlBaixa("gaveta", c, dis)}${htmlMotivoAchado(t, c, "gaveta", dis)}</div></div>`
     }`;
     const camposForma = (vals, pref, filtro) =>
       formas()
@@ -523,10 +523,10 @@
         ? `<div class="field"><label aria-hidden="true">&nbsp;</label><button class="btn add-maq" type="button" data-act="add-maq">+ Adicionar maquininha</button></div>`
         : ""
     }
-    ${htmlConferido(t, false)}${htmlLinxDia(t, c, dis)}<div class="result"><span><b>1 · Zé pago pelo app</b></span><span>Zé Delivery no Linx: <b>${brl(c.linxZe)}</b></span><span>Pedidos do Zé pagos online: <b>${brl(c.tot.online)}</b></span>${c.ifNoLinx && c.ifLinx ? `<span>+ iFood lançado no Linx como Zé: <b>${brl(c.ifLinx)}</b></span>${c.ifLinxSemPg ? `<span class="d-bad" style="flex-basis:100%">${c.ifLinxSemPg} pedido(s) do iFood ainda estão sem o valor pago pelo cliente (o site está usando o líquido, que é menor). Envie a lista do iFood de novo, pelo "Enviar ao caixa", para trazer o valor certo.</span>` : ""}` : ""}<span>Diferença: <b class="${dcls(c.zeDif)}">${dtxt(c.zeDif)}</b></span>${htmlBaixa("ze", c, dis)}${htmlMotivoAchado(t, c, "ze", dis)}${(t.ifoodPedidos || []).some((p) => !p.cancel && p.cod === "app") || e.ifoodNoLinx ? `<label class="foot" style="flex-basis:100%;display:flex;gap:8px;align-items:center"><input type="checkbox" data-iflinx="1" ${c.ifNoLinx ? "checked" : ""} ${dis || (adm ? "" : "disabled")}> Os pedidos do iFood pagos no app foram lançados no Linx como Zé Delivery${adm ? "" : " <small>(só o administrador muda)</small>"}</label>` : ""}${diagnosticoZe(t, c) ? `<details class="diag-ze"><summary>🔎 Por que o Zé não bateu?</summary>${diagnosticoZe(t, c)}</details>` : ""}</div>
+    ${htmlConferido(t, false)}${htmlResumoConf(t, c)}${htmlLinxDia(t, c, dis)}<div class="result"><span><b>1 · Zé pago pelo app</b></span><span>Zé Delivery no Linx: <b>${brl(c.linxZe)}</b></span><span>Pedidos do Zé pagos online: <b>${brl(c.tot.online)}</b></span>${c.ifNoLinx && c.ifLinx ? `<span>+ iFood lançado no Linx como Zé: <b>${brl(c.ifLinx)}</b></span>${c.ifLinxSemPg ? `<span class="d-bad" style="flex-basis:100%">${c.ifLinxSemPg} pedido(s) do iFood ainda estão sem o valor pago pelo cliente (o site está usando o líquido, que é menor). Envie a lista do iFood de novo, pelo "Enviar ao caixa", para trazer o valor certo.</span>` : ""}` : ""}<span>Diferença: <b class="${dcls(c.zeDif)}">${dtxt(c.zeDif)}</b></span>${htmlBaixa("ze", c, dis)}${htmlMotivoAchado(t, c, "ze", dis)}${(t.ifoodPedidos || []).some((p) => !p.cancel && p.cod === "app") || e.ifoodNoLinx ? `<label class="foot" style="flex-basis:100%;display:flex;gap:8px;align-items:center"><input type="checkbox" data-iflinx="1" ${c.ifNoLinx ? "checked" : ""} ${dis || (adm ? "" : "disabled")}> Os pedidos do iFood pagos no app foram lançados no Linx como Zé Delivery${adm ? "" : " <small>(só o administrador muda)</small>"}</label>` : ""}${diagnosticoZe(t, c) ? `<details class="diag-ze"><summary>🔎 Por que o Zé não bateu?</summary>${diagnosticoZe(t, c)}</details>` : ""}</div>
     <div class="result"><span><b>2 · Cartão e Pix</b></span><span>No Linx: <b>${brl(bT.maquininha)}</b></span><span>+ cartão do iFood: <b>${brl(iT.maquininha)}</b></span><span>= esperado: <b>${brl(c.balMaqEsp)}</b></span><span>Stones do balcão: <b>${brl(c.balStone)}</b></span><span>+ Stones dos motoboys: <b>${brl(c.motoStone)}</b></span><span>= recebido: <b>${brl(c.totStone)}</b></span><span>Diferença: <b class="${dcls(c.balMaqDif)}">${dtxt(c.balMaqDif)}</b></span>${causaProvavel("maq", c.balMaqDif, t, c) ? `<span class="foot" style="flex-basis:100%">🔎 ${esc(causaProvavel("maq", c.balMaqDif, t, c))}</span>` : ""}${htmlBaixa("maq", c, dis)}${htmlMotivoAchado(t, c, "maq", dis)}</div>
     <div class="result"><span><b>3 · Dinheiro</b></span><span>Dinheiro no Linx: <b>${brl(bT.dinheiro)}</b></span></div>
-    <div class="result"><span><b>4 · Vendas do balcão</b></span><span>Digitado: <b>${c.loja ? brl(c.loja.total) : "—"}</b></span><span>Pelo Linx (Linx sem o Zé − Zé pago na entrega): <b>${c.lojaLinx != null ? brl(c.lojaLinx) : "—"}</b></span>${c.lojaDif != null ? `<span>Diferença: <b class="${dcls(c.lojaDif)}">${dtxt(c.lojaDif)}</b></span>` : ""}</div></div>`;
+    <div class="result"><span><b>4 · Vendas do balcão</b></span><span>Digitado: <b>${c.loja ? brl(c.loja.total) : "—"}</b></span><span>Pelo Linx (Linx sem o Zé − Zé pago na entrega): <b>${c.lojaLinx != null ? brl(c.lojaLinx) : "—"}</b></span>${c.lojaDif != null && Math.abs(c.lojaDif) > (S.cfg.tol || 0) ? `<span class="foot" style="flex-basis:100%">Só informação: diferença de ${brl(Math.abs(c.lojaDif))} aqui vem do Zé ou das maquininhas acima (lançamento em outra forma). Não precisa de baixa.</span>` : ""}</div></div>`;
     // iFood: a loja só recebe pago no app; outras formas só aparecem em dia antigo que já tenha valor nelas
     const ifood = `<div class="gaveta"><p class="subt">Total do iFood no portal (pago no app)</p>${camposForma(c.ifd.vendas, "ifd", (f) => f.tipo === "online" || (c.ifd.vendas || {})[f.id] != null)}
     <div class="result"><span>Total iFood: <b>${brl(iT.total)}</b></span><span>Pago no app (repasse do iFood): <b>${brl(iT.online)}</b></span>${iT.dinheiro || iT.maquininha || iT.outro ? `<span>Outras formas (dias antigos): <b>${brl(r2(iT.dinheiro + iT.maquininha + iT.outro))}</b></span>` : ""}</div></div>`;
@@ -3038,6 +3038,32 @@
       if (sp) aplicarSeparacao(id, sp, "site (sozinho)");
     }
   }
+  // v21g: resumo da conferência no topo do fechamento: uma linha por bloco (bateu / motivo achado / falta explicar)
+  function htmlResumoConf(t, c) {
+    const tol = S.cfg.tol || 0;
+    const lin = [];
+    const pr = linxDiaProblemas(t, c);
+    if (pr.length) lin.push(["bad", "Linx", "o caixa do Linx não é só deste dia: veja o aviso vermelho"]);
+    const bloco = (k, nome, bruto, dif) => {
+      if (bruto == null) return lin.push(["pend", nome, "ainda sem os números"]);
+      if (Math.abs(dif) <= tol) return lin.push(["ok", nome, Math.abs(bruto) > tol ? "baixa dada" : "bateu"]);
+      let r = null;
+      try {
+        const tAnt = S.turnos[idDiaAntes("t-" + String(t.data || "").slice(0, 10))];
+        r = k === "ze" ? (pagLinx(t) ? motivoZe(t, c, tAnt, null) : null) : k === "gaveta" ? motivoGaveta(t, c) : pagLinx(t) ? motivoCartao(t, c) : null;
+      } catch (e) {}
+      const tit = r && r.itens && r.itens.length ? r.itens.find((i) => i.v) || r.itens[0] : null;
+      lin.push(["bad", nome, `${dtxt(dif)}${r && r.fecha ? " · motivo encontrado" : tit ? " · pista" : ""}${tit ? ": " + tit.tit : ""} · dê baixa no quadro abaixo`]);
+    };
+    bloco("ze", "Zé", c.zeDifBruto, c.zeDif);
+    bloco("maq", "Cartão e Pix", c.balMaqDifBruto, c.balMaqDif);
+    bloco("gaveta", "Gaveta", c.gDifBruto, c.gDif);
+    const sd = c.semDestino != null ? c.semDestino : null;
+    if (sd != null && Math.abs(sd) > tol) lin.push(["bad", "Sangrias", sd > 0 ? `${brl(sd)} sem destino (lance em Saídas do caixa)` : `saídas passam a sangria do Linx em ${brl(-sd)}`]);
+    const ic = { ok: "✅", bad: "⚠️", pend: "⏳" };
+    const ok = lin.every((x) => x[0] === "ok");
+    return `<div class="res-conf${ok ? " ok" : ""}"><p class="res-conf-tit">${ok ? "✅ Tudo conferido: pode fechar." : "Conferência do fechamento"}</p>${ok ? "" : `<ul>${lin.map((x) => `<li>${ic[x[0]]} <b>${esc(x[1])}</b>: ${esc(x[2])}</li>`).join("")}</ul>`}</div>`;
+  }
   function htmlConferido(t, dis) {
     const e = t.entradas || {};
     if (!(t.status === "fechado" || e.caixaFechadoPor)) return "";
@@ -3305,13 +3331,16 @@
         vs.filter((x) => x.f === "ze" && /consumidor final/i.test(x.cl || "")).forEach((x) => pool.push({ t: x.v, k: "zeCF", lin: linD(x), tit: "Venda lançada no Linx como Zé (Consumidor Final), provavelmente paga na maquininha" }));
         (t.ifoodPedidos || []).filter((p) => !p.cancel && p.cod !== "app").forEach((p) => pool.push({ t: p.pg || p.v, k: "ifEnt", lin: { ped: "iFood #" + p.n, hora: hm(p.dt), cl: "iFood pago na entrega", v: p.pg || p.v }, tit: "Pedido do iFood pago na entrega (na maquininha) sem cartão/Pix no Linx" }));
         (t.pedidos || []).filter((p) => entregue(p) && p.p === "cartao").forEach((p) => pool.push({ t: p.t, k: "zeCar", lin: { ped: p.n, hora: hm(p.dt), cl: p.cl || "", forma: "Zé pago no cartão na entrega", v: p.t }, tit: "Pedido do Zé pago no cartão na entrega que pode não estar no Linx como cartão" }));
+        // total de uma maquininha igual à sobra: digitada em dobro ou relatório de outro dia
+        const mqD = ((eS.balcao || {}).maqs) || {};
+        for (const m of maqs()) if (mqD[m.id] != null && Number(mqD[m.id]) > 0) pool.push({ t: Number(mqD[m.id]), k: "maqDup", lin: { cl: m.nome, forma: "total digitado", v: Number(mqD[m.id]) }, tit: `O total da ${m.nome} é igual à sobra: confira se foi digitado em dobro ou se o relatório é de outro dia` });
       } else {
         // entrou menos nas maquininhas do que o Linx tem em cartão/Pix
         L.forEach((x) => pool.push({ t: x.v, k: "car", lin: linD(x), tit: `Venda lançada no Linx como ${nomeFormaLinx(x.f)} que não passou na maquininha` }));
       }
       const iguais = pool.filter((o) => o.t > 0 && cts(o.t) === cts(alvo));
       // prioridade: o que mais costuma acontecer na loja
-      const ordem = ["din", "ifEnt", "zeCF", "car", "zeCar"];
+      const ordem = ["maqDup", "din", "ifEnt", "zeCF", "car", "zeCar"];
       iguais.sort((a, b) => ordem.indexOf(a.k) - ordem.indexOf(b.k));
       if (iguais.length === 1) {
         const o = iguais[0];
@@ -3322,6 +3351,13 @@
         // duas vendas que somam a diferença (só como pista)
         const cb = combos(pool.filter((o) => o.t > 0), alvo, Math.min(2, pool.length), 3);
         if (cb.length === 1) add("par", "provavel", 0, "Estas 2 vendas somam exatamente a diferença", cb[0].map((o) => ({ ...o.lin, forma: (o.lin.forma ? o.lin.forma + " · " : "") + o.tit.replace(/,.*$/, "") })), "Confira a forma de pagamento delas.");
+      }
+      if (dif < 0) {
+        const mqD = ((eS.balcao || {}).maqs) || {};
+        const dia0 = String(t.data || "").slice(0, 10);
+        const recentes = Object.values(S.turnos || {}).filter((x) => x && x.data && x.data < dia0 && x.data >= new Date(Date.parse(dia0 + "T12:00:00Z") - 7 * 86400000).toISOString().slice(0, 10));
+        const brancas = maqs().filter((m) => (mqD[m.id] == null || mqD[m.id] === "") && recentes.some((x) => Number((((x.entradas || {}).balcao || {}).maqs || {})[m.id] || 0) > 0));
+        if (brancas.length) add("maqBranca", "provavel", 0, `${brancas.length === 1 ? "A " + brancas[0].nome + " está em branco" : brancas.map((m) => m.nome).join(", ") + " estão em branco"}, mas teve vendas nos últimos dias`, brancas.map((m) => ({ cl: m.nome, forma: "em branco hoje", v: 0 })), "Se ela foi usada hoje, digite o total do relatório dela: a falta deve sumir.");
       }
     } else if (!trans.length && Math.abs(dif) > 0.009 && Math.abs(dif) < 1) {
       add("centavos", "certo", dif, "Centavos de arredondamento", [{ cl: "diferença pequena", v: Math.abs(dif) }], "");
@@ -3348,6 +3384,73 @@
     const fecha = (trans.length > 0 || troca || formaInt || itens.some((i) => i.k === "unica" || (i.k === "centavos" && !formaInt))) && Math.abs(falta) <= 0.02;
     return { pag, itens, soma, falta, fecha, certo: fecha && itens.length > 0 && itens.every((i) => i.conf === "certo"), dif, semStone: !trans.length };
   }
+  // v21g: motivo da sobra/falta da GAVETA, com o mesmo jeito do Zé e das maquininhas.
+  // dif = contado − esperado (positivo = sobra). Procura: troco inicial diferente do fechamento anterior,
+  // dinheiro × cartão trocados (maquininhas com o valor ao contrário), saída/sangria lançada só num lado,
+  // venda em dinheiro com o mesmo valor, pedido do Zé pago em dinheiro na entrega, centavos.
+  function motivoGaveta(t, c) {
+    const dif = c.gDifBruto;
+    if (dif == null) return null;
+    const e = t.entradas || {};
+    const g = e.gaveta || {};
+    const dia = String(t.data || "").slice(0, 10);
+    const pag = pagLinx(t);
+    const itens = [];
+    const add = (k, conf, v, tit, lin, dica) => itens.push({ k, conf, v: r2(v), tit, lin, dica: dica || "" });
+    const alvo = Math.abs(dif);
+    if (alvo < 0.01) return null;
+    if (alvo < 1) {
+      add("centavos", "certo", dif, "Centavos de troco", [{ cl: "diferença pequena", v: alvo }], "");
+      return { pag, itens, soma: dif, falta: 0, fecha: true, certo: true, dif };
+    }
+    // 1) troco inicial diferente do que o fechamento anterior contou
+    const ant = S.turnos[idDiaAntes("t-" + dia)];
+    const contAnt = ant && ant.entradas && ant.entradas.gaveta ? ant.entradas.gaveta.contagem : null;
+    if (contAnt != null && g.saldoInicial != null && Math.abs(r2(contAnt - g.saldoInicial)) >= 0.01) {
+      const d = r2(contAnt - g.saldoInicial);
+      const bate = cts(d) === cts(dif);
+      add("troco", bate ? "certo" : "provavel", d, `O caixa abriu com ${brl(g.saldoInicial)} no Linx, mas o fechamento de ${ddmm(ant.data)} contou ${brl(contAnt)}`, [{ cl: "Troco inicial no Linx", forma: "fechamento anterior " + brl(contAnt), v: Math.abs(d) }], "A gaveta tinha o dinheiro do fechamento anterior; o Linx começou com outro valor.");
+    }
+    let resto = r2(dif - somaV(itens));
+    const fechou = () => Math.abs(resto) <= 0.02;
+    // 2) dinheiro × cartão trocados: maquininhas com a mesma diferença ao contrário
+    const md = c.balMaqDifBruto;
+    if (!fechou() && md != null && Math.abs(r2(resto + md)) <= 0.5) {
+      add("trocaCartao", "provavel", resto, resto < 0 ? "Venda paga no cartão/Pix foi lançada no Linx como dinheiro" : "Venda paga em dinheiro foi lançada no Linx como cartão/Pix", [{ cl: `Gaveta ${dtxt(resto)} × Cartão e Pix ${dtxt(md)}`, v: Math.abs(resto) }], "O mesmo valor sobra num lado e falta no outro.");
+      resto = r2(dif - somaV(itens));
+    }
+    if (!fechou()) {
+      const a = Math.abs(resto);
+      const cand = [];
+      // 3) saídas lançadas no site × sangrias do Linx
+      const sgL = ((e.linx || {}).sangrias || []).map((x) => Math.abs(x.valor || 0));
+      const sai = Array.isArray(e.saidas) ? e.saidas : [];
+      if (resto < 0) {
+        sai.filter((x) => cts(x.valor) === cts(a) && !sgL.some((v) => cts(v) === cts(x.valor))).forEach((x) => cand.push({ k: "saidaSemSangria", tit: "Dinheiro tirado da gaveta (saída lançada no site) sem sangria no Linx", lin: { cl: nomeCat(x.cat), forma: detSaida(x), v: x.valor }, dica: "Lance a sangria no Linx ou dê baixa com este motivo." }));
+      } else {
+        ((e.linx || {}).sangrias || []).filter((x) => cts(Math.abs(x.valor || 0)) === cts(a)).forEach((x) => cand.push({ k: "sangriaSemSair", tit: "Sangria lançada no Linx, mas o dinheiro ficou na gaveta", lin: { hora: String(x.quando || "").slice(11, 16), cl: x.obs || "Sangria", v: Math.abs(x.valor || 0) }, dica: "Ou a sangria foi lançada duas vezes no Linx." }));
+      }
+      // 4) venda do Linx com o mesmo valor (forma trocada)
+      if (pag) {
+        const jH = !!e.linxJunto;
+        const vs = pag.vendas.filter((x) => jH || !x.ve || x.ve === dia);
+        if (resto < 0) vs.filter((x) => x.f === "din" && cts(x.v) === cts(a)).forEach((x) => cand.push({ k: "vendaDin", tit: "Venda lançada como Dinheiro que não entrou na gaveta (paga no cartão/Pix ou não recebida)", lin: { nota: x.d, cl: x.cl, forma: "Dinheiro", v: x.v } }));
+        else vs.filter((x) => ["deb", "cre", "pix"].includes(x.f) && cts(x.v) === cts(a)).forEach((x) => cand.push({ k: "vendaCar", tit: `Venda lançada como ${nomeFormaLinx(x.f)} que foi paga em dinheiro`, lin: { nota: x.d, cl: x.cl, forma: nomeFormaLinx(x.f), v: x.v } }));
+      }
+      // 5) pedido do Zé pago em dinheiro na entrega: o dinheiro ficou com o motoboy
+      if (resto < 0)
+        (t.pedidos || []).filter((p) => entregue(p) && p.p === "dinheiro" && cts(p.t) === cts(a)).forEach((p) => cand.push({ k: "zeDin", tit: "Pedido do Zé pago em dinheiro na entrega: o dinheiro pode ter ficado com o motoboy", lin: { ped: p.n, hora: String(p.dt || "").slice(11, 16), cl: p.e || "", v: p.t } }));
+      if (cand.length === 1) add(cand[0].k, "provavel", resto, cand[0].tit, [cand[0].lin], cand[0].dica || "");
+      else if (cand.length > 1) add("varias", "provavel", 0, `${cand.length} lançamentos têm exatamente o valor da ${resto > 0 ? "sobra" : "falta"}: confira qual deles`, cand.slice(0, 8).map((o) => ({ ...o.lin, forma: [o.lin.forma, o.tit.replace(/[:(].*$/, "")].filter(Boolean).join(" · ") })), "");
+      else if (cts(a) % 500 === 0 && a <= 200) add("redondo", "provavel", 0, `Valor redondo (${brl(a)}): troco dado ${resto < 0 ? "a mais" : "a menos"} ou nota confundida`, [{ cl: "troco", v: a }], "Confira com quem estava no caixa.");
+    }
+    if (g.contagem1 != null && g.contagem != null && Math.abs(r2(g.contagem1 - g.contagem)) >= 0.01)
+      add("reconta", "provavel", 0, `Contaram de novo: a 1ª contagem foi ${brl(g.contagem1)}`, [{ cl: "1ª contagem", forma: "agora " + brl(g.contagem), v: g.contagem1 }], "");
+    const soma = somaV(itens);
+    const falta = r2(dif - soma);
+    const fecha = itens.some((i) => i.v) && Math.abs(falta) <= 0.02;
+    return { pag, itens, soma, falta, fecha, certo: fecha && itens.filter((i) => i.v).every((i) => i.conf === "certo"), dif, semStone: false, gaveta: true };
+  }
   // texto curto para a baixa (máx. 500)
   function textoMotivo(r) {
     const partes = r.itens.filter((i) => i.v).map((i) => {
@@ -3359,19 +3462,19 @@
   // quadro "Motivo encontrado" (k = "ze" ou "maq"); onde = "painel" ou "fechar"
   function htmlMotivoAchado(t, c, k, dis) {
     const tol = S.cfg.tol || 0;
-    const bruto = k === "ze" ? c.zeDifBruto : c.balMaqDifBruto;
+    const bruto = k === "ze" ? c.zeDifBruto : k === "gaveta" ? c.gDifBruto : c.balMaqDifBruto;
     if (bruto == null || Math.abs(bruto) <= tol) return "";
-    const jaBx = k === "ze" ? c.zeBaixa : c.maqBaixa;
+    const jaBx = k === "ze" ? c.zeBaixa : k === "gaveta" ? c.gBaixa : c.maqBaixa;
     if (jaBx && Math.abs(r2(bruto - jaBx.valor)) <= tol) return "";
     const pag = pagLinx(t);
     const subir = dis ? "" : `<label class="ma-pdf"><input type="file" accept="application/pdf,.pdf" data-pdf-formas="1" hidden><span class="btn small">📄 Enviar o PDF "Vendas por Formas de Pagamento"</span></label>`;
-    if (!pag)
+    if (!pag && k !== "gaveta")
       return `<div class="ma ma-vazio"><p class="ma-tit">🔎 Achar o motivo sozinho</p><p class="foot">Falta o relatório do Linx <b>Vendas por Formas de Pagamento</b> deste turno (o robô traz ao apertar Puxar do Linx). Se preferir, envie o PDF aqui.</p>${subir}</div>`;
     const tAnt = S.turnos[idDiaAntes("t-" + String(t.data || "").slice(0, 10))];
     const dP = new Date(String(t.data || "").slice(0, 10) + "T12:00:00Z");
     dP.setUTCDate(dP.getUTCDate() + 1);
     const tProx = S.turnos["t-" + dP.toISOString().slice(0, 10)];
-    const r = k === "ze" ? motivoZe(t, c, tAnt, tProx) : motivoCartao(t, c);
+    const r = k === "ze" ? motivoZe(t, c, tAnt, tProx) : k === "gaveta" ? motivoGaveta(t, c) : motivoCartao(t, c);
     if (!r) return "";
     if (r.semDia) return `<div class="ma ma-vazio"><p class="ma-tit">🔎 Achar o motivo sozinho</p><p class="foot">O relatório de formas que chegou (${esc(r.pag.filtro || "")}) não tem vendas deste turno. Envie o do dia certo.</p>${subir}</div>`;
     const sinal = (v) => `<b class="${v > 0 ? "d-pos" : v < 0 ? "d-neg" : ""}">${v > 0 ? "+" : v < 0 ? "−" : ""}${brl(Math.abs(v))}</b>`;
@@ -3390,7 +3493,7 @@
           `<details class="ma-item"${r.itens.length <= 2 && !$("#modal .fs-box") ? " open" : ""}><summary><span class="ma-conf ${i.conf}">${i.conf === "certo" ? "certo" : "provável"}</span> ${esc(i.tit)} ${i.v ? sinal(i.v) : ""}</summary>${i.dica ? `<p class="foot">${esc(i.dica)}</p>` : ""}${tab(i.lin)}</details>`,
       )
       .join("");
-    const nome = k === "ze" ? "Zé" : "Cartão e Pix";
+    const nome = k === "ze" ? "Zé" : k === "gaveta" ? "Gaveta" : "Cartão e Pix";
     const conta = r.itens.filter((i) => i.v).map((i) => sinal(i.v)).join(" ");
     let fim;
     if (r.fecha) fim = `<p class="ma-conta ok">${dtxt(r.dif)} = ${conta} <b>✓ fecha no centavo</b></p>`;
@@ -3404,18 +3507,20 @@
       : r.fecha && !dis && !r.certo ? '<p class="foot">Tem motivo "provável": peça ao administrador para conferir e dar a baixa.</p>' : "";
     // v21e: maquininhas sem a Stone e sem venda exata: o administrador pode dar baixa com o motivo mais provável
     let bxProv = "";
-    if (!bx && !dis && k === "maq" && r.semStone && !r.fecha) {
+    if (!bx && !dis && ((k === "maq" && r.semStone) || k === "gaveta") && !r.fecha) {
       const pist = r.itens.map((i) => i.tit + (i.lin && i.lin.length ? " (" + i.lin.slice(0, 3).map((l) => (l.nota ? "nota " + l.nota + " " : l.ped ? l.ped + " " : "") + brl(l.v)).join("; ") + ")" : "")).join(" · ");
-      const geral = r.dif > 0
+      const geral = k === "gaveta"
+        ? (r.dif > 0 ? "Sobra na gaveta: provável venda paga em dinheiro lançada como cartão/Pix, troco dado a menos ou sangria lançada e não retirada" : "Falta na gaveta: provável troco dado a mais, venda lançada como dinheiro e paga no cartão/Pix, ou dinheiro retirado sem sangria")
+        : r.dif > 0
         ? "Sobra nas maquininhas sem venda igual no Linx: provável venda paga no cartão/Pix lançada no Linx em outra forma (dinheiro/Zé) ou com valor menor"
         : "Falta nas maquininhas: provável venda lançada no Linx como cartão/Pix que foi paga por Pix direto na conta, em dinheiro, ou não passou na maquininha";
-      const txt = ("Motivo provável (sem o extrato da Stone): " + geral + (pist ? ". Pistas: " + pist : "")).slice(0, 500);
+      const txt = ((k === "gaveta" ? "Motivo provável: " : "Motivo provável (sem o extrato da Stone): ") + geral + (pist ? ". Pistas: " + pist : "")).slice(0, 500);
       bxProv = adm
-        ? `<div class="ma-acao"><button class="btn small primary" type="button" data-act="baixa-auto" data-k="maq" data-motivo="${esc(txt)}">Dar baixa com o motivo provável</button> <small class="foot">sem a Stone não dá para confirmar venda a venda: confira antes</small></div>`
+        ? `<div class="ma-acao"><button class="btn small primary" type="button" data-act="baixa-auto" data-k="${k}" data-motivo="${esc(txt)}">Dar baixa com o motivo provável</button> <small class="foot">${k === "gaveta" ? "confira antes" : "sem a Stone não dá para confirmar venda a venda: confira antes"}</small></div>`
         : '<p class="foot">Peça ao administrador para conferir e dar a baixa.</p>';
     }
     const titulo = r.fecha ? (r.certo ? "Motivo encontrado" : "Motivo provável encontrado") : r.itens.some((i) => i.v) ? "Motivo encontrado em parte" : r.itens.length ? "Pistas para conferir" : "Motivo ainda não encontrado";
-    return `<div class="ma${r.fecha ? (r.certo ? " ma-certo" : " ma-prov") : ""}"><p class="ma-tit">🔎 ${titulo} · ${nome} ${dtxt(r.dif)}</p>${itensH}${fim}${bx}${bxProv}<p class="foot ma-fonte">Pelo relatório Vendas por Formas de Pagamento (${esc(r.pag.origem || "PDF")}${r.pag.em ? " · " + esc(String(r.pag.em).slice(8, 10) + "/" + String(r.pag.em).slice(5, 7) + " " + String(r.pag.em).slice(11, 16)) : ""})${k === "ze" && r.n ? ` · ${r.n.ok} de ${r.n.P} pedidos pagos no app achados no Linx` : ""}.</p>${pag && !dis ? subir.replace("📄 Enviar o PDF", "📄 Trocar o PDF") : ""}</div>`;
+    return `<div class="ma${r.fecha ? (r.certo ? " ma-certo" : " ma-prov") : ""}"><p class="ma-tit">🔎 ${titulo} · ${nome} ${dtxt(r.dif)}</p>${itensH}${fim}${bx}${bxProv}${r.pag && k !== "gaveta" ? `<p class="foot ma-fonte">Pelo relatório Vendas por Formas de Pagamento (${esc(r.pag.origem || "PDF")}${r.pag.em ? " · " + esc(String(r.pag.em).slice(8, 10) + "/" + String(r.pag.em).slice(5, 7) + " " + String(r.pag.em).slice(11, 16)) : ""})${k === "ze" && r.n ? ` · ${r.n.ok} de ${r.n.P} pedidos pagos no app achados no Linx` : ""}.</p>` : `<p class="foot ma-fonte">Pelo Linx, pelos pedidos e pelo fechamento anterior.</p>`}${pag && !dis && k !== "gaveta" ? subir.replace("📄 Enviar o PDF", "📄 Trocar o PDF") : ""}</div>`;
   }
   // PDF enviado pelo site: separa as vendas por turno (vencimento = dia do turno) e guarda em cada turno aberto
   async function receberPdfFormas(arq) {
@@ -8976,7 +9081,7 @@
       const valor = c[BAIXA[k].bruto];
       if (valor == null) return;
       setEntradas(id, [[k === "ze" ? ["zeBaixa"] : ["baixas", k], { valor, motivo: String(b.dataset.motivo || "").slice(0, 500), por: (S.usuario && S.usuario.nome) || "", em: new Date().toISOString(), auto: true }]]);
-      msg(`Baixa dada: ${k === "ze" ? "Zé" : "Cartão e Pix"} ${dtxt(valor)} com o motivo encontrado.`, "ok");
+      msg(`Baixa dada: ${k === "ze" ? "Zé" : k === "gaveta" ? "Gaveta" : "Cartão e Pix"} ${dtxt(valor)} com o motivo encontrado.`, "ok");
       if ($("#modal .fs-box") && S.fs) desenhaFS();
       return;
     }
