@@ -74,6 +74,8 @@
   const LOJA = [["total", "Total das vendas do balcão"]];
   // Maquininhas Stone do balcão (o administrador renomeia em Equipe e ajustes → Maquininhas do balcão)
   const MAQS_PADRAO = [1, 2, 3, 4].map((i) => ({ id: "m" + i, nome: "Maquininha " + i, ativo: true }));
+  // v21c: robô da Stone ainda não está ligado (falta o acesso ao portal). Mude para true quando a integração ficar pronta.
+  const STONE_LIGADA = false;
   const maqs = () => (S.cfg.maquininhas && S.cfg.maquininhas.length ? S.cfg.maquininhas : MAQS_PADRAO);
   const nomeMaq = (id) => (maqs().find((m) => m.id === id) || MAQS_PADRAO.find((m) => m.id === id) || { nome: id }).nome;
   const nomeForma = (id) => (formas().find((f) => f.id === id) || FORMAS_PADRAO.find((f) => f.id === id) || { nome: id }).nome;
@@ -510,7 +512,7 @@
     const bT = c.bT,
       iT = c.iT;
     const balcao = `<div class="gaveta"><div class="subt subt-acao"><span>Total de cada forma no fechamento do Linx</span>${dis ? "" : `<span class="acao-dir">${e && e.linx && e.linx.lidoEm ? `<span class="selo-lido">✓ Lido às ${horaLinx(e.linx.lidoEm)}</span>` : ""}<button class="btn small" type="button" data-act="puxar-linx" data-t="${S.sel}" title="Use depois de fechar o caixa no PDV: o robô lê o fechamento e as sangrias">Puxar do Linx</button></span>`}</div>${camposForma(c.bal.vendas, "bal", (f) => f.tipo !== "online")}<div class="field"><label for="bal-ze">Zé Delivery</label><input class="money" inputmode="decimal" id="bal-ze" data-balze="1" value="${fmtIn(c.bal.ze)}" placeholder="R$" ${dis}></div><p class="subt">Vendas do balcão · só o que foi vendido na loja, sem os pedidos do Zé</p>${LOJA.map(([k, n]) => `<div class="field"><label for="loja-${k}">${n}</label><input class="money" inputmode="decimal" id="loja-${k}" data-loja="${k}" value="${fmtIn(c.loja ? c.loja.total : null)}" placeholder="R$" ${dis}></div>`).join("")}
-    <div class="subt subt-acao"><span>Maquininhas Stone · total do relatório de cada uma</span>${dis ? "" : '<span class="acao-dir"><button class="btn small" type="button" data-act="puxar-stone" title="O notebook com a extensão da Stone lê o total de cada maquininha">Puxar da Stone</button></span>'}</div>${c.stoneImp ? `<p class="auto-tag linha-inteira">Vendas da Stone importadas: <b>${brl(c.stoneImp.total)}</b> em ${c.stoneImp.n} vendas${c.stoneImp.arquivo ? " (" + esc(c.stoneImp.arquivo) + ")" : ""}. Esse total substitui os campos das maquininhas.${dis ? "" : ' <button class="link" type="button" data-act="stone-remover">Remover importação</button>'}</p>` : ""}${dis ? "" : '<p class="linha-inteira foot stone-status"></p>'}${htmlStoneRobo(e)}${maqs()
+    <div class="subt subt-acao"><span>Maquininhas Stone · total do relatório de cada uma</span>${dis || !STONE_LIGADA ? "" : '<span class="acao-dir"><button class="btn small" type="button" data-act="puxar-stone" title="O notebook com a extensão da Stone lê o total de cada maquininha">Puxar da Stone</button></span>'}</div>${c.stoneImp ? `<p class="auto-tag linha-inteira">Vendas da Stone importadas: <b>${brl(c.stoneImp.total)}</b> em ${c.stoneImp.n} vendas${c.stoneImp.arquivo ? " (" + esc(c.stoneImp.arquivo) + ")" : ""}. Esse total substitui os campos das maquininhas.${dis ? "" : ' <button class="link" type="button" data-act="stone-remover">Remover importação</button>'}</p>` : ""}${dis ? "" : '<p class="linha-inteira foot stone-status"></p>'}${htmlStoneRobo(e)}${maqs()
       .filter((m) => m.ativo !== false || (c.bal.maqs || {})[m.id] != null)
       .map(
         (m) =>
@@ -1435,7 +1437,7 @@
     }
     if (st && st.erro && st.erroEm && (!st.em || st.erroEm > st.em)) {
       const horas = (Date.now() - Date.parse(String(st.erroEm) + "-03:00")) / 3600000;
-      if (horas < 12) h += `<p class="d-bad foot linha-inteira"><b>A leitura da Stone parou</b> (${quando(st.erroEm)}): ${esc(st.erro)}${curto ? "" : " No notebook com a extensão, abra o portal da Stone, entre de novo e aprove no celular."}</p>`;
+      if (STONE_LIGADA && horas < 12) h += `<p class="d-bad foot linha-inteira"><b>A leitura da Stone parou</b> (${quando(st.erroEm)}): ${esc(st.erro)}${curto ? "" : " No notebook com a extensão, abra o portal da Stone, entre de novo e aprove no celular."}</p>`;
     }
     if (!curto && st && st.semMapa && Object.keys(st.semMapa).length)
       h += `<p class="foot linha-inteira">Vendas na Stone de maquininha sem campo no site: ${Object.entries(st.semMapa).map(([k, v]) => `${esc(k)} (${brl(v)})`).join(", ")}. Confira a lista de maquininhas na extensão da Stone.</p>`;
@@ -1643,7 +1645,7 @@
     if (!vgIds.includes("grupo") && g && ((g.avisos || []).length || (ult && Date.now() - ult.getTime() > 2 * 86400000)))
       L.push({ nv: "bad", tit: "Robô de notas não está recebendo as fotos do grupo ESTOQUE", sub: ult ? "Última foto lida em " + ult.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) + " · envie a foto pelo site" : "Envie a foto pelo site", bt: ["Enviar foto", 'data-fh-act="nota-foto"'] });
     const st = S.roboStone;
-    if (!vgIds.includes("stone") && st && st.erro && st.erroEm && (!st.em || st.erroEm > st.em) && (Date.now() - Date.parse(String(st.erroEm) + "-03:00")) / 3600000 < 12)
+    if (STONE_LIGADA && !vgIds.includes("stone") && st && st.erro && st.erroEm && (!st.em || st.erroEm > st.em) && (Date.now() - Date.parse(String(st.erroEm) + "-03:00")) / 3600000 < 12)
       L.push({ nv: "bad", tit: "A leitura da Stone parou", sub: "No notebook com a extensão: abra o portal da Stone, entre de novo e aprove no celular", bt: null });
     // v2026.12.14h: desligados com estoque (conta salva na última vez que alguém abriu a tela)
     const dd = d.desligados;
@@ -2535,7 +2537,7 @@
       <ol class="fc-passos">
         ${passo(1, "Enviar os pedidos do Zé e do iFood", `<p class="foot" id="fc-ped"></p><div id="fc-ze-velho"></div><p class="foot">Envie de novo logo antes de fechar, para pegar os últimos pedidos e os cancelamentos.</p>`)}
         ${passo(2, "Digitar o cupom do Linx", `<div class="fc-grid">${linx}</div><div><button class="btn small primary" type="button" data-act="puxar-linx" data-t="${id}" title="Use depois de fechar o caixa no PDV: o robô lê o fechamento e as sangrias">Puxar do Linx</button></div>${outras.length ? `<details class="fc-mais"><summary>Outras formas do cupom</summary><div class="fc-grid">${outras.map(cf).join("")}</div></details>` : ""}`)}
-        ${passo(3, "Total de cada maquininha Stone", `<p class="foot" id="fc-stone"></p><div class="fc-grid" id="fc-maqs">${maqsH}</div><div><button class="btn small primary" type="button" data-act="puxar-stone">Puxar da Stone</button> <button class="btn small" type="button" data-act="importar-stone">Importar planilha da Stone</button> <span class="foot stone-status"></span></div>`)}
+        ${passo(3, "Total de cada maquininha Stone", `<p class="foot" id="fc-stone"></p><div class="fc-grid" id="fc-maqs">${maqsH}</div><div><button class="btn small primary" type="button" data-act="puxar-stone"${STONE_LIGADA ? "" : " hidden"}>Puxar da Stone</button> <button class="btn small" type="button" data-act="importar-stone">Importar planilha da Stone</button> <span class="foot stone-status"></span></div>`)}
         ${passo(4, "Contar o dinheiro da gaveta", `<p class="foot">Conte sem olhar o sistema e digite o valor.</p><div class="fc-grid">${campo('data-g="contagem"', "fc-g-ct", "Dinheiro contado", g.contagem)}</div>`)}
         ${passo(5, "Sangrias: para onde foi o dinheiro", `<p class="foot" id="fc-sg"></p><details class="fc-mais"><summary>Lançar uma saída</summary>${htmlFormSaida("fc", "Adicionar saída")}</details>`)}
       </ol>
@@ -3224,11 +3226,32 @@
     const vs = pag.vendas.filter((x) => jH || !x.ve || x.ve === dia);
     const L = vs.filter((x) => ["cre", "deb", "pix"].includes(x.f)).map((x) => ({ ...x, u: null }));
     const din = vs.filter((x) => x.f === "din").map((x) => ({ ...x, u: null }));
-    const trans = (((t.entradas || {}).stone || {}).trans || []).map((x) => ({ ...x, u: null }));
+    const eS = t.entradas || {};
+    const sR = eS.stoneRobo || null;
+    // v21c: sem planilha importada, usa as vendas que o robô da Stone já leu (venda a venda, com a maquininha)
+    const transBase = (eS.stone && eS.stone.trans && eS.stone.trans.length ? eS.stone.trans : (sR && sR.trans) || []);
+    const trans = transBase.map((x) => ({ ...x, u: null }));
     const itens = [];
     const add = (k, conf, v, tit, lin, dica) => itens.push({ k, conf, v: r2(v), tit, lin, dica: dica || "" });
     const linD = (x, extra) => ({ nota: x.d, cl: x.cl, forma: nomeFormaLinx(x.f), v: x.v, ...(extra || {}) });
     const dif = c.balMaqDifBruto;
+    const nomeM = (id) => ((maqs().find((m) => m.id === id) || {}).nome) || id;
+    // valor digitado na maquininha diferente do que a Stone mostra (erro de digitação ou relatório de outro horário)
+    if (sR && sR.tot && !(eS.stone && eS.stone.trans && eS.stone.trans.length)) {
+      const mq = ((eS.balcao || {}).maqs) || {};
+      const lin = [];
+      let soma = 0;
+      for (const id of new Set([...Object.keys(mq), ...Object.keys(sR.tot)])) {
+        const dig = mq[id] == null || mq[id] === "" ? null : r2(Number(mq[id]));
+        const st = r2(Number(sR.tot[id] || 0));
+        if (dig == null && !st) continue;
+        const d = r2((dig || 0) - st);
+        if (Math.abs(d) < 0.01) continue;
+        soma = r2(soma + d);
+        lin.push({ cl: nomeM(id), forma: dig == null ? "em branco no site" : "digitado " + brl(dig), st: "Stone " + brl(st), v: Math.abs(d) });
+      }
+      if (lin.length) add("digitado", "certo", soma, `${lin.length} ${plural(lin.length, "maquininha digitada", "maquininhas digitadas")} diferente do que a Stone mostra`, lin, "Confira o relatório da maquininha: valor digitado errado, ou relatório tirado antes/depois do fechamento.");
+    }
     if (trans.length) {
       const tp = (s) => (/d[ée]b/i.test(s) ? "deb" : /cr[ée]d/i.test(s) ? "cre" : /pix/i.test(s) ? "pix" : "");
       for (const x of L) { const s = trans.find((s) => !s.u && cts(s.v) === cts(x.v) && tp(s.tp) === x.f) || trans.find((s) => !s.u && cts(s.v) === cts(x.v)); if (s) { s.u = x; x.u = s; } }
@@ -3239,9 +3262,16 @@
       const semLinx = trans.filter((s) => !s.u);
       const comoDin = semLinx.map((s) => ({ s, x: din.find((x) => !x.u && cts(x.v) === cts(s.v)) })).filter((o) => o.x);
       comoDin.forEach((o) => (o.x.u = o.s));
-      const sl = semLinx.filter((s) => !comoDin.some((o) => o.s === s));
+      let sl = semLinx.filter((s) => !comoDin.some((o) => o.s === s));
+      const entZe = (t.pedidos || []).filter((p) => entregue(p) && p.p === "cartao" && !p.u).map((p) => ({ ...p, u: null }));
+      const comoZe = [];
+      for (const s of sl) { const p = entZe.find((p) => !p.u && cts(p.t) === cts(s.v)); if (p) { p.u = s; comoZe.push({ s, p }); } }
+      if (comoZe.length) {
+        add("cartaoComoZe", "provavel", somaV(comoZe.map((o) => o.s)), `${comoZe.length} ${plural(comoZe.length, "pedido do Zé pago no cartão na entrega foi lançado", "pedidos do Zé pagos no cartão na entrega foram lançados")} no Linx como Zé (e não como cartão)`, comoZe.map((o) => ({ ped: o.p.id || o.p.n || "", hora: String(o.s.dt || "").slice(11, 16), cl: nomeM(o.s.m), v: o.s.v })), "Passou na maquininha do motoboy, mas no Linx ficou na forma Zé Delivery.");
+        sl = sl.filter((s) => !comoZe.some((o) => o.s === s));
+      }
       if (comoDin.length) add("cartaoComoDin", "provavel", somaV(comoDin.map((o) => o.s)), `${comoDin.length} ${plural(comoDin.length, "venda passou", "vendas passaram")} no cartão e ${plural(comoDin.length, "foi lançada", "foram lançadas")} como Dinheiro`, comoDin.map((o) => linD(o.x, { st: "Stone " + String(o.s.dt || "").slice(11, 16) })), "Mesmo valor no Dinheiro do Linx e na maquininha.");
-      if (sl.length) add("stoneSemLinx", "provavel", somaV(sl), `${sl.length} ${plural(sl.length, "venda da maquininha não está", "vendas da maquininha não estão")} no Linx como cartão/Pix`, sl.map((s) => ({ hora: String(s.dt || "").slice(11, 16), cl: s.tp || "Stone", v: s.v })), "Venda não lançada, ou lançada com outro valor ou outra forma.");
+      if (sl.length) add("stoneSemLinx", "provavel", somaV(sl), `${sl.length} ${plural(sl.length, "venda da maquininha não está", "vendas da maquininha não estão")} no Linx como cartão/Pix`, sl.map((s) => ({ hora: String(s.dt || "").slice(11, 16), cl: [s.m ? nomeM(s.m) : "", s.tp || "Stone"].filter(Boolean).join(" · "), v: s.v })), "Venda não lançada, ou lançada com outro valor ou outra forma.");
       if (semStone.length) add("linxSemStone", "provavel", -somaV(semStone), `${semStone.length} ${plural(semStone.length, "venda no Linx como cartão/Pix não passou", "vendas no Linx como cartão/Pix não passaram")} na maquininha`, semStone.map((x) => linD(x)), "Pode ter sido paga em dinheiro, Pix direto na conta, ou lançada duas vezes.");
     } else {
       // sem o extrato da Stone: aponta só o que se repete (pista para conferir na Stone)
@@ -3264,6 +3294,10 @@
       const pool = (dif < 0 ? L : din).map((x) => ({ ...x, t: x.v }));
       const cb = combos(pool, Math.abs(dif), Math.min(3, pool.length), 3);
       add("trocaDin", "provavel", dif, dif < 0 ? "Venda paga em dinheiro foi lançada como cartão/Pix" : "Venda paga no cartão/Pix foi lançada como dinheiro", cb.length === 1 ? cb[0].map((x) => linD(x)) : [{ cl: `Gaveta ${dtxt(gd)} × Cartão e Pix ${dtxt(dif)}`, v: Math.abs(dif) }], `A gaveta tem ${dtxt(gd)} e o Cartão/Pix ${dtxt(dif)}: o mesmo valor ao contrário.${cb.length === 1 ? " Estas vendas somam exatamente esse valor: confira a forma de pagamento delas." : ""}`);
+    } else if (!trans.length && dif > 0) {
+      const pool = din.map((x) => ({ ...x, t: x.v }));
+      const cb = combos(pool, dif, Math.min(2, pool.length), 3);
+      if (cb.length === 1) add("candidatasDin", "provavel", 0, `${plural(cb[0].length, "Esta venda em dinheiro tem", "Estas vendas em dinheiro somam")} exatamente o valor da sobra`, cb[0].map((x) => linD(x)), "Provavelmente foi paga no cartão/Pix e lançada como dinheiro. Confira a gaveta: ela deve ter falta desse mesmo valor.");
     } else if (!trans.length && dif < 0) {
       // candidatos: vendas no cartão/Pix do Linx que somam exatamente a falta (pista)
       const pool = L.map((x) => ({ ...x, t: x.v }));
@@ -3338,7 +3372,7 @@
     const conta = r.itens.filter((i) => i.v).map((i) => sinal(i.v)).join(" ");
     let fim;
     if (r.fecha) fim = `<p class="ma-conta ok">${dtxt(r.dif)} = ${conta} <b>✓ fecha no centavo</b></p>`;
-    else if (k === "maq" && r.semStone) fim = `<p class="ma-conta">Para fechar o ${nome}, falta o <b>extrato da Stone venda a venda</b> deste turno (Importar planilha da Stone). Com ele o site compara cada venda.</p>`;
+    else if (k === "maq" && r.semStone) fim = `<p class="ma-conta">Sem as vendas da Stone uma a uma, o site só consegue apontar pistas pelo Linx e pela gaveta. Quando o robô da Stone for ligado, ele compara venda a venda.</p>`;
     else fim = `<p class="ma-conta">${conta ? `Achado: ${conta}. ` : ""}Ainda falta explicar <b>${dtxt(r.falta)}</b>.</p>`;
     const adm = S.usuario && S.usuario.admin;
     // baixa: qualquer pessoa quando a conta fecha e tudo é "certo"; com "provável", só o administrador

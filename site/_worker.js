@@ -631,8 +631,10 @@ async function roboStone(db, env, req, dados) {
       semMapa[s] = r2((semMapa[s] || 0) + valor);
       continue;
     }
-    const gr = (grupos[dia] = grupos[dia] || { tot: {}, n: {} });
+    const gr = (grupos[dia] = grupos[dia] || { tot: {}, n: {}, trans: [] });
     gr.tot[id] = r2((gr.tot[id] || 0) + valor);
+    // v21c: guarda cada venda (hora, valor, forma, maquininha) para o site achar o motivo da sobra/falta das maquininhas
+    if (gr.trans.length < 800) gr.trans.push({ dt: dt.slice(0, 16), v: r2(valor), tp: String(v.forma || "").slice(0, 20), m: id });
     gr.n[id] = (gr.n[id] || 0) + 1;
   }
   const pad = (n) => String(n).padStart(2, "0");
@@ -648,8 +650,8 @@ async function roboStone(db, env, req, dados) {
     if (doc.status === "fechado") {
       // turno fechado: os campos não mudam, mas guarda o que a Stone deu, para conferir com o que foi digitado
       resumo.push({ turno: tid, fechado: true, preenchidos: [] });
-      if (e.stoneRobo && JSON.stringify(e.stoneRobo.tot) === JSON.stringify(grupos[dia].tot)) continue;
-      e.stoneRobo = { lidoEm: agora(), tot: grupos[dia].tot, n: grupos[dia].n, gravou: (e.stoneRobo && e.stoneRobo.gravou) || {}, vendas: Object.values(grupos[dia].n).reduce((a, b) => a + b, 0), depoisDeFechado: true };
+      if (e.stoneRobo && e.stoneRobo.trans && JSON.stringify(e.stoneRobo.tot) === JSON.stringify(grupos[dia].tot)) continue;
+      e.stoneRobo = { lidoEm: agora(), tot: grupos[dia].tot, n: grupos[dia].n, trans: grupos[dia].trans, gravou: (e.stoneRobo && e.stoneRobo.gravou) || {}, vendas: Object.values(grupos[dia].n).reduce((a, b) => a + b, 0), depoisDeFechado: true };
       cmds.push(db.prepare("UPDATE turnos SET doc=?, atualizado_em=? WHERE id=?").bind(JSON.stringify(doc), agora(), tid));
       continue;
     }
@@ -671,10 +673,10 @@ async function roboStone(db, env, req, dados) {
         }
       }
     }
-    const igual = linha && e.stoneRobo && JSON.stringify(e.stoneRobo.tot) === JSON.stringify(novo.tot) && JSON.stringify(e.stoneRobo.gravou) === JSON.stringify(gravou) && !preenchidos.length;
+    const igual = linha && e.stoneRobo && e.stoneRobo.trans && JSON.stringify(e.stoneRobo.tot) === JSON.stringify(novo.tot) && JSON.stringify(e.stoneRobo.gravou) === JSON.stringify(gravou) && !preenchidos.length;
     resumo.push({ turno: tid, fechado: false, preenchidos });
     if (igual) continue; // nada mudou desde a última leitura: não mexe no turno (nem faz as telas recarregarem)
-    e.stoneRobo = { lidoEm: agora(), tot: novo.tot, n: novo.n, gravou, vendas: Object.values(novo.n).reduce((a, b) => a + b, 0) };
+    e.stoneRobo = { lidoEm: agora(), tot: novo.tot, n: novo.n, trans: novo.trans, gravou, vendas: Object.values(novo.n).reduce((a, b) => a + b, 0) };
     cmds.push(
       linha
         ? db.prepare("UPDATE turnos SET doc=?, atualizado_em=? WHERE id=?").bind(JSON.stringify(doc), agora(), tid)
