@@ -13,8 +13,18 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,400..800;1,14..32,400..800&family=Sacramento&display=swap" />
-    <link rel="stylesheet" href="estilo.css?v=2026.12.18c" />
-    <link rel="stylesheet" href="tema-ze.css?v=2026.12.18c" />
+    <link rel="stylesheet" href="estilo.css?v=2026.12.21b" />
+    <link rel="stylesheet" href="tema-ze.css?v=2026.12.21b" />
+    <style>
+      .linx-dia{flex-basis:100%;grid-column:1/-1;width:100%;box-sizing:border-box;border:2px solid #d93025;background:#fdecea;border-radius:12px;padding:12px 14px;margin:6px 0 10px;color:#3c0d0a;font-size:14px;line-height:1.45}
+      .linx-dia ul{margin:6px 0 8px 18px;padding:0}
+      .linx-dia .linx-dia-tit{font-weight:700;color:#b3261e;margin:0 0 4px}
+      .linx-dia p{margin:6px 0}
+      .linx-dia.linx-dia-ok{border-color:#1a73e8;background:#e8f0fe;color:#0b2a55}
+      .conf-ok{grid-column:1/-1;flex-basis:100%;margin:4px 0 8px;color:#137333;font-weight:600}
+      .conf-pend{grid-column:1/-1;flex-basis:100%;margin:4px 0 8px;color:#5f6368}
+      .fs-ordem li{margin:6px 0}
+    </style>
   </head>
   <body>
     <div class="wrap" id="app">
@@ -131,7 +141,7 @@
         </nav>
         <div class="menu-pe">
           <div class="menu-quem" id="menu-quem"></div>
-          <p class="versao">versão 2026.12.18c</p>
+          <p class="versao">versão 2026.12.21b</p>
           <button class="mi sair" id="btn-sair" type="button" hidden>
             <span class="mi-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9" /></svg></span>
             <span class="mi-t"><b>Trocar usuário</b></span>
@@ -150,8 +160,8 @@
     </div>
 
     <script src="xlsx.full.min.js"></script>
-    <script src="app.js?v=2026.12.18c"></script>
-    <script src="menu-app.js?v=2026.12.18c"></script>
-    <script src="vigia.js?v=2026.12.18c"></script>
+    <script src="app.js?v=2026.12.21b"></script>
+    <script src="menu-app.js?v=2026.12.21b"></script>
+    <script src="vigia.js?v=2026.12.21b"></script>
   </body>
 </html>

@@ -416,6 +416,9 @@ async function roboLinx(db, env, req, dados) {
     pixCalculado: !!mov.pixCalculado,
     pixDireto: num(mov.pixDireto),
     outras: mov.outras && typeof mov.outras === "object" ? Object.fromEntries(Object.entries(mov.outras).slice(0, 20).map(([k, v]) => [String(k).slice(0, 30), num(v)])) : {},
+    // v2026.12.21a (robô v46k): o Linx não tem caixa deste dia (ficou aberto e juntou com outro dia)
+    semTurno: !!dados.semTurno,
+    turnosLinx: (Array.isArray(dados.turnosLinx) ? dados.turnosLinx : []).slice(0, 5).map((x) => String(x).slice(0, 10)),
     operadores: (Array.isArray(mov.operadores) ? mov.operadores : []).slice(0, 10).map((o) => ({ operador: String(o.operador || "").slice(0, 60), entrada: String(o.entrada || "").slice(0, 25), saida: String(o.saida || "").slice(0, 25) })),
     sangrias: limpaLista(dados.sangrias),
     suprimentos: limpaLista(dados.suprimentos),
@@ -1756,8 +1759,18 @@ async function cxAcharGrupo(db, env, cfg) {
 }
 // v2026.12.18b: abertura e fechamento vão para o grupo "Zé Delivery / Ifood" (pedido do Tálisson 18/12); os outros avisos
 // (bebidas geladas, produtos) continuam no CAIXA. Se o grupo não for achado, cai no CAIXA.
+// v2026.12.18d: abertura/fechamento podem sair pelo WhatsApp do Tálisson (2ª instância da Green API).
+// Segredos no Pages: GREEN2_ID_INSTANCE e GREEN2_TOKEN (e GREEN2_API_URL, se a Green mostrar outro endereço). Sem eles, usa a instância da loja.
+function cxEnvAbFe(env) {
+  const id = String(env.GREEN2_ID_INSTANCE || "").trim();
+  const tk = String(env.GREEN2_TOKEN || "").trim();
+  if (!id || !tk) return env;
+  return { GREEN_ID_INSTANCE: id, GREEN_TOKEN: tk, GREEN_API_URL: String(env.GREEN2_API_URL || env.GREEN_API_URL || "").trim() || undefined, _segunda: true };
+}
 async function cxAcharGrupoAbFe(db, env, cfg) {
-  if (cfg.grupoAbFe && cfg.grupoAbFe.id) return cfg;
+  const inst = String(env.GREEN_ID_INSTANCE || "").trim();
+  if (cfg.grupoAbFe && cfg.grupoAbFe.id && (cfg.grupoAbFe.inst || "") === inst) return cfg;
+  if (cfg.grupoAbFe && (cfg.grupoAbFe.inst || "") !== inst) { delete cfg.grupoAbFe; delete cfg.buscaAbFeEm; }
   if (!cxWhatsLigado(env)) return cfg;
   if (!(cfg.buscaAbFeEm && Date.now() - msDe(cfg.buscaAbFeEm) < 10 * 60000)) {
     cfg.buscaAbFeEm = agora();
@@ -1766,17 +1779,18 @@ async function cxAcharGrupoAbFe(db, env, cfg) {
       const l = r.ok ? await r.json().catch(() => []) : [];
       const sem = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
       const g = (Array.isArray(l) ? l : []).find((c) => c && String(c.id || "").endsWith("@g.us") && /ze\s*delivery\s*\/\s*ifood/.test(sem(c.name || c.contactName)));
-      if (g) cfg.grupoAbFe = { id: String(g.id), nome: String(g.name || g.contactName || "Zé Delivery / Ifood").slice(0, 80), auto: true };
+      if (g) cfg.grupoAbFe = { id: String(g.id), nome: String(g.name || g.contactName || "Zé Delivery / Ifood").slice(0, 80), auto: true, inst };
     } catch (e) {}
     await db.batch([sqlMeta(db, "caixa_whats", cfg)]);
   }
   return cfg;
 }
 async function cxGrupoAbFe(db, env, cfg0) {
-  const cfg = await cxAcharGrupoAbFe(db, env, cfg0);
-  if (cfg.grupoAbFe && cfg.grupoAbFe.id) return { cfg, grupo: cfg.grupoAbFe };
+  const e2 = cxEnvAbFe(env);
+  const cfg = await cxAcharGrupoAbFe(db, e2, cfg0);
+  if (cfg.grupoAbFe && cfg.grupoAbFe.id) return { cfg, grupo: cfg.grupoAbFe, envW: e2 };
   const c2 = await cxAcharGrupo(db, env, cfg);
-  return { cfg: c2, grupo: c2.grupo || null };
+  return { cfg: c2, grupo: c2.grupo || null, envW: env };
 }
 // v2026.12.17f: ABERTURA SOZINHA. No horário de abrir (ter–sex 10h, seg 18h, sáb/dom 9h; até 3 h depois) o site manda no grupo
 // CAIXA "Abrir o caixa com R$ X" (X = gaveta contada no último fechamento). Roda quando qualquer robô/extensão ou pessoa fala com o site
@@ -1805,8 +1819,12 @@ async function cxUltimoFech(db, id) {
   }
   return null;
 }
-function cxTextoAbertura(id, f) {
+function cxTextoAbertura(id, f, ontem) {
   const l = [`🔓 *Abertura do caixa · ${cxDiaTxt(id)}*`];
+  // v2026.12.21a: caixa de ontem sem fechamento no Linx = o Linx junta os 2 dias e nada bate à noite
+  if (ontem && ontem.semTurno) {
+    l.push(`⛔ *ANTES DA 1ª VENDA:* o caixa de ${cxDiaTxt(ontem.id)} não aparece fechado.`, "👉 Feche esse caixa no PDV e abra um caixa novo. Se não fizer, as vendas de hoje entram no caixa de ontem.", "");
+  }
   if (f) {
     l.push(`💵 Abrir com: *${cxBrl(f.contado)}*`);
     l.push(`   (contado no fechamento de ${cxDiaTxt(f.id)}${f.por ? " · " + f.por : ""})`);
@@ -1830,10 +1848,18 @@ async function cxAberturaAuto(env) {
     if (h < abre || h >= abre + 3) return;
     const cfg0 = (await lerMeta(db, "caixa_whats")) || {};
     if ((cfg0.envios || {})[id + "|abertura"]) return;
-    const { cfg, grupo } = await cxGrupoAbFe(db, env, cfg0);
+    const { cfg, grupo, envW } = await cxGrupoAbFe(db, env, cfg0);
     if (!grupo || !grupo.id) return;
-    const texto = cxTextoAbertura(id, await cxUltimoFech(db, id));
-    const r = await fetch(cxGreenUrl(env, "sendMessage"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: grupo.id, message: texto }) });
+    let ontem = null;
+    try {
+      const [yy, mm, dd] = id.slice(2).split("-").map(Number);
+      const oid = "t-" + new Date(Date.UTC(yy, mm - 1, dd - 1)).toISOString().slice(0, 10);
+      const ro = await db.prepare("SELECT doc FROM turnos WHERE id = ?").bind(oid).first();
+      const lx = ro && ro.doc ? ((JSON.parse(ro.doc).entradas || {}).linx || null) : null;
+      if (lx && lx.semTurno) ontem = { id: oid, semTurno: true };
+    } catch (e) {}
+    const texto = cxTextoAbertura(id, await cxUltimoFech(db, id), ontem);
+    const r = await fetch(cxGreenUrl(envW, "sendMessage"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: grupo.id, message: texto }) });
     if (!r.ok) return;
     cfg.envios = cfg.envios || {};
     cfg.envios[id + "|abertura"] = { em: agora(), por: "site", auto: true, texto };
@@ -1879,13 +1905,13 @@ async function cxWhatsApi(db, env, sessao, metodo, caminho, corpo) {
     if (tipo !== "teste" && !/^t-\d{4}-\d{2}-\d{2}$/.test(turno)) throw new Erro(400, "turno inválido");
     const texto = String(d.texto || "").trim().slice(0, 6000);
     if (!texto) throw new Erro(400, "mensagem vazia");
-    const { cfg, grupo } = await cxGrupoAbFe(db, env, (await lerMeta(db, "caixa_whats")) || {});
+    const { cfg, grupo, envW } = await cxGrupoAbFe(db, env, (await lerMeta(db, "caixa_whats")) || {});
     if (!grupo || !grupo.id) throw new Erro(400, "não achei o grupo Zé Delivery / Ifood nem o CAIXA no WhatsApp: o número da Green API precisa estar no grupo");
     cfg.envios = cfg.envios || {};
     const chave = turno + "|" + tipo;
     // automático só sai uma vez por turno; o botão pode mandar de novo
     if (d.auto && cfg.envios[chave]) return { ok: true, ja: true, envio: cfg.envios[chave] };
-    const r = await fetch(cxGreenUrl(env, "sendMessage"), {
+    const r = await fetch(cxGreenUrl(envW, "sendMessage"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ chatId: grupo.id, message: texto }),
@@ -2235,6 +2261,16 @@ async function api(req, env, url) {
   if (metodo === "POST" && caminho === "/api/robo/ze-status") return roboZeStatus(db, env, req, await corpo()); // v2026.12.14g desligado com estoque
   if (metodo === "GET" && caminho === "/api/robo/notas-fotos") return roboNotasFotos(db, env, req);
   if (metodo === "POST" && caminho === "/api/robo/notas-fotos") return roboNotasResultado(db, env, req, await corpo());
+  // v2026.12.21b: o robô das 6h só lê o Linx se ninguém já puxou aquele dia
+  if (metodo === "GET" && caminho === "/api/robo/linx-lido") {
+    exigirRobo(env, req);
+    const dia = String(new URL(req.url).searchParams.get("dia") || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) throw new Erro(400, "dia inválido");
+    const r = await db.prepare("SELECT doc FROM turnos WHERE id = ?").bind("t-" + dia).first();
+    let lx = null;
+    try { lx = r && r.doc ? (JSON.parse(r.doc).entradas || {}).linx || null : null; } catch (e) {}
+    return { dia, lido: !!(lx && lx.lidoEm && !lx.semTurno), lidoEm: lx ? lx.lidoEm || null : null };
+  }
   if (metodo === "GET" && caminho === "/api/robo/linx-produtos") { exigirRobo(env, req); const e = (await lerMeta(db, "estoque_linx")) || {}; return { quando: e.quando || null, itens: (e.itens || []).map((x) => [x[0], x[1]]) }; } // v2026.12.18a: robô de notas associa pelo nome
   if (metodo === "POST" && caminho === "/api/robo/gelar/chegadas") return roboGelarChegadas(db, env, req, await corpo());
   if (metodo === "GET" && caminho === "/api/robo/gelar") return roboGelarLer(db, env, req);
