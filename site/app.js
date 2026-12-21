@@ -3402,8 +3402,20 @@
     const bx = podeBx
       ? `<div class="ma-acao"><button class="btn small primary" type="button" data-act="baixa-auto" data-k="${k}" data-motivo="${esc(textoMotivo(r))}">Dar baixa com este motivo</button>${r.certo ? "" : ' <small class="foot">tem motivo "provável": confira antes</small>'}</div>`
       : r.fecha && !dis && !r.certo ? '<p class="foot">Tem motivo "provável": peça ao administrador para conferir e dar a baixa.</p>' : "";
+    // v21e: maquininhas sem a Stone e sem venda exata: o administrador pode dar baixa com o motivo mais provável
+    let bxProv = "";
+    if (!bx && !dis && k === "maq" && r.semStone && !r.fecha) {
+      const pist = r.itens.map((i) => i.tit + (i.lin && i.lin.length ? " (" + i.lin.slice(0, 3).map((l) => (l.nota ? "nota " + l.nota + " " : l.ped ? l.ped + " " : "") + brl(l.v)).join("; ") + ")" : "")).join(" · ");
+      const geral = r.dif > 0
+        ? "Sobra nas maquininhas sem venda igual no Linx: provável venda paga no cartão/Pix lançada no Linx em outra forma (dinheiro/Zé) ou com valor menor"
+        : "Falta nas maquininhas: provável venda lançada no Linx como cartão/Pix que foi paga por Pix direto na conta, em dinheiro, ou não passou na maquininha";
+      const txt = ("Motivo provável (sem o extrato da Stone): " + geral + (pist ? ". Pistas: " + pist : "")).slice(0, 500);
+      bxProv = adm
+        ? `<div class="ma-acao"><button class="btn small primary" type="button" data-act="baixa-auto" data-k="maq" data-motivo="${esc(txt)}">Dar baixa com o motivo provável</button> <small class="foot">sem a Stone não dá para confirmar venda a venda: confira antes</small></div>`
+        : '<p class="foot">Peça ao administrador para conferir e dar a baixa.</p>';
+    }
     const titulo = r.fecha ? (r.certo ? "Motivo encontrado" : "Motivo provável encontrado") : r.itens.some((i) => i.v) ? "Motivo encontrado em parte" : r.itens.length ? "Pistas para conferir" : "Motivo ainda não encontrado";
-    return `<div class="ma${r.fecha ? (r.certo ? " ma-certo" : " ma-prov") : ""}"><p class="ma-tit">🔎 ${titulo} · ${nome} ${dtxt(r.dif)}</p>${itensH}${fim}${bx}<p class="foot ma-fonte">Pelo relatório Vendas por Formas de Pagamento (${esc(r.pag.origem || "PDF")}${r.pag.em ? " · " + esc(String(r.pag.em).slice(8, 10) + "/" + String(r.pag.em).slice(5, 7) + " " + String(r.pag.em).slice(11, 16)) : ""})${k === "ze" && r.n ? ` · ${r.n.ok} de ${r.n.P} pedidos pagos no app achados no Linx` : ""}.</p>${pag && !dis ? subir.replace("📄 Enviar o PDF", "📄 Trocar o PDF") : ""}</div>`;
+    return `<div class="ma${r.fecha ? (r.certo ? " ma-certo" : " ma-prov") : ""}"><p class="ma-tit">🔎 ${titulo} · ${nome} ${dtxt(r.dif)}</p>${itensH}${fim}${bx}${bxProv}<p class="foot ma-fonte">Pelo relatório Vendas por Formas de Pagamento (${esc(r.pag.origem || "PDF")}${r.pag.em ? " · " + esc(String(r.pag.em).slice(8, 10) + "/" + String(r.pag.em).slice(5, 7) + " " + String(r.pag.em).slice(11, 16)) : ""})${k === "ze" && r.n ? ` · ${r.n.ok} de ${r.n.P} pedidos pagos no app achados no Linx` : ""}.</p>${pag && !dis ? subir.replace("📄 Enviar o PDF", "📄 Trocar o PDF") : ""}</div>`;
   }
   // PDF enviado pelo site: separa as vendas por turno (vencimento = dia do turno) e guarda em cada turno aberto
   async function receberPdfFormas(arq) {
