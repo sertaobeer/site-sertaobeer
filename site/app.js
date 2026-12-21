@@ -2964,7 +2964,45 @@
   // Separar pelo HORÁRIO: o relatório "Vendas por Formas de Pagamento" é filtrado pela hora da venda (06:00 do dia até 05:59
   // do dia seguinte), não pelo caixa. Somando forma por forma, dá o Linx só deste dia, mesmo que o caixa tenha juntado 2 dias.
   const formaDoRel = (f) => (["ze", "din", "deb", "cre", "pix"].includes(f) ? f : /vale|ticket|refei|alimenta/.test(f) ? "vale" : null);
+  // v21h: o caixa do Linx juntou ONTEM + HOJE e ontem já foi fechado no site com os números de ontem.
+  // Hoje = caixa juntado − o que o fechamento de ontem usou (forma por forma). Não precisa de relatório nenhum.
+  function linxSeparavelAnt(t) {
+    const e = t.entradas || {};
+    const b = e.balcao || {}, g = e.gaveta || {};
+    const dia = String(t.data || "").slice(0, 10);
+    const ant = S.turnos[idAnterior("t-" + dia)];
+    if (!ant || !ant.entradas) return null;
+    const ea = ant.entradas, ba = ea.balcao || {};
+    if (b.ze == null || ba.ze == null || !(b.ze > ba.ze)) return null;
+    const lx = e.linx || {};
+    const datas = (lx.turnosLinx || []).map((x) => String(x).slice(0, 5));
+    if (datas.length && !datas.includes(ddmm(ant.data))) return null; // o caixa juntado tem que ser o de ontem
+    const vendas = {};
+    for (const k of ["din", "deb", "cre", "pix", "vale"]) {
+      const h = (b.vendas || {})[k], o = (ba.vendas || {})[k];
+      if (h == null && o == null) continue;
+      const v = r2((h || 0) - (o || 0));
+      if (v < -0.01) return null; // hoje não pode ficar negativo: não é o mesmo caixa
+      vendas[k] = Math.max(0, v);
+    }
+    const ga = ea.gaveta || {};
+    const sgT = g.sangria != null ? g.sangria : lx.sangria;
+    return {
+      modo: "anterior",
+      ze: r2(b.ze - ba.ze),
+      vendas,
+      saldoInicial: ga.contagem != null ? ga.contagem : null,
+      saldoDe: ant.data,
+      sangria: sgT != null && ga.sangria != null && sgT - ga.sangria >= 0 ? r2(sgT - ga.sangria) : null,
+      nVendas: null,
+      antData: ant.data,
+      orig: { vendas: { ...(b.vendas || {}) }, ze: b.ze != null ? b.ze : null, saldoInicial: g.saldoInicial != null ? g.saldoInicial : null, sangria: g.sangria != null ? g.sangria : null },
+    };
+  }
   function linxSeparavel(t) {
+    return linxSeparavelHora(t) || linxSeparavelAnt(t);
+  }
+  function linxSeparavelHora(t) {
     const e = t.entradas || {};
     const pag = pagLinx(t);
     if (!pag || !pag.vendas || pag.vendas.length < 5) return null;
@@ -3019,10 +3057,12 @@
     return out.length ? "Causa provável: " + out.slice(0, 2).join("; ") + "." : "";
   }
   function aplicarSeparacao(id, sp, por) {
-    const lst = [[["linxJunto"], { modo: "horario", n: sp.nVendas, em: new Date().toISOString(), por, orig: sp.orig }], [["balcao", "ze"], sp.ze]];
+    const lst = [[["linxJunto"], { modo: sp.modo || "horario", n: sp.nVendas, antData: sp.antData || null, em: new Date().toISOString(), por, orig: sp.orig }], [["balcao", "ze"], sp.ze]];
     for (const [k, v] of Object.entries(sp.vendas)) lst.push([["balcao", "vendas", k], v]);
     if (sp.saldoInicial != null) lst.push([["gaveta", "saldoInicial"], sp.saldoInicial]);
     if (sp.sangria != null) lst.push([["gaveta", "sangria"], sp.sangria]);
+    // baixas dadas em cima dos 2 dias juntos não valem mais: os números mudaram
+    lst.push([["zeBaixa"], null], [["baixas", "maq"], null], [["baixas", "gaveta"], null]);
     setEntradas(id, lst);
   }
   // separa sozinho os dias abertos (últimos 7) em que o caixa do Linx juntou mais de um dia
@@ -3031,6 +3071,12 @@
     for (const [id, t] of Object.entries(S.turnos || {})) {
       if (!t || t.status === "fechado" || String(t.data || "") < lim) continue;
       const e = t.entradas || {};
+      // separado pelo dia anterior e agora chegou o relatório de formas: troca pela separação exata (pelo horário)
+      if (e.linxJunto && e.linxJunto.modo === "anterior") {
+        const sh = linxSeparavelHora(t);
+        if (sh) { sh.orig = e.linxJunto.orig || sh.orig; aplicarSeparacao(id, sh, "site (sozinho, pelo horário)"); }
+        continue;
+      }
       if (e.linxJunto || e.linxJuntoDesfeito || !e.linx) continue;
       const c = calc(t);
       if (!linxDiaProblemas(t, c).length) continue;
@@ -3043,7 +3089,7 @@
     const tol = S.cfg.tol || 0;
     const lin = [];
     const pr = linxDiaProblemas(t, c);
-    if (pr.length) lin.push(["bad", "Linx", "o caixa do Linx não é só deste dia: veja o aviso vermelho"]);
+    if (pr.length) lin.push(["bad", "Linx", "o caixa do Linx juntou 2 dias: separe no aviso vermelho"]);
     const bloco = (k, nome, bruto, dif) => {
       if (bruto == null) return lin.push(["pend", nome, "ainda sem os números"]);
       if (Math.abs(dif) <= tol) return lin.push(["ok", nome, Math.abs(bruto) > tol ? "baixa dada" : "bateu"]);
@@ -3055,9 +3101,13 @@
       const tit = r && r.itens && r.itens.length ? r.itens.find((i) => i.v) || r.itens[0] : null;
       lin.push(["bad", nome, `${dtxt(dif)}${r && r.fecha ? " · motivo encontrado" : tit ? " · pista" : ""}${tit ? ": " + tit.tit : ""} · dê baixa no quadro abaixo`]);
     };
-    bloco("ze", "Zé", c.zeDifBruto, c.zeDif);
-    bloco("maq", "Cartão e Pix", c.balMaqDifBruto, c.balMaqDif);
-    bloco("gaveta", "Gaveta", c.gDifBruto, c.gDif);
+    if (pr.length) {
+      lin.push(["pend", "Zé, Cartão e Pix, Gaveta", "as diferenças abaixo não são reais enquanto o dia não for separado (botão no aviso vermelho)"]);
+    } else {
+      bloco("ze", "Zé", c.zeDifBruto, c.zeDif);
+      bloco("maq", "Cartão e Pix", c.balMaqDifBruto, c.balMaqDif);
+      bloco("gaveta", "Gaveta", c.gDifBruto, c.gDif);
+    }
     const sd = c.semDestino != null ? c.semDestino : null;
     if (sd != null && Math.abs(sd) > tol) lin.push(["bad", "Sangrias", sd > 0 ? `${brl(sd)} sem destino (lance em Saídas do caixa)` : `saídas passam a sangria do Linx em ${brl(-sd)}`]);
     const ic = { ok: "✅", bad: "⚠️", pend: "⏳" };
@@ -3077,14 +3127,16 @@
     const e = t.entradas || {};
     if (e.linxJunto) {
       const j = e.linxJunto;
+      if (j.modo === "anterior")
+        return `<div class="linx-dia linx-dia-ok"><p><b>🔗 Linx separado do dia ${ddmm(j.antData)}.</b> O caixa do Linx juntou os 2 dias. Os números deste dia agora são o caixa juntado menos o que o fechamento de ${ddmm(j.antData)} usou, forma por forma${j.por ? `. Feito por ${esc(j.por)}` : ""}.</p>${dis ? "" : '<button class="btn small" type="button" data-act="linx-desfazer">Desfazer</button>'}</div>`;
       return `<div class="linx-dia linx-dia-ok"><p><b>🔗 Linx separado pelo horário.</b> O caixa do Linx juntou mais de um dia. Os números do Linx deste dia agora vêm das ${j.n || ""} vendas feitas entre 06:00 de ${ddmm(t.data)} e 05:59 do dia seguinte (relatório de formas de pagamento)${j.por ? `. Feito por ${esc(j.por)}` : ""}.</p>${dis ? "" : '<button class="btn small" type="button" data-act="linx-desfazer">Desfazer</button>'}</div>`;
     }
     const pr = linxDiaProblemas(t, c);
     if (!pr.length) return "";
     const sep = linxSeparavel(t);
     return `<div class="linx-dia"><p class="linx-dia-tit">⛔ O caixa do Linx NÃO é só deste dia: as diferenças abaixo não são reais.</p><ul>${pr.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
-      <p><b>Como resolver:</b> ${sep ? `toque em <b>Separar pelo horário</b>. O site troca os números do caixa do Linx pelas ${sep.nVendas} vendas feitas no horário deste dia (06:00 até 05:59), forma por forma.` : "aperte <b>Puxar do Linx</b>: o robô traz as vendas do horário deste dia e aí aparece o botão Separar pelo horário."}</p>
-      ${sep && !dis ? '<button class="btn small primary" type="button" data-act="linx-separar">Separar pelo horário</button>' : ""}
+      <p><b>Como resolver:</b> ${sep ? (sep.modo === "anterior" ? `toque em <b>Separar do dia ${ddmm(sep.antData)}</b>. O site tira do caixa juntado o que o fechamento de ${ddmm(sep.antData)} já usou, forma por forma, e fica só com este dia.` : `toque em <b>Separar pelo horário</b>. O site troca os números do caixa do Linx pelas ${sep.nVendas} vendas feitas no horário deste dia (06:00 até 05:59), forma por forma.`) : "aperte <b>Puxar do Linx</b>: o robô traz as vendas do horário deste dia e aí aparece o botão Separar pelo horário."}</p>
+      ${sep && !dis ? `<button class="btn small primary" type="button" data-act="linx-separar">${sep.modo === "anterior" ? "Separar do dia " + ddmm(sep.antData) : "Separar pelo horário"}</button>` : ""}
       <p class="foot">Para não acontecer de novo: toda noite, feche o caixa no PDV antes de ir embora. De manhã, abra um caixa novo no PDV.</p></div>`;
   }
   function motivoZe(t, c, tAnt, tProx) {
@@ -3462,6 +3514,7 @@
   // quadro "Motivo encontrado" (k = "ze" ou "maq"); onde = "painel" ou "fechar"
   function htmlMotivoAchado(t, c, k, dis) {
     const tol = S.cfg.tol || 0;
+    if (!(t.entradas || {}).linxJunto && linxDiaProblemas(t, c).length) return `<p class="foot" style="flex-basis:100%">⏳ Esta diferença não é real: o caixa do Linx tem 2 dias. Separe o dia no aviso vermelho acima e o motivo aparece aqui.</p>`;
     const bruto = k === "ze" ? c.zeDifBruto : k === "gaveta" ? c.gDifBruto : c.balMaqDifBruto;
     if (bruto == null || Math.abs(bruto) <= tol) return "";
     const jaBx = k === "ze" ? c.zeBaixa : k === "gaveta" ? c.gBaixa : c.maqBaixa;
