@@ -3294,15 +3294,37 @@
       const pool = (dif < 0 ? L : din).map((x) => ({ ...x, t: x.v }));
       const cb = combos(pool, Math.abs(dif), Math.min(3, pool.length), 3);
       add("trocaDin", "provavel", dif, dif < 0 ? "Venda paga em dinheiro foi lançada como cartão/Pix" : "Venda paga no cartão/Pix foi lançada como dinheiro", cb.length === 1 ? cb[0].map((x) => linD(x)) : [{ cl: `Gaveta ${dtxt(gd)} × Cartão e Pix ${dtxt(dif)}`, v: Math.abs(dif) }], `A gaveta tem ${dtxt(gd)} e o Cartão/Pix ${dtxt(dif)}: o mesmo valor ao contrário.${cb.length === 1 ? " Estas vendas somam exatamente esse valor: confira a forma de pagamento delas." : ""}`);
-    } else if (!trans.length && dif > 0) {
-      const pool = din.map((x) => ({ ...x, t: x.v }));
-      const cb = combos(pool, dif, Math.min(2, pool.length), 3);
-      if (cb.length === 1) add("candidatasDin", "provavel", 0, `${plural(cb[0].length, "Esta venda em dinheiro tem", "Estas vendas em dinheiro somam")} exatamente o valor da sobra`, cb[0].map((x) => linD(x)), "Provavelmente foi paga no cartão/Pix e lançada como dinheiro. Confira a gaveta: ela deve ter falta desse mesmo valor.");
-    } else if (!trans.length && dif < 0) {
-      // candidatos: vendas no cartão/Pix do Linx que somam exatamente a falta (pista)
-      const pool = L.map((x) => ({ ...x, t: x.v }));
-      const cb = combos(pool, -dif, Math.min(2, pool.length), 3);
-      if (cb.length === 1) add("candidatas", "provavel", 0, `${plural(cb[0].length, "Esta venda tem", "Estas vendas somam")} exatamente o valor da falta`, cb[0].map((x) => linD(x)), "Pode ter sido paga em dinheiro, Pix direto na conta da loja, ou não passou na maquininha. Confira na Stone.");
+    } else if (!trans.length && Math.abs(dif) >= 1) {
+      // v21c: sem a Stone, procura no Linx e nos pedidos UMA venda com exatamente o valor da diferença (igual ao Zé).
+      const alvo = Math.abs(dif);
+      const pool = [];
+      const hm = (s) => String(s || "").slice(11, 16);
+      if (dif > 0) {
+        // entrou mais nas maquininhas do que o Linx tem em cartão/Pix
+        din.forEach((x) => pool.push({ t: x.v, k: "din", lin: linD(x), tit: "Venda lançada no Linx como Dinheiro, provavelmente paga no cartão/Pix" }));
+        vs.filter((x) => x.f === "ze" && /consumidor final/i.test(x.cl || "")).forEach((x) => pool.push({ t: x.v, k: "zeCF", lin: linD(x), tit: "Venda lançada no Linx como Zé (Consumidor Final), provavelmente paga na maquininha" }));
+        (t.ifoodPedidos || []).filter((p) => !p.cancel && p.cod !== "app").forEach((p) => pool.push({ t: p.pg || p.v, k: "ifEnt", lin: { ped: "iFood #" + p.n, hora: hm(p.dt), cl: "iFood pago na entrega", v: p.pg || p.v }, tit: "Pedido do iFood pago na entrega (na maquininha) sem cartão/Pix no Linx" }));
+        (t.pedidos || []).filter((p) => entregue(p) && p.p === "cartao").forEach((p) => pool.push({ t: p.t, k: "zeCar", lin: { ped: p.n, hora: hm(p.dt), cl: p.cl || "", forma: "Zé pago no cartão na entrega", v: p.t }, tit: "Pedido do Zé pago no cartão na entrega que pode não estar no Linx como cartão" }));
+      } else {
+        // entrou menos nas maquininhas do que o Linx tem em cartão/Pix
+        L.forEach((x) => pool.push({ t: x.v, k: "car", lin: linD(x), tit: `Venda lançada no Linx como ${nomeFormaLinx(x.f)} que não passou na maquininha` }));
+      }
+      const iguais = pool.filter((o) => o.t > 0 && cts(o.t) === cts(alvo));
+      // prioridade: o que mais costuma acontecer na loja
+      const ordem = ["din", "ifEnt", "zeCF", "car", "zeCar"];
+      iguais.sort((a, b) => ordem.indexOf(a.k) - ordem.indexOf(b.k));
+      if (iguais.length === 1) {
+        const o = iguais[0];
+        add("unica", "provavel", dif, o.tit, [o.lin], o.k === "din" ? "Confira a gaveta: ela deve ter falta desse mesmo valor." : o.k === "car" ? "Pode ter sido paga em dinheiro, Pix direto na conta da loja, ou não passou na maquininha." : "Confira no relatório da maquininha se essa venda passou nela.");
+      } else if (iguais.length > 1) {
+        add("varias", "provavel", 0, `${iguais.length} vendas têm exatamente o valor da ${dif > 0 ? "sobra" : "falta"}: confira qual delas`, iguais.slice(0, 8).map((o) => ({ ...o.lin, forma: (o.lin.forma ? o.lin.forma + " · " : "") + o.tit.replace(/,.*$/, "") })), "Uma delas provavelmente foi paga numa forma e lançada em outra.");
+      } else {
+        // duas vendas que somam a diferença (só como pista)
+        const cb = combos(pool.filter((o) => o.t > 0), alvo, Math.min(2, pool.length), 3);
+        if (cb.length === 1) add("par", "provavel", 0, "Estas 2 vendas somam exatamente a diferença", cb[0].map((o) => ({ ...o.lin, forma: (o.lin.forma ? o.lin.forma + " · " : "") + o.tit.replace(/,.*$/, "") })), "Confira a forma de pagamento delas.");
+      }
+    } else if (!trans.length && Math.abs(dif) > 0.009 && Math.abs(dif) < 1) {
+      add("centavos", "certo", dif, "Centavos de arredondamento", [{ cl: "diferença pequena", v: Math.abs(dif) }], "");
     }
     // v2026.12.18a: uma forma INTEIRA do Linx não passou nas maquininhas (ex.: Vale-refeição R$ 90,36 lançado no Linx, nada na Stone).
     // Se a falta é o total dessa forma (até 50 centavos de diferença), o motivo é certo e a equipe já pode dar baixa.
@@ -3323,7 +3345,7 @@
     }
     const soma = somaV(itens);
     const falta = r2(dif - soma);
-    const fecha = (trans.length > 0 || troca || formaInt) && Math.abs(falta) <= 0.02;
+    const fecha = (trans.length > 0 || troca || formaInt || itens.some((i) => i.k === "unica" || (i.k === "centavos" && !formaInt))) && Math.abs(falta) <= 0.02;
     return { pag, itens, soma, falta, fecha, certo: fecha && itens.length > 0 && itens.every((i) => i.conf === "certo"), dif, semStone: !trans.length };
   }
   // texto curto para a baixa (máx. 500)
@@ -3372,7 +3394,7 @@
     const conta = r.itens.filter((i) => i.v).map((i) => sinal(i.v)).join(" ");
     let fim;
     if (r.fecha) fim = `<p class="ma-conta ok">${dtxt(r.dif)} = ${conta} <b>✓ fecha no centavo</b></p>`;
-    else if (k === "maq" && r.semStone) fim = `<p class="ma-conta">Sem as vendas da Stone uma a uma, o site só consegue apontar pistas pelo Linx e pela gaveta. Quando o robô da Stone for ligado, ele compara venda a venda.</p>`;
+    else if (k === "maq" && r.semStone && !r.itens.length) fim = `<p class="ma-conta">Procurei no Linx e nos pedidos do Zé e do iFood uma venda com esse valor e não achei. Confira o relatório de cada maquininha. Quando o robô da Stone for ligado, o site compara venda a venda.</p>`;
     else fim = `<p class="ma-conta">${conta ? `Achado: ${conta}. ` : ""}Ainda falta explicar <b>${dtxt(r.falta)}</b>.</p>`;
     const adm = S.usuario && S.usuario.admin;
     // baixa: qualquer pessoa quando a conta fecha e tudo é "certo"; com "provável", só o administrador
