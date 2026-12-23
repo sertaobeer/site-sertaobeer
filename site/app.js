@@ -473,7 +473,7 @@
     pintaStoneStatus();
     if (S.usuario) cxwCarregar().then(cxwAutoFechamento); // v2026.12.17b
   }
-  // A partir das 22h (até o corte da madrugada), lembra de fazer o "Fechar o caixa" antes de fechar o Linx
+  // A partir das 22h (até o corte da madrugada), lembra de fazer o "Fechar o turno" (depois de fechar o caixa no PDV)
   function atualizaLembrete() {
     const el = $("#lembrete");
     if (!el) return;
@@ -488,7 +488,7 @@
     }
     el.hidden = !mostrar;
     if (mostrar && !el.innerHTML)
-      el.innerHTML = `<span><b>Hora de fechar o caixa.</b> Antes de fechar o Linx, faça o Fechar o caixa de hoje.</span><button class="btn small primary" type="button" data-act="fechar-caixa">Fechar o caixa</button>`;
+      el.innerHTML = `<span><b>Hora de fechar o turno.</b> Primeiro feche o caixa no PDV e depois feche o turno aqui.</span><button class="btn small primary" type="button" data-act="fechar-caixa">Fechar o turno</button>`;
   }
   setInterval(atualizaLembrete, 60000);
   function renderBase() {
@@ -608,7 +608,7 @@
         ? `<div class="field"><label aria-hidden="true">&nbsp;</label><button class="btn add-maq" type="button" data-act="add-maq">+ Adicionar maquininha</button></div>`
         : ""
     }
-    ${htmlConferido(t, false)}${htmlResumoConf(t, c)}${htmlLinxDia(t, c, dis)}<div class="result"><span><b>1 · Zé pago pelo app</b></span><span>Zé Delivery no Linx: <b>${brl(c.linxZe)}</b></span><span>Pedidos do Zé pagos online: <b>${brl(c.tot.online)}</b></span>${c.ifNoLinx && c.ifLinx ? `<span>+ iFood lançado no Linx como Zé: <b>${brl(c.ifLinx)}</b></span>${c.ifLinxSemPg ? `<span class="d-bad" style="flex-basis:100%">${c.ifLinxSemPg} pedido(s) do iFood ainda estão sem o valor pago pelo cliente (o site está usando o líquido, que é menor). Envie a lista do iFood de novo, pelo "Enviar ao caixa", para trazer o valor certo.</span>` : ""}` : ""}<span>Diferença: <b class="${dcls(c.zeDif)}">${dtxt(c.zeDif)}</b></span>${htmlBaixa("ze", c, dis)}${htmlMotivoAchado(t, c, "ze", dis)}${htmlIfoodLinx(t, c, dis)}${diagnosticoZe(t, c) ? `<details class="diag-ze"><summary>🔎 Por que o Zé não bateu?</summary>${diagnosticoZe(t, c)}</details>` : ""}</div>
+    ${htmlConferido(t, false)}${htmlDifInformada(t, c)}${htmlResumoConf(t, c)}${htmlLinxDia(t, c, dis)}<div class="result"><span><b>1 · Zé pago pelo app</b></span><span>Zé Delivery no Linx: <b>${brl(c.linxZe)}</b></span><span>Pedidos do Zé pagos online: <b>${brl(c.tot.online)}</b></span>${c.ifNoLinx && c.ifLinx ? `<span>+ iFood lançado no Linx como Zé: <b>${brl(c.ifLinx)}</b></span>${c.ifLinxSemPg ? `<span class="d-bad" style="flex-basis:100%">${c.ifLinxSemPg} pedido(s) do iFood ainda estão sem o valor pago pelo cliente (o site está usando o líquido, que é menor). Envie a lista do iFood de novo, pelo "Enviar ao caixa", para trazer o valor certo.</span>` : ""}` : ""}<span>Diferença: <b class="${dcls(c.zeDif)}">${dtxt(c.zeDif)}</b></span>${htmlBaixa("ze", c, dis)}${htmlMotivoAchado(t, c, "ze", dis)}${htmlIfoodLinx(t, c, dis)}${diagnosticoZe(t, c) ? `<details class="diag-ze"><summary>🔎 Por que o Zé não bateu?</summary>${diagnosticoZe(t, c)}</details>` : ""}</div>
     <div class="result"><span><b>2 · Cartão e Pix</b></span><span>No Linx: <b>${brl(bT.maquininha)}</b></span><span>+ cartão do iFood: <b>${brl(iT.maquininha)}</b></span>${c.ifMaq ? `<span>− iFood lançado como ${esc(nomesFormaIf(c))}: <b>${brl(c.ifMaq)}</b></span>` : ""}<span>= esperado: <b>${brl(c.balMaqEsp)}</b></span><span>Stones do balcão: <b>${brl(c.balStone)}</b></span><span>+ Stones dos motoboys: <b>${brl(c.motoStone)}</b></span><span>= recebido: <b>${brl(c.totStone)}</b></span><span>Diferença: <b class="${dcls(c.balMaqDif)}">${dtxt(c.balMaqDif)}</b></span>${causaProvavel("maq", c.balMaqDif, t, c) ? `<span class="foot" style="flex-basis:100%">🔎 ${esc(causaProvavel("maq", c.balMaqDif, t, c))}</span>` : ""}${htmlBaixa("maq", c, dis)}${htmlMotivoAchado(t, c, "maq", dis)}</div>
     <div class="result"><span><b>3 · Dinheiro</b></span><span>Dinheiro no Linx: <b>${brl(bT.dinheiro)}</b></span>${c.ifDin ? `<span>− iFood lançado como Dinheiro (pago no app, não entra na gaveta): <b>${brl(c.ifDin)}</b></span>` : ""}</div>
     <div class="result"><span><b>4 · Vendas do balcão</b></span><span>Digitado: <b>${c.loja ? brl(c.loja.total) : "—"}</b></span><span>Pelo Linx (Linx sem o Zé − Zé pago na entrega): <b>${c.lojaLinx != null ? brl(c.lojaLinx) : "—"}</b></span>${c.lojaDif != null && Math.abs(c.lojaDif) > (S.cfg.tol || 0) ? `<span class="foot" style="flex-basis:100%">Só informação: diferença de ${brl(Math.abs(c.lojaDif))} aqui vem do Zé ou das maquininhas acima (lançamento em outra forma). Não precisa de baixa.</span>` : ""}</div></div>`;
@@ -711,7 +711,7 @@
       <p class="foot">Importado de ${esc(t.arquivo || "relatório do Zé")}${t.importadoEm ? " em " + new Date(t.importadoEm).toLocaleString("pt-BR") : ""}.</p></section>${htmlPedidosIfood(t)}<section class="sec"><h3>Histórico de alterações</h3><p class="lead">Quem lançou ou mudou cada valor deste turno, e quando.</p><div id="hist"><p class="lead">Carregando…</p></div></section>`,
     }[aba];
     m.innerHTML = `<div class="head"><div><h2>Turno de ${L.wd} ${L.curto}/${L.ano}</h2><div class="sub"><span class="pill ${pc}">${pl}</span></div></div>
-    <div class="actions">${S.usuario && S.usuario.admin ? `<button class="btn small" type="button" data-act="copiar-resumo" data-t="${S.sel}">Resumo do dia (WhatsApp)</button><button class="btn small" type="button" data-act="copiar-resumo" data-semana="1" data-t="${S.sel}">Resumo da semana (WhatsApp)</button>` : ""}<button class="btn small" type="button" data-act="csv">Baixar conferência (CSV)</button>${fech ? "" : `<button class="btn small" type="button" data-act="sangria-rapida">Registrar sangria</button><button class="btn small primary" type="button" data-act="fechar-caixa">Fechar o caixa</button>`}<button class="btn small" type="button" data-act="${fech ? "reabrir" : "fechar"}">${fech ? "Reabrir turno" : "Fechar turno"}</button></div></div>
+    <div class="actions">${S.usuario && S.usuario.admin ? `<button class="btn small" type="button" data-act="copiar-resumo" data-t="${S.sel}">Resumo do dia (WhatsApp)</button><button class="btn small" type="button" data-act="copiar-resumo" data-semana="1" data-t="${S.sel}">Resumo da semana (WhatsApp)</button>` : ""}<button class="btn small" type="button" data-act="csv">Baixar conferência (CSV)</button>${fech ? "" : `<button class="btn small" type="button" data-act="sangria-rapida">Registrar sangria</button><button class="btn small primary" type="button" data-act="fechar-caixa" data-t="${S.sel}">Fechar o turno</button>`}${fech ? '<button class="btn small" type="button" data-act="reabrir">Reabrir o turno</button>' : ""}</div></div>
     ${fech ? `<div class="banner info">Turno fechado${quem}${t.fechadoEm ? " em " + new Date(t.fechadoEm).toLocaleString("pt-BR") : ""}. Reabra para corrigir algum valor.</div>` : ""}
     ${abas}
     <div class="aba-corpo${S.abaTroca || trocou ? " anima" : ""}">${conteudo}</div>`;
@@ -1682,7 +1682,7 @@
       const c = calc(t);
       const e = t.entradas || {};
       if (!c.bT.n) L.push({ nv: "pend", tit: "Puxar do Linx", sub: "Depois de fechar o caixa no PDV", bt: ["Puxar do Linx", `data-fh-act="puxar-linx" data-fh-t="${id}"`] });
-      if (!e.caixaFechadoPor && c.g.contagem == null) L.push({ nv: "pend", tit: "Fechar o caixa", sub: "Maquininhas e gaveta", bt: ["Fechar o caixa", 'data-fh-act="fechar-caixa"'] });
+      if (c.g.contagem == null || c.bT.n) L.push({ nv: "pend", tit: "Fechar o turno", sub: c.g.contagem == null ? "Maquininhas e gaveta" : "Já contado: falta só fechar", bt: ["Fechar o turno", 'data-fh-act="fechar-caixa"'] });
       const dif = (nome, v, k) => {
         if (!fora(v)) return;
         const m = k ? fhMotivo(t, c, k) : null;
@@ -1842,6 +1842,8 @@
 .fh-lista{display:flex;flex-direction:column;gap:8px;margin:10px 0 16px}
 .fh-item{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line,#ddd);border-radius:14px;background:#fff}
 .fh-item .fh-pt{flex:none;width:12px;height:12px;border-radius:50%;background:#16843e}
+.dif-mot{margin:.6rem 0}.dif-mot p{margin:0 0 .4rem;font-size:.95rem}.dif-mot div{display:flex;flex-wrap:wrap;gap:.45rem}.dif-mot button{min-height:44px;padding:.5rem .9rem;border:1px solid #111;border-radius:999px;background:#fff;color:#111;font:inherit;font-size:.95rem;cursor:pointer}.dif-mot button[aria-pressed=true]{background:#111;color:#fff}.dif-mot button:focus-visible{outline:3px solid #f5b800;outline-offset:2px}
+.dif-inf{background:#fff8e1;border:1px solid #f1dc9c;border-radius:12px;padding:.8rem 1rem;margin:.6rem 0;flex-basis:100%;grid-column:1/-1}.dif-inf p{margin:0}.dif-inf ul{margin:.4rem 0 0;padding-left:1.1rem}.dif-inf li{margin:.35rem 0}
 .fh-item.bad .fh-pt{background:#c02828}.fh-item.pend .fh-pt{background:#e5a000}.fh-item.info .fh-pt{background:#9aa0a6}
 .fh-item .fh-it{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}.fh-item .fh-it small{opacity:.75}
 .fh-item .btn{flex:none}
@@ -1849,7 +1851,7 @@
 @media (max-width:560px){.fh-faixa .fh-ver{display:none}.fh-item{flex-wrap:wrap}.fh-item .btn{margin-left:24px}}`;
     document.head.appendChild(s);
   })();
-  // botões da tela: fecha a tela e chama o botão de sempre (Puxar do Linx, Fechar o caixa, Notas fiscais, Produtos)
+  // botões da tela: fecha a tela e chama o botão de sempre (Puxar do Linx, Fechar o turno, Notas fiscais, Produtos)
   document.addEventListener(
     "click",
     (ev) => {
@@ -1922,13 +1924,13 @@
     const saidas = c ? c.saidas || [] : [];
     const somaS = r2(saidas.reduce((a, x) => a + x.valor, 0));
     const fechado = t && t.status === "fechado";
-    const feito = e.caixaFechadoPor;
+    const feito = t && t.status === "fechado" ? e.caixaFechadoPor : null;
     const noite = new Date().getHours() >= 20 || new Date().getHours() < (S.cfg.corte || 0);
     const ids = Object.keys(S.turnos).sort().reverse();
     const subRec = nZe || nIf ? `Zé: ${nZe} · iFood: ${nIf}${ult ? ` · último às ${hhmm(ult)}` : ""}` : "Nenhum pedido recebido hoje";
-    const tolS = S.cfg.tol || 0;
-    const difAgora = !!(c && [c.gDif, c.balMaqDif, c.tot.n ? c.zeDif : null].some((v) => v != null && Math.abs(v) > tolS));
-    const subFc = fechado ? "Caixa conferido ✓" : feito ? (difAgora ? `⚠️ Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)}, mas tem diferença: abra e confira` : `Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)} ✓`) : noite ? "Hora de fechar: antes do Linx" : "No fim do dia, antes de fechar o Linx";
+    const difsAg = c ? difsDoDia(t, c, false) : [];
+    const difAgora = difsAg.some((d) => !d.inf);
+    const subFc = fechado ? "Turno fechado ✓" : feito ? (difAgora ? `⚠️ Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)}, falta dizer o motivo da diferença` : `Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)}${difsAg.length ? ", com diferença" : ""} ✓`) : noite ? "Hora de fechar: primeiro o caixa no PDV" : "No fim do dia, depois de fechar o caixa no PDV";
     const lido = e.linx && e.linx.lidoEm;
     return `<div class="sx-grade ini-grade">
         ${cardIni('data-act="resultados"', "R$", IC_INI.lucro, "Resultado Zé e iFood", "Vendas, custos e quanto sobra · filtro por data", "destaque")}
@@ -1936,7 +1938,7 @@
         ${cardIni('data-ver="pedidos"', 2, IC_INI.ped, "Ver pedidos", nZe || nIf ? `${nZe + nIf} pedidos hoje` : "Aparecem depois de receber")}
         ${cardIni('data-ver="resumo"', 3, IC_INI.res, "Resumo de hoje", "Conferência do turno, aba Resumo")}
         ${cardIni('data-act="sangria-rapida"', 4, IC_INI.sg, "Registrar sangria", saidas.length ? `Hoje: ${brl(somaS)} em ${saidas.length} ${saidas.length === 1 ? "saída" : "saídas"}` : "Saiu dinheiro da gaveta? Registre na hora")}
-        ${cardIni('data-act="fechar-caixa"', 5, IC_INI.fc, "Fechar o caixa", subFc, feito && !fechado && difAgora ? "destaque" : fechado || feito ? "feito" : noite ? "destaque" : "")}
+        ${cardIni('data-act="fechar-caixa"', 5, IC_INI.fc, "Fechar o turno", subFc, feito && !fechado && difAgora ? "destaque" : fechado || feito ? "feito" : noite ? "destaque" : "")}
         ${cardIni(`data-act="puxar-linx" data-t="${id}"`, 6, IC_INI.lx, "Puxar do Linx", lido ? `Lido às ${horaLinx(e.linx.lidoEm)} ✓` : "Depois de fechar o caixa no PDV", lido ? "feito" : "")}
         ${cardIni('data-act="produtos"', 7, IC_INI.prod, "Status dos produtos", "Zé × iFood: mensagem e planilha")}
         ${cardIni('data-act="sangrias"', 8, IC_INI.desp, "Sangrias e despesas", "Para onde foi o dinheiro")}
@@ -1958,14 +1960,14 @@
     const ult = [t && t.importadoEm, e.ifood && e.ifood.recebidoEm].filter(Boolean).sort().pop();
     const saidas = c ? c.saidas || [] : [];
     const fechado = t && t.status === "fechado";
-    const feito = e.caixaFechadoPor;
+    const feito = t && t.status === "fechado" ? e.caixaFechadoPor : null;
     const noite = new Date().getHours() >= 20 || new Date().getHours() < (S.cfg.corte || 0);
-    const tolS = S.cfg.tol || 0;
-    const difAgora = !!(c && [c.gDif, c.balMaqDif, c.tot.n ? c.zeDif : null].some((v) => v != null && Math.abs(v) > tolS));
+    const difsAg = c ? difsDoDia(t, c, false) : [];
+    const difAgora = difsAg.some((d) => !d.inf);
     const subRec = nZe || nIf ? `Zé: ${nZe} · iFood: ${nIf}${ult ? ` · último às ${hhmm(ult)}` : ""}` : "Nenhum pedido recebido hoje";
-    const subFc = fechado ? "Caixa conferido ✓" : feito ? (difAgora ? `⚠️ Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)}, mas tem diferença: abra e confira` : `Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)} ✓`) : noite ? "Hora de fechar: antes do Linx" : "Só as maquininhas e a gaveta";
+    const subFc = fechado ? "Turno fechado ✓" : feito ? (difAgora ? `⚠️ Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)}, falta dizer o motivo da diferença` : `Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)}${difsAg.length ? ", com diferença" : ""} ✓`) : noite ? "Hora de fechar: primeiro o caixa no PDV" : "Só as maquininhas e a gaveta";
     const lido = e.linx && e.linx.lidoEm;
-    const faltaSg = !fechado && !!(c && c.semDestino != null && c.semDestino > tolS && e.linx && (e.linx.sangrias || []).length);
+    const faltaSg = !fechado && !!(c && c.semDestino != null && c.semDestino > (S.cfg.tol || 0) && e.linx && (e.linx.sangrias || []).length);
     const subLx = lido ? `Linx lido às ${horaLinx(e.linx.lidoEm)} ✓` : "Depois de fechar o caixa no PDV";
     // v2026.12.17b: abertura do caixa e envio da mensagem do fechamento no grupo
     const idAb = turnoHojeCal();
@@ -1974,12 +1976,12 @@
     const hAbre = CX_ABRE_H[new Date().getDay()];
     const subAbr = abEnv ? `Enviada no grupo às ${hhmm(abEnv.em)} ✓` : new Date().getHours() < hAbre ? `Sai sozinha às ${hAbre}h no grupo CAIXA` : "Vai sozinha para o grupo CAIXA";
     const envFech = S.cxw && S.cxw.envios && S.cxw.envios[id + "|fechamento"];
-    const subMsgCx = envFech ? `Enviada no grupo às ${hhmm(envFech.em)} ✓` : feito ? "Sai ao fechar o turno · ou envie/copie aqui" : "Sai sozinha ao fechar o turno";
+    const subMsgCx = envFech ? `Enviada no grupo às ${hhmm(envFech.em)} ✓` : "Sai sozinha ao fechar o turno";
     return `<div class="sx-grade ini-grade">
         ${cardIni('data-act="abrir-caixa"', 1, IC_ABR, "Abertura do caixa", subAbr, abCx ? "feito" : "")}
         ${cardIni('data-act="receber"', 2, IC_INI.rec, "Receber pedidos", subRec, !nZe ? "chama" : "")}
         ${cardIni(`data-act="puxar-linx" data-t="${id}"`, 3, IC_INI.lx, "Puxar do Linx", faltaSg ? "Agora lance as sangrias aqui embaixo ↓" : subLx, lido && !faltaSg ? "feito" : noite || faltaSg ? "destaque" : "")}
-        ${cardIni('data-act="fechar-caixa"', 4, IC_INI.fc, "Fechar o caixa", subFc, feito && !fechado && difAgora ? "destaque" : fechado || feito ? "feito" : noite && lido && !faltaSg ? "destaque" : "")}
+        ${cardIni('data-act="fechar-caixa"', 4, IC_INI.fc, "Fechar o turno", subFc, feito && !fechado && difAgora ? "destaque" : fechado || feito ? "feito" : noite && lido && !faltaSg ? "destaque" : "")}
         ${cardIni(`data-act="copiar-resumo" data-t="${id}"`, 5, IC_INI.wpp, "Mensagem do fechamento", subMsgCx, feito && !fechado && !faltaSg ? "destaque" : "")}
         ${cardIni('data-act="desativado"', 6, IC_DES, "Avisar produto desativado", "Mensagem pronta para o grupo DESATIVADOS")}
         ${cardIni('data-act="nota-foto"', 7, IC_INI.nf, "Notas fiscais", "Ver se as notas do grupo já foram lançadas")}
@@ -2111,7 +2113,7 @@
     const fora = (v) => v != null && Math.abs(v) > tol;
     const temDif = c && (fora(c.zeDif) || fora(c.balMaqDif) || fora(c.gDif) || (c.semDestino != null && Math.abs(c.semDestino) > tol));
     const fechado = t && t.status === "fechado";
-    const estado = fechado ? ["ok", "Caixa fechado"] : linxOk && contou ? (temDif ? ["bad", "Com diferença"] : ["ok", "Tudo certo"]) : ["pend", "Ainda não feito"];
+    const estado = fechado ? ["ok", "Turno fechado"] : linxOk && contou ? (temDif ? ["bad", "Com diferença"] : ["ok", "Tudo certo"]) : ["pend", "Ainda não feito"];
     const ult = [t && t.importadoEm, e.ifood && e.ifood.recebidoEm].filter(Boolean).sort().pop();
     const ic = {
       rec: '<path d="M4 13h4l2 3h4l2-3h4" /><path d="M5.5 6.5 4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5l-1.5-6.5A2 2 0 0 0 16.6 5H7.4a2 2 0 0 0-1.9 1.5Z" />',
@@ -2129,7 +2131,7 @@
       <div class="cx-tiles">
         ${tile("receber", ic.rec, "Receber pedidos", `Zé: ${nZe} · iFood: ${nIf}${ult ? ` · último às ${hhmm(ult)}` : ""}`)}
         ${tile("sangria-rapida", ic.sg, "Registrar sangria", saidas.length ? `Hoje: ${brl(somaS)} em ${saidas.length} ${saidas.length === 1 ? "saída" : "saídas"}` : "Cada dinheiro que sai da gaveta")}
-        ${tile("fechar-caixa", ic.fc, "Fechar o caixa", `<span class="r-st ${estado[0]}">${estado[1]}</span>`, noite && !fechado ? "destaque" : "")}
+        ${tile("fechar-caixa", ic.fc, "Fechar o turno", `<span class="r-st ${estado[0]}">${estado[1]}</span>`, noite && !fechado ? "destaque" : "")}
         ${tile("puxar-linx", ic.lx, "Puxar do Linx", e.linx && e.linx.lidoEm ? `Lido às ${horaLinx(e.linx.lidoEm)} ✓` : "Depois de fechar o caixa no PDV", "", id)}
       </div>
       ${htmlCaixaDados(id, t, c)}
@@ -2138,9 +2140,9 @@
           ${passo(nZe > 0, "Pedidos do Zé recebidos", nZe ? `${nZe} pedidos` : "use o Enviar ao caixa no portal do Zé")}
           ${passo(nIf > 0, "Pedidos do iFood recebidos", nIf ? `${nIf} pedidos` : "se teve iFood hoje, envie pelo Portal do Parceiro")}
           ${passo(saidas.length > 0 && !(c && c.semDestino != null && c.semDestino > tol), "Sangrias registradas", saidas.length ? `${saidas.length} ${saidas.length === 1 ? "saída" : "saídas"} · ${brl(somaS)}${c && c.semDestino > tol ? ` · faltam ${brl(c.semDestino)}` : ""}` : "nenhuma ainda")}
-          ${passo(!!linxOk, "Cupom do Linx lançado", linxOk ? "" : "no fim do dia, em Fechar o caixa")}
-          ${passo(!!contou, "Gaveta contada", contou ? "" : "no fim do dia, em Fechar o caixa")}
-          ${passo(!!(linxOk && contou && !temDif) || fechado, "Tudo conferido", linxOk && contou && temDif ? "tem diferença: abra o Fechar o caixa" : "")}
+          ${passo(!!linxOk, "Cupom do Linx lançado", linxOk ? "" : "no fim do dia, em Fechar o turno")}
+          ${passo(!!contou, "Gaveta contada", contou ? "" : "no fim do dia, em Fechar o turno")}
+          ${passo(!!(linxOk && contou && !temDif) || fechado, "Tudo conferido", linxOk && contou && temDif ? "tem diferença: abra o Fechar o turno" : "")}
         </ol></section>
         <section class="cx-card"><h3>Saídas de hoje</h3>${
           saidas.length
@@ -2157,7 +2159,7 @@
 
   /* ---------- modo simples da equipe do caixa: uma pergunta por tela ---------- */
   // Passos do fechamento na mesma ordem do cupom "Informações do caixa" do Linx.
-  // caminho no Linx para fechar o caixa (mostrado na tela do fechamento)
+  // caminho no Linx para fechar o turno (mostrado na tela do fechamento)
   const LINX_FECHAR = "no PDV, fechamento do caixa";
   const PASSOS_FC = [
     { k: "din", rot: "DINHEIRO", onde: "No cupom do Linx, em FORMAS DE PAGAMENTO, a linha <b>DINHEIRO</b>.", cam: ["balcao", "vendas", "din"] },
@@ -2172,16 +2174,98 @@
     { k: "gaveta", rot: "GAVETA", onde: "Conte as notas e as moedas da gaveta com calma. O site <b>não mostra</b> quanto deveria ter: digite só o que você contou. A 1ª contagem fica registrada.", cam: ["gaveta", "contagem"], gaveta: true },
   ];
   const lerCam = (t, cam) => cam.reduce((o, k) => (o && o[k] !== undefined ? o[k] : undefined), (t && t.entradas) || {});
+  // v2026.12.23d: fechar COM diferença. A diferença não trava mais o caixa: quem fecha toca num motivo (ou "Não sei"),
+  // fica guardado quem/quando/quanto em entradas.difInformada e o administrador confere depois.
+  const MOTIVOS_DIF = {
+    gaveta: ["Troco errado", "Sangria não registrada", "Venda lançada em outra forma", "Abriu com valor diferente", "Não sei"],
+    ze: ["Pedido não lançado no Linx", "Pedido lançado em outra forma", "iFood lançado como Zé", "Pedido cancelado ficou no Linx", "Não sei"],
+    maq: ["Venda lançada em outra forma", "Faltou digitar uma maquininha", "Valor digitado errado", "Não sei"],
+    balcao: ["iFood lançado como balcão", "Venda lançada em outra forma", "Valor digitado errado", "Não sei"],
+  };
+  const NOME_DIF = { gaveta: "Gaveta", ze: "Zé pago pelo app", maq: "Maquininhas", balcao: "Vendas do balcão" };
+  const difInformada = (t, k, v) => {
+    const x = (((t && t.entradas) || {}).difInformada || {})[k];
+    // se o valor mudou (contou de novo, lançou o que faltava), o motivo antigo não vale mais
+    return x && x.mot && v != null && Math.abs(x.v - v) < 0.01 ? x : null;
+  };
+  // diferenças do dia que pedem um motivo. Com o Linx de 2 dias juntos os números não são reais: não pergunta.
+  function difsDoDia(t, c, comMaq) {
+    const tol = S.cfg.tol || 0;
+    if (linxDiaProblemas(t, c).length) return [];
+    return [["gaveta", c.gDif], ["ze", c.tot.n ? c.zeDif : null], ["maq", comMaq ? c.balMaqDif : null], ["balcao", c.lojaDif]]
+      .filter(([, v]) => v != null && Math.abs(v) > tol)
+      .map(([k, v]) => ({ k, v, inf: difInformada(t, k, v) }));
+  }
+  const htmlMotivosDif = (d) =>
+    `<div class="dif-mot"><p>O que aconteceu? <b>Toque em um:</b></p><div role="group" aria-label="Motivo: ${NOME_DIF[d.k]}">${MOTIVOS_DIF[d.k].map((m) => `<button type="button" data-difmot="${esc(m)}" data-k="${d.k}" aria-pressed="${!!(d.inf && d.inf.mot === m)}">${esc(m)}</button>`).join("")}</div></div>`;
+  // "Fechar o turno" do administrador: em vez do aviso do navegador, a mesma tela de motivos
+  function abrirFecharDif(id, falta) {
+    fecharModal();
+    S.fdif = { id, falta };
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal fs-modal";
+    document.body.appendChild(div);
+    desenhaFecharDif();
+  }
+  function desenhaFecharDif() {
+    const { id, falta } = S.fdif;
+    const t = S.turnos[id];
+    const ds = difsDoDia(t, calc(t), true);
+    $("#modal").innerHTML = `<div class="modal-box fs-box" role="dialog" aria-label="Fechar o turno" data-fdif="1"><div class="fs-fim"><h3 class="fs-tit">${ds.length ? "Fechar com diferença" : "Fechar o turno?"}</h3>
+      ${ds.length ? '<p class="fs-txt">Pode fechar assim mesmo. O valor fica registrado e o resumo vai sozinho para os grupos.</p>' : ""}
+      ${falta.length ? `<p class="fs-txt">⚠️ Atenção: ${esc(falta.join(", "))}.</p>` : ""}
+      <ul class="fs-res">${ds.map((d) => `<li class="bad"><span class="fs-ic" aria-hidden="true">!</span><span><b>${NOME_DIF[d.k]}: ${d.v > 0 ? "sobrando" : "faltando"} ${brl(Math.abs(d.v))}</b>${htmlMotivosDif(d)}</span></li>`).join("")}</ul>
+      <p class="fs-erro" id="fs-obs-erro" hidden></p>
+      <div class="fs-nav"><button class="btn fs-btn" type="button" data-act="fechar-modal">Voltar</button><button class="btn primary fs-btn" type="button" data-difok="1">Fechar o turno</button></div></div></div>`;
+  }
+  function faltaMotivo(ds) {
+    const f = ds.filter((d) => !d.inf);
+    const er = $("#fs-obs-erro");
+    if (!f.length || !er) return false;
+    er.hidden = false;
+    er.textContent = `Toque em um motivo para: ${f.map((d) => NOME_DIF[d.k]).join(" e ")}. Se não souber, toque em "Não sei".`;
+    er.scrollIntoView({ block: "center" });
+    return true;
+  }
+  function cliqueDif(b) {
+    const noFS = !b.closest("[data-fdif]");
+    const id = noFS ? S.fs && S.fs.id : S.fdif && S.fdif.id;
+    const t = S.turnos[id];
+    if (!t) return;
+    const ds = difsDoDia(t, calc(t), true);
+    if (b.dataset.difok) {
+      if (faltaMotivo(ds)) return;
+      if (fecharTurno(id, true)) {
+        fecharModal();
+        render();
+      }
+      return;
+    }
+    const d = ds.find((x) => x.k === b.dataset.k);
+    if (!d) return;
+    if (noFS && $("#fs-obs")) S.fs.obs = $("#fs-obs").value;
+    const y = ($("#modal .modal-box") || {}).scrollTop || 0;
+    setEntradas(id, [[["difInformada", d.k], { v: d.v, mot: b.dataset.difmot, por: (S.usuario && S.usuario.nome) || "", em: new Date().toISOString() }]]);
+    noFS ? desenhaFS() : desenhaFecharDif();
+    if ($("#modal .modal-box")) $("#modal .modal-box").scrollTop = y;
+  }
+  // o que a equipe informou ao fechar, para o administrador aceitar (dá baixa) ou investigar
+  function htmlDifInformada(t, c) {
+    const ds = difsDoDia(t, c, true).filter((d) => d.inf);
+    if (!ds.length) return "";
+    const adm = S.usuario && S.usuario.admin;
+    return `<div class="dif-inf"><p><b>Diferença informada no fechamento</b></p><ul>${ds
+      .map((d) => `<li>${NOME_DIF[d.k]}: ${d.v > 0 ? "sobra" : "falta"} de <b>${brl(Math.abs(d.v))}</b>. ${esc(d.inf.por || "A equipe")} informou: <b>${esc(d.inf.mot)}</b>${adm && d.k !== "balcao" ? ` <button class="btn small" type="button" data-act="baixa-auto" data-k="${d.k}" data-motivo="${esc(`${d.inf.mot} (informado por ${d.inf.por || "equipe"})`)}">Aceitar e dar baixa</button>` : ""}</li>`)
+      .join("")}</ul></div>`;
+  }
   function abrirFechamentoSimples(i, outro) {
     fecharModal();
     const id = outro || turnoAgora();
     S.fs = { id, i: i == null ? 0 : i };
     // v23b: fechou só no dia seguinte? o site oferece o caixa de ontem primeiro
     const ao = idDiaAntes(id), to = S.turnos[ao];
-    // já concluiu mas o turno ficou aberto (ex.: foi registrar a sangria): volta direto ao último passo
-    const ta = S.turnos[id];
-    if (i == null && ta && ta.status !== "fechado" && (ta.entradas || {}).caixaFechadoPor) S.fs.fim = true;
-    if (!outro && to && to.status !== "fechado" && (to.pedidos || []).length && !(to.entradas || {}).caixaFechadoPor) S.fs.ontem = ao;
+    if (!outro && to && to.status !== "fechado" && (to.pedidos || []).length) S.fs.ontem = ao;
     garantirTurno(id).then(() => {
       S.sel = id;
       // se o Linx já foi puxado, os números do cupom já estão no site: só pergunta maquininhas e gaveta
@@ -2192,6 +2276,8 @@
       // O cupom do Linx não é mais digitado (o robô traz); só se o robô falhar a pessoa escolhe "Digitar o cupom à mão".
       const g = PASSOS_FC.find((p) => p.gaveta), mq = PASSOS_FC.find((p) => p.maqs);
       S.fs.passos = [g, mq];
+      // v23e: já contou a gaveta e o Linx já foi lido (saiu no meio): volta direto ao resultado
+      if (i == null && !S.fs.ontem && S.fs.lido && t0.status !== "fechado" && lerCam(t0, ["gaveta", "contagem"]) != null) S.fs.i = S.fs.passos.length + 1;
       desenhaFS();
     });
   }
@@ -2212,21 +2298,19 @@
     const nav = (prox, extra) =>
       `<div class="fs-nav"><button class="btn fs-btn" type="button" data-fs="voltar">‹ Voltar</button>${extra || ""}<button class="btn primary fs-btn" type="button" data-fs="${prox}">Próximo ›</button></div>`;
     let corpo = "";
-    if (S.fs.fim) {
-      const sd = calc(t).semDestino;
-      const faltaSg = sd != null && sd > (S.cfg.tol || 0);
-      corpo = `<div class="fs-fim"><h3 class="fs-tit">Falta só 1 passo</h3><p class="fs-txt">O fechamento foi registrado. ✓</p>
-        ${faltaSg ? `<p class="fs-txt">⚠️ Há ${brl(sd)} de sangria sem destino. Registre antes, para o resumo sair completo. <button class="btn small" type="button" data-act="sangria-rapida">Registrar sangria</button></p>` : ""}
-        <p class="fs-txt">Toque em <b>Fechar turno</b>: o resumo do dia vai sozinho para os grupos do WhatsApp.</p>
-        <div class="fs-nav"><button class="btn fs-btn" type="button" data-act="fechar-modal">Deixar aberto</button><button class="btn fs-btn" type="button" data-fs="rever">Rever o fechamento</button><button class="btn primary fs-btn" type="button" data-fs="turno">Fechar turno e enviar</button></div></div>`;
+    if (t.status === "fechado") {
+      const on = S.fs.ontem;
+      corpo = `<div class="fs-fim"><h3 class="fs-tit">✓ O turno de ${ddmm(id.slice(2))} já está fechado</h3><p class="fs-txt">Não precisa fazer mais nada.</p>
+        ${on ? `<p class="fs-txt">⚠️ O turno de ${ddmm(on.slice(2))} ainda está aberto no site. <button class="btn small" type="button" data-fs="ontem">Fechar o de ${ddmm(on.slice(2))}</button></p>` : ""}
+        <div class="fs-nav"><button class="btn fs-btn" type="button" data-fs="reabrir">Reabrir para corrigir</button><button class="btn primary fs-btn" type="button" data-act="fechar-modal">Pronto</button></div></div>`;
     } else if (i === 0) {
-      const ontem = S.fs.ontem ? `<p class="fs-txt foot">⚠️ O caixa de ${ddmm(S.fs.ontem.slice(2))} ainda não foi fechado no site. <button class="btn small" type="button" data-fs="ontem">Fechar o de ${ddmm(S.fs.ontem.slice(2))} primeiro</button></p>` : "";
-      corpo = ontem + `<p class="fs-passo">Caixa de ${ddmm(id.slice(2))}</p>`;
+      const ontem = S.fs.ontem ? `<p class="fs-txt foot">⚠️ O turno de ${ddmm(S.fs.ontem.slice(2))} ainda não foi fechado no site. <button class="btn small" type="button" data-fs="ontem">Fechar o de ${ddmm(S.fs.ontem.slice(2))} primeiro</button></p>` : "";
+      corpo = ontem + `<p class="fs-passo">Turno de ${ddmm(id.slice(2))}</p>`;
       corpo += S.fs.lido
-        ? `<h3 class="fs-tit">Vamos fechar o caixa</h3><p class="fs-txt">O caixa do Linx já foi lido. ✓</p><p class="fs-txt">Agora são <b>2 coisas</b>:</p><ul class="fs-lista"><li>contar o <b>dinheiro da gaveta</b>;</li><li>o <b>total de cada maquininha</b>.</li></ul>
+        ? `<h3 class="fs-tit">Vamos fechar o turno</h3><p class="fs-txt">O caixa do Linx já foi lido. ✓</p><p class="fs-txt">Agora são <b>2 coisas</b>:</p><ul class="fs-lista"><li>contar o <b>dinheiro da gaveta</b>;</li><li>o <b>total de cada maquininha</b>.</li></ul>
           ${avisoZeAtrasado(t)}
           <div class="fs-nav"><button class="btn fs-btn" type="button" data-act="fechar-modal">Agora não</button><button class="btn primary fs-btn" type="button" data-fs="prox">Começar ›</button></div>`
-        : `<h3 class="fs-tit">Vamos fechar o caixa</h3>
+        : `<h3 class="fs-tit">Vamos fechar o turno</h3>
           <ol class="fs-lista fs-ordem"><li><b>Pare de vender</b> neste caixa.</li><li><b>Feche o caixa no PDV agora</b>.</li><li>Toque no botão abaixo: o robô lê o fechamento no Linx enquanto você conta a gaveta.</li></ol>
           ${avisoZeAtrasado(t)}
           <div class="fs-nav"><button class="btn fs-btn" type="button" data-act="fechar-modal">Agora não</button><button class="btn primary fs-btn" type="button" data-fs="linx">Já fechei o caixa no PDV ›</button></div>`;
@@ -2260,12 +2344,20 @@
     } else {
       corpo = htmlResultadoFS(t);
     }
-    m.innerHTML = `<div class="modal-box fs-box" role="dialog" aria-label="Fechar o caixa">${corpo}</div>`;
+    m.innerHTML = `<div class="modal-box fs-box" role="dialog" aria-label="Fechar o turno">${corpo}</div>`;
     const inp = $("#fs-in") || $(".fs-in");
     if (inp) {
       inp.focus();
       inp.select && inp.select();
     }
+  }
+  // a sangria aberta de dentro do fechamento devolve a pessoa ao mesmo ponto
+  function voltaFS() {
+    const f = S.fsVolta;
+    S.fsVolta = null;
+    if (!f) return;
+    S.fs = f;
+    desenhaFS();
   }
   function htmlResultadoFS(t) {
     const e0 = t.entradas || {};
@@ -2296,6 +2388,8 @@
     const ok = (v) => v != null && Math.abs(v) <= tol;
     const item = (bom, tit, txt, acao) => `<li class="${bom ? "ok" : "bad"}"><span class="fs-ic" aria-hidden="true">${bom ? "✓" : "!"}</span><span><b>${tit}</b>${txt ? `<small>${txt}</small>` : ""}${acao || ""}</span></li>`;
     const lst = [];
+    const difs = difsDoDia(t, c, false);
+    const mot = (k) => { const d = difs.find((x) => x.k === k); return d ? htmlMotivosDif(d) : ""; };
     const lxd = linxDiaProblemas(t, c);
     if (lxd.length || (t.entradas || {}).linxJunto) lst.push(`<li class="${lxd.length ? "bad" : "ok"}" style="display:block">${htmlLinxDia(t, c, false)}</li>`);
     const za = zeAtrasado(t);
@@ -2305,7 +2399,7 @@
       lst.push(
         ok(c.gDif)
           ? item(true, "Dinheiro da gaveta: certo")
-          : item(false, `Dinheiro da gaveta: ${c.gDif > 0 ? "sobrando" : "faltando"} ${brl(Math.abs(c.gDif))}`, `${causaProvavel("gaveta", c.gDif, t, c) || "Conte de novo com calma."} Se continuar diferente, escreva abaixo o que pode ter acontecido.`, `<button class="btn small" type="button" data-fs="ir" data-i="${(S.fs.passos || PASSOS_FC).length}">Contar de novo</button>`),
+          : item(false, `Dinheiro da gaveta: ${c.gDif > 0 ? "sobrando" : "faltando"} ${brl(Math.abs(c.gDif))}`, causaProvavel("gaveta", c.gDif, t, c), `${mot("gaveta")}<button class="btn small" type="button" data-fs="ir" data-i="${(S.fs.passos || PASSOS_FC).findIndex((p) => p.gaveta) + 1}">Contar de novo</button>`),
       );
     // v2026.12.21b: a equipe só informa as maquininhas (o site não diz se bateu: quem confere é o administrador)
     if (c.balStone != null) lst.push(item(true, `Maquininhas: total ${brl(c.balStone)}`));
@@ -2321,10 +2415,11 @@
             c.zeDif < 0
               ? "O Linx tem MENOS na forma Zé Delivery do que os pedidos pagos no app. Algum pedido não foi lançado no Linx, ou foi lançado como dinheiro, cartão ou Pix. Compare a lista abaixo com o Linx, lance o que faltar e aperte Puxar do Linx de novo."
               : "O Linx tem MAIS na forma Zé Delivery do que os pedidos pagos no app: pedido lançado duas vezes, venda do balcão finalizada como Zé, ou pedido cancelado que ficou no Linx.",
-            (htmlMotivoAchado(t, c, "ze", false) || htmlMotivosLinx(t, c) || "") + (diagnosticoZe(t, c) ? `<details class="diag-ze"><summary>Ver mais pistas</summary>${diagnosticoZe(t, c)}</details>` : ""),
+            mot("ze") + (htmlMotivoAchado(t, c, "ze", false) || htmlMotivosLinx(t, c) || "") + (diagnosticoZe(t, c) ? `<details class="diag-ze"><summary>Ver mais pistas</summary>${diagnosticoZe(t, c)}</details>` : ""),
           ),
         );
     }
+    if (difs.some((d) => d.k === "balcao")) lst.push(item(false, `Vendas do balcão: digitado ${c.lojaDif > 0 ? "a mais" : "a menos"} ${brl(Math.abs(c.lojaDif))}`, `Digitado ${brl(c.loja.total)}, pelo Linx ${brl(c.lojaLinx)}. Não muda o dinheiro da gaveta.`, mot("balcao")));
     const sd = c.semDestino;
     if (c.g.sangria != null)
       lst.push(
@@ -2337,11 +2432,11 @@
     const tudo = lst.length && !lst.some((x) => x.startsWith('<li class="bad"'));
     const e = t.entradas || {};
     return `<div class="fs-fim">
-      <h3 class="fs-tit">${tudo ? "Tudo certo! ✓" : "Quase lá"}</h3>
-      <p class="fs-txt">${tudo ? "Pode concluir." : "Veja o que não bateu, confira e escreva abaixo o que encontrou."}</p>
+      <h3 class="fs-tit">${tudo ? "Tudo certo! ✓" : "Pode fechar com diferença"}</h3>
+      <p class="fs-txt">${tudo ? "Pode fechar. O resumo do dia vai sozinho para os grupos do WhatsApp." : "A diferença não impede fechar. " + (difs.length ? "Toque no motivo de cada uma; se não souber, toque em <b>Não sei</b>. " : "") + "O resumo vai sozinho para os grupos e o administrador confere depois."}</p>
       <ul class="fs-res">${lst.join("")}</ul>
-      ${tudo ? "" : `<label class="fs-obs"><span><b>Obrigatório:</b> escreva o que você conferiu e o que pode ter acontecido</span><textarea id="fs-obs" rows="3" maxlength="5000" placeholder="Ex.: procurei no Linx e faltou lançar 2 pedidos do Zé das 23h">${esc(e.obs || "")}</textarea></label><p class="fs-erro" id="fs-obs-erro" hidden></p>`}
-      <div class="fs-nav"><button class="btn fs-btn" type="button" data-fs="voltar">‹ Voltar</button><button class="btn primary fs-btn" type="button" data-fs="concluir">Concluir</button></div>
+      ${tudo ? "" : `<label class="fs-obs"><span>Quer explicar melhor? <span class="opc">(opcional)</span></span><textarea id="fs-obs" rows="3" maxlength="5000" placeholder="Ex.: procurei no Linx e faltou lançar 2 pedidos do Zé das 23h">${esc(S.fs.obs != null ? S.fs.obs : e.obs || "")}</textarea></label><p class="fs-erro" id="fs-obs-erro" hidden></p>`}
+      <div class="fs-nav"><button class="btn fs-btn" type="button" data-fs="voltar">‹ Voltar</button><button class="btn primary fs-btn" type="button" data-fs="concluir">${tudo ? "Fechar o turno" : "Fechar com diferença"}</button></div>
     </div>`;
   }
   // salva o valor da tela atual e avança
@@ -2385,18 +2480,13 @@
   async function cliqueFS(b) {
     const a = b.dataset.fs;
     if (a === "ontem") return abrirFechamentoSimples(0, S.fs.ontem);
-    if (a === "rever") {
-      S.fs.fim = false;
-      S.fs.i = 0;
-      return desenhaFS();
-    }
-    if (a === "turno") {
+    if (a === "reabrir") {
       const id = S.fs.id;
-      if (!fecharTurno(id)) return;
-      S.fs = null;
-      fecharModal();
+      const patch = { status: "aberto" };
+      S.turnos[id] = Object.assign({}, S.turnos[id], patch);
+      write(id, () => api("PATCH", "/api/turnos/" + id, patch));
       render();
-      return;
+      return abrirFechamentoSimples(null, id);
     }
     if (a === "linx") {
       // manda o robô ler o Linx (em segundo plano) e segue para a gaveta
@@ -2413,44 +2503,42 @@
       return desenhaFS();
     }
     if (a === "voltar") {
-      S.fs.i = Math.max(0, S.fs.i - 1);
+      S.fs.i = S.fs.reconta ? (S.fs.passos || PASSOS_FC).length + 1 : Math.max(0, S.fs.i - 1);
+      S.fs.reconta = false;
       return desenhaFS();
     }
     if (a === "ir") {
       S.fs.i = +b.dataset.i;
+      S.fs.reconta = true;
       return desenhaFS();
     }
     if (a === "concluir") {
       const t = S.turnos[S.fs.id];
       const obs = $("#fs-obs");
-      // com diferença, não conclui sem explicação (à noite, cansado, a pessoa tende a só fechar)
-      if (obs && obs.value.trim().length < 10) {
-        const er = $("#fs-obs-erro");
-        if (er) {
-          er.hidden = false;
-          er.textContent = "Tem diferença no caixa. Escreva o que você conferiu (pelo menos uma frase) para concluir.";
-        }
-        obs.focus();
-        return;
-      }
+      // v23d: com diferença só pede um toque no motivo (o texto é opcional)
+      if (t && faltaMotivo(difsDoDia(t, calc(t), false))) return;
       const cc = t ? calc(t) : null;
       const tolC = S.cfg.tol || 0;
-      const pend = cc ? [["gaveta", cc.gDif], ["ze", cc.tot.n ? cc.zeDif : null]].filter(([, v]) => v != null && Math.abs(v) > tolC).map(([k, v]) => ({ k, v })) : [];
+      const pend = cc ? [["gaveta", cc.gDif], ["ze", cc.tot.n ? cc.zeDif : null]].filter(([, v]) => v != null && Math.abs(v) > tolC).map(([k, v]) => ({ k, v, mot: (difInformada(t, k, v) || {}).mot || null })) : [];
       const mud = [[["caixaFechadoPor"], { por: (S.usuario && S.usuario.nome) || "", em: new Date().toISOString(), pend }]];
       if (obs) mud.push([["obs"], obs.value.trim().slice(0, 5000)]);
       if (t) setEntradas(S.fs.id, mud);
-      // v23b: último passo na mesma tela: fechar o turno, que é o que manda o resumo nos grupos
-      S.fs.fim = true;
-      return desenhaFS();
+      // v23e: um botão só: fecha o dia e manda o resumo nos grupos no mesmo toque
+      if (!t || !fecharTurno(S.fs.id, true)) return;
+      S.fs = null;
+      fecharModal();
+      render();
+      return;
     }
     if (!salvaFS(a)) return;
-    S.fs.i += 1;
+    S.fs.i = S.fs.reconta ? (S.fs.passos || PASSOS_FC).length + 1 : S.fs.i + 1;
+    S.fs.reconta = false;
     desenhaFS();
   }
   // sangria em tela simples: tipo em botões grandes, valor, detalhes opcionais
   function abrirSangriaSimples() {
     fecharModal();
-    const id = turnoAgora();
+    const id = S.fsVolta ? S.fsVolta.id : turnoAgora();
     S.fcAlvo = id;
     const div = document.createElement("div");
     div.id = "modal";
@@ -2482,7 +2570,7 @@
     const ult = [t && t.importadoEm, e.ifood && e.ifood.recebidoEm].filter(Boolean).sort().pop();
     const saidas = c ? c.saidas || [] : [];
     const somaS = r2(saidas.reduce((a, x) => a + x.valor, 0));
-    const feito = e.caixaFechadoPor;
+    const feito = t && t.status === "fechado" ? e.caixaFechadoPor : null;
     const fechado = t && t.status === "fechado";
     const noite = new Date().getHours() >= 20 || new Date().getHours() < (S.cfg.corte || 0);
     const IC = {
@@ -2497,9 +2585,9 @@
       `<button class="sx-card ${cls || ""}" type="button" ${attr}><span class="sx-n">${n}</span><span class="sx-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg></span><b>${tit}</b><small>${sub}</small></button>`;
     const subRec = nZe || nIf ? `Zé: ${nZe} · iFood: ${nIf}${ult ? ` · último às ${hhmm(ult)}` : ""}` : "Nenhum pedido recebido hoje";
     const faltaSg = !fechado && !!(c && c.semDestino != null && c.semDestino > (S.cfg.tol || 0) && e.linx && (e.linx.sangrias || []).length);
-    const tolS = S.cfg.tol || 0;
-    const difAgora = !!(c && [c.gDif, c.balMaqDif, c.tot.n ? c.zeDif : null].some((v) => v != null && Math.abs(v) > tolS));
-    const subFc = fechado ? "Caixa conferido ✓" : feito ? (difAgora ? `⚠️ Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)}, mas tem diferença: abra e confira` : `Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)} ✓`) : noite ? "Hora de fechar: antes do Linx" : "No fim do dia, antes de fechar o Linx";
+    const difsAg = c ? difsDoDia(t, c, false) : [];
+    const difAgora = difsAg.some((d) => !d.inf);
+    const subFc = fechado ? "Turno fechado ✓" : feito ? (difAgora ? `⚠️ Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)}, falta dizer o motivo da diferença` : `Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)}${difsAg.length ? ", com diferença" : ""} ✓`) : noite ? "Hora de fechar: primeiro o caixa no PDV" : "No fim do dia, depois de fechar o caixa no PDV";
     // v2026.12.17b: abertura do caixa e envio da mensagem do fechamento no grupo
     const idAb = turnoHojeCal();
     const abEnv = S.cxw && S.cxw.envios && S.cxw.envios[idAb + "|abertura"];
@@ -2507,7 +2595,7 @@
     const hAbre = CX_ABRE_H[new Date().getDay()];
     const subAbr = abEnv ? `Enviada no grupo às ${hhmm(abEnv.em)} ✓` : new Date().getHours() < hAbre ? `Sai sozinha às ${hAbre}h no grupo CAIXA` : "Vai sozinha para o grupo CAIXA";
     const envFech = S.cxw && S.cxw.envios && S.cxw.envios[id + "|fechamento"];
-    const subMsgCx = envFech ? `Enviada no grupo às ${hhmm(envFech.em)} ✓` : feito ? "Sai ao fechar o turno · ou envie/copie aqui" : "Sai sozinha ao fechar o turno";
+    const subMsgCx = envFech ? `Enviada no grupo às ${hhmm(envFech.em)} ✓` : "Sai sozinha ao fechar o turno";
     return `<div class="sx">
       <div class="sx-topo"><h2>Olá, ${esc((S.usuario && S.usuario.nome) || "")}</h2><p class="lead">Caixa de ${L.wd} ${L.curto}</p></div>
       ${htmlFaltaFaixa()}
@@ -2515,8 +2603,8 @@
       <div class="sx-grade">
         ${card('data-act="abrir-caixa"', 1, IC_ABR, "Abertura do caixa", subAbr, abCx ? "feito" : "")}
         ${card('data-act="receber"', 2, IC.rec, "Receber pedidos", subRec, !nZe ? "chama" : "")}
-        ${card(`data-act="puxar-linx" data-t="${id}"`, 3, IC.lx, "Puxar do Linx", faltaSg ? "Agora lance as sangrias aqui embaixo ↓" : e.linx && e.linx.lidoEm ? subLx : "Depois de fechar o caixa no Linx", e.linx && e.linx.lidoEm && !faltaSg ? "feito" : noite || faltaSg ? "destaque" : "")}
-        ${card('data-act="fechar-caixa"', 4, IC.fc, "Fechar o caixa", fechado || feito ? subFc : "Só as maquininhas e a gaveta", feito && !fechado && difAgora ? "destaque" : fechado || feito ? "feito" : noite && e.linx && e.linx.lidoEm && !faltaSg ? "destaque" : "")}
+        ${card(`data-act="puxar-linx" data-t="${id}"`, 3, IC.lx, "Puxar do Linx", faltaSg ? "Agora lance as sangrias aqui embaixo ↓" : e.linx && e.linx.lidoEm ? subLx : "Depois de fechar o caixa no PDV", e.linx && e.linx.lidoEm && !faltaSg ? "feito" : noite || faltaSg ? "destaque" : "")}
+        ${card('data-act="fechar-caixa"', 4, IC.fc, "Fechar o turno", fechado || feito ? subFc : "Só as maquininhas e a gaveta", feito && !fechado && difAgora ? "destaque" : fechado || feito ? "feito" : noite && e.linx && e.linx.lidoEm && !faltaSg ? "destaque" : "")}
         ${card(`data-act="copiar-resumo" data-t="${id}"`, 5, IC_INI.wpp, "Mensagem do fechamento", subMsgCx, feito && !fechado && !faltaSg ? "destaque" : "")}
         ${card('data-act="desativado"', 6, IC_DES, "Avisar produto desativado", "Mensagem pronta para o grupo DESATIVADOS", "meio")}
         ${card('data-act="nota-foto"', 7, IC_INI.nf, "Notas fiscais", "Ver se as notas do grupo já foram lançadas", "meio")}
@@ -2540,7 +2628,7 @@
     </div>`;
   }
 
-  /* ---------- fechar o caixa (passo a passo) e sangria rápida ---------- */
+  /* ---------- fechar o turno (passo a passo) e sangria rápida ---------- */
   const isoLocal = (d) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:00`;
   // A loja abre às 10h e fecha à meia-noite (fim de semana até 1h/1h30). Depois do corte da madrugada e
@@ -2607,7 +2695,7 @@
     render();
     const t = S.turnos[id];
     if (t.status === "fechado") {
-      msg(`O turno de ${dLabel(id).curto} já está fechado. Para mudar algo, reabra o turno.`, "info");
+      msg(`O turno de ${dLabel(id).curto} já está fechado. Para mudar algo, toque em Reabrir o turno.`, "info");
       return;
     }
     const c = calc(t);
@@ -2643,7 +2731,7 @@
           <div class="c-l hl"><span>1 - Troco inicial ..</span><i>→ Troco inicial</i></div>
           <div class="c-l hl"><span>1 - Sangria dinheiro</span><i>→ Sangria (total)</i></div>
           <div class="c-l"><span>Valor em caixa .....</span><i>não precisa digitar</i></div>
-        </div><p><b>Vendas do balcão:</b> o total do que foi vendido na loja, sem os pedidos do Zé. O site compara com o Linx e mostra se bate.</p>`,
+        </div><p><b>Vendas do balcão:</b> o total do que foi vendido na loja, sem os pedidos do Zé. Se der diferença, não impede fechar o turno.</p>`,
       3: `<p>Em cada maquininha Stone, abra o <b>relatório do dia</b> e digite o <b>total</b>. Inclua as maquininhas que ficaram com os motoboys. Não precisa separar débito, crédito e Pix: o site soma tudo.</p><p>Ou, mais fácil: baixe as vendas do dia no portal da Stone e clique em <b>Importar vendas da Stone</b>. O site soma tudo sozinho e confere os pedidos do Zé pagos com cartão.</p>`,
       4: `<p>Conte as notas e as moedas da gaveta <b>antes</b> de olhar o sistema e digite o total. O site compara com o que deveria ter: troco + dinheiro do Linx − sangria.</p>`,
       5: `<p>Cada dinheiro que saiu da gaveta durante o dia precisa estar registrado: cofre, motoboys, compra, vale… A soma das saídas tem que dar a <b>Sangria</b> do cupom. Se faltar alguma, lance aqui.</p>`,
@@ -2655,7 +2743,7 @@
     div.id = "modal";
     div.className = "modal";
     div.innerHTML = `<form class="modal-box fc" id="f-fc" autocomplete="off">
-      <div class="fc-topo"><h3>Fechar o caixa</h3><select id="fc-turno" aria-label="Turno">${opcoesTurno(id)}</select></div>
+      <div class="fc-topo"><h3>Fechar o turno</h3><select id="fc-turno" aria-label="Turno">${opcoesTurno(id)}</select></div>
       <ol class="fc-passos">
         ${passo(1, "Enviar os pedidos do Zé e do iFood", `<p class="foot" id="fc-ped"></p><div id="fc-ze-velho"></div><p class="foot">Envie de novo logo antes de fechar, para pegar os últimos pedidos e os cancelamentos.</p>`)}
         ${passo(2, "Digitar o cupom do Linx", `<div class="fc-grid">${linx}</div><div><button class="btn small primary" type="button" data-act="puxar-linx" data-t="${id}" title="Use depois de fechar o caixa no PDV: o robô lê o fechamento e as sangrias">Puxar do Linx</button></div>${outras.length ? `<details class="fc-mais"><summary>Outras formas do cupom</summary><div class="fc-grid">${outras.map(cf).join("")}</div></details>` : ""}`)}
@@ -2664,7 +2752,7 @@
         ${passo(5, "Sangrias: para onde foi o dinheiro", `<p class="foot" id="fc-sg"></p><details class="fc-mais"><summary>Lançar uma saída</summary>${htmlFormSaida("fc", "Adicionar saída")}</details>`)}
       </ol>
       <div class="fc-res" id="fc-res" aria-live="polite"></div>
-      <div class="actions"><button class="btn primary" type="button" data-act="fechar-modal">Pronto</button></div>
+      <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Salvar e continuar depois</button><button class="btn primary" type="button" data-act="fc-fechar">Fechar o turno e enviar o resumo</button></div>
     </form>`;
     document.body.appendChild(div);
     atualizaFC();
@@ -6083,16 +6171,19 @@
     if (st) st.innerHTML = cxwStatus(id, tipo);
     b.disabled = false;
   }
-  // v2026.12.23c: apertou "Fechar turno" → manda o resumo do dia nos grupos CAIXA e Zé Delivery / Ifood (1 vez por turno;
+  // v2026.12.23c: apertou "Fechar o turno" → manda o resumo do dia nos grupos CAIXA e Zé Delivery / Ifood (1 vez por turno;
   // se reabrir e fechar de novo, não repete: para mandar de novo use "Mensagem do fechamento" → Enviar no grupo)
-  function fecharTurno(id) {
+  function fecharTurno(id, jaViu) {
     const t = S.turnos[id];
     const c = calc(t);
     const falta = [];
-    if (c.status === "dif") falta.push("há diferenças que não batem");
     if (c.linhas.some((l) => l.esp > 0 && l.rec == null) && !c.bT.n) falta.push("há motoboy sem valor lançado");
     if (c.gDif == null) falta.push("a gaveta não foi conferida");
-    if (falta.length && !confirm(`Atenção: ${falta.join(", ")}. Fechar o turno mesmo assim?`)) return false;
+    if (linxDiaProblemas(t, c).length) falta.push("o caixa do Linx não é só deste dia");
+    if (!jaViu && (falta.length || difsDoDia(t, c, true).some((d) => !d.inf))) {
+      abrirFecharDif(id, falta);
+      return false;
+    }
     const patch = { status: "fechado", fechadoEm: new Date().toISOString(), fechadoPor: S.usuario ? S.usuario.nome : null };
     S.turnos[id] = Object.assign({}, t, patch);
     write(id, () => api("PATCH", "/api/turnos/" + id, patch));
@@ -6115,7 +6206,7 @@
   }
   // fechamento automático: quando o caixa foi fechado, o Linx foi lido e as sangrias lançadas (1 vez por turno)
   function cxwAutoFechamento() {
-    // v2026.12.23a: o resumo do fechamento NÃO sai mais no Concluir; sai só quando apertam "Fechar turno" (cxwFechouTurno)
+    // v2026.12.23a: o resumo do fechamento NÃO sai mais no Concluir; sai só quando apertam "Fechar o turno" (cxwFechouTurno)
     return;
     const w = S.cxw;
     if (!S.usuario || !w || !w.ligado || !w.grupo) return;
@@ -6314,7 +6405,7 @@
     const f = gavetaFech(id);
     const por = f ? f.por : (e.caixaFechadoPor && e.caixaFechadoPor.por) || "";
     // v2026.12.18c: blocos fixos (GAVETA, FATURAMENTO, CONFERÊNCIA, SANGRIAS), 1 informação por linha
-    const linhaDif = (nome, bruto, baixa, extra) => {
+    const linhaDif = (nome, bruto, baixa, extra, k) => {
       if (bruto == null) return l.push(`⏳ ${nome}: não conferido`);
       if (Math.abs(bruto) <= tol) return l.push(`✅ ${nome}: bateu`);
       const tx = `${bruto > 0 ? "sobra" : "falta"} de ${brl(Math.abs(bruto))}`;
@@ -6328,8 +6419,10 @@
         l.push(`✅ ${nome}: ${tx}`);
         if (curto) l.push(`   ↳ ${curto}`);
       } else {
-        l.push(`⚠️ ${nome}: ${tx} (em verificação)`);
-        if (extra) l.push(...extra.slice(0, 2).map((x) => "   ↳ " + String(x).replace(/^\s*•\s*/, "")));
+        const inf = difInformada(t, k, bruto);
+        l.push(`⚠️ ${nome}: ${tx} (${inf ? "administrador vai conferir" : "em verificação"})`);
+        if (inf) l.push(inf.mot === "Não sei" ? "   ↳ Motivo ainda não identificado" : `   ↳ Informado: ${inf.mot}`);
+        else if (extra) l.push(...extra.slice(0, 2).map((x) => "   ↳ " + String(x).replace(/^\s*•\s*/, "")));
       }
     };
     const { de, ate } = semanaAte(id);
@@ -6351,11 +6444,11 @@
     l.push(`• iFood: ${brl(c.iT.total)} (${nIf} pedidos)`);
     l.push(`• Loja: ${v.temLinx ? brl(v.balcao) : "falta o Linx"}`);
     l.push("", "🧾 *CONFERÊNCIA*");
-    linhaDif("Gaveta", c.gDifBruto, c.gBaixa);
-    linhaDif("Maquininhas", c.balMaqDifBruto, c.maqBaixa);
+    linhaDif("Gaveta", c.gDifBruto, c.gBaixa, null, "gaveta");
+    linhaDif("Maquininhas", c.balMaqDifBruto, c.maqBaixa, null, "maq");
     const aLx = analisarLinx(t);
     const pistas = aLx && aLx.motivos.length ? aLx.motivos.slice(0, 2).map((m) => m.txt) : null;
-    linhaDif("Zé", c.zeDifBruto, c.zeBaixa, pistas);
+    linhaDif("Zé", c.zeDifBruto, c.zeBaixa, pistas, "ze");
     l.push("", "💸 *SANGRIAS*");
     const dDia = detSang(dia);
     l.push(`• Hoje: ${brl(dia.total)}${dDia.length ? ` (${dDia.length === 1 ? dDia[0].replace(/ R\$.*$/, "") : dDia.join(" · ")})` : ""}`);
@@ -7504,7 +7597,7 @@
     const aviso = p.timeout ? '<p class="fc-pista"><b>O robô está demorando mais que o normal.</b> Ele ainda pode terminar sozinho; se os números não aparecerem em alguns minutos, avise o administrador.</p>' : "";
     const botoes = [];
     if (p.zePend) botoes.push('<button class="btn primary" type="button" data-pl="ze">Conferir pedidos do Zé</button>');
-    if (linxOk && p.id === turnoAgora() && !(t && t.status === "fechado")) botoes.push('<button class="btn primary" type="button" data-pl="fechar">Ir para Fechar o caixa</button>');
+    if (linxOk && p.id === turnoAgora() && !(t && t.status === "fechado")) botoes.push('<button class="btn primary" type="button" data-pl="fechar">Ir para Fechar o turno</button>');
     if (!linxOk) botoes.push('<button class="btn" type="button" data-pl="iniciar">Puxar de novo</button>');
     const colunas = lx && (lx.colunas || []).filter((c) => c.valor && c.valor !== "0,00" && c.valor !== "0");
     el.innerHTML = `${tit}${aviso}<ul class="pl-lista">${linxLinha}${zeLinha}</ul>${resumo}
@@ -7912,7 +8005,7 @@
       p.fase = "erro";
       p.erro = e.message || String(e);
       pintaPuxar();
-      if (S.fs && S.fs.i > (S.fs.passos || []).length && !S.fs.fim) desenhaFS();
+      if (S.fs && S.fs.i > (S.fs.passos || []).length) desenhaFS();
       return;
     }
     pintaPuxar();
@@ -7944,7 +8037,7 @@
         p.zePend = (lista || []).find((x) => x.tipo === "ze" && x.texto && x.dia === p.dia) || null;
       }
     } catch (_) {}
-    if (S.fs && S.fs.i > (S.fs.passos || []).length && !S.fs.fim && $(".fs-box")) return desenhaFS();
+    if (S.fs && S.fs.i > (S.fs.passos || []).length && $(".fs-box")) return desenhaFS();
     if ($("#pl-corpo")) pintaPuxar();
     else {
       const ok = p.d && p.d.linx && p.d.linx.ok;
@@ -9077,7 +9170,9 @@
       return;
     }
     if (b && b.dataset.act === "fechar-modal") {
+      const daSangria = b.closest("#f-sr");
       fecharModal();
+      if (daSangria) voltaFS();
       return;
     }
     if (b && b.dataset.aba) {
@@ -9276,6 +9371,10 @@
       abrirSangrias(b.dataset.sgDe, b.dataset.sgAte);
       return;
     }
+    if (b && (b.dataset.difmot || b.dataset.difok)) {
+      cliqueDif(b);
+      return;
+    }
     if (b && b.dataset.act === "abrir-caixa") {
       fecharMenu();
       abrirAberturaAuto();
@@ -9366,7 +9465,10 @@
       const pre = b.dataset.pre || "sd";
       const id = pre === "sd" ? S.sel : S.fcAlvo;
       const ok = await addSaida(pre, id);
-      if (ok && pre === "sr") fecharModal();
+      if (ok && pre === "sr") {
+        fecharModal();
+        voltaFS();
+      }
       return;
     }
     if (b && b.dataset.act === "stone-remover") {
@@ -9406,12 +9508,22 @@
     }
     if (b && (b.id === "btn-fechar-caixa" || b.dataset.act === "fechar-caixa")) {
       fecharMenu();
-      if (S.usuario && !S.usuario.admin) abrirFechamentoSimples();
-      else abrirFechamento();
+      if (S.usuario && !S.usuario.admin) abrirFechamentoSimples(null, b.dataset.t);
+      else abrirFechamento(b.dataset.t);
+      return;
+    }
+    if (b && b.dataset.act === "fc-fechar") {
+      const id = S.fcAlvo;
+      if (fecharTurno(id)) {
+        fecharModal();
+        render();
+      }
       return;
     }
     if (b && (b.id === "btn-sangria-rapida" || b.dataset.act === "sangria-rapida")) {
       fecharMenu();
+      // aberta de dentro do Fechar o turno: ao salvar (ou cancelar), volta para o fechamento do mesmo dia
+      S.fsVolta = S.fs && b.closest(".fs-box") ? S.fs : null;
       if (S.usuario && !S.usuario.admin) abrirSangriaSimples();
       else abrirSangriaRapida();
       return;
