@@ -4544,8 +4544,8 @@
         <div class="r-card"><p class="r-tit">A preço de custo</p><div class="r-num">${brl(t.custo)}</div><p class="foot">custo médio do Linx</p></div>
         <div class="r-card"><p class="r-tit">A preço de venda</p><div class="r-num">${brl(t.venda)}</div><p class="foot">se vender tudo pelo preço da loja</p></div>
       </div>
-      ${conferir.length ? `<p class="r-tit">Conferir no Linx, porque mexe no valor</p><ul class="foot" style="margin:.2rem 0 .8rem;padding-left:1.1rem">${conferir.map((x) => `<li>${x}</li>`).join("")}</ul>` : ""}
-      ${dias.length > 1 ? `<p class="r-tit">Últimos dias</p><div class="tablewrap"><table><thead><tr><th>Dia</th><th class="r">A custo</th><th class="r">A venda</th></tr></thead><tbody>${dias.map((d) => `<tr><td>${d[0].slice(8, 10)}/${d[0].slice(5, 7)}</td><td class="r num">${brl(d[1])}</td><td class="r num">${brl(d[2])}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
+      ${conferir.length ? `<p class="r-tit" style="margin-top:1rem">Conferir no Linx, porque mexe no valor</p><ul class="foot" style="margin:.2rem 0 .8rem;padding-left:1.1rem">${conferir.map((x) => `<li>${x}</li>`).join("")}</ul>` : ""}
+      ${dias.length > 1 ? `<p class="r-tit" style="margin-top:1rem">Últimos dias</p><div class="tablewrap"><table><thead><tr><th>Dia</th><th class="r">A custo</th><th class="r">A venda</th></tr></thead><tbody>${dias.map((d) => `<tr><td>${d[0].slice(8, 10)}/${d[0].slice(5, 7)}</td><td class="r num">${brl(d[1])}</td><td class="r num">${brl(d[2])}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
   }
   document.addEventListener("click", async (ev) => {
     const b = ev.target.closest && ev.target.closest("button");
