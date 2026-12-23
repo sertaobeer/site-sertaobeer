@@ -1762,18 +1762,11 @@ async function cxAcharGrupo(db, env, cfg) {
 }
 // v2026.12.18b: abertura e fechamento vão para o grupo "Zé Delivery / Ifood" (pedido do Tálisson 18/12); os outros avisos
 // (bebidas geladas, produtos) continuam no CAIXA. Se o grupo não for achado, cai no CAIXA.
-// v2026.12.18d: abertura/fechamento podem sair pelo WhatsApp do Tálisson (2ª instância da Green API).
-// Segredos no Pages: GREEN2_ID_INSTANCE e GREEN2_TOKEN (e GREEN2_API_URL, se a Green mostrar outro endereço). Sem eles, usa a instância da loja.
-function cxEnvAbFe(env) {
-  const id = String(env.GREEN2_ID_INSTANCE || "").trim();
-  const tk = String(env.GREEN2_TOKEN || "").trim();
-  if (!id || !tk) return env;
-  return { GREEN_ID_INSTANCE: id, GREEN_TOKEN: tk, GREEN_API_URL: String(env.GREEN2_API_URL || env.GREEN_API_URL || "").trim() || undefined, _segunda: true };
-}
+// v2026.12.23h: o número da loja entrou no grupo "Zé Delivery / Ifood": abertura e fechamento saem SEMPRE por ele
+// (GREEN_ID_INSTANCE/GREEN_TOKEN). Os segredos GREEN2_* (número do Tálisson) não são mais usados.
 async function cxAcharGrupoAbFe(db, env, cfg) {
-  const inst = String(env.GREEN_ID_INSTANCE || "").trim();
-  if (cfg.grupoAbFe && cfg.grupoAbFe.id && (cfg.grupoAbFe.inst || "") === inst) return cfg;
-  if (cfg.grupoAbFe && (cfg.grupoAbFe.inst || "") !== inst) { delete cfg.grupoAbFe; delete cfg.buscaAbFeEm; }
+  // o código do grupo é o mesmo para todos os participantes: o que já foi achado pelo outro número continua valendo
+  if (cfg.grupoAbFe && cfg.grupoAbFe.id) return cfg;
   if (!cxWhatsLigado(env)) return cfg;
   if (!(cfg.buscaAbFeEm && Date.now() - msDe(cfg.buscaAbFeEm) < 10 * 60000)) {
     cfg.buscaAbFeEm = agora();
@@ -1782,16 +1775,15 @@ async function cxAcharGrupoAbFe(db, env, cfg) {
       const l = r.ok ? await r.json().catch(() => []) : [];
       const sem = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
       const g = (Array.isArray(l) ? l : []).find((c) => c && String(c.id || "").endsWith("@g.us") && /ze\s*delivery\s*\/\s*ifood/.test(sem(c.name || c.contactName)));
-      if (g) cfg.grupoAbFe = { id: String(g.id), nome: String(g.name || g.contactName || "Zé Delivery / Ifood").slice(0, 80), auto: true, inst };
+      if (g) cfg.grupoAbFe = { id: String(g.id), nome: String(g.name || g.contactName || "Zé Delivery / Ifood").slice(0, 80), auto: true };
     } catch (e) {}
     await db.batch([sqlMeta(db, "caixa_whats", cfg)]);
   }
   return cfg;
 }
 async function cxGrupoAbFe(db, env, cfg0) {
-  const e2 = cxEnvAbFe(env);
-  const cfg = await cxAcharGrupoAbFe(db, e2, cfg0);
-  if (cfg.grupoAbFe && cfg.grupoAbFe.id) return { cfg, grupo: cfg.grupoAbFe, envW: e2 };
+  const cfg = await cxAcharGrupoAbFe(db, env, cfg0);
+  if (cfg.grupoAbFe && cfg.grupoAbFe.id) return { cfg, grupo: cfg.grupoAbFe, envW: env };
   const c2 = await cxAcharGrupo(db, env, cfg);
   return { cfg: c2, grupo: c2.grupo || null, envW: env };
 }
@@ -1914,8 +1906,8 @@ async function cxWhatsApi(db, env, sessao, metodo, caminho, corpo) {
     const chave = turno + "|" + tipo;
     // automático só sai uma vez por turno; o botão pode mandar de novo
     if (d.auto && cfg.envios[chave]) return { ok: true, ja: true, envio: cfg.envios[chave] };
-    // v2026.12.23a: o resumo do FECHAMENTO vai para 2 grupos: o dos superiores ("Zé Delivery / Ifood", pelo número do Tálisson)
-    // e o CAIXA (pelo número da loja). Abertura e teste continuam num grupo só.
+    // v2026.12.23a: o resumo do FECHAMENTO vai para 2 grupos: o dos superiores ("Zé Delivery / Ifood", e o CAIXA,
+    // os dois pelo número da loja. Abertura e teste continuam num grupo só.
     const destinos = [{ grupo, envW }];
     if (tipo === "fechamento") {
       cfg = await cxAcharGrupo(db, env, cfg);

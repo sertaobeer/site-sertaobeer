@@ -711,7 +711,7 @@
       <p class="foot">Importado de ${esc(t.arquivo || "relatório do Zé")}${t.importadoEm ? " em " + new Date(t.importadoEm).toLocaleString("pt-BR") : ""}.</p></section>${htmlPedidosIfood(t)}<section class="sec"><h3>Histórico de alterações</h3><p class="lead">Quem lançou ou mudou cada valor deste turno, e quando.</p><div id="hist"><p class="lead">Carregando…</p></div></section>`,
     }[aba];
     m.innerHTML = `<div class="head"><div><h2>Turno de ${L.wd} ${L.curto}/${L.ano}</h2><div class="sub"><span class="pill ${pc}">${pl}</span></div></div>
-    <div class="actions">${S.usuario && S.usuario.admin ? `<button class="btn small" type="button" data-act="copiar-resumo" data-t="${S.sel}">Resumo do dia (WhatsApp)</button><button class="btn small" type="button" data-act="copiar-resumo" data-semana="1" data-t="${S.sel}">Resumo da semana (WhatsApp)</button>` : ""}<button class="btn small" type="button" data-act="csv">Baixar conferência (CSV)</button>${fech ? "" : `<button class="btn small" type="button" data-act="sangria-rapida">Registrar sangria</button><button class="btn small primary" type="button" data-act="fechar-caixa" data-t="${S.sel}">Fechar o turno</button>`}${fech ? '<button class="btn small" type="button" data-act="reabrir">Reabrir o turno</button>' : ""}</div></div>
+    <div class="actions">${S.usuario && S.usuario.admin ? `<button class="btn small" type="button" data-act="copiar-resumo" data-t="${S.sel}">Resumo do dia (WhatsApp)</button><button class="btn small" type="button" data-act="copiar-resumo" data-semana="1" data-t="${S.sel}">Resumo da semana (WhatsApp)</button>` : ""}<button class="btn small" type="button" data-act="csv">Baixar conferência (CSV)</button>${fech ? "" : `<button class="btn small" type="button" data-act="sangria-rapida">Registrar sangria</button><button class="btn small primary" type="button" data-act="fechar">Fechar o turno</button>`}${fech ? '<button class="btn small" type="button" data-act="reabrir">Reabrir o turno</button>' : ""}</div></div>
     ${fech ? `<div class="banner info">Turno fechado${quem}${t.fechadoEm ? " em " + new Date(t.fechadoEm).toLocaleString("pt-BR") : ""}. Reabra para corrigir algum valor.</div>` : ""}
     ${abas}
     <div class="aba-corpo${S.abaTroca || trocou ? " anima" : ""}">${conteudo}</div>`;
@@ -4019,7 +4019,7 @@
   }
   function abrirSangriaRapida() {
     fecharModal();
-    const id = turnoAgora();
+    const id = S.fsVolta ? S.fsVolta.id : turnoAgora();
     S.fcAlvo = id;
     const div = document.createElement("div");
     div.id = "modal";
@@ -9155,8 +9155,7 @@
         abrirZeDoRobo(z);
       } else if (a === "fechar") {
         fecharModal();
-        if (S.usuario && !S.usuario.admin) abrirFechamentoSimples();
-        else abrirFechamento();
+        abrirFechamentoSimples();
       }
       return;
     }
@@ -9508,8 +9507,8 @@
     }
     if (b && (b.id === "btn-fechar-caixa" || b.dataset.act === "fechar-caixa")) {
       fecharMenu();
-      if (S.usuario && !S.usuario.admin) abrirFechamentoSimples(null, b.dataset.t);
-      else abrirFechamento(b.dataset.t);
+      // v23g: a tela comprida de 5 passos não abre mais; todos usam a curta (gaveta e maquininhas)
+      abrirFechamentoSimples();
       return;
     }
     if (b && b.dataset.act === "fc-fechar") {
@@ -9626,7 +9625,9 @@
     else if (b.dataset.act === "fechar" || b.dataset.act === "reabrir") {
       const id = S.sel;
       if (b.dataset.act === "fechar") {
-        if (fecharTurno(id)) render();
+        // equipe que ainda não contou a gaveta: leva à contagem. No resto, fecha direto desta página.
+        if (!S.usuario.admin && calc(S.turnos[id]).g.contagem == null) abrirFechamentoSimples(null, id);
+        else if (fecharTurno(id)) render();
       } else {
         const patch = { status: "aberto" };
         S.turnos[id] = Object.assign({}, S.turnos[id], patch);
