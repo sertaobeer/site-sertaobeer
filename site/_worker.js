@@ -888,6 +888,55 @@ async function desligados(db, sessao, metodo, caminho, corpo) {
   throw new Erro(404, "não encontrado");
 }
 
+// ------------------------------------------------------------ estoque em valor (v2026.12.23i)
+// O robô do estoque (GitHub, estoque.yml, todo dia 5h40) lê Relatórios → Estoque → Posição no Linx e manda os totais
+// (custo médio e preço de venda) e a lista de produtos. Os valores só aparecem para o administrador.
+// A lista (código, nome, quantidade) também atualiza a tela "Desligados com estoque", que antes dependia do Excel na mão.
+async function roboEstoque(db, env, req, dados) {
+  exigirRobo(env, req);
+  const quando = String(dados.quando || "");
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(quando)) throw new Erro(400, "data do estoque inválida");
+  const t = dados.totais && typeof dados.totais === "object" ? dados.totais : {};
+  const tot = {};
+  for (const k of ["custo", "compra", "venda", "produtos", "negativos", "negCusto", "negVenda", "semCusto", "custoMaior"]) {
+    if (typeof t[k] !== "number" || !Number.isFinite(t[k])) throw new Erro(400, "totais do estoque inválidos");
+    tot[k] = r2(t[k]);
+  }
+  const itens = (Array.isArray(dados.itens) ? dados.itens : []).slice(0, 5000).map((x) => [String((x && x[0]) || "").slice(0, 20), String((x && x[1]) || "").slice(0, 80), Number(x && x[2]) || 0]).filter((x) => x[0] && x[1]);
+  if (!itens.length) throw new Erro(400, "a lista do estoque veio vazia");
+  const ant = await lerMeta(db, "estoque_valor");
+  const dia = quando.slice(0, 10);
+  const dias = [[dia, tot.custo, tot.venda], ...((ant && ant.dias) || []).filter((d) => d[0] !== dia)].sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 90);
+  const cmds = [sqlMeta(db, "estoque_valor", { quando, em: agora(), totais: tot, dias }), sqlMeta(db, "estoque_pedido", null)];
+  const lista = await lerMeta(db, "estoque_linx");
+  if (!lista || !(lista.quando > quando)) cmds.push(sqlMeta(db, "estoque_linx", { quando, em: agora(), por: "Robô do estoque", itens }));
+  await db.batch(cmds);
+  return { ok: true, produtos: itens.length };
+}
+async function estoqueValor(db, env, sessao, metodo, caminho) {
+  exigirAdmin(sessao);
+  const pedido = await lerMeta(db, "estoque_pedido");
+  const andando = !!pedido && (Date.now() - msDe(pedido.em)) / 60000 < LIMITE_MIN;
+  if (metodo === "GET" && caminho === "/api/estoque-valor") return { estoque: await lerMeta(db, "estoque_valor"), pedido: andando ? pedido : null, semResposta: !!pedido && !andando };
+  if (metodo === "POST" && caminho === "/api/estoque-valor/atualizar") {
+    if (andando) return { ok: true, jaRodando: true, pedido };
+    const token = String(env.GITHUB_TOKEN_DISPARO || "").trim();
+    const repo = String(env.GITHUB_REPO || "").trim();
+    if (!token || !/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Erro(500, "o botão ainda não foi ligado ao GitHub: faltam as variáveis GITHUB_TOKEN_DISPARO e GITHUB_REPO no Cloudflare");
+    const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/estoque.yml/dispatches`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "conferencia-sertao-beer", "Content-Type": "application/json" },
+      body: JSON.stringify({ ref: String(env.GITHUB_REF || "main").trim(), inputs: { avisar: "nao" } }),
+    });
+    if (r.status === 404) throw new Erro(502, "não achei o arquivo estoque.yml no GitHub (robo-notas)");
+    if (r.status !== 204) throw new Erro(502, `o GitHub não aceitou o pedido (${r.status})`);
+    const p = { em: agora(), por: sessao.nome };
+    await db.batch([sqlMeta(db, "estoque_pedido", p), sqlRegistro(db, sessao.nome, null, "ler estoque do Linx", null)]);
+    return { ok: true, pedido: p };
+  }
+  throw new Erro(404, "não encontrado");
+}
+
 // ------------------------------------------------------------ botão "Lançar notas (robô)"
 // Dispara o workflow fotos.yml (modo=auto, gravar=sim) no mesmo repositório do robô do caixa.
 // O fotos.yml avisa o resultado só pelo WhatsApp (não chama o site de volta), então o site
@@ -1574,6 +1623,7 @@ const VIGIA_ROTAS = {
   "GET /api/robo/gelar/ifood": "ifood",
   "POST /api/robo/gelar/ifood": "ifood",
   "POST /api/robo/stone-conc": "stoneconc",
+  "POST /api/robo/estoque": "estoque",
   "GET /api/robo/motoboys": "motoboys",
   "POST /api/robo/motoboys": "motoboys",
 };
@@ -1586,6 +1636,7 @@ const VIGIA_ROBOS = [
   { id: "ifood", nome: "Extensão do iFood", onde: "Notebook · lê o iFood a cada 30 min, 8h às 23h", agenda: { hm: HORAS(8, 23, "00"), tol: 60 }, fazer: "Veja se o notebook está ligado, com o Brave aberto e o iFood logado." },
   { id: "stone", nome: "Extensão da Stone", onde: "Notebook · lê as maquininhas 1 vez por dia, 7h às 13h", agenda: { hm: ["13:00"], tol: 60 }, fazer: "Veja se o notebook está ligado e o Brave aberto. Se a Stone pediu login, entre de novo e aprove no celular." },
   { id: "caixa", nome: "Robô do caixa (Linx e Zé)", onde: "GitHub · quando apertam Puxar do Linx", fazer: "Aperte Puxar do Linx de novo. Se der erro outra vez, avise o Tálisson com a mensagem." },
+  { id: "estoque", nome: "Estoque do Linx em valor", onde: "GitHub · 5h40 todo dia", agenda: { hm: ["05:40"], tol: 180 }, fazer: "Abra Estoque em valor no menu e aperte Ler o Linx agora. Se não chegar, avise o Tálisson.", soSeJaAvisou: true },
   { id: "stoneconc", nome: "Conciliação da Stone", onde: "GitHub · 6h30 todo dia", agenda: { hm: ["06:30"], tol: 120 }, fazer: "Avise o Tálisson.", silenciadoPadrao: true },
   { id: "pedidos", nome: "Robô de pedidos (PC da loja)", onde: "PC da loja · aceita e imprime pedidos", agenda: { hm: HORAS(11, 23, "00"), tol: 20 }, fazer: "Veja se o PC da loja está ligado, com o Chrome aberto no Seu Zé e a janela preta da impressora aberta.", soSeJaAvisou: true },
   { id: "motoboys", nome: "Entregas Motoboy", onde: "Notebook · quando rodam o programa", fazer: "" },
@@ -2265,6 +2316,7 @@ async function api(req, env, url) {
   if (metodo === "GET" && caminho === "/api/robo/ifood") return roboIfoodEntregar(db, env, req);
   if (metodo === "POST" && caminho === "/api/robo/produtos") return roboProdutosReceber(db, env, req, await corpo());
   if (metodo === "POST" && caminho === "/api/robo/ze-status") return roboZeStatus(db, env, req, await corpo()); // v2026.12.14g desligado com estoque
+  if (metodo === "POST" && caminho === "/api/robo/estoque") return roboEstoque(db, env, req, await corpo()); // v2026.12.23i estoque em valor
   if (metodo === "GET" && caminho === "/api/robo/notas-fotos") return roboNotasFotos(db, env, req);
   if (metodo === "POST" && caminho === "/api/robo/notas-fotos") return roboNotasResultado(db, env, req, await corpo());
   // v2026.12.21b: o robô das 6h só lê o Linx se ninguém já puxou aquele dia
@@ -2425,6 +2477,7 @@ async function api(req, env, url) {
   }
 
   if (caminho === "/api/gelar" || caminho.startsWith("/api/gelar/")) return gelar(db, sessao, metodo, caminho, corpo);
+  if (caminho === "/api/estoque-valor" || caminho.startsWith("/api/estoque-valor/")) return estoqueValor(db, env, sessao, metodo, caminho); // v2026.12.23i
   if (caminho === "/api/desligados" || caminho.startsWith("/api/desligados/")) return desligados(db, sessao, metodo, caminho, corpo); // v2026.12.14g
   if (caminho === "/api/devolucoes" || caminho.startsWith("/api/devolucoes/")) return devolucoes(db, sessao, metodo, caminho, url, corpo);
   if (caminho === "/api/vasilhames" || caminho.startsWith("/api/vasilhames/")) return vasilhames(db, sessao, metodo, caminho, url, corpo);

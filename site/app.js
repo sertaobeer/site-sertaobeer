@@ -830,6 +830,7 @@
     if ($("#btn-devolucoes")) $("#btn-devolucoes").hidden = !admM;
     if ($("#btn-gelar")) $("#btn-gelar").hidden = !logado;
     if ($("#btn-desligados")) $("#btn-desligados").hidden = !logado; // v2026.12.14g
+    if ($("#btn-estoque-valor")) $("#btn-estoque-valor").hidden = !admM; // v2026.12.23i
     if ($("#btn-conc-stone")) $("#btn-conc-stone").hidden = !(S.usuario && S.usuario.admin);
     if ($("#btn-vasilhames")) $("#btn-vasilhames").hidden = !logado;
     if ($("#btn-motoboys")) $("#btn-motoboys").hidden = !(S.usuario && S.usuario.admin);
@@ -1624,6 +1625,7 @@
     rec: '<path d="M4 13h4l2 3h4l2-3h4" /><path d="M5.5 6.5 4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5l-1.5-6.5A2 2 0 0 0 16.6 5H7.4a2 2 0 0 0-1.9 1.5Z" />',
     ped: '<path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r="1.2" /><circle cx="4" cy="12" r="1.2" /><circle cx="4" cy="18" r="1.2" />',
     res: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />',
+    est: '<path d="M3 7l9-4 9 4v10l-9 4-9-4z" /><path d="M3 7l9 4 9-4M12 11v10" />',
     sg: '<rect x="3" y="6" width="18" height="12" rx="2" /><path d="M12 9v6M9 12h6" />',
     fc: '<rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h5M9 16.5l2 2 4-4" />',
     lx: '<path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3" /><path d="M18 3v4h-4M6 21v-4h4" />',
@@ -1934,6 +1936,7 @@
     const lido = e.linx && e.linx.lidoEm;
     return `<div class="sx-grade ini-grade">
         ${cardIni('data-act="resultados"', "R$", IC_INI.lucro, "Resultado Zé e iFood", "Vendas, custos e quanto sobra · filtro por data", "destaque")}
+        ${cardIni('data-act="estoque-valor"', "R$", IC_INI.est, "Estoque em valor", "Quanto a loja tem parado, a custo e a venda")}
         ${cardIni('data-act="receber"', 1, IC_INI.rec, "Receber pedidos", subRec, !nZe ? "chama" : "")}
         ${cardIni('data-ver="pedidos"', 2, IC_INI.ped, "Ver pedidos", nZe || nIf ? `${nZe + nIf} pedidos hoje` : "Aparecem depois de receber")}
         ${cardIni('data-ver="resumo"', 3, IC_INI.res, "Resumo de hoje", "Conferência do turno, aba Resumo")}
@@ -4494,6 +4497,74 @@
       ev.target.value = "";
     }
   });
+  /* ---------- v2026.12.23i: estoque em valor (só administrador). Quem lê o Linx é o robô do GitHub (estoque.yml) ---------- */
+  let evRelogio = null;
+  function abrirEstoqueValor() {
+    fecharModal();
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="ev-t" style="max-width:760px">
+      <h3 id="ev-t">Estoque em valor</h3>
+      <p class="foot">Quanto vale o estoque que está no Linx. O robô lê sozinho todo dia às 5h40.</p>
+      <div id="ev-res"><p class="foot">Carregando…</p></div>
+      <div class="actions"><button class="btn primary" type="button" data-ev-ler>Ler o Linx agora</button><button class="btn" type="button" data-act="fechar-modal">Fechar</button></div>
+    </div>`;
+    document.body.appendChild(div);
+    carregarEstoqueValor();
+  }
+  async function carregarEstoqueValor() {
+    clearTimeout(evRelogio);
+    let r;
+    try {
+      r = await api("GET", "/api/estoque-valor");
+    } catch (e) {
+      if ($("#ev-res")) $("#ev-res").innerHTML = `<p class="d-bad"><b>Não consegui carregar: ${esc(e.message)}</b></p>`;
+      return;
+    }
+    const el = $("#ev-res"), bt = document.querySelector("[data-ev-ler]");
+    if (!el) return;
+    if (bt) { bt.disabled = !!r.pedido; bt.textContent = r.pedido ? "Lendo o Linx…" : "Ler o Linx agora"; }
+    if (r.pedido) evRelogio = setTimeout(carregarEstoqueValor, 20000);
+    const aviso = r.pedido ? `<p class="foot">O robô está lendo o Linx desde ${hhmm(r.pedido.em)}. Leva uns 4 minutos e aparece aqui sozinho.</p>` : r.semResposta ? '<p class="d-bad"><b>O último pedido não teve resposta do robô.</b> Aperte de novo; se repetir, avise o Tálisson.</p>' : "";
+    const e = r.estoque;
+    if (!e) {
+      el.innerHTML = aviso || '<p class="foot">O robô ainda não mandou nenhuma leitura. Aperte <b>Ler o Linx agora</b>.</p>';
+      return;
+    }
+    const t = e.totais;
+    const conferir = [
+      t.negativos ? `<b>${t.negativos}</b> produtos com estoque negativo no Linx (tiram ${brl(-t.negCusto)} do custo)` : "",
+      t.custoMaior ? `<b>${t.custoMaior}</b> produtos com custo maior que o preço de venda` : "",
+      t.semCusto ? `<b>${t.semCusto}</b> produtos com estoque e sem custo` : "",
+    ].filter(Boolean);
+    const dias = (e.dias || []).slice(0, 14);
+    el.innerHTML = `${aviso}<p class="foot">Lido no Linx em <b>${dceDM(e.quando)}</b>, ${t.produtos} produtos com estoque.</p>
+      <div class="r-cards">
+        <div class="r-card"><p class="r-tit">A preço de custo</p><div class="r-num">${brl(t.custo)}</div><p class="foot">custo médio do Linx</p></div>
+        <div class="r-card"><p class="r-tit">A preço de venda</p><div class="r-num">${brl(t.venda)}</div><p class="foot">se vender tudo pelo preço da loja</p></div>
+      </div>
+      ${conferir.length ? `<p class="r-tit">Conferir no Linx, porque mexe no valor</p><ul class="foot" style="margin:.2rem 0 .8rem;padding-left:1.1rem">${conferir.map((x) => `<li>${x}</li>`).join("")}</ul>` : ""}
+      ${dias.length > 1 ? `<p class="r-tit">Últimos dias</p><div class="tablewrap"><table><thead><tr><th>Dia</th><th class="r">A custo</th><th class="r">A venda</th></tr></thead><tbody>${dias.map((d) => `<tr><td>${d[0].slice(8, 10)}/${d[0].slice(5, 7)}</td><td class="r num">${brl(d[1])}</td><td class="r num">${brl(d[2])}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
+  }
+  document.addEventListener("click", async (ev) => {
+    const b = ev.target.closest && ev.target.closest("button");
+    if (!b) return;
+    if (b.id === "btn-estoque-valor" || b.dataset.act === "estoque-valor") {
+      fecharMenu();
+      abrirEstoqueValor();
+    } else if (b.dataset.evLer !== undefined) {
+      b.disabled = true;
+      try {
+        await api("POST", "/api/estoque-valor/atualizar", {});
+        carregarEstoqueValor();
+      } catch (e) {
+        b.disabled = false;
+        if ($("#ev-res")) $("#ev-res").insertAdjacentHTML("afterbegin", `<p class="d-bad"><b>Não consegui chamar o robô: ${esc(e.message)}</b></p>`);
+      }
+    }
+  });
+
   /* ---------- desligado com estoque: produto com estoque no Linx mas desligado no Zé ou no iFood (só avisa, não liga nada) ---------- */
   // Nome do Linx vem abreviado ("CERV BRAHMA CHOPP LT 350ML"): troca as abreviações antes de comparar com o nome do app
   function dceNomeLinx(d) {
