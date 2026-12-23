@@ -5935,8 +5935,26 @@
     if (st) st.innerHTML = cxwStatus(id, tipo);
     b.disabled = false;
   }
+  // v2026.12.23a: apertou "Fechar turno" → manda o resumo do dia nos grupos CAIXA e Zé Delivery / Ifood (1 vez por turno;
+  // se reabrir e fechar de novo, não repete: para mandar de novo use "Mensagem do fechamento" → Enviar no grupo)
+  async function cxwFechouTurno(id) {
+    try {
+      const w = await cxwCarregar(true);
+      if (!w || !w.ligado) return msg("O WhatsApp automático não está configurado: abra <b>Mensagem do fechamento</b> e use Copiar.", "");
+      const r = await cxwEnviar(id, "fechamento", textoResumo(id), true);
+      if (r.ja) return;
+      const gs = (r.envio && r.envio.grupos) || [];
+      const fl = (r.envio && r.envio.falhou) || [];
+      msg(`📲 Resumo do dia enviado${gs.length ? " em: " + esc(gs.join(" e ")) : ""}.${fl.length ? " Não foi em: " + esc(fl.join(", ")) + "." : ""}`, fl.length ? "" : "ok");
+      render();
+    } catch (err) {
+      msg(`Não deu para enviar o resumo do dia (${esc(err.message)}). Abra <b>Mensagem do fechamento</b> e use Copiar.`, "");
+    }
+  }
   // fechamento automático: quando o caixa foi fechado, o Linx foi lido e as sangrias lançadas (1 vez por turno)
   function cxwAutoFechamento() {
+    // v2026.12.23a: o resumo do fechamento NÃO sai mais no Concluir; sai só quando apertam "Fechar turno" (cxwFechouTurno)
+    return;
     const w = S.cxw;
     if (!S.usuario || !w || !w.ligado || !w.grupo) return;
     const id = turnoAgora();
@@ -9348,6 +9366,7 @@
       S.turnos[id] = Object.assign({}, t, patch);
       render();
       write(id, () => api("PATCH", "/api/turnos/" + id, patch));
+      if (b.dataset.act === "fechar") cxwFechouTurno(id);
     } else if (b.dataset.act === "abrir-equipe") {
       abrirEquipe();
     } else if (b.id === "btn-notas-robo" || b.dataset.act === "notas-robo") {

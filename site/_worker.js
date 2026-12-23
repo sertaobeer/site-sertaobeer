@@ -1908,20 +1908,31 @@ async function cxWhatsApi(db, env, sessao, metodo, caminho, corpo) {
     if (tipo !== "teste" && !/^t-\d{4}-\d{2}-\d{2}$/.test(turno)) throw new Erro(400, "turno inválido");
     const texto = String(d.texto || "").trim().slice(0, 6000);
     if (!texto) throw new Erro(400, "mensagem vazia");
-    const { cfg, grupo, envW } = await cxGrupoAbFe(db, env, (await lerMeta(db, "caixa_whats")) || {});
+    let { cfg, grupo, envW } = await cxGrupoAbFe(db, env, (await lerMeta(db, "caixa_whats")) || {});
     if (!grupo || !grupo.id) throw new Erro(400, "não achei o grupo Zé Delivery / Ifood nem o CAIXA no WhatsApp: o número da Green API precisa estar no grupo");
     cfg.envios = cfg.envios || {};
     const chave = turno + "|" + tipo;
     // automático só sai uma vez por turno; o botão pode mandar de novo
     if (d.auto && cfg.envios[chave]) return { ok: true, ja: true, envio: cfg.envios[chave] };
-    const r = await fetch(cxGreenUrl(envW, "sendMessage"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chatId: grupo.id, message: texto }),
-    });
-    if (!r.ok) throw new Erro(502, "o WhatsApp não aceitou a mensagem (Green API " + r.status + ")");
+    // v2026.12.23a: o resumo do FECHAMENTO vai para 2 grupos: o dos superiores ("Zé Delivery / Ifood", pelo número do Tálisson)
+    // e o CAIXA (pelo número da loja). Abertura e teste continuam num grupo só.
+    const destinos = [{ grupo, envW }];
+    if (tipo === "fechamento") {
+      cfg = await cxAcharGrupo(db, env, cfg);
+      if (cfg.grupo && cfg.grupo.id && cfg.grupo.id !== grupo.id) destinos.push({ grupo: cfg.grupo, envW: env });
+    }
+    const falhou = [];
+    for (const dst of destinos) {
+      const r = await fetch(cxGreenUrl(dst.envW, "sendMessage"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chatId: dst.grupo.id, message: texto }),
+      });
+      if (!r.ok) falhou.push((dst.grupo.nome || "grupo") + " (Green API " + r.status + ")");
+    }
+    if (falhou.length === destinos.length) throw new Erro(502, "o WhatsApp não aceitou a mensagem: " + falhou.join(", "));
     if (tipo === "teste") return { ok: true };
-    const envio = { em: agora(), por: sessao.nome, auto: !!d.auto, texto: texto.slice(0, 1500) };
+    const envio = { em: agora(), por: sessao.nome, auto: !!d.auto, texto: texto.slice(0, 1500), grupos: destinos.map((x) => x.grupo.nome || ""), falhou };
     cfg.envios[chave] = envio;
     // guarda só os últimos 60 envios
     const ks = Object.keys(cfg.envios).sort();
