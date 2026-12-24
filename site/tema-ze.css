@@ -227,3 +227,101 @@ body.sem-rolagem { overflow: auto; }
 .ma-fonte { font-size: 12px; }
 .ma-pdf { display: inline-flex; cursor: pointer; }
 .fs-res .ma { margin-top: 10px; }
+
+/* =====================================================================
+   v2026.12.24a — painel gerencial (administrador) e tela inicial no celular
+   ===================================================================== */
+.pg { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.pg > * { margin: 0 !important; min-width: 0; }
+.pg-tit { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.pg-tit h2 { font-size: 28px; letter-spacing: -0.035em; }
+.pg-tit .lead { margin: 0; font-size: 15px; }
+.pg-grade { display: grid; grid-auto-flow: row dense; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.pg-card { grid-column: span 2; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); color: var(--ink); font: inherit; text-align: left; }
+button.pg-card { cursor: pointer; }
+button.pg-card:hover { border-color: var(--line-strong); }
+button.pg-card:focus-visible, .pg-dia:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.pg-card h3 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
+.pg-hoje { grid-column: span 3; grid-row: span 2; }
+.pg-caixa { grid-column: span 3; }
+.pg-dias { grid-column: span 4; grid-row: span 2; }
+.pg-mes { grid-column: span 3; }
+.pg-lin { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pg-base { align-items: baseline; justify-content: flex-start; }
+.pg-nota { margin: 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.pg-num, .pg-grande { font-variant-numeric: tabular-nums; letter-spacing: -0.035em; line-height: 1.1; white-space: nowrap; }
+.pg-num { font-size: 24px; font-weight: 750; }
+.pg-grande { font-size: 40px; font-weight: 800; }
+.pg-aviso { margin: 0; font-size: 13.5px; line-height: 1.4; color: var(--muted); }
+.pg-aviso.ok { color: var(--ok); font-weight: 600; }
+.pg-aviso.bad { color: var(--bad); font-weight: 600; }
+.pg-selo { font-size: 12.5px; font-weight: 650; border-radius: 999px; padding: 3px 10px; }
+.pg-selo.ok { background: var(--ok-bg); color: var(--ok); }
+.pg-selo.bad { background: var(--bad-bg); color: var(--bad); }
+.pg-duplo { display: grid; grid-template-columns: 1fr 1fr; }
+.pg-duplo > div { display: grid; gap: 3px; }
+.pg-duplo > div + div { border-left: 1px solid var(--line); padding-left: 16px; }
+/* de onde veio a venda: amarelo do Zé, vermelho do iFood, verde da loja */
+.pg-split { display: flex; gap: 3px; height: 12px; }
+.pg-split i { flex: 0 0 6px; border-radius: 4px; }
+.ze { --cor: #ffcc00; } .if { --cor: #ea1d2c; } .ba { --cor: var(--mata); }
+.pg-split i, .pg-cor { background: var(--cor); }
+.pg-leg, .pg-din ul { list-style: none; margin: 0; padding: 0; }
+.pg-leg li { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 10px; padding: 6px 0; font-size: 15px; }
+.pg-leg small { margin-left: 8px; font-size: 13px; color: var(--muted); }
+.pg-leg b, .pg-din b, .pg-dia b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pg-cor { width: 10px; height: 10px; border-radius: 3px; }
+.pg-trilho { position: relative; display: block; height: 10px; border-radius: 6px; background: var(--chip); margin: 4px 0; }
+.pg-trilho i { display: block; height: 100%; border-radius: 6px; background: var(--ok); }
+.pg-trilho.bad i { background: var(--bad); }
+.pg-trilho em { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
+.pg-dia { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; width: 100%; padding: 8px 0; border: 0; border-top: 1px solid var(--line); background: none; color: inherit; font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.pg-dia:hover { background: var(--sunk); }
+.pg-dd { font-weight: 650; }
+.pg-dd small { font-weight: 400; color: var(--muted); font-size: 13px; }
+.pg-bar { height: 8px; border-radius: 5px; background: var(--chip); overflow: hidden; }
+.pg-bar i { display: block; height: 100%; border-radius: 5px; background: var(--ink-2); }
+.pg-sit { grid-column: 2 / -1; font-size: 13px; color: var(--muted); }
+.pg-sit.ok { color: var(--ok); } .pg-sit.bad { color: var(--bad); }
+.pg-din li { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 15px; }
+.pg-din li:first-child { border-top: 0; }
+.pg-din li.bad b { color: var(--bad); }
+.pg-din .btn { align-self: flex-start; margin-top: auto; }
+.pg-sec { font-size: 18px; letter-spacing: -0.02em; margin-top: 10px !important; }
+.pg .ini-grade .sx-n { display: none; }
+@media (max-width: 1150px) { .pg-hoje, .pg-caixa, .pg-mes, .pg-meta, .pg-dias, .pg-din { grid-column: 1 / -1; grid-row: auto; } }
+
+/* celular: a tira de turnos tinha a altura da tela inteira; agora é uma linha fina, e some no painel */
+@media (max-width: 900px) {
+  .layout { gap: 12px; }
+  .turnos { height: auto; padding: 0 0 4px; scrollbar-width: none; }
+  .turnos::-webkit-scrollbar { display: none; }
+  .tbtn { flex: none; min-width: 0; min-height: 44px; padding: 8px 14px; border-radius: 999px; }
+  .tbtn.tpainel { margin: 0; }
+  .tbtn .s { display: none; }
+  body.em-painel .turnos { display: none; }
+}
+@media (max-width: 700px) {
+  .top { margin-bottom: 12px !important; background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .pg { gap: 10px; }
+  .pg-grade { gap: 10px; }
+  .pg-tit h2 { font-size: 24px; }
+  .pg-card { padding: 14px 16px; border-radius: 18px; gap: 6px; }
+  .pg-grande { font-size: 36px; }
+  .pg-num { font-size: 22px; }
+  .pg-leg li { padding: 4px 0; }
+  .fh-faixa { padding: 8px 12px; gap: 10px; border-radius: 14px; }
+  .fh-faixa .fh-ic { width: 28px; height: 28px; font-size: 15px; }
+  .fh-faixa .fh-tx b { font-size: 14.5px; }
+  .fh-faixa .fh-tx span { font-size: 13px; }
+  /* atalhos do painel: dois por linha, ícone e nome */
+  .pg .ini-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .pg .ini-grade .sx-card { display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 8px 12px; border-radius: 16px; }
+  .pg .ini-grade .sx-ic { flex: none; width: 34px; height: 34px; border-radius: 10px; }
+  .pg .ini-grade .sx-ic svg { width: 19px; height: 19px; }
+  .pg .ini-grade .sx-card b { font-size: 14px; letter-spacing: -0.01em; }
+  .pg .ini-grade .sx-card small { display: none; }
+}
+.pg-mais { grid-column: 1; }
+.pg-mais > summary { cursor: pointer; font-size: 15px; font-weight: 650; min-height: 28px; }
+.pg-mais .sgs { margin-top: 12px; }

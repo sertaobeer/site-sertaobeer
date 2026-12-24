@@ -30,7 +30,7 @@
   var css = document.createElement("style");
   css.textContent =
     ".vg-faixa{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;background:var(--bad-bg);color:var(--bad);border-radius:14px;padding:12px 18px;margin:0 0 12px;font-size:14px}" +
-    ".vg-faixa b{font-weight:700}.vg-faixa .btn{margin-left:auto}.vg-faixa .vg-x{background:none;border:0;color:inherit;font-size:20px;line-height:1;cursor:pointer;padding:0 4px}" +
+    ".vg-pt{flex:none;width:9px;height:9px;border-radius:50%;background:var(--bad)}.vg-tx{flex:1;min-width:0}.vg-faixa b{font-weight:700}.vg-faixa .btn{margin-left:auto}.vg-faixa .vg-x{background:none;border:0;color:inherit;font-size:20px;line-height:1;cursor:pointer;padding:0 4px}" +
     ".vg-lista{display:flex;flex-direction:column;gap:8px}" +
     ".vg-item{display:grid;grid-template-columns:18px 1fr auto;gap:4px 12px;align-items:start;border:1px solid var(--line);border-radius:14px;padding:12px 14px}" +
     ".vg-item.vermelho{border-color:var(--bad);background:var(--bad-bg)}" +
@@ -40,6 +40,7 @@
     ".vg-motivo{grid-column:2/4;font-size:13.5px;color:var(--bad)}.vg-item:not(.vermelho) .vg-motivo{color:var(--muted)}.vg-fazer{grid-column:2/4;font-size:13.5px}" +
     ".vg-acoes{grid-column:2/4;display:flex;gap:8px;align-items:center}.vg-acoes .link{font-size:12px;color:var(--muted)}" +
     ".vg-whats{border-top:1px solid var(--line);padding-top:12px;font-size:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}" +
+    "@media(max-width:700px){.vg-faixa{flex-wrap:nowrap;padding:6px 6px 6px 14px;font-size:13.5px;margin-bottom:8px}.vg-tx{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vg-faixa .btn{flex:none;min-height:36px;padding:6px 14px}.vg-faixa .vg-x{flex:none;width:40px;height:40px;padding:0}}" +
     ".vg-ponto{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--bad);margin-left:6px;vertical-align:middle}";
   document.head.appendChild(css);
 
@@ -79,7 +80,7 @@
       msg.parentNode.insertBefore(el, msg);
     }
     var nomes = vs.map(function (r) { return r.nome; });
-    el.innerHTML = '<div class="vg-faixa" role="alert"><span>🔴 <b>' + (vs.length === 1 ? "Robô parado: " : vs.length + " robôs parados: ") + esc(nomes.join(", ")) + "</b>" +
+    el.innerHTML = '<div class="vg-faixa" role="alert"><span class="vg-pt" aria-hidden="true"></span><span class="vg-tx"><b>' + (vs.length === 1 ? "Robô parado: " : vs.length + " robôs parados: ") + "</b>" + esc(nomes.join(", ")) +
       (vs.length === 1 && vs[0].motivo ? " · " + esc(vs[0].motivo) : "") + '</span><button class="btn small" type="button" id="vg-ver">Ver robôs</button><button class="vg-x" type="button" id="vg-x" title="Esconder até mudar" aria-label="Esconder aviso">×</button></div>';
     $("#vg-ver").onclick = abrir;
     $("#vg-x").onclick = function () { sessionStorage.setItem("vigia-x", chave); faixa(); };

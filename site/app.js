@@ -509,8 +509,9 @@
     const painel = !!S.usuario && S.view !== "turno" && ids.length > 0;
     const caixaHome = !!S.usuario && !adm && S.view !== "turno";
     document.body.classList.toggle("modo-caixa", false);
+    document.body.classList.toggle("em-painel", painel && adm); // v2026.12.24a: no celular o painel não mostra a tira de turnos
     $("#turnos").innerHTML = ids.length
-      ? `<button class="tbtn tpainel" type="button" data-painel="1" aria-current="${painel}"><span class="d">Visão geral</span><span class="s">Últimos 7 dias</span></button>` +
+      ? `<button class="tbtn tpainel" type="button" data-painel="1" aria-current="${painel}"><span class="d">${adm ? "Painel" : "Início"}</span><span class="s">${adm ? "Informações principais" : "Atalhos e resumo de hoje"}</span></button>` +
         '<div class="lbl">Turnos</div>' +
         ids
           .map((id) => {
@@ -2015,50 +2016,159 @@
           : '<p class="foot">Nenhuma sangria registrada hoje.</p>'
       }</section>`;
   }
+  /* ---------- v2026.12.24a: painel gerencial (primeira tela do administrador) ----------
+     Só leitura: usa os turnos que já estão na tela. A meta do Zé vem de /api/motoboys, no máximo 1 vez a cada 30 min. */
+  const PG_ADM = { semana: null, em: 0, buscando: false, quem: "" };
+  // a tela se redesenha sozinha: lembra se o quadro de sangrias estava aberto
+  document.addEventListener("toggle", (ev) => ev.target.matches && ev.target.matches(".pg-mais") && (PG_ADM.sg = ev.target.open), true);
+  function pgBuscarMeta() {
+    const quem = S.sessao;
+    if (PG_ADM.quem !== quem) Object.assign(PG_ADM, { semana: null, em: 0, quem });
+    if (PG_ADM.buscando || !S.online || Date.now() - PG_ADM.em < 30 * 60000) return;
+    PG_ADM.buscando = true;
+    PG_ADM.em = Date.now();
+    api("GET", "/api/motoboys")
+      .then((r) => {
+        if (S.sessao !== quem) return;
+        PG_ADM.semana = (r.semanas || [])[0] || null;
+        const el = $("#pg-meta");
+        if (el) el.outerHTML = htmlPgMeta();
+      })
+      .catch(() => {})
+      .finally(() => (PG_ADM.buscando = false));
+  }
+  function htmlPgMeta() {
+    const s = PG_ADM.semana;
+    if (!s) return '<section class="pg-card pg-meta" id="pg-meta"><h3>Meta do Zé Delivery</h3><p class="pg-nota">A semana aparece aqui quando o robô mandar as entregas.</p></section>';
+    const bateu = s.liberacao >= s.meta;
+    const ent = Object.values(s.ze || {}).reduce((a, b) => a + b, 0);
+    return `<button class="pg-card pg-meta" id="pg-meta" type="button" data-fh-menu="btn-motoboys"><span class="pg-lin"><h3>Meta do Zé Delivery</h3><span class="pg-selo ${bateu ? "ok" : "bad"}">${bateu ? "Bateu" : "Não bateu"}</span></span>
+      <span class="pg-lin pg-base"><b class="pg-num">${mbPctTx(s.liberacao)}</b><span class="pg-nota">meta de ${mbPctTx(s.meta)}</span></span>
+      <span class="pg-trilho ${bateu ? "ok" : "bad"}"><i style="width:${Math.min(100, s.liberacao)}%"></i><em style="left:${Math.min(100, s.meta)}%"></em></span>
+      <span class="pg-nota">Liberação em até 10 min, semana de ${MB_DM(s.segunda)} a ${MB_DM(mbFim(s.segunda))}. ${ent} entregas.</span></button>`;
+  }
+  // caixa: com quanto fechou o último turno contado e com quanto o de agora abriu
+  function htmlPgCaixa(id) {
+    const e = (S.turnos[id] || {}).entradas || {};
+    const ant = ultimoFech(id);
+    const abriu = e.abertura && e.abertura.contado != null ? e.abertura.contado : e.linx && e.linx.suprimento != null ? e.linx.suprimento : e.gaveta && e.gaveta.saldoInicial != null ? e.gaveta.saldoInicial : null;
+    let av = ["", "A abertura aparece quando o troco inicial for lançado."];
+    if (!ant) av = ["", "Nenhum fechamento anterior com a gaveta contada."];
+    else if (abriu != null) {
+      const d = r2(abriu - ant.contado);
+      av = Math.abs(d) <= (S.cfg.tol || 0) ? ["ok", "Abriu com o mesmo valor que fechou."] : ["bad", `Abriu com ${brl(Math.abs(d))} a ${d > 0 ? "mais" : "menos"} do que fechou.`];
+    }
+    const dia = (k) => `${dLabel(k).wd} ${dLabel(k).curto}`;
+    return `<section class="pg-card pg-caixa"><h3>Caixa</h3><div class="pg-duplo">
+        <div><span class="pg-nota">${ant ? `Fechou ${dia(ant.id)}` : "Último fechamento"}</span><b class="pg-num">${ant ? brl(ant.contado) : "—"}</b></div>
+        <div><span class="pg-nota">Abriu ${dia(id)}</span><b class="pg-num">${brl(abriu)}</b></div></div>
+      <p class="pg-aviso ${av[0]}">${av[1]}</p></section>`;
+  }
+  // faturamento do mês; a comparação usa os mesmos dias do mês passado, até ontem (hoje ainda está vendendo)
+  function htmlPgMes(id) {
+    const [y, m, d] = id.slice(2).split("-").map(Number);
+    const pre = (a, b) => `t-${a}-${String(b).padStart(2, "0")}-`;
+    const atual = pre(y, m);
+    const antes = m === 1 ? pre(y - 1, 12) : pre(y, m - 1);
+    const soma = (p, ate) => {
+      const r = { total: 0, apps: 0, dias: 0, semLinx: 0 };
+      for (const k of Object.keys(S.turnos)) {
+        if (!k.startsWith(p) || +k.slice(-2) > ate) continue;
+        const v = vendasDia(calc(S.turnos[k]));
+        if (!v.total) continue;
+        r.total += v.total;
+        r.apps += v.total - (v.balcao || 0);
+        r.dias++;
+        if (!v.temLinx) r.semLinx++;
+      }
+      return r;
+    };
+    const mes = soma(atual, d);
+    const a = soma(atual, d - 1);
+    const b = soma(antes, d - 1);
+    const nomes = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+    const nAnt = nomes[(m + 10) % 12];
+    let comp = "";
+    // só compara se os dois meses têm praticamente os mesmos dias lançados; sem o balcão completo, compara só os apps
+    if (a.dias && b.dias && Math.abs(a.dias - b.dias) <= 1) {
+      const soApps = a.semLinx > 0 || b.semLinx > 0;
+      const va = soApps ? a.apps : a.total;
+      const vb = soApps ? b.apps : b.total;
+      if (vb > 0) {
+        const pc = Math.round((va / vb - 1) * 100);
+        comp = `<p class="pg-aviso ${pc >= 0 ? "ok" : "bad"}">${pc === 0 ? "Igual a" : `${Math.abs(pc)}% ${pc > 0 ? "acima de" : "abaixo de"}`} ${nAnt}${soApps ? ", só Zé e iFood" : ""} (dias 1 a ${d - 1}).</p>`;
+      }
+    }
+    return `<section class="pg-card pg-mes"><h3>Faturamento de ${nomes[m - 1]}</h3><b class="pg-num">${brl(r2(mes.total))}</b>${comp}${mes.semLinx ? `<p class="pg-nota">${mes.semLinx === 1 ? "1 dia ainda está" : mes.semLinx + " dias ainda estão"} sem as vendas do balcão.</p>` : ""}</section>`;
+  }
+  function htmlPgHoje(id) {
+    const t = S.turnos[id];
+    const c = t ? calc(t) : null;
+    const v = c ? vendasDia(c) : { total: 0, balcao: null, temLinx: false };
+    const nIf = t ? (t.ifoodPedidos || []).filter((p) => !p.cancel).length : 0;
+    const nZe = c ? c.tot.n : 0;
+    const ze = c ? c.tot.total : 0;
+    const ifd = c ? c.iT.total : 0;
+    const ult = t && [t.importadoEm, t.entradas && t.entradas.ifood && t.entradas.ifood.recebidoEm].filter(Boolean).sort().pop();
+    const ped = (n) => `${n} ${n === 1 ? "pedido" : "pedidos"}`;
+    const L = dLabel(id);
+    const parte = (cls, val) => (val > 0 ? `<i class="${cls}" style="flex-grow:${val}"></i>` : "");
+    const lin = (cls, nome, sub, val) => `<li><span class="pg-cor ${cls}"></span><span>${nome}<small>${sub}</small></span><b>${val}</b></li>`;
+    return `<section class="pg-card pg-hoje"><div class="pg-lin"><h3>Vendas de ${id === turnoHojeCal() ? "hoje" : `${L.wd} ${L.curto}`}</h3>${ult ? `<span class="pg-nota">pedidos até ${hhmm(ult)}</span>` : ""}</div>
+      <b class="pg-grande">${brl(v.total)}</b>
+      ${v.total > 0 ? `<div class="pg-split" aria-hidden="true">${parte("ze", ze)}${parte("if", ifd)}${parte("ba", v.balcao)}</div>` : ""}
+      <ul class="pg-leg">${lin("ze", "Zé Delivery", ped(nZe), brl(ze))}${lin("if", "iFood", ped(nIf), brl(ifd))}${lin("ba", "Balcão", v.temLinx ? "fechamento do Linx" : "entra no fechamento", v.temLinx ? brl(v.balcao) : "—")}</ul>
+      ${nZe + nIf ? "" : `<button class="btn primary" type="button" data-act="receber">Receber pedidos</button>`}</section>`;
+  }
+  function htmlPgDias(dias) {
+    const max = Math.max(...dias.map((d) => d.v.total), 1);
+    return `<section class="pg-card pg-dias"><div class="pg-lin"><h3>Últimos ${dias.length} dias</h3><button class="link" type="button" data-ver="dias">Todos os dias</button></div>${dias
+      .map((d) => {
+        const L = dLabel(d.id);
+        const fech = d.t.status === "fechado";
+        const ruim = !fech && d.p.some(([k]) => k === "bad");
+        const sit = fech ? "" : d.p.length ? d.p.map(([, x]) => esc(x)).join(", ") : "Tudo certo";
+        return `<button class="pg-dia" type="button" data-t="${d.id}"><span class="pg-dd">${L.wd} <small>${L.curto}</small></span><span class="pg-bar"><i style="width:${d.v.total ? Math.max(2, Math.round((d.v.total / max) * 100)) : 0}%"></i></span><b>${brl(d.v.total)}</b>${sit ? `<small class="pg-sit ${ruim ? "bad" : d.p.length ? "" : "ok"}">${sit}</small>` : ""}</button>`;
+      })
+      .join("")}</section>`;
+  }
+  function htmlPainelAdm(dias) {
+    pgBuscarMeta();
+    const id = turnoAgora();
+    const soma = (f) => r2(dias.reduce((a, d) => a + f(d), 0));
+    const semDest = soma((d) => (d.c.semDestino > 0 ? d.c.semDestino : 0));
+    const mal = semDest > (S.cfg.tol || 0);
+    const item = (rot, val, cls) => `<li class="${cls || ""}"><span>${rot}</span><b>${val}</b></li>`;
+    return `<div class="pg">
+      <div class="ini-topo pg-tit"><h2>Painel</h2><p class="lead">Olá, ${esc((S.usuario && S.usuario.nome) || "")}</p></div>
+      ${htmlFaltaFaixa()}
+      ${htmlCxwFaixa()}
+      <div class="pg-grade">
+        ${htmlPgHoje(id)}
+        ${htmlPgCaixa(id)}
+        ${htmlPgMes(id)}
+        ${htmlPgMeta()}
+        ${htmlPgDias(dias)}
+        <section class="pg-card pg-din"><h3>Dinheiro que saiu do caixa</h3><p class="pg-nota">Soma dos últimos ${dias.length} dias.</p><ul>${item("Guardado no cofre", brl(soma((d) => d.s.cofre)))}${item("Despesas pagas", brl(soma((d) => d.s.gasto)))}${item("Sangria sem destino", brl(semDest), mal ? "bad" : "")}</ul><button class="btn small" type="button" data-act="sangrias">Ver sangrias e despesas</button></section>
+      </div>
+      <h3 class="pg-sec">Atalhos</h3>
+      ${htmlAtalhosAdm()}
+      <details class="pg-card pg-mais"${PG_ADM.sg ? " open" : ""}><summary>Sangrias do dia e da semana, com resumo para o WhatsApp</summary>${htmlSangriasSemana(dias.length ? dias[0].id : null)}</details>
+    </div>`;
+  }
   function htmlPainel(ids) {
     const dias = ids.slice(0, 7).map((id) => {
       const t = S.turnos[id];
       const c = calc(t);
       return { id, t, c, v: vendasDia(c), p: pendencias(t, c), s: saidasPorTipo(c) };
     });
-    const soma = (f) => r2(dias.reduce((a, d) => a + f(d), 0));
-    const vendas = soma((d) => d.v.total);
-    const comVenda = dias.filter((d) => d.v.total > 0).length || 1;
-    const semDest = soma((d) => (d.c.semDestino > 0 ? d.c.semDestino : 0));
-    const pendentes = dias.filter((d) => d.p.length && d.t.status !== "fechado").length;
-    const max = Math.max(...dias.map((d) => d.v.total), 1);
-    const kpi = (rot, val, sub, cls) => `<div class="p-kpi ${cls || ""}"><span>${rot}</span><b>${val}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
-    const linhas = dias
-      .map((d) => {
-        const L = dLabel(d.id);
-        const [pc, pl] = PILL[d.c.status];
-        const chips = d.p.length ? d.p.map(([k, x]) => `<span class="r-st ${k}">${esc(x)}</span>`).join("") : '<span class="r-st ok">tudo certo</span>';
-        return `<button class="p-dia" type="button" data-t="${d.id}">
-          <span class="p-data"><b>${L.wd} ${L.curto}</b><span class="pill ${pc}">${pl}</span></span>
-          <span class="p-venda"><span class="r-barra"><i style="--p:${Math.max(2, Math.round((d.v.total / max) * 100))}%"></i></span><b>${brl(d.v.total)}</b>${d.v.temLinx ? "" : "<small>sem o balcão</small>"}</span>
-          <span class="p-saidas"><small>Cofre</small> ${brl(d.s.cofre)} <small>· Gasto</small> ${brl(d.s.gasto)}</span>
-          <span class="p-chips">${chips}</span>
-        </button>`;
-      })
-      .join("");
-    const isAdm = !!(S.usuario && S.usuario.admin);
-    const atalhos = isAdm ? htmlAtalhosAdm() : htmlAtalhosEquipe();
-    const sub = isAdm ? "O que você quer fazer agora?" : `Caixa de ${dLabel(turnoAgora()).wd} ${dLabel(turnoAgora()).curto}`;
-    const visaoGeral = isAdm ? `<div class="head"><div><h2>Visão geral</h2><div class="sub"><span>Últimos ${dias.length} dias. Clique num dia para abrir.</span></div></div></div>
-      <div class="p-kpis">
-        ${kpi("Vendas", brl(vendas), `média de ${brl(r2(vendas / comVenda))} por dia`)}
-        ${kpi("Depósito (cofre)", brl(soma((d) => d.s.cofre)), "dinheiro guardado, não gasto")}
-        ${kpi("Despesas pagas", brl(soma((d) => d.s.gasto)), "motoboys, compras, vales…")}
-        ${kpi("Sangria sem destino", brl(semDest), semDest > (S.cfg.tol || 0) ? "falta dizer para onde foi" : "tudo com destino", semDest > (S.cfg.tol || 0) ? "bad" : "ok")}
-        ${kpi("Dias com pendência", String(pendentes), pendentes ? "veja abaixo o que falta" : "nenhum", pendentes ? "bad" : "ok")}
-      </div>
-      ${htmlSangriasSemana(dias.length ? dias[0].id : null)}
-      <div class="p-lista">${linhas}</div>` : htmlEquipeResumo();
-    return `<div class="sx-topo ini-topo"><h2>Olá, ${esc((S.usuario && S.usuario.nome) || "")}</h2><p class="lead">${sub}</p></div>
+    if (S.usuario && S.usuario.admin) return htmlPainelAdm(dias);
+    const L = dLabel(turnoAgora());
+    return `<div class="sx-topo ini-topo"><h2>Olá, ${esc((S.usuario && S.usuario.nome) || "")}</h2><p class="lead">Caixa de ${L.wd} ${L.curto}</p></div>
       ${htmlFaltaFaixa()}
       ${htmlCxwFaixa()}
-      ${atalhos}
-      ${visaoGeral}`;
+      ${htmlAtalhosEquipe()}
+      ${htmlEquipeResumo()}`;
   }
   // dados do dia e da semana para a equipe: só vendas e formas de pagamento, sem as diferenças da conferência
   function htmlCaixaDados(id, t, c, soDia) {
@@ -9023,6 +9133,21 @@
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   window.addEventListener("popstate", () => fecharAjustes(true));
+  // v2026.12.24a: o celular guarda o aplicativo aberto por trás. Se o administrador volta depois de 15 min,
+  // abre no painel de novo; nunca quando há uma janela aberta ou alguém digitando.
+  let saiuEm = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      saiuEm = Date.now();
+      return;
+    }
+    const fora = saiuEm ? Date.now() - saiuEm : 0;
+    saiuEm = 0;
+    const ae = document.activeElement;
+    if (fora < 15 * 60000 || !S.usuario || !S.usuario.admin || document.getElementById("modal") || document.body.classList.contains("em-ajustes")) return;
+    if (ae && ae.matches && ae.matches("input, textarea, select")) return;
+    irInicio();
+  });
   document.addEventListener("click", (ev) => {
     const a = ev.target.closest && ev.target.closest("#ir-inicio");
     if (!a || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button !== 0) return;
