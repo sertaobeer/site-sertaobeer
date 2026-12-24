@@ -81,7 +81,7 @@ const r2 = (v) => Math.round(Number(v) * 100) / 100;
 let iniciado = false;
 // número do "esquema" do banco: as tabelas e índices só são (re)criados quando este número muda
 // (antes eram ~30 comandos CREATE toda vez que o servidor acordava)
-const ESQUEMA = "2026.12.10e";
+const ESQUEMA = "2026.12.24a";
 async function iniciarBanco(db) {
   if (iniciado) return;
   try {
@@ -114,6 +114,7 @@ async function iniciarBanco(db) {
     ),
     db.prepare("CREATE INDEX IF NOT EXISTS vas_status ON vasilhames(status)"),
     ...sqlGelarTabelas(db),
+    ...sqlPixTabelas(db),
     db.prepare("CREATE INDEX IF NOT EXISTS hist_turno ON historico(turno)"),
     db.prepare("CREATE INDEX IF NOT EXISTS hist_usuario ON historico(usuario)"),
     // índices para não ler a tabela inteira (só aceleram: o resultado das consultas é o mesmo)
@@ -2479,6 +2480,7 @@ async function api(req, env, url) {
   if (caminho === "/api/gelar" || caminho.startsWith("/api/gelar/")) return gelar(db, sessao, metodo, caminho, corpo);
   if (caminho === "/api/estoque-valor" || caminho.startsWith("/api/estoque-valor/")) return estoqueValor(db, env, sessao, metodo, caminho); // v2026.12.23i
   if (caminho === "/api/desligados" || caminho.startsWith("/api/desligados/")) return desligados(db, sessao, metodo, caminho, corpo); // v2026.12.14g
+  if (caminho === "/api/pix" || caminho.startsWith("/api/pix/")) return pixApi(db, env, sessao, metodo, caminho, url, corpo); // v2026.12.24a
   if (caminho === "/api/devolucoes" || caminho.startsWith("/api/devolucoes/")) return devolucoes(db, sessao, metodo, caminho, url, corpo);
   if (caminho === "/api/vasilhames" || caminho.startsWith("/api/vasilhames/")) return vasilhames(db, sessao, metodo, caminho, url, corpo);
   if (caminho === "/api/motoboys" || caminho.startsWith("/api/motoboys/")) return motoboys(db, sessao, metodo, caminho, corpo);
@@ -2935,6 +2937,327 @@ async function motoboys(db, sessao, metodo, caminho, corpo) {
     const doc = { ...ant, ifood, ifoodPor: sessao.nome, ifoodEm: agora() };
     await db.batch([sqlMeta(db, mbChave(seg), doc), sqlRegistro(db, sessao.nome, null, "entregas motoboy: iFood digitado", { segunda: seg, ifood })]);
     return { ok: true, semana: doc };
+  }
+  throw new Erro(404, "endereço não encontrado");
+}
+
+// ------------------------------------------------------------ Pix a pagar (v2026.12.24a)
+// A equipe cadastra (empresa, chave, valor, nota e produtos); o administrador paga, marca como pago e anexa o comprovante.
+// Qualquer pessoa logada vê tudo. Enquanto está pendente, quem cadastrou pode corrigir ou cancelar; o resto é só do administrador.
+// Aviso ao cadastrar: WhatsApp (Green API do vigia, número escolhido na tela) e notificação do aparelho (Web Push).
+// O valor fica em centavos. Fotos e PDFs ficam em pix_arquivos (o D1 aceita até 2 MB por linha).
+const PIX_MAX_ARQ = 1900000;
+const PIX_TIPOS_ARQ = ["nota", "comprovante"];
+function sqlPixTabelas(db) {
+  return [
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS pix_pagar (id INTEGER PRIMARY KEY AUTOINCREMENT, criado_em TEXT, por TEXT, empresa TEXT NOT NULL, chave TEXT NOT NULL, centavos INTEGER NOT NULL, nota TEXT, produtos TEXT, status TEXT DEFAULT 'pendente', rev INTEGER DEFAULT 1, alterado_em TEXT, alterado_por TEXT, pago_em TEXT, pago_por TEXT)",
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS pix_status ON pix_pagar(status, criado_em)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS pix_arquivos (id TEXT PRIMARY KEY, pix_id INTEGER NOT NULL, tipo TEXT NOT NULL, nome TEXT, mime TEXT, por TEXT, criado_em TEXT, dados TEXT NOT NULL)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS pix_arq ON pix_arquivos(pix_id)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS pix_push (endpoint TEXT PRIMARY KEY, func_id INTEGER, nome TEXT, p256dh TEXT, auth TEXT, criado_em TEXT)"),
+  ];
+}
+// "1.250,00", "1250,5", "1250.50" e "1.250" (ponto de milhar) → centavos
+function pixCentavos(v) {
+  const s = String(v ?? "").replace(/[R$\s]/g, "");
+  let n = NaN;
+  if (/^(\d+|\d{1,3}(\.\d{3})+)(,\d{1,2})?$/.test(s)) n = Number(s.replace(/\./g, "").replace(",", "."));
+  else if (/^\d+\.\d{1,2}$/.test(s)) n = Number(s);
+  const c = Math.round(n * 100);
+  if (!(c > 0) || c > 100000000) throw new Erro(400, "confira o valor (exemplo: 1.250,00)");
+  return c;
+}
+function pixCampos(d) {
+  const linha = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+  const empresa = linha(d.empresa, 100);
+  if (empresa.length < 2) throw new Erro(400, "preencha a empresa");
+  const chave = String(d.chave ?? "").replace(/[\r\n\t]+/g, "").trim();
+  if (chave.length < 5) throw new Erro(400, "preencha a chave Pix");
+  if (chave.length > 600) throw new Erro(400, "a chave Pix está grande demais: cole só a chave ou o copia e cola");
+  return { empresa, chave, centavos: pixCentavos(d.valor), nota: linha(d.nota, 60) || null, produtos: String(d.produtos ?? "").trim().slice(0, 1500) || null };
+}
+function pixArquivos(lista) {
+  if (lista == null) return [];
+  if (!Array.isArray(lista) || lista.length > 4) throw new Erro(400, "mande no máximo 4 arquivos por vez");
+  return lista.map((a) => {
+    const dados = String((a && a.dados) || "");
+    const m = /^data:(image\/(?:jpeg|png|webp)|application\/pdf);base64,[A-Za-z0-9+/=]+$/.exec(dados);
+    if (!m) throw new Erro(400, "arquivo inválido: use foto ou PDF");
+    if (dados.length > PIX_MAX_ARQ) throw new Erro(400, "arquivo grande demais: mande uma foto ou um PDF de até 1,3 MB");
+    return { id: aleatorioHex(16), nome: String((a && a.nome) || "").replace(/[\u0000-\u001f<>"]/g, "").slice(0, 80) || "arquivo", mime: m[1], dados };
+  });
+}
+const sqlPixArquivo = (db, pixId, tipo, a, usuario) =>
+  db.prepare("INSERT INTO pix_arquivos (id, pix_id, tipo, nome, mime, por, criado_em, dados) VALUES (?,?,?,?,?,?,?,?)").bind(a.id, pixId, tipo, a.nome, a.mime, usuario, agora(), a.dados);
+const pixBrl = (c) => "R$ " + (c / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+// ---- aviso
+async function pixWhats(env, numero, texto) {
+  const r = await fetch(cxGreenUrl(env, "sendMessage"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chatId: numero + "@c.us", message: texto }),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!r.ok) throw new Error("Green API respondeu " + r.status);
+}
+const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const deB64u = (s) => Uint8Array.from(atob(String(s).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const juntar = (...ps) => {
+  const out = new Uint8Array(ps.reduce((n, p) => n + p.length, 0));
+  let i = 0;
+  for (const p of ps) {
+    out.set(p, i);
+    i += p.length;
+  }
+  return out;
+};
+// par de chaves do site para o Web Push: criado sozinho na primeira vez e guardado no banco (nunca sai pela API)
+async function pixChavesPush(db) {
+  const ja = await lerMeta(db, "pix_push_chaves");
+  if (ja && ja.pub) return ja;
+  const par = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const novo = { pub: b64u(await crypto.subtle.exportKey("raw", par.publicKey)), priv: await crypto.subtle.exportKey("jwk", par.privateKey) };
+  // OR IGNORE: se dois aparelhos ativarem juntos, vale a primeira chave
+  await db.prepare("INSERT OR IGNORE INTO meta (chave, valor) VALUES ('pix_push_chaves', ?)").bind(JSON.stringify(novo)).run();
+  return lerMeta(db, "pix_push_chaves");
+}
+async function hkdf(ikm, salt, info, n) {
+  const k = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, k, n * 8));
+}
+// cifra a mensagem para um aparelho (RFC 8291, aes128gcm)
+async function pixCifrar(sub, texto) {
+  const te = new TextEncoder();
+  const ua = deB64u(sub.p256dh),
+    segredo = deB64u(sub.auth);
+  const par = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const as = new Uint8Array(await crypto.subtle.exportKey("raw", par.publicKey));
+  const uaKey = await crypto.subtle.importKey("raw", ua, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const comum = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: uaKey }, par.privateKey, 256));
+  const ikm = await hkdf(comum, segredo, juntar(te.encode("WebPush: info\0"), ua, as), 32);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const cek = await hkdf(ikm, salt, te.encode("Content-Encoding: aes128gcm\0"), 16);
+  const nonce = await hkdf(ikm, salt, te.encode("Content-Encoding: nonce\0"), 12);
+  const chave = await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["encrypt"]);
+  const cifrado = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, chave, juntar(te.encode(texto), new Uint8Array([2]))));
+  return juntar(salt, new Uint8Array([0, 0, 16, 0, as.length]), as, cifrado);
+}
+async function pixPushUm(chaves, origem, sub, aviso) {
+  const te = new TextEncoder();
+  const cab = b64u(te.encode(JSON.stringify({ typ: "JWT", alg: "ES256" })));
+  const corpo = b64u(te.encode(JSON.stringify({ aud: new URL(sub.endpoint).origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: origem })));
+  const priv = await crypto.subtle.importKey("jwk", chaves.priv, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const ass = b64u(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, priv, te.encode(cab + "." + corpo)));
+  return fetch(sub.endpoint, {
+    method: "POST",
+    headers: { Authorization: `vapid t=${cab}.${corpo}.${ass}, k=${chaves.pub}`, "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "86400", Urgency: "high" },
+    body: await pixCifrar(sub, JSON.stringify(aviso)),
+    signal: AbortSignal.timeout(8000),
+  });
+}
+// só aceita endereços dos serviços de notificação dos navegadores
+function pixPushEndereco(s) {
+  try {
+    const u = new URL(String(s));
+    return u.protocol === "https:" && String(s).length < 1000 && /^(fcm\.googleapis\.com|([a-z0-9-]+\.)*push\.apple\.com|updates\.push\.services\.mozilla\.com|([a-z0-9-]+\.)*notify\.windows\.com)$/.test(u.hostname);
+  } catch {
+    return false;
+  }
+}
+// manda para o WhatsApp e para os aparelhos; nunca dá erro: devolve o que conseguiu
+async function pixAvisar(db, env, origem, titulo, linhas, soPara) {
+  const res = { whats: "desligado", aparelhos: 0, falhas: 0 };
+  const cfg = (await lerMeta(db, "pix_avisos")) || {};
+  const tarefas = [];
+  if (soPara !== "aparelho" && cfg.whats && cxWhatsLigado(env))
+    tarefas.push(
+      pixWhats(env, cfg.whats, `*${titulo}*\n${linhas.join("\n")}\n\nAbrir: ${origem}/#pix`).then(
+        () => (res.whats = "enviado"),
+        (e) => {
+          res.whats = "erro";
+          res.erro = String((e && e.message) || e).slice(0, 150);
+        },
+      ),
+    );
+  if (soPara !== "whats") {
+    // só para quem AINDA é administrador ativo (func_id 0 = Administrador principal)
+    const { results } = await db
+      .prepare("SELECT p.* FROM pix_push p LEFT JOIN funcionarios f ON f.id=p.func_id WHERE p.func_id=0 OR (f.ativo=1 AND f.admin=1)")
+      .all();
+    if (results.length) {
+      const chaves = await pixChavesPush(db);
+      for (const s of results)
+        tarefas.push(
+          pixPushUm(chaves, origem, s, { titulo, texto: linhas.slice(0, 3).join("\n"), url: "/#pix" }).then(
+            async (r) => {
+              if (r.ok) res.aparelhos++;
+              else res.falhas++;
+              // o aparelho cancelou a permissão ou apagou o aplicativo
+              if (r.status === 404 || r.status === 410) await db.prepare("DELETE FROM pix_push WHERE endpoint=?").bind(s.endpoint).run();
+            },
+            () => res.falhas++,
+          ),
+        );
+    }
+  }
+  await Promise.allSettled(tarefas);
+  return res;
+}
+const pixLinhas = (p, por) =>
+  [`${pixBrl(p.centavos)} para ${p.empresa}`, p.nota ? `Nota fiscal: ${p.nota}` : null, `Cadastrado por ${por}`, p.produtos ? `Produtos: ${p.produtos.replace(/\s*\n\s*/g, ", ").slice(0, 300)}` : null].filter(Boolean);
+
+async function pixResumo(db) {
+  const r = await db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(centavos),0) AS centavos FROM pix_pagar WHERE status='pendente'").first();
+  return { n: r.n, centavos: r.centavos };
+}
+async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
+  const usuario = sessao.nome;
+  if (metodo === "GET" && caminho === "/api/pix/resumo") return pixResumo(db);
+  if (metodo === "GET" && caminho === "/api/pix") {
+    const pago = url.searchParams.get("status") === "pago";
+    const qual = pago ? "status='pago' ORDER BY pago_em DESC LIMIT 100" : "status='pendente' ORDER BY criado_em LIMIT 300";
+    const [l, a] = await db.batch([
+      db.prepare(`SELECT * FROM pix_pagar WHERE ${qual}`),
+      db.prepare(`SELECT id, pix_id, tipo, nome, mime FROM pix_arquivos WHERE pix_id IN (SELECT id FROM pix_pagar WHERE ${qual}) ORDER BY criado_em`),
+    ]);
+    return {
+      lista: l.results.map((p) => ({ ...p, arquivos: a.results.filter((x) => x.pix_id === p.id).map(({ pix_id, ...x }) => x), meu: p.por === usuario })),
+      resumo: await pixResumo(db),
+    };
+  }
+  if (metodo === "POST" && caminho === "/api/pix") {
+    const d = await corpo();
+    const c = pixCampos(d);
+    const arqs = pixArquivos(d.arquivos);
+    if (!d.confirmar) {
+      // evita pagar duas vezes: mesma chave e valor nos últimos 7 dias, ou mesma nota da mesma empresa
+      const igual = await db
+        .prepare(
+          "SELECT por, criado_em, status FROM pix_pagar WHERE status IN ('pendente','pago') AND ((chave=? AND centavos=? AND criado_em>=?) OR (nota IS NOT NULL AND nota=? AND empresa=? COLLATE NOCASE)) ORDER BY id DESC LIMIT 1",
+        )
+        .bind(c.chave, c.centavos, depoisDe(-7 * 86400000), c.nota, c.empresa)
+        .first();
+      if (igual)
+        throw new Erro(409, `Parece repetido: ${igual.por} já cadastrou este pagamento em ${igual.criado_em.slice(8, 10)}/${igual.criado_em.slice(5, 7)} às ${igual.criado_em.slice(11, 16)}${igual.status === "pago" ? " e ele já foi pago" : ""}.`);
+    }
+    const novo = await db
+      .prepare("INSERT INTO pix_pagar (criado_em, por, empresa, chave, centavos, nota, produtos) VALUES (?,?,?,?,?,?,?) RETURNING id")
+      .bind(agora(), usuario, c.empresa, c.chave, c.centavos, c.nota, c.produtos)
+      .first();
+    try {
+      await db.batch([...arqs.map((a) => sqlPixArquivo(db, novo.id, "nota", a, usuario)), sqlRegistro(db, usuario, null, "cadastrou Pix a pagar", { id: novo.id, empresa: c.empresa, chave: c.chave, valor: c.centavos / 100, nota: c.nota })]);
+    } catch (e) {
+      await db.prepare("DELETE FROM pix_pagar WHERE id=?").bind(novo.id).run();
+      throw e;
+    }
+    return { ok: true, id: novo.id, aviso: await pixAvisar(db, env, url.origin, "Novo Pix a pagar", pixLinhas(c, usuario)) };
+  }
+
+  // avisos (só administrador)
+  if (caminho.startsWith("/api/pix/avisos")) {
+    exigirAdmin(sessao);
+    if (metodo === "GET" && caminho === "/api/pix/avisos") {
+      const cfg = (await lerMeta(db, "pix_avisos")) || {};
+      const n = await db.prepare("SELECT COUNT(*) AS n FROM pix_push").first();
+      return { whats: cfg.whats || "", whatsLigado: cxWhatsLigado(env), aparelhos: n.n, chave: (await pixChavesPush(db)).pub };
+    }
+    const d = await corpo();
+    if (metodo === "POST" && caminho === "/api/pix/avisos/whats") {
+      let num = String(d.numero || "").replace(/\D/g, "");
+      if (num.length === 10 || num.length === 11) num = "55" + num;
+      if (num && !/^55\d{10,11}$/.test(num)) throw new Erro(400, "confira o número: DDD e celular, só números");
+      await db.batch([sqlMeta(db, "pix_avisos", { whats: num, por: usuario, em: agora() }), sqlRegistro(db, usuario, null, "mudou o WhatsApp dos avisos de Pix", { final: num.slice(-4) })]);
+      return { ok: true, whats: num };
+    }
+    if (metodo === "POST" && caminho === "/api/pix/avisos/aparelho") {
+      const s = d.inscricao || {},
+        k = s.keys || {};
+      if (!pixPushEndereco(s.endpoint)) throw new Erro(400, "este navegador não é aceito para notificações");
+      if (!/^[\w-]{80,100}$/.test(k.p256dh || "") || !/^[\w-]{16,40}$/.test(k.auth || "")) throw new Erro(400, "o navegador mandou uma inscrição inválida");
+      await db
+        .prepare("INSERT OR REPLACE INTO pix_push (endpoint, func_id, nome, p256dh, auth, criado_em) VALUES (?,?,?,?,?,?)")
+        .bind(s.endpoint, sessao.id || 0, usuario, k.p256dh, k.auth, agora())
+        .run();
+      return { ok: true };
+    }
+    if (metodo === "POST" && caminho === "/api/pix/avisos/aparelho/remover") {
+      await db.prepare("DELETE FROM pix_push WHERE endpoint=?").bind(String(d.endpoint || "")).run();
+      return { ok: true };
+    }
+    if (metodo === "POST" && caminho === "/api/pix/avisos/teste")
+      return { ok: true, aviso: await pixAvisar(db, env, url.origin, "Teste do Pix a pagar", ["Se você recebeu isto, o aviso está funcionando."], d.onde === "whats" ? "whats" : "aparelho") };
+  }
+
+  const mA = /^\/api\/pix\/arquivo\/([a-f0-9]{32})$/.exec(caminho);
+  if (mA && metodo === "GET") {
+    const a = await db.prepare("SELECT nome, mime, dados FROM pix_arquivos WHERE id=?").bind(mA[1]).first();
+    if (!a) throw new Erro(404, "arquivo não encontrado");
+    return a;
+  }
+  const m = /^\/api\/pix\/(\d+)(?:\/(pagar|desfazer|arquivos))?$/.exec(caminho);
+  if (!m) throw new Erro(404, "endereço não encontrado");
+  const id = Number(m[1]);
+  const atual = await db.prepare("SELECT * FROM pix_pagar WHERE id=?").bind(id).first();
+  if (!atual || atual.status === "cancelado") throw new Erro(404, "esse pagamento não existe mais");
+  const podeMexer = sessao.admin || atual.por === usuario;
+  const mudou = (r) => {
+    if (!(r.meta && r.meta.changes)) throw new Erro(409, "esse pagamento mudou agora há pouco. Confira de novo antes de continuar");
+  };
+
+  if (metodo === "POST" && m[2] === "pagar") {
+    exigirAdmin(sessao);
+    const d = await corpo();
+    const arqs = pixArquivos(d.arquivos);
+    if (atual.status === "pago") throw new Erro(409, "esse pagamento já está marcado como pago");
+    // rev = a versão que estava na tela de quem pagou: se a chave ou o valor mudou no meio, não marca
+    mudou(await db.prepare("UPDATE pix_pagar SET status='pago', pago_em=?, pago_por=? WHERE id=? AND status='pendente' AND rev=?").bind(agora(), usuario, id, Number(d.rev)).run());
+    await db.batch([...arqs.map((a) => sqlPixArquivo(db, id, "comprovante", a, usuario)), sqlRegistro(db, usuario, null, "marcou Pix como pago", { id, empresa: atual.empresa, chave: atual.chave, valor: atual.centavos / 100 })]);
+    return { ok: true };
+  }
+  if (metodo === "POST" && m[2] === "desfazer") {
+    exigirAdmin(sessao);
+    mudou(await db.prepare("UPDATE pix_pagar SET status='pendente', pago_em=NULL, pago_por=NULL, rev=rev+1 WHERE id=? AND status='pago'").bind(id).run());
+    await db.batch([sqlRegistro(db, usuario, null, "voltou Pix para pendente", { id, empresa: atual.empresa })]);
+    return { ok: true };
+  }
+  if (metodo === "POST" && m[2] === "arquivos") {
+    const d = await corpo();
+    if (!PIX_TIPOS_ARQ.includes(d.tipo)) throw new Erro(400, "tipo de arquivo inválido");
+    if (d.tipo === "comprovante") {
+      exigirAdmin(sessao);
+      if (atual.status !== "pago") throw new Erro(400, "marque como pago antes de anexar o comprovante");
+    } else if (!podeMexer) throw new Erro(403, "só quem cadastrou ou o administrador pode anexar a nota");
+    const arqs = pixArquivos(d.arquivos);
+    if (!arqs.length) throw new Erro(400, "escolha um arquivo");
+    await db.batch([...arqs.map((a) => sqlPixArquivo(db, id, d.tipo, a, usuario)), sqlRegistro(db, usuario, null, d.tipo === "nota" ? "anexou nota ao Pix" : "anexou comprovante do Pix", { id, empresa: atual.empresa })]);
+    return { ok: true };
+  }
+  if (m[2]) throw new Erro(404, "endereço não encontrado");
+  if (!podeMexer) throw new Erro(403, "só quem cadastrou ou o administrador pode mudar este pagamento");
+  if (atual.status !== "pendente") throw new Erro(400, "esse pagamento já foi feito e não pode mais ser mudado");
+  if (metodo === "PATCH") {
+    const d = await corpo();
+    const c = pixCampos(d);
+    const arqs = pixArquivos(d.arquivos);
+    const grave = c.chave !== atual.chave || c.centavos !== atual.centavos || c.empresa !== atual.empresa;
+    mudou(
+      await db
+        .prepare("UPDATE pix_pagar SET empresa=?, chave=?, centavos=?, nota=?, produtos=?, rev=rev+1, alterado_em=?, alterado_por=? WHERE id=? AND status='pendente' AND rev=?")
+        .bind(c.empresa, c.chave, c.centavos, c.nota, c.produtos, agora(), usuario, id, Number(d.rev))
+        .run(),
+    );
+    const antes = { empresa: atual.empresa, chave: atual.chave, valor: atual.centavos / 100 };
+    await db.batch([...arqs.map((a) => sqlPixArquivo(db, id, "nota", a, usuario)), sqlRegistro(db, usuario, null, "alterou Pix a pagar", { id, antes, depois: { empresa: c.empresa, chave: c.chave, valor: c.centavos / 100 } })]);
+    return { ok: true, aviso: grave ? await pixAvisar(db, env, url.origin, "Pix a pagar foi alterado", pixLinhas(c, atual.por).concat(`Alterado por ${usuario}`)) : null };
+  }
+  if (metodo === "DELETE") {
+    // não apaga: fica como cancelado, para o histórico
+    mudou(await db.prepare("UPDATE pix_pagar SET status='cancelado', rev=rev+1, alterado_em=?, alterado_por=? WHERE id=? AND status='pendente'").bind(agora(), usuario, id).run());
+    await db.batch([sqlRegistro(db, usuario, null, "cancelou Pix a pagar", { id, empresa: atual.empresa, valor: atual.centavos / 100 })]);
+    return { ok: true };
   }
   throw new Erro(404, "endereço não encontrado");
 }
