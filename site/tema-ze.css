@@ -229,7 +229,7 @@ body.sem-rolagem { overflow: auto; }
 .fs-res .ma { margin-top: 10px; }
 
 /* =====================================================================
-   v2026.12.24a — painel gerencial (administrador) e tela inicial no celular
+   v2026.12.24b — painel gerencial (administrador) e tela inicial no celular
    ===================================================================== */
 .pg { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .pg > * { margin: 0 !important; min-width: 0; }

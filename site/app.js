@@ -509,7 +509,7 @@
     const painel = !!S.usuario && S.view !== "turno" && ids.length > 0;
     const caixaHome = !!S.usuario && !adm && S.view !== "turno";
     document.body.classList.toggle("modo-caixa", false);
-    document.body.classList.toggle("em-painel", painel && adm); // v2026.12.24a: no celular o painel não mostra a tira de turnos
+    document.body.classList.toggle("em-painel", painel && adm); // v2026.12.24b: no celular o painel não mostra a tira de turnos
     $("#turnos").innerHTML = ids.length
       ? `<button class="tbtn tpainel" type="button" data-painel="1" aria-current="${painel}"><span class="d">${adm ? "Painel" : "Início"}</span><span class="s">${adm ? "Informações principais" : "Atalhos e resumo de hoje"}</span></button>` +
         '<div class="lbl">Turnos</div>' +
@@ -2016,7 +2016,7 @@
           : '<p class="foot">Nenhuma sangria registrada hoje.</p>'
       }</section>`;
   }
-  /* ---------- v2026.12.24a: painel gerencial (primeira tela do administrador) ----------
+  /* ---------- v2026.12.24b: painel gerencial (primeira tela do administrador) ----------
      Só leitura: usa os turnos que já estão na tela. A meta do Zé vem de /api/motoboys, no máximo 1 vez a cada 30 min. */
   const PG_ADM = { semana: null, em: 0, buscando: false, quem: "" };
   // a tela se redesenha sozinha: lembra se o quadro de sangrias estava aberto
@@ -9133,7 +9133,7 @@
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   window.addEventListener("popstate", () => fecharAjustes(true));
-  // v2026.12.24a: o celular guarda o aplicativo aberto por trás. Se o administrador volta depois de 15 min,
+  // v2026.12.24b: o celular guarda o aplicativo aberto por trás. Se o administrador volta depois de 15 min,
   // abre no painel de novo; nunca quando há uma janela aberta ou alguém digitando.
   let saiuEm = 0;
   document.addEventListener("visibilitychange", () => {
