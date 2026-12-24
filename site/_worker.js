@@ -2131,16 +2131,21 @@ function zeParaSite(o) {
   };
 }
 // todos os pedidos do turno (dia D 06:00 até D+1 05:59, horário de Brasília)
-async function zeBuscarPedidos(env, dia) {
+// "vivo" (painel): usa o login que já está aberto e só a lista de pedidos, sem as tentativas e diagnósticos do botão
+async function zeBuscarPedidos(env, dia, vivo) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dia || ""))) throw new Erro(400, "dia inválido");
   const usuario = String(env.ZE_USUARIO || "").trim();
   const senha = String(env.ZE_SENHA || "").trim();
   if (!usuario || !senha) throw new Erro(400, "falta guardar o login do Seu Zé no Cloudflare (segredos ZE_USUARIO e ZE_SENHA). Peça ao administrador.");
   const cookies = [];
-  const login = await zeChamar(ZE_LOGIN, { username: usuario, password: senha }, null, cookies);
-  const token = login.login && login.login.accessToken;
-  if (!token) throw new Erro(502, "o Seu Zé não aceitou o login guardado no Cloudflare (confira ZE_USUARIO e ZE_SENHA)");
-  cookies.push("seu_ze_access_token=" + token); // o portal manda o login também em cookie (v2026.12.15c)
+  let token = null;
+  if (!vivo) {
+    const login = await zeChamar(ZE_LOGIN, { username: usuario, password: senha }, null, cookies);
+    token = login.login && login.login.accessToken;
+    if (!token) throw new Erro(502, "o Seu Zé não aceitou o login guardado no Cloudflare (confira ZE_USUARIO e ZE_SENHA)");
+    cookies.push("seu_ze_access_token=" + token); // o portal manda o login também em cookie (v2026.12.15c)
+  }
+  const chamar = vivo ? (q, v) => zvChamar(env, q, v) : (q, v) => zeChamar(q, v, token, cookies);
   const ini = Date.parse(`${dia}T06:00:00-03:00`);
   // período no mesmo formato do robô dos motoboys, que funciona: data e hora com o fuso de Brasília (-03:00)
   const diaSeg = new Date(ini + 24 * 3600000).toISOString().slice(0, 10);
@@ -2151,7 +2156,7 @@ async function zeBuscarPedidos(env, dia) {
     const vistos = new Map();
     let lidos = 0, exemploData = null;
     for (let pagina = 1; pagina <= 60; pagina++) {
-      const lote = (await zeChamar(consulta, { pagination: { page: pagina, perPage: POR }, period: periodo }, token, cookies)).orderHistory || [];
+      const lote = (await chamar(consulta, { pagination: { page: pagina, perPage: POR }, period: periodo })).orderHistory || [];
       const antes = vistos.size;
       lidos += lote.length;
       if (lote[0] && exemploData == null) exemploData = String(lote[0].date).slice(0, 40);
@@ -2166,7 +2171,7 @@ async function zeBuscarPedidos(env, dia) {
   let lido = await lerPeriodo(period);
   // nada? tenta os outros formatos de período (UTC e só a data)
   for (const outro of [{ start: new Date(ini).toISOString(), end: new Date(ini + 24 * 3600000 - 1000).toISOString() }, { start: dia, end: new Date(ini + 48 * 3600000).toISOString().slice(0, 10) }]) {
-    if (lido.lidos) break;
+    if (lido.lidos || vivo) break;
     const l2 = await lerPeriodo(outro).catch(() => null);
     if (l2 && l2.lidos) { lido = l2; period.start = outro.start; period.end = outro.end; }
   }
@@ -2175,7 +2180,7 @@ async function zeBuscarPedidos(env, dia) {
   // ao abrir um pedido), em lotes de 40 pedidos por chamada
   let diagPag = null;
   const faltam = () => [...vistos.values()].filter((p) => !p.p);
-  if (vistos.size && faltam().length) {
+  if (!vivo && vistos.size && faltam().length) {
     diagPag = { semPagamentoNaLista: faltam().length, achadosNoDetalhe: 0, amostraLista: [...new Set(faltam().slice(0, 5).map((p) => p._pg))] };
     try {
       const lista = faltam().slice(0, 240);
@@ -2197,7 +2202,7 @@ async function zeBuscarPedidos(env, dia) {
   }
   // nada em nenhum formato: diagnóstico curto para o Claude (a loja tem pedidos abertos agora? e nos últimos 7 dias?)
   let diag = null;
-  if (!lidos) {
+  if (!lidos && !vivo) {
     diag = {};
     try {
       const a = await zeChamar("query { activeOrders { number date status } }", {}, token, cookies);
@@ -2270,6 +2275,15 @@ async function roboIfoodPedidosReceber(db, env, req, dados) {
   if (pedido && pedido.em === pedidoEm && pedido.cancelado) return { ok: true, cancelado: true };
   const texto = String(dados.texto || "");
   if (texto.length < 20 || texto.length > 3000000) throw new Erro(400, "texto dos pedidos do iFood inválido");
+  // v2026.12.24e: leitura pedida pelo painel: guarda só a última lista, não lança nada nos turnos
+  if (pedido && pedido.em === pedidoEm && pedido.auto) {
+    await db.batch([
+      ...marca,
+      sqlMeta(db, "ifoodped_estado", { em: agora(), pedidoEm, chars: texto.length, paginas: Number(dados.paginas) || 1, auto: true }),
+      sqlMeta(db, IV_CHAVE, { em: Date.now(), dia: pedido.dia, texto: texto.slice(0, 1000000) }),
+    ]);
+    return { ok: true };
+  }
   const dia = agora().slice(0, 10);
   const r = await db.prepare("INSERT INTO robo_fila (tipo, dia, texto, recebido_em, aplicado) VALUES ('ifood',?,?,?,3)").bind(dia, texto, agora()).run(); // 3 = fica fora da fila do Zé (o site abre direto)
   const filaId = r && r.meta ? r.meta.last_row_id : null;
@@ -2429,6 +2443,7 @@ async function api(req, env, url) {
   }
   // v2026.12.14p: botão "Buscar pedidos agora" (qualquer pessoa logada; só lê)
   if (metodo === "GET" && caminho === "/api/ze/vivo") { exigirAdmin(sessao); return zeVivo(db, env); } // v2026.12.24c
+  if (metodo === "GET" && caminho === "/api/vendas/vivo") { exigirAdmin(sessao); return vendasVivo(db, env, url); } // v2026.12.24e
   if (metodo === "POST" && caminho === "/api/ze/buscar") return zeBuscarPedidos(env, (await corpo()).dia);
   if (metodo === "POST" && caminho === "/api/ifood/buscar") return ifoodPedidosPedir(db, usuario, await corpo());
   if (metodo === "GET" && caminho === "/api/ifood/buscar") return ifoodPedidosEstado(db, url);
@@ -2964,21 +2979,28 @@ const ZV_KPIS = `query sellerKpis($filters: KpiFilterInput) { kpis(filters: $fil
 let zvSessao = null, // login do Zé, só na memória do servidor (não vai para o banco)
   zvRodando = null,
   zvFundo = 0;
-async function zvChamar(env, query, variaveis) {
-  for (let vez = 0; ; vez++) {
-    const nova = !zvSessao || Date.now() - zvSessao.em > 20 * 60000;
-    if (nova) {
+let zvEntrando = null; // motoqueiros e vendas pedem ao mesmo tempo: um login só
+function zvEntrar(env) {
+  if (!zvEntrando)
+    zvEntrando = (async () => {
       const cookies = [];
       const l = await zeChamar(ZE_LOGIN, { username: String(env.ZE_USUARIO).trim(), password: String(env.ZE_SENHA).trim() }, null, cookies);
       const token = l.login && l.login.accessToken;
       if (!token) throw new Erro(502, "o Seu Zé não aceitou o login guardado no Cloudflare");
       cookies.push("seu_ze_access_token=" + token);
       zvSessao = { token, cookies, em: Date.now() };
-    }
+    })().finally(() => (zvEntrando = null));
+  return zvEntrando;
+}
+async function zvChamar(env, query, variaveis) {
+  for (let vez = 0; ; vez++) {
+    const nova = !zvSessao || Date.now() - zvSessao.em > 20 * 60000;
+    if (nova) await zvEntrar(env);
+    const sessao = zvSessao;
     try {
-      return await zeChamar(query, variaveis, zvSessao.token, zvSessao.cookies);
+      return await zeChamar(query, variaveis, sessao.token, sessao.cookies);
     } catch (e) {
-      zvSessao = null;
+      if (zvSessao === sessao) zvSessao = null;
       if (nova || vez) throw e; // login velho: entra de novo só uma vez
     }
   }
@@ -3057,6 +3079,59 @@ async function zeVivo(db, env) {
     metas: d.metas || null,
     metasEm: d.metasEm || null,
     metasErro: d.metasErro || null,
+  };
+}
+// ------------------------------------------------------------ v2026.12.24e: vendas de hoje ao vivo no painel
+// Só mostra: não importa pedidos nem mexe nos turnos. A conferência do caixa continua usando o que foi recebido.
+// Zé: relê a lista de pedidos do dia no máximo 1 vez por minuto, com o painel aberto.
+// iFood: quem lê é a extensão, no computador com o iFood aberto. O painel deixa um pedido a cada 5 min se ela estiver viva.
+const VV_CHAVE = "vendas_vivo";
+const IV_CHAVE = "ifood_vivo";
+const IV_CADA = 5 * 60000;
+const VV_ANDAMENTO = ["POC_ACCEPTED", "POC_PICKED_UP", "DM_ACCEPTED", "DM_PICKED_UP", "DM_EN_ROUTE", "PENDING"].map((k) => ZE_SITUACAO[k]);
+let vvRodando = null;
+async function vvLerZe(db, env, dia) {
+  const ant = (await lerMeta(db, VV_CHAVE)) || {};
+  const d = ant.dia === dia ? ant : { dia };
+  const t = Date.now();
+  if (t - (d.em || 0) < 55000 || t < (d.esperarAte || 0)) return d;
+  try {
+    const { pedidos } = await zeBuscarPedidos(env, dia, true);
+    const soma = (l) => ({ n: l.length, total: r2(l.reduce((a, p) => a + p.t, 0)) });
+    Object.assign(d, {
+      em: t,
+      ...soma(pedidos.filter((p) => p.st === ZE_SITUACAO.DELIVERED)),
+      andamento: soma(pedidos.filter((p) => VV_ANDAMENTO.includes(p.st))),
+      erro: null,
+      esperarAte: 0,
+    });
+  } catch (e) {
+    d.erro = String((e && (e.texto || e.message)) || e).slice(0, 200);
+    d.esperarAte = t + 5 * 60000;
+  }
+  await sqlMeta(db, VV_CHAVE, d).run();
+  return d;
+}
+// GET /api/vendas/vivo?dia=AAAA-MM-DD&ifood=<última leitura que a tela já tem> (só administrador)
+async function vendasVivo(db, env, url) {
+  const dia = String(url.searchParams.get("dia") || "");
+  const dif = (msDe(agora().slice(0, 10) + "T12:00:00") - msDe(dia + "T12:00:00")) / 86400000;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || !(dif >= 0 && dif <= 1)) throw new Erro(400, "dia inválido");
+  if (zvLigado(env) && !vvRodando) vvRodando = vvLerZe(db, env, dia).finally(() => (vvRodando = null));
+  const [ze, lista, pedido, visto, estado] = await Promise.all([zvLigado(env) ? vvRodando : null, lerMeta(db, IV_CHAVE), lerMeta(db, "ifoodped_pedido"), lerMeta(db, "ifoodped_visto"), lerMeta(db, "ifoodped_estado")]);
+  const t = Date.now();
+  const vivo = !!visto && t - msDe(visto.em) < 7 * 60000;
+  if (vivo && (!pedido || t - msDe(pedido.em) >= IV_CADA)) await sqlMeta(db, "ifoodped_pedido", { em: agora(), por: "painel", dia, auto: true }).run();
+  const l = lista && lista.dia === dia ? lista : null;
+  return {
+    ze: ze && ze.dia === dia ? { em: ze.em || null, n: ze.n, total: ze.total, andamento: ze.andamento, erro: ze.erro || null } : null,
+    ifood: {
+      vivo,
+      visto: visto ? msDe(visto.em) : null,
+      erro: estado && estado.erro && (!l || msDe(estado.em) > l.em) ? estado.erro : null,
+      em: l ? l.em : null,
+      texto: l && String(l.em) !== url.searchParams.get("ifood") ? l.texto : undefined,
+    },
   };
 }
 // com o site aberto na loja, vai olhando os pedidos abertos para os "últimos 10 minutos" já estarem certos ao abrir o painel
