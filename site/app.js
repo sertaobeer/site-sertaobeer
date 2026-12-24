@@ -1915,6 +1915,9 @@
     },
     true,
   );
+  // v2026.12.24a: cartão do Pix a pagar (a tela e a contagem ficam no pix.js)
+  const IC_PIX = '<path d="M12 3l9 9-9 9-9-9z" /><path d="M8.5 12h7M12 8.5v7" />';
+  const pixCartao = () => (window.pixCartao ? window.pixCartao() : { sub: "Cadastrar e ver comprovantes", cls: "" });
   // atalhos do administrador, no alto da Visão geral (a tela que abre logo depois de entrar)
   function htmlAtalhosAdm() {
     const id = turnoAgora();
@@ -1938,6 +1941,7 @@
     return `<div class="sx-grade ini-grade">
         ${cardIni('data-act="resultados"', "R$", IC_INI.lucro, "Resultado Zé e iFood", "Vendas, custos e quanto sobra · filtro por data", "destaque")}
         ${cardIni('data-act="estoque-valor"', "R$", IC_INI.est, "Estoque em valor", "Quanto a loja tem parado, a custo e a venda")}
+        ${cardIni('data-act="pix"', "R$", IC_PIX, "Pix a pagar", pixCartao().sub, pixCartao().cls)}
         ${cardIni('data-act="receber"', 1, IC_INI.rec, "Receber pedidos", subRec, !nZe ? "chama" : "")}
         ${cardIni('data-ver="pedidos"', 2, IC_INI.ped, "Ver pedidos", nZe || nIf ? `${nZe + nIf} pedidos hoje` : "Aparecem depois de receber")}
         ${cardIni('data-ver="resumo"', 3, IC_INI.res, "Resumo de hoje", "Conferência do turno, aba Resumo")}
@@ -1990,6 +1994,7 @@
         ${cardIni('data-act="desativado"', 6, IC_DES, "Avisar produto desativado", "Mensagem pronta para o grupo DESATIVADOS")}
         ${cardIni('data-act="nota-foto"', 7, IC_INI.nf, "Notas fiscais", "Ver se as notas do grupo já foram lançadas")}
         ${cardIni('data-act="vasilhames"', 8, IC_VAS, "Vasilhames", "Caixas e cascos devendo")}
+        ${cardIni('data-act="pix"', "R$", IC_PIX, "Pix a pagar", pixCartao().sub, pixCartao().cls)}
         ${cardIni('data-ver="pedidos"', 9, IC_INI.ped, "Ver pedidos", nZe || nIf ? `${nZe + nIf} pedidos hoje` : "Aparecem depois de receber")}
         ${cardIni('data-act="produtos"', 10, IC_INI.prod, "Status dos produtos", "Zé × iFood: mensagem e planilha")}
       </div>`;
@@ -2746,6 +2751,7 @@
         ${card('data-act="desativado"', 6, IC_DES, "Avisar produto desativado", "Mensagem pronta para o grupo DESATIVADOS", "meio")}
         ${card('data-act="nota-foto"', 7, IC_INI.nf, "Notas fiscais", "Ver se as notas do grupo já foram lançadas", "meio")}
         ${card('data-act="vasilhames"', 8, IC_VAS, "Vasilhames", "Caixas e cascos devendo", "meio")}
+        ${card('data-act="pix"', "R$", IC_PIX, "Pix a pagar", pixCartao().sub, "meio " + pixCartao().cls)}
         ${card('data-ver="pedidos"', 9, IC.ped, "Ver pedidos", nZe || nIf ? `${nZe + nIf} pedidos hoje` : "Aparecem depois de receber", "meio")}
         ${card('data-act="produtos"', 10, IC_INI.prod, "Status dos produtos", "Zé × iFood: mensagem e planilha", "meio")}
       </div>
