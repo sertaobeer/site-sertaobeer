@@ -1,0 +1,63 @@
+/* Pix a pagar (v2026.12.24a). Usa as cores e os raios do estilo.css. */
+.px-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.px-topo h3 { margin: 0; }
+.px-abas { display: flex; border-bottom: 1px solid var(--line); }
+.px-abas button { flex: 1; max-width: 220px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 14.5px; font-weight: 600; padding: 10px 8px; min-height: 44px; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; }
+.px-abas button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.px-total { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 12px 16px; border-radius: 14px; background: var(--accent-soft); font-size: 14px; }
+.px-total b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.px-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 12px; align-items: start; }
+.px-item { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; min-width: 0; }
+.px-item p { margin: 0; }
+.px-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.px-cab b { font-size: 16px; overflow-wrap: anywhere; }
+.px-cab .px-v { font-size: 18px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.px-sub { color: var(--muted); font-size: 13px; }
+.px-chave { background: var(--sunk); border-radius: 10px; padding: 9px 12px; font-size: 14px; overflow-wrap: anywhere; }
+.px-chave small { display: block; color: var(--muted); font-size: 12px; }
+.px-chave.longa span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.px-prod .px-sub { display: block; }
+.px-prod { font-size: 14px; white-space: pre-line; overflow-wrap: anywhere; }
+.px-bts { display: flex; gap: 8px; flex-wrap: wrap; }
+.px-bts .btn { flex: 1; min-height: 42px; padding: 8px 12px; font-size: 14px; }
+.px-acoes { display: grid; grid-template-columns: 1fr 1fr; }
+.px-acoes .primary { grid-column: 1 / -1; }
+.px-links { display: flex; gap: 4px 16px; flex-wrap: wrap; align-items: center; }
+.px-links .link { min-height: 32px; font-size: 13.5px; }
+.px-alerta { color: var(--warn); font-size: 13px; }
+.px-pagar { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
+.px-form { display: flex; flex-direction: column; gap: 14px; max-width: 620px; }
+.px-form .field { display: flex; flex-direction: column; gap: 5px; margin: 0; }
+.px-form .field label { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.px-form input, .px-form textarea { width: 100%; box-sizing: border-box; font-size: 16px; min-height: 46px; }
+.modal .px-form textarea { border-radius: 12px !important; padding: 11px 12px; min-height: 92px; background: var(--surface); }
+.px-lado { display: flex; gap: 8px; }
+.px-lado input { flex: 1; min-width: 0; }
+.px-dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.px-arqs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.px-arq { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; border: 1px solid var(--line); border-radius: 999px; padding: 6px 6px 6px 12px; font-size: 13px; }
+.px-arq span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+.px-arq button { border: 0; background: var(--chip); color: var(--ink); border-radius: 50%; width: 26px; height: 26px; cursor: pointer; font-size: 15px; line-height: 1; }
+.px-vazio { text-align: center; color: var(--muted); padding: 34px 12px; margin: 0; }
+.px-msg:empty { display: none; }
+.px-msg { padding: 10px 14px; border-radius: 12px; font-size: 14px; background: var(--ok-bg); color: var(--ok); }
+.px-msg.ruim { background: var(--bad-bg); color: var(--bad); }
+.px-msg.atencao { background: var(--warn-bg); color: var(--warn); }
+.px-msg .btn { margin-top: 8px; }
+.px-avisos { border: 1px solid var(--line); border-radius: 16px; padding: 0 16px; }
+.px-avisos > summary { cursor: pointer; padding: 13px 0; font-weight: 600; font-size: 14.5px; }
+.px-avisos.falta { background: var(--warn-bg); border-color: transparent; }
+.px-avisos-corpo { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 18px; padding: 2px 0 16px; }
+.px-avisos-corpo .field { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.px-avisos-corpo p { margin: 0; font-size: 13px; }
+.px-ver { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; background: rgba(14, 14, 16, 0.92); }
+.px-ver-topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; color: #fff; font-size: 14px; }
+.px-ver-topo span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-ver-topo div { display: flex; gap: 8px; flex: none; }
+.px-ver-topo .btn { text-decoration: none; }
+.px-ver-corpo { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: center; justify-content: center; padding: 0 12px 16px; }
+.px-ver-corpo img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.px-ver-corpo iframe { width: min(100%, 900px); height: 100%; border: 0; background: #fff; }
+.px-n { display: inline-block; min-width: 19px; padding: 0 5px; margin-left: 8px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 11.5px; line-height: 19px; text-align: center; }
+.px-n[hidden] { display: none; }
+@media (max-width: 480px) { .px-dupla { grid-template-columns: 1fr; } }
