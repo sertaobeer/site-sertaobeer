@@ -2427,6 +2427,7 @@ async function api(req, env, url) {
     return stoneConciliacao(db, env, url);
   }
   // v2026.12.14p: botão "Buscar pedidos agora" (qualquer pessoa logada; só lê)
+  if (metodo === "GET" && caminho === "/api/ze/vivo") { exigirAdmin(sessao); return zeVivo(db, env); } // v2026.12.24c
   if (metodo === "POST" && caminho === "/api/ze/buscar") return zeBuscarPedidos(env, (await corpo()).dia);
   if (metodo === "POST" && caminho === "/api/ifood/buscar") return ifoodPedidosPedir(db, usuario, await corpo());
   if (metodo === "GET" && caminho === "/api/ifood/buscar") return ifoodPedidosEstado(db, url);
@@ -2939,6 +2940,133 @@ async function motoboys(db, sessao, metodo, caminho, corpo) {
   throw new Erro(404, "endereço não encontrado");
 }
 
+// ------------------------------------------------------------ v2026.12.24c: motoqueiros em rota e metas do Zé, ao vivo no painel
+// Só LÊ, com o mesmo login do "Buscar pedidos agora" (ZE_USUARIO e ZE_SENHA) e as mesmas consultas do portal Seu Zé.
+// Os pedidos abertos dizem quem está em rota AGORA; o site guarda a hora em que viu cada motoqueiro para contar os últimos
+// 10 minutos. Lê no máximo 1 vez por minuto com o painel aberto e a cada 3 min no resto do tempo; as metas, a cada 20 min.
+const ZV_CHAVE = "ze_vivo";
+const ZV_JANELA = 10 * 60000;
+const ZV_ABERTOS = "query sellerActiveOrders { activeOrders { number status delivery { courier { email } } } }";
+const ZV_METAS = {
+  tenMinutesDeliveryReleaseRate: "Liberação em 10 minutos",
+  idealPortfolioRate: "Portfólio ideal",
+  thirtyFiveMinutesDeliveryAccurateRate: "Entrega em até 35 minutos",
+  deliveryTrackingAccuracyRate: "Rastreio das entregas",
+  fillRate: "Pedidos aceitos",
+  availabilityRate: "Loja disponível no aplicativo",
+  orderRating: "Avaliação dos clientes",
+};
+const ZV_KPIS = `query sellerKpis($filters: KpiFilterInput) { kpis(filters: $filters) { general { ${Object.keys(ZV_METAS)
+  .map((k) => k + " { type value operationalIncentive { kpiLevels { target } } }")
+  .join(" ")} } } }`;
+let zvSessao = null, // login do Zé, só na memória do servidor (não vai para o banco)
+  zvRodando = null,
+  zvFundo = 0;
+async function zvChamar(env, query, variaveis) {
+  for (let vez = 0; ; vez++) {
+    const nova = !zvSessao || Date.now() - zvSessao.em > 20 * 60000;
+    if (nova) {
+      const cookies = [];
+      const l = await zeChamar(ZE_LOGIN, { username: String(env.ZE_USUARIO).trim(), password: String(env.ZE_SENHA).trim() }, null, cookies);
+      const token = l.login && l.login.accessToken;
+      if (!token) throw new Erro(502, "o Seu Zé não aceitou o login guardado no Cloudflare");
+      cookies.push("seu_ze_access_token=" + token);
+      zvSessao = { token, cookies, em: Date.now() };
+    }
+    try {
+      return await zeChamar(query, variaveis, zvSessao.token, zvSessao.cookies);
+    } catch (e) {
+      zvSessao = null;
+      if (nova || vez) throw e; // login velho: entra de novo só uma vez
+    }
+  }
+}
+function zvLerMetas(g) {
+  const out = [];
+  for (const [k, nome] of Object.entries(ZV_METAS)) {
+    const x = g && g[k];
+    if (!x) continue;
+    const pct = k !== "orderRating";
+    const num = (v) => {
+      const n = v == null || v === "" ? NaN : Number(v);
+      return Number.isFinite(n) ? Math.round((pct && n <= 1 ? n * 100 : n) * 100) / 100 : null;
+    };
+    const alvos = ((x.operationalIncentive && x.operationalIncentive.kpiLevels) || []).map((n) => num(n.target)).filter((n) => n != null);
+    // a meta é o primeiro nível do incentivo; a de 10 minutos tem 82% como padrão (igual às Entregas Motoboy)
+    const meta = alvos.length ? Math.min(...alvos) : k === "tenMinutesDeliveryReleaseRate" ? 82 : null;
+    out.push({ id: k, nome, valor: num(x.value), meta, pct });
+  }
+  return out;
+}
+async function zvAtualizar(db, env, idadeMs) {
+  const d = (await lerMeta(db, ZV_CHAVE)) || {};
+  const t = Date.now();
+  if (t - (d.em || 0) < idadeMs || t < (d.esperarAte || 0)) return d;
+  try {
+    const abertos = (await zvChamar(env, ZV_ABERTOS, {})).activeOrders || [];
+    const rota = {};
+    for (const o of abertos) {
+      const q = String((o.delivery && o.delivery.courier && o.delivery.courier.email) || "").trim().toLowerCase();
+      if (q && ["DM_ACCEPTED", "DM_PICKED_UP", "DM_EN_ROUTE"].includes(o.status)) rota[q] = (rota[q] || 0) + 1;
+    }
+    const vistos = {};
+    for (const [q, em] of Object.entries(d.vistos || {})) if (t - em <= ZV_JANELA) vistos[q] = em;
+    for (const q of Object.keys(rota)) vistos[q] = t;
+    // ficou mais de 6 min sem olhar: a contagem dos 10 minutos recomeça
+    if (!d.desde || t - (d.em || 0) > 6 * 60000) d.desde = t;
+    Object.assign(d, { em: t, rota, vistos, erro: null, esperarAte: 0 });
+  } catch (e) {
+    d.erro = String((e && (e.texto || e.message)) || e).slice(0, 200);
+    d.esperarAte = t + 10 * 60000; // não fica insistindo no login
+  }
+  if (!d.erro && t - (d.metasEm || 0) > 20 * 60000 && t >= (d.metasEsperar || 0)) {
+    try {
+      const r = await zvChamar(env, ZV_KPIS, { filters: { granularity: "WEEK", referenceDate: new Date(t).toISOString(), includeOperationalIncentive: true } });
+      const metas = zvLerMetas(r.kpis && r.kpis.general);
+      if (!metas.length) throw new Error("o Zé não mandou as metas");
+      Object.assign(d, { metas, metasEm: t, metasErro: null });
+    } catch (e) {
+      d.metasErro = String((e && (e.texto || e.message)) || e).slice(0, 200);
+      d.metasEsperar = t + 10 * 60000;
+    }
+  }
+  await sqlMeta(db, ZV_CHAVE, d).run();
+  return d;
+}
+const zvLigado = (env) => !!(String(env.ZE_USUARIO || "").trim() && String(env.ZE_SENHA || "").trim());
+function zvUmaVez(db, env, idadeMs) {
+  if (!zvRodando) zvRodando = zvAtualizar(db, env, idadeMs).finally(() => (zvRodando = null));
+  return zvRodando;
+}
+// GET /api/ze/vivo (só administrador)
+async function zeVivo(db, env) {
+  if (!zvLigado(env)) return { ligado: false };
+  const d = await zvUmaVez(db, env, 55000);
+  const t = Date.now();
+  const velho = !d.em || t - d.em > 5 * 60000;
+  return {
+    ligado: true,
+    em: d.em || null,
+    velho,
+    erro: d.erro || null,
+    agora: velho ? [] : Object.keys(d.rota || {}),
+    dez: velho ? [] : Object.keys(d.vistos || {}).filter((q) => t - d.vistos[q] <= ZV_JANELA),
+    desde: d.desde || null,
+    metas: d.metas || null,
+    metasEm: d.metasEm || null,
+    metasErro: d.metasErro || null,
+  };
+}
+// com o site aberto na loja, vai olhando os pedidos abertos para os "últimos 10 minutos" já estarem certos ao abrir o painel
+async function zvPorTras(env) {
+  try {
+    zvFundo = Date.now();
+    const h = Number(agora().slice(11, 13));
+    if (!env.DB || !zvLigado(env) || (h >= 3 && h < 9)) return;
+    await zvUmaVez(env.DB, env, 3 * 60000 - 5000);
+  } catch (_) {}
+}
+
 // ------------------------------------------------------------ entrada
 const SEGURANCA = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" };
 export default {
@@ -2958,6 +3086,7 @@ export default {
       // v2026.12.14v vigia: robô falou com o site e deu certo → marca a hora (sem atrasar a resposta)
       if (url.pathname.startsWith("/api/robo/") && ctx && ctx.waitUntil && env.DB) ctx.waitUntil(vigiaDepoisRobo(env, req.method.toUpperCase(), url.pathname));
       if (ctx && ctx.waitUntil && Date.now() - cxAbChecado >= 5 * 60000) ctx.waitUntil(cxAberturaAuto(env)); // v2026.12.17f abertura sozinha
+      if (ctx && ctx.waitUntil && url.pathname !== "/api/ze/vivo" && Date.now() - zvFundo >= 3 * 60000) ctx.waitUntil(zvPorTras(env)); // v2026.12.24c
       return new Response(JSON.stringify(r), {
         headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...SEGURANCA },
       });

@@ -2017,35 +2017,59 @@
       }</section>`;
   }
   /* ---------- v2026.12.24b: painel gerencial (primeira tela do administrador) ----------
-     Só leitura: usa os turnos que já estão na tela. A meta do Zé vem de /api/motoboys, no máximo 1 vez a cada 30 min. */
-  const PG_ADM = { semana: null, em: 0, buscando: false, quem: "" };
+     Só leitura: usa os turnos que já estão na tela. Motoqueiros em rota e metas do Zé vêm de /api/ze/vivo. */
+  const PG_ADM = { vivo: null, em: 0, buscando: false, quem: "" };
   // a tela se redesenha sozinha: lembra se o quadro de sangrias estava aberto
   document.addEventListener("toggle", (ev) => ev.target.matches && ev.target.matches(".pg-mais") && (PG_ADM.sg = ev.target.open), true);
-  function pgBuscarMeta() {
+  // motoqueiros em rota e metas do Zé: 1 vez por minuto, só com o painel na tela
+  function pgBuscarVivo() {
     const quem = S.sessao;
-    if (PG_ADM.quem !== quem) Object.assign(PG_ADM, { semana: null, em: 0, quem });
-    if (PG_ADM.buscando || !S.online || Date.now() - PG_ADM.em < 30 * 60000) return;
+    if (PG_ADM.quem !== quem) Object.assign(PG_ADM, { vivo: null, em: 0, quem });
+    if (PG_ADM.buscando || document.hidden || !S.online || Date.now() - PG_ADM.em < 58000) return;
     PG_ADM.buscando = true;
     PG_ADM.em = Date.now();
-    api("GET", "/api/motoboys")
+    api("GET", "/api/ze/vivo")
       .then((r) => {
-        if (S.sessao !== quem) return;
-        PG_ADM.semana = (r.semanas || [])[0] || null;
-        const el = $("#pg-meta");
-        if (el) el.outerHTML = htmlPgMeta();
+        if (S.sessao === quem) PG_ADM.vivo = r;
       })
-      .catch(() => {})
-      .finally(() => (PG_ADM.buscando = false));
+      .catch((e) => {
+        if (S.sessao === quem) PG_ADM.vivo = { ligado: true, velho: true, erro: e.message, metas: (PG_ADM.vivo || {}).metas };
+      })
+      .finally(() => {
+        PG_ADM.buscando = false;
+        const el = $("#pg-vivo");
+        if (el) el.outerHTML = htmlPgVivo();
+      });
   }
-  function htmlPgMeta() {
-    const s = PG_ADM.semana;
-    if (!s) return '<section class="pg-card pg-meta" id="pg-meta"><h3>Meta do Zé Delivery</h3><p class="pg-nota">A semana aparece aqui quando o robô mandar as entregas.</p></section>';
-    const bateu = s.liberacao >= s.meta;
-    const ent = Object.values(s.ze || {}).reduce((a, b) => a + b, 0);
-    return `<button class="pg-card pg-meta" id="pg-meta" type="button" data-fh-menu="btn-motoboys"><span class="pg-lin"><h3>Meta do Zé Delivery</h3><span class="pg-selo ${bateu ? "ok" : "bad"}">${bateu ? "Bateu" : "Não bateu"}</span></span>
-      <span class="pg-lin pg-base"><b class="pg-num">${mbPctTx(s.liberacao)}</b><span class="pg-nota">meta de ${mbPctTx(s.meta)}</span></span>
-      <span class="pg-trilho ${bateu ? "ok" : "bad"}"><i style="width:${Math.min(100, s.liberacao)}%"></i><em style="left:${Math.min(100, s.meta)}%"></em></span>
-      <span class="pg-nota">Liberação em até 10 min, semana de ${MB_DM(s.segunda)} a ${MB_DM(mbFim(s.segunda))}. ${ent} entregas.</span></button>`;
+  setInterval(() => $("#pg-vivo") && S.usuario && S.usuario.admin && pgBuscarVivo(), 15000);
+  document.addEventListener("visibilitychange", () => !document.hidden && $("#pg-vivo") && pgBuscarVivo());
+  function htmlPgVivo() {
+    const v = PG_ADM.vivo;
+    const caixa = (x) => `<div class="pg-vivo" id="pg-vivo">${x}</div>`;
+    const moto = (num, txt) => `<section class="pg-card pg-moto"><b class="pg-grande">${num}</b><div><h3>${num === 1 ? "Motoqueiro rodando" : "Motoqueiros rodando"}</h3><p class="pg-nota">${txt}</p></div></section>`;
+    if (!v) return caixa(moto("—", "Lendo os pedidos do Zé"));
+    if (!v.ligado) return caixa(moto("—", "Falta guardar o login do Seu Zé no Cloudflare."));
+    const n = v.dez ? v.dez.length : 0;
+    const emRota = v.agora ? v.agora.length : 0;
+    const nomes = (v.dez || []).map((q) => esc(nomeEnt(q))).sort();
+    const cheio = v.desde && v.em - v.desde >= 9 * 60000;
+    let h = v.velho
+      ? moto("—", `Não consegui ler o Zé agora${v.em ? `. Última leitura às ${hhmm(new Date(v.em).toISOString())}` : ""}.`)
+      : moto(n, `${cheio ? "Nos últimos 10 minutos" : `Desde as ${hhmm(new Date(v.desde).toISOString())}`}, com pedido do Zé. ${emRota} em rota agora.${nomes.length ? `<br>${nomes.join(", ")}` : ""}`);
+    // metas: só aparece a que NÃO está batendo. Se não deu para ler, avisa, para o vazio não parecer que está tudo certo.
+    const fmt = (x, val) => (x.pct ? mbPctTx(Math.round(val * 10) / 10) : String(val).replace(".", ","));
+    const fora = (v.metas || []).filter((x) => x.valor != null && x.meta != null && x.valor < x.meta);
+    if (fora.length)
+      h += `<section class="pg-card pg-fora"><h3>${fora.length === 1 ? "Meta do Zé que não está batendo" : "Metas do Zé que não estão batendo"}</h3>${fora
+        .map((x) => {
+          const topo = x.pct ? 100 : 5;
+          return `<div class="pg-mt"><span class="pg-lin"><span>${esc(x.nome)}</span><span><b>${fmt(x, x.valor)}</b> <span class="pg-nota">meta ${fmt(x, x.meta)}</span></span></span><span class="pg-trilho bad"><i style="width:${Math.min(100, (x.valor / topo) * 100)}%"></i><em style="left:${Math.min(100, (x.meta / topo) * 100)}%"></em></span></div>`;
+        })
+        .join("")}<p class="pg-nota">Semana atual, lido às ${hhmm(new Date(v.metasEm).toISOString())}.</p></section>`;
+    const semLer = ["tenMinutesDeliveryReleaseRate", "idealPortfolioRate"].map((k) => (v.metas || []).find((x) => x.id === k)).filter((x) => x && (x.valor == null || x.meta == null));
+    if (!v.metas || Date.now() - v.metasEm > 2 * 3600000) h += `<p class="pg-nota pg-semler">Ainda não consegui ler as metas do Zé.</p>`;
+    else if (semLer.length) h += `<p class="pg-nota pg-semler">O Zé ainda não informou nesta semana: ${semLer.map((x) => esc(x.nome)).join(" e ")}.</p>`;
+    return caixa(h);
   }
   // caixa: com quanto fechou o último turno contado e com quanto o de agora abriu
   function htmlPgCaixa(id) {
@@ -2133,7 +2157,7 @@
       .join("")}</section>`;
   }
   function htmlPainelAdm(dias) {
-    pgBuscarMeta();
+    setTimeout(pgBuscarVivo, 0);
     const id = turnoAgora();
     const soma = (f) => r2(dias.reduce((a, d) => a + f(d), 0));
     const semDest = soma((d) => (d.c.semDestino > 0 ? d.c.semDestino : 0));
@@ -2143,11 +2167,11 @@
       <div class="ini-topo pg-tit"><h2>Painel</h2><p class="lead">Olá, ${esc((S.usuario && S.usuario.nome) || "")}</p></div>
       ${htmlFaltaFaixa()}
       ${htmlCxwFaixa()}
+      ${htmlPgVivo()}
       <div class="pg-grade">
         ${htmlPgHoje(id)}
         ${htmlPgCaixa(id)}
         ${htmlPgMes(id)}
-        ${htmlPgMeta()}
         ${htmlPgDias(dias)}
         <section class="pg-card pg-din"><h3>Dinheiro que saiu do caixa</h3><p class="pg-nota">Soma dos últimos ${dias.length} dias.</p><ul>${item("Guardado no cofre", brl(soma((d) => d.s.cofre)))}${item("Despesas pagas", brl(soma((d) => d.s.gasto)))}${item("Sangria sem destino", brl(semDest), mal ? "bad" : "")}</ul><button class="btn small" type="button" data-act="sangrias">Ver sangrias e despesas</button></section>
       </div>
