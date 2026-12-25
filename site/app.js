@@ -1627,6 +1627,7 @@
     ped: '<path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r="1.2" /><circle cx="4" cy="12" r="1.2" /><circle cx="4" cy="18" r="1.2" />',
     res: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />',
     est: '<path d="M3 7l9-4 9 4v10l-9 4-9-4z" /><path d="M3 7l9 4 9-4M12 11v10" />',
+    inv: '<rect x="5" y="4.5" width="14" height="16.5" rx="2" /><path d="M9 3h6v3.5H9z" /><path d="M8.5 11.5l1.2 1.2 2-2.2M14 11.5h2M8.5 16.5l1.2 1.2 2-2.2M14 16.5h2" />',
     sg: '<rect x="3" y="6" width="18" height="12" rx="2" /><path d="M12 9v6M9 12h6" />',
     fc: '<rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h5M9 16.5l2 2 4-4" />',
     lx: '<path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3" /><path d="M18 3v4h-4M6 21v-4h4" />',
@@ -1639,6 +1640,9 @@
   };
   const cardIni = (attr, n, ic, tit, sub, cls) =>
     `<button class="sx-card ${cls || ""}" type="button" ${attr}><span class="sx-n">${n}</span><span class="sx-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg></span><b>${tit}</b><small>${sub}</small></button>`;
+  // v2026.12.25a: cartão que abre um endereço de fora em outra aba, com o mesmo visual do cardIni
+  const cardLink = (url, n, ic, tit, sub) =>
+    `<a class="sx-card" style="text-decoration:none" href="${url}" target="_blank" rel="noopener"><span class="sx-n">${n}</span><span class="sx-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg></span><b>${tit}</b><small>${sub}</small></a>`;
   /* ---------- v2026.12.14g/h: "O que falta hoje" ----------
      Junta numa tela só o que está pendente: caixa (diferença ou passo que falta), sangria sem destino,
      dias anteriores com diferença, notas fiscais, produtos Zé × iFood e robô parado. Cada linha tem o botão
@@ -1941,6 +1945,7 @@
     return `<div class="sx-grade ini-grade">
         ${cardIni('data-act="resultados"', "R$", IC_INI.lucro, "Resultado Zé e iFood", "Vendas, custos e quanto sobra · filtro por data", "destaque")}
         ${cardIni('data-act="estoque-valor"', "R$", IC_INI.est, "Estoque em valor", "Quanto a loja tem parado, a custo e a venda")}
+        ${cardLink("https://inventario-sertao.nobrelar.workers.dev", "↗", IC_INI.inv, "Inventário", "Contagem do estoque")}
         ${cardIni('data-act="pix"', "R$", IC_PIX, "Pix a pagar", pixCartao().sub, pixCartao().cls)}
         ${cardIni('data-act="receber"', 1, IC_INI.rec, "Receber pedidos", subRec, !nZe ? "chama" : "")}
         ${cardIni('data-ver="pedidos"', 2, IC_INI.ped, "Ver pedidos", nZe || nIf ? `${nZe + nIf} pedidos hoje` : "Aparecem depois de receber")}
