@@ -2528,7 +2528,7 @@ async function api(req, env, url) {
   if (caminho === "/api/pix" || caminho.startsWith("/api/pix/")) return pixApi(db, env, sessao, metodo, caminho, url, corpo); // v2026.12.24a
   if (caminho === "/api/devolucoes" || caminho.startsWith("/api/devolucoes/")) return devolucoes(db, sessao, metodo, caminho, url, corpo);
   if (caminho === "/api/vasilhames" || caminho.startsWith("/api/vasilhames/")) return vasilhames(db, sessao, metodo, caminho, url, corpo);
-  if (caminho === "/api/motoboys" || caminho.startsWith("/api/motoboys/")) return motoboys(db, sessao, metodo, caminho, corpo);
+  if (caminho === "/api/motoboys" || caminho.startsWith("/api/motoboys/")) return motoboys(db, env, sessao, metodo, caminho, corpo);
 
   // equipe (só administrador)
   if (caminho === "/api/equipe" && metodo === "GET") {
@@ -2913,6 +2913,50 @@ async function devolucoes(db, sessao, metodo, caminho, url, corpo) {
 // Valor: bateu a meta da Liberação em 10min → (Zé + iFood) × R$ 2,00; não bateu → zero. Os R$ 5,50 do dia não entram.
 const MB_EXTRA = 2;
 const mbChave = (seg) => "motoboys_" + seg;
+// v2026.12.25c: cronograma de fim de ano. O extra do dia soma ao valor da meta; soMeta = só paga o extra se bater a meta.
+const MB_DIAS = {
+  "2026-12-19": { extra: 1, soMeta: true },
+  "2026-12-20": { extra: 1, soMeta: true },
+  "2026-12-24": { extra: 3, soMeta: false },
+  "2026-12-25": { extra: 3, soMeta: false },
+  "2026-12-26": { extra: 1, soMeta: true },
+  "2026-12-27": { extra: 1, soMeta: true },
+};
+// junta os dias seguidos com o mesmo valor; semana sem nenhum dia com extra devolve null (conta normal)
+function mbGrupos(seg) {
+  const grupos = [];
+  for (let i = 0; i < 7; i++) {
+    const dia = new Date(Date.parse(seg + "T12:00:00Z") + i * 86400000).toISOString().slice(0, 10);
+    const { extra, soMeta } = MB_DIAS[dia] || { extra: 0, soMeta: false };
+    const g = grupos[grupos.length - 1];
+    if (g && g.extra === extra && g.soMeta === soMeta) g.dias.push(dia);
+    else grupos.push({ chave: dia, dias: [dia], extra, soMeta });
+  }
+  return grupos.some((g) => g.extra) ? grupos : null;
+}
+const mbSaida = (doc) => ({ ...doc, grupos: mbGrupos(doc.segunda) });
+// entregas do Zé de um dia (00:00 a 23:59), por motoboy: mesma contagem do api.py (só entregue, com motoboy, sem retirada)
+const MB_PEDIDOS = `query sellerOrderHistory($pagination: PaginationInput! $period: PeriodInput!) {
+  orderHistory(pagination: $pagination period: $period) { id status courierEmail delivery { type } } }`;
+async function mbLerDia(env, dia) {
+  if (!env.ZE_USUARIO || !env.ZE_SENHA) throw new Erro(400, "falta guardar o login do Seu Zé no Cloudflare");
+  const period = { start: `${dia}T00:00:00-03:00`, end: `${dia}T23:59:59.999000-03:00` };
+  const vistos = new Set();
+  const por = {};
+  for (let pagina = 1; ; pagina++) {
+    if (pagina > 40) throw new Erro(502, "o Seu Zé mandou páginas demais");
+    const lote = (await zvChamar(env, MB_PEDIDOS, { pagination: { page: pagina, perPage: 50 }, period })).orderHistory || [];
+    const antes = vistos.size;
+    for (const p of lote) {
+      if (vistos.has(p.id)) continue;
+      vistos.add(p.id);
+      const email = String(p.courierEmail || "").trim().toLowerCase();
+      if (p.status === "DELIVERED" && email && !/PICK/i.test((p.delivery && p.delivery.type) || "")) por[email] = (por[email] || 0) + 1;
+    }
+    if (vistos.size === antes) break; // página vazia ou repetida
+  }
+  return por;
+}
 function mbSegunda(s) {
   const v = String(s || "");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Erro(400, "semana inválida");
@@ -2962,26 +3006,51 @@ async function roboMotoboys(db, env, req, metodo, url, corpo) {
   const doc = await mbGravarZe(db, await corpo(), "robô (api.py)", "robô");
   return { ok: true, ifood: doc.ifood };
 }
-async function motoboys(db, sessao, metodo, caminho, corpo) {
+async function motoboys(db, env, sessao, metodo, caminho, corpo) {
   exigirAdmin(sessao);
   if (metodo === "GET" && caminho === "/api/motoboys") {
     const r = await db.prepare("SELECT valor FROM meta WHERE chave LIKE 'motoboys_%' ORDER BY chave DESC LIMIT 26").all();
     const semanas = r.results.map((x) => { try { return JSON.parse(x.valor); } catch { return null; } }).filter(Boolean);
-    return { semanas, extra: MB_EXTRA };
+    return { semanas: semanas.map(mbSaida), extra: MB_EXTRA };
   }
   if (metodo === "POST" && caminho === "/api/motoboys/importar") {
     const doc = await mbGravarZe(db, await corpo(), "arquivo importado", sessao.nome);
-    return { ok: true, semana: doc };
+    return { ok: true, semana: mbSaida(doc) };
+  }
+  if (metodo === "POST" && caminho === "/api/motoboys/dia") {
+    const d = await corpo();
+    const seg = mbSegunda(d.segunda);
+    const dia = String(d.dia || "");
+    if (!(mbGrupos(seg) || []).some((g) => g.dias.includes(dia))) throw new Erro(400, "dia inválido");
+    if (dia >= agora().slice(0, 10)) throw new Erro(400, "esse dia ainda não terminou");
+    const lido = await mbLerDia(env, dia);
+    const ant = await lerMeta(db, mbChave(seg));
+    if (!ant) throw new Erro(404, "semana não encontrada");
+    const doc = { ...ant, zeDias: { ...ant.zeDias, [dia]: lido } };
+    await db.batch([sqlMeta(db, mbChave(seg), doc)]);
+    return { ok: true, semana: mbSaida(doc) };
   }
   if (metodo === "POST" && caminho === "/api/motoboys/ifood") {
     const d = await corpo();
     const seg = mbSegunda(d.segunda);
     const ant = await lerMeta(db, mbChave(seg));
     if (!ant) throw new Erro(404, "semana não encontrada");
-    const ifood = mbContagem(d.ifood, "iFood");
-    const doc = { ...ant, ifood, ifoodPor: sessao.nome, ifoodEm: agora() };
-    await db.batch([sqlMeta(db, mbChave(seg), doc), sqlRegistro(db, sessao.nome, null, "entregas motoboy: iFood digitado", { segunda: seg, ifood })]);
-    return { ok: true, semana: doc };
+    // semana com extra: o iFood vem separado pelos dias de mesmo valor; "ifood" continua sendo o total da semana
+    const grupos = mbGrupos(seg);
+    let ifood, porDias = {};
+    if (grupos) {
+      if (!d.ifoodDias) throw new Erro(400, "atualize a página: nesta semana o iFood é separado por dia");
+      ifood = {};
+      const ifoodDias = {};
+      for (const g of grupos) {
+        ifoodDias[g.chave] = mbContagem(d.ifoodDias[g.chave], "iFood");
+        for (const [k, n] of Object.entries(ifoodDias[g.chave])) ifood[k] = (ifood[k] || 0) + n;
+      }
+      porDias = { ifoodDias };
+    } else ifood = mbContagem(d.ifood, "iFood");
+    const doc = { ...ant, ifood, ...porDias, ifoodPor: sessao.nome, ifoodEm: agora() };
+    await db.batch([sqlMeta(db, mbChave(seg), doc), sqlRegistro(db, sessao.nome, null, "entregas motoboy: iFood digitado", { segunda: seg, ifood, ...porDias })]);
+    return { ok: true, semana: mbSaida(doc) };
   }
   throw new Erro(404, "endereço não encontrado");
 }

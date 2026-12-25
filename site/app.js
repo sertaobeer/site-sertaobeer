@@ -4527,7 +4527,7 @@
     } else if (b.hasAttribute("data-cs-ver")) carregarConcStone(false);
     else if (b.hasAttribute("data-cs-denovo")) carregarConcStone(true);
   });
-  /* ---------- entregas motoboy (só administrador): + R$ 2,00 por entrega (Zé + iFood) se a loja bateu a meta da semana ---------- */
+  /* ---------- entregas motoboy (só administrador): por entrega (Zé + iFood): R$ 2,00 se a loja bateu a meta da semana + extra dos dias de fim de ano ---------- */
   const MB_DM = (s) => `${s.slice(8, 10)}/${s.slice(5, 7)}`;
   const mbFim = (seg) => new Date(Date.parse(seg + "T12:00:00Z") + 6 * 86400000).toISOString().slice(0, 10);
   const mbNome = (k) => (k.includes("@") ? k.split("@")[0] : k);
@@ -4581,6 +4581,49 @@
   function mbSemana() {
     return (S.mb.semanas || []).find((s) => s.segunda === S.mb.sel);
   }
+  // v2026.12.25c: semana com extra de fim de ano vem dividida em grupos de dias com o mesmo valor (regra no _worker.js);
+  // semana comum é um grupo só. Valor = complemento por entrega (meta + extra), sem os R$ 5,50 do dia.
+  const mbDiasTx = (g) => (g.dias.length === 1 ? MB_DM(g.dias[0]) : `${g.dias[0].slice(8)} ${g.dias.length === 2 ? "e" : "a"} ${MB_DM(g.dias[g.dias.length - 1])}`);
+  const mbValor = (g, bateu) => (bateu ? S.mb.extra + g.extra : g.soMeta ? 0 : g.extra);
+  const mbFaltaDia = (s) => (s.grupos || []).flatMap((g) => g.dias).filter((d) => !(s.zeDias || {})[d]);
+  function mbPartes(s) {
+    if (!s.grupos) return [{ chave: "semana", extra: 0, soMeta: false, ze: s.ze || {}, ifood: s.ifood || {} }];
+    return s.grupos.map((g, i) => {
+      const ze = {};
+      for (const d of g.dias) for (const [k, n] of Object.entries((s.zeDias || {})[d] || {})) ze[k] = (ze[k] || 0) + n;
+      // iFood digitado antes sem separar os dias: entra no primeiro grupo e a tela pede para separar
+      return { ...g, ze, ifood: s.ifoodDias ? s.ifoodDias[g.chave] || {} : i ? {} : s.ifood || {} };
+    });
+  }
+  const mbSoma = (o) => Object.values(o || {}).reduce((x, y) => x + y, 0);
+  function mbLinha(k, partes) {
+    const nome = esc(mbNome(k));
+    const campo = (p) => `<input class="mb-if" data-mbg="${p.chave}" inputmode="numeric" maxlength="4" style="width:${partes.length > 1 ? 52 : 70}px;text-align:right" value="${p.ifood[k] || ""}" placeholder="0" aria-label="Entregas iFood de ${nome}${p.dias ? " em " + mbDiasTx(p) : ""}">`;
+    const cel = partes.length > 1
+      ? partes.map((p) => `<td class="r num" style="white-space:nowrap">${p.ze[k] || 0} + ${campo(p)}</td>`).join("")
+      : `<td class="r num">${partes[0].ze[k] || 0}</td><td class="r">${campo(partes[0])}</td>`;
+    return `<tr data-mb-k="${esc(k)}"><td title="${esc(k)}"><b>${nome}</b>${partes.some((p) => p.ze[k]) ? "" : ' <small class="foot">(só iFood)</small>'}</td>${cel}<td class="r num" data-mb-tot></td><td class="r num" data-mb-pg></td></tr>`;
+  }
+  async function mbLerDias(seg) {
+    if (S.mb.lendo) return;
+    S.mb.lendo = seg;
+    S.mb.erroDias = null;
+    try {
+      for (;;) {
+        const i = S.mb.semanas.findIndex((x) => x.segunda === seg);
+        const falta = i >= 0 ? mbFaltaDia(S.mb.semanas[i]) : [];
+        if (!falta.length) break;
+        if ($("#mb-lendo") && S.mb.sel === seg) $("#mb-lendo").textContent = `Lendo as entregas do Zé do dia ${MB_DM(falta[0])}…`;
+        const r = await api("POST", "/api/motoboys/dia", { segunda: seg, dia: falta[0] });
+        const j = S.mb.semanas.findIndex((x) => x.segunda === seg);
+        if (j >= 0) S.mb.semanas[j] = { ...r.semana, ifood: S.mb.semanas[j].ifood, ifoodDias: S.mb.semanas[j].ifoodDias };
+      }
+    } catch (err) {
+      S.mb.erroDias = { seg, texto: err.message };
+    }
+    S.mb.lendo = null;
+    desenharMotoboys();
+  }
   function desenharMotoboys() {
     const el = $("#mb-res");
     const s = mbSemana();
@@ -4590,72 +4633,123 @@
       return;
     }
     const bateu = s.liberacao >= s.meta;
-    const ifood = s.ifood || {};
-    const chaves = [...new Set([...Object.keys(s.ze || {}), ...Object.keys(ifood)])].sort((a, b) => ((s.ze[b] || 0) + (ifood[b] || 0)) - ((s.ze[a] || 0) + (ifood[a] || 0)));
-    const linhas = chaves
-      .map((k) => `<tr data-mb-k="${esc(k)}"><td title="${esc(k)}"><b>${esc(mbNome(k))}</b>${s.ze[k] ? "" : ' <small class="foot">(só iFood)</small>'}</td><td class="r num">${s.ze[k] || 0}</td><td class="r"><input class="mb-if" inputmode="numeric" maxlength="4" style="width:70px;text-align:right" value="${ifood[k] || ""}" placeholder="0" aria-label="Entregas iFood de ${esc(mbNome(k))}"></td><td class="r num" data-mb-tot></td><td class="r num" data-mb-pg></td></tr>`)
-      .join("");
-    el.innerHTML = `
+    const partes = mbPartes(s);
+    const varios = partes.length > 1;
+    const cartao = `
       <div class="r-card" style="border-color:${bateu ? "#16843e" : "#c02828"};background:${bateu ? "#eaf6ee" : "#fbecec"};margin:8px 0 14px">
         <p class="r-tit">Semana ${s.numero || ""} · ${MB_DM(s.segunda)} a ${MB_DM(mbFim(s.segunda))}</p>
         <div class="r-num" style="color:${bateu ? "#16843e" : "#c02828"}">${bateu ? "BATEU A META" : "NÃO BATEU A META"}</div>
         <p class="foot">Liberação em 10min: <b>${mbPctTx(s.liberacao)}</b> (meta ${mbPctTx(s.meta)})</p>
-      </div>
-      <div class="tablewrap"><table><thead><tr><th>Motoboy</th><th class="r">Entregas Zé</th><th class="r">Entregas iFood</th><th class="r">Total</th><th class="r">Pagar</th></tr></thead>
-        <tbody id="mb-corpo">${linhas}</tbody>
-        <tfoot><tr><td><b>TOTAL A PAGAR</b></td><td class="r num"><b id="mb-tz"></b></td><td class="r num"><b id="mb-ti"></b></td><td class="r num"><b id="mb-tt"></b></td><td class="r num"><b id="mb-tp" style="color:${bateu ? "#16843e" : "#c02828"}"></b></td></tr></tfoot></table></div>
+      </div>`;
+    // sem todos os dias lidos não mostra valor nenhum: a conta sairia errada
+    if (varios && mbFaltaDia(s).length) {
+      const erro = S.mb.erroDias && S.mb.erroDias.seg === s.segunda ? S.mb.erroDias.texto : null;
+      el.innerHTML = cartao + (erro
+        ? `<p class="d-bad">Não consegui ler as entregas de cada dia no Zé: ${esc(erro)}</p><div class="actions"><button class="btn" type="button" data-mb-dias>Tentar de novo</button></div>`
+        : `<p class="foot">Esta semana tem valor diferente em alguns dias. <b id="mb-lendo">Lendo as entregas do Zé por dia…</b></p>`);
+      if (!erro) mbLerDias(s.segunda);
+      return;
+    }
+    const tot = (k) => partes.reduce((n, p) => n + (p.ze[k] || 0) + (p.ifood[k] || 0), 0);
+    const chaves = [...new Set(partes.flatMap((p) => [...Object.keys(p.ze), ...Object.keys(p.ifood)]))].sort((a, b) => tot(b) - tot(a));
+    const somaDias = partes.reduce((n, p) => n + mbSoma(p.ze), 0);
+    const avisos = varios
+      ? (somaDias !== mbSoma(s.ze) ? `<p class="foot d-bad"><b>A soma dos dias deu ${somaDias} entregas do Zé, mas a semana veio com ${mbSoma(s.ze)}. Confira antes de pagar.</b></p>` : "") +
+        (!s.ifoodDias && mbSoma(s.ifood) ? `<p class="foot d-bad"><b>O iFood desta semana foi digitado sem separar os dias e está todo em ${mbDiasTx(partes[0])}. Separe por dia e salve.</b></p>` : "")
+      : "";
+    const valores = varios
+      ? `<div class="tablewrap" style="margin-bottom:14px"><table><thead><tr><th>Dias</th><th class="r">Dia + meta + extra</th><th class="r">Total</th></tr></thead><tbody>${partes
+          .map((p) => {
+            const meta = bateu ? S.mb.extra : 0, v = mbValor(p, bateu);
+            return `<tr><td style="white-space:nowrap"><b>${mbDiasTx(p)}</b></td><td class="r num">${[5.5, meta, v - meta].map((x) => x.toFixed(2).replace(".", ",")).join(" + ")}</td><td class="r num"><b>${brl(5.5 + v)}</b></td></tr>`;
+          })
+          .join("")}</tbody></table></div>`
+      : "";
+    const cab = varios
+      ? partes.map((p) => `<th class="r">${mbDiasTx(p)}<br><small>Zé + iFood · ${brl(mbValor(p, bateu))} cada</small></th>`).join("")
+      : `<th class="r">Entregas Zé</th><th class="r">Entregas iFood</th>`;
+    const pe = varios ? partes.map((p) => `<td class="r num"><b data-mb-tg="${p.chave}"></b></td>`).join("") : `<td class="r num"><b id="mb-tz"></b></td><td class="r num"><b id="mb-ti"></b></td>`;
+    const regra = varios ? "a coluna Pagar já soma meta e extra de cada dia" : "+ R$ 2,00 por entrega (Zé + iFood) se bater a meta";
+    el.innerHTML = `${cartao}${valores}${avisos}
+      <div class="tablewrap"><table><thead><tr><th>Motoboy</th>${cab}<th class="r">Total</th><th class="r">Pagar</th></tr></thead>
+        <tbody id="mb-corpo">${chaves.map((k) => mbLinha(k, partes)).join("")}</tbody>
+        <tfoot><tr><td><b>TOTAL A PAGAR</b></td>${pe}<td class="r num"><b id="mb-tt"></b></td><td class="r num"><b id="mb-tp" style="color:${bateu ? "#16843e" : "#c02828"}"></b></td></tr></tfoot></table></div>
       <details class="if-lista"><summary>+ Motoboy que só fez iFood</summary>
         <div class="toolbar"><input id="mb-novo" maxlength="60" placeholder="Nome do motoboy"><button class="btn" type="button" data-mb-add>Adicionar</button></div></details>
       <p class="foot" id="mb-se"></p>
-      <p class="foot">Só pedidos entregues por motoboy (sem retirada e cancelado) · + R$ 2,00 por entrega (Zé + iFood) se bater a meta · os R$ 5,50 do dia não entram.${s.ifoodEm ? ` · iFood salvo por ${esc(s.ifoodPor || "?")} em ${MB_DM(s.ifoodEm)} ${s.ifoodEm.slice(11, 16)}` : ""}</p>
+      <p class="foot">Só pedidos entregues por motoboy (sem retirada e cancelado) · ${regra} · os R$ 5,50 do dia não entram.${s.ifoodEm ? ` · iFood salvo por ${esc(s.ifoodPor || "?")} em ${MB_DM(s.ifoodEm)} ${s.ifoodEm.slice(11, 16)}` : ""}</p>
       <div class="actions"><button class="btn" type="button" data-mb-copiar id="mb-copiar">📋 Copiar mensagem</button><button class="btn primary" type="button" data-mb-salvar id="mb-salvar">Salvar iFood</button></div>`;
     mbSomar();
   }
+  // iFood digitado na tela: { grupo: { motoboy: entregas } }
   function mbLer() {
     const out = {};
-    document.querySelectorAll("#mb-corpo tr").forEach((tr) => {
-      const n = parseInt(String(tr.querySelector(".mb-if").value).replace(/\D/g, ""), 10);
-      if (n > 0) out[tr.dataset.mbK] = n;
+    document.querySelectorAll("#mb-corpo .mb-if").forEach((c) => {
+      const g = (out[c.dataset.mbg] = out[c.dataset.mbg] || {});
+      const n = parseInt(String(c.value).replace(/\D/g, ""), 10);
+      if (n > 0) g[c.closest("tr").dataset.mbK] = n;
     });
     return out;
+  }
+  // conta de um motoboy, com o que está digitado na tela
+  function mbConta(k, partes, ifood, bateu) {
+    const c = { z: 0, i: 0, pagar: 0, seBatesse: 0, grupos: [] };
+    for (const p of partes) {
+      const z = p.ze[k] || 0, i = (ifood[p.chave] || {})[k] || 0;
+      c.z += z;
+      c.i += i;
+      c.pagar += (z + i) * mbValor(p, bateu);
+      c.seBatesse += (z + i) * mbValor(p, true);
+      c.grupos.push(z + i);
+    }
+    return c;
   }
   function mbSomar() {
     const s = mbSemana();
     if (!s || !$("#mb-corpo")) return;
     const bateu = s.liberacao >= s.meta;
-    const ifood = mbLer();
-    let tz = 0, ti = 0;
+    const ifood = mbLer(), partes = mbPartes(s);
+    let tz = 0, ti = 0, pagar = 0, se = 0;
+    const tg = partes.map(() => 0);
     document.querySelectorAll("#mb-corpo tr").forEach((tr) => {
-      const z = s.ze[tr.dataset.mbK] || 0, i = ifood[tr.dataset.mbK] || 0;
-      tz += z;
-      ti += i;
-      tr.querySelector("[data-mb-tot]").textContent = z + i;
-      tr.querySelector("[data-mb-pg]").innerHTML = `<b>${brl(bateu ? (z + i) * S.mb.extra : 0)}</b>`;
+      const c = mbConta(tr.dataset.mbK, partes, ifood, bateu);
+      tz += c.z;
+      ti += c.i;
+      pagar += c.pagar;
+      se += c.seBatesse;
+      c.grupos.forEach((n, x) => (tg[x] += n));
+      tr.querySelector("[data-mb-tot]").textContent = c.z + c.i;
+      tr.querySelector("[data-mb-pg]").innerHTML = `<b>${brl(c.pagar)}</b>`;
     });
-    $("#mb-tz").textContent = tz;
-    $("#mb-ti").textContent = ti;
+    if (partes.length > 1) partes.forEach((p, x) => ($(`[data-mb-tg="${p.chave}"]`).textContent = tg[x]));
+    else {
+      $("#mb-tz").textContent = tz;
+      $("#mb-ti").textContent = ti;
+    }
     $("#mb-tt").textContent = tz + ti;
-    $("#mb-tp").textContent = brl(bateu ? (tz + ti) * S.mb.extra : 0);
-    $("#mb-se").textContent = bateu ? "" : `Se tivesse batido a meta seriam ${brl((tz + ti) * S.mb.extra)}.`;
+    $("#mb-tp").textContent = brl(pagar);
+    $("#mb-se").textContent = bateu ? "" : `Se tivesse batido a meta seriam ${brl(se)}.`;
   }
   function mbMensagem() {
     const s = mbSemana();
     const bateu = s.liberacao >= s.meta;
-    const ifood = mbLer();
-    const ks = [...document.querySelectorAll("#mb-corpo tr")].map((tr) => tr.dataset.mbK);
-    let tot = 0;
-    const ls = ks.map((k) => {
-      const z = s.ze[k] || 0, i = ifood[k] || 0;
-      tot += z + i;
-      return `• ${mbNome(k)}: ${z} Zé${i ? ` + ${i} iFood` : ""} = ${z + i} → ${brl(bateu ? (z + i) * S.mb.extra : 0)}`;
+    const ifood = mbLer(), partes = mbPartes(s);
+    let tot = 0, pagar = 0;
+    const ls = [...document.querySelectorAll("#mb-corpo tr")].map((tr) => {
+      const k = tr.dataset.mbK;
+      const c = mbConta(k, partes, ifood, bateu);
+      tot += c.z + c.i;
+      pagar += c.pagar;
+      return `• ${mbNome(k)}: ${c.z} Zé${c.i ? ` + ${c.i} iFood` : ""} = ${c.z + c.i} → ${brl(c.pagar)}`;
     });
     return [
       `*Motoboys · Semana ${s.numero || ""} (${MB_DM(s.segunda)} a ${MB_DM(mbFim(s.segunda))})*`,
       `${bateu ? "✅ BATEU A META" : "❌ NÃO BATEU A META"} · Liberação em 10min ${mbPctTx(s.liberacao)} (meta ${mbPctTx(s.meta)})`,
+      ...(partes.length > 1 ? partes.map((p) => `${mbDiasTx(p)}: ${brl(mbValor(p, bateu))} por entrega, além dos R$ 5,50 do dia`) : []),
       "",
       ...ls,
       "",
-      `*Total a pagar: ${brl(bateu ? tot * S.mb.extra : 0)}* (${tot} entregas)`,
+      `*Total a pagar: ${brl(pagar)}* (${tot} entregas)`,
     ].join("\n");
   }
   async function mbImportar(arq) {
@@ -4683,7 +4777,7 @@
       const nome = String($("#mb-novo").value).trim().toLowerCase();
       if (!nome) return;
       if (!document.querySelector(`#mb-corpo tr[data-mb-k="${CSS.escape(nome)}"]`)) {
-        $("#mb-corpo").insertAdjacentHTML("beforeend", `<tr data-mb-k="${esc(nome)}"><td><b>${esc(nome)}</b> <small class="foot">(só iFood)</small></td><td class="r num">0</td><td class="r"><input class="mb-if" inputmode="numeric" maxlength="4" style="width:70px;text-align:right" placeholder="0"></td><td class="r num" data-mb-tot></td><td class="r num" data-mb-pg></td></tr>`);
+        $("#mb-corpo").insertAdjacentHTML("beforeend", mbLinha(nome, mbPartes(mbSemana()).map((p) => ({ ...p, ifood: {} }))));
       }
       $("#mb-novo").value = "";
       mbSomar();
@@ -4692,7 +4786,7 @@
     } else if (b.hasAttribute("data-mb-salvar")) {
       b.disabled = true;
       try {
-        const r = await api("POST", "/api/motoboys/ifood", { segunda: S.mb.sel, ifood: mbLer() });
+        const r = await api("POST", "/api/motoboys/ifood", { segunda: S.mb.sel, ...(mbSemana().grupos ? { ifoodDias: mbLer() } : { ifood: mbLer().semana }) });
         const i = S.mb.semanas.findIndex((x) => x.segunda === S.mb.sel);
         if (i >= 0) S.mb.semanas[i] = r.semana;
         desenharMotoboys();
@@ -4702,6 +4796,9 @@
       } finally {
         b.disabled = false;
       }
+    } else if (b.hasAttribute("data-mb-dias")) {
+      S.mb.erroDias = null;
+      desenharMotoboys();
     } else if (b.hasAttribute("data-mb-copiar")) {
       const ok = await copiarTexto(mbMensagem());
       b.textContent = ok ? "✓ Copiado!" : "Não copiou";
