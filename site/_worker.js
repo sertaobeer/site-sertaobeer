@@ -914,6 +914,46 @@ async function roboEstoque(db, env, req, dados) {
   await db.batch(cmds);
   return { ok: true, produtos: itens.length };
 }
+// chama o robô do estoque no GitHub e anota o pedido (botão da tela e app Inventário)
+async function dispararEstoque(db, env, nome) {
+  const token = String(env.GITHUB_TOKEN_DISPARO || "").trim();
+  const repo = String(env.GITHUB_REPO || "").trim();
+  if (!token || !/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Erro(500, "o botão ainda não foi ligado ao GitHub: faltam as variáveis GITHUB_TOKEN_DISPARO e GITHUB_REPO no Cloudflare");
+  const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/estoque.yml/dispatches`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "conferencia-sertao-beer", "Content-Type": "application/json" },
+    body: JSON.stringify({ ref: String(env.GITHUB_REF || "main").trim(), inputs: { avisar: "nao" } }),
+  });
+  if (r.status === 404) throw new Erro(502, "não achei o arquivo estoque.yml no GitHub (robo-notas)");
+  if (r.status !== 204) throw new Erro(502, `o GitHub não aceitou o pedido (${r.status})`);
+  const p = { em: agora(), por: nome };
+  await db.batch([sqlMeta(db, "estoque_pedido", p), sqlRegistro(db, nome, null, "ler estoque do Linx", null)]);
+  return p;
+}
+
+// ------------------------------------------------------------ estoque para o app Inventário (v2026.12.25b)
+// O app da contagem (inventario-sertao) pega aqui a quantidade por produto, sem ninguém colar relatório. Só quantidade, nunca R$.
+// Quem pede prova que é da loja com o mesmo código digitado no app: o site confere esse código com o próprio app, sem segredo novo.
+// desde = hora (ms) em que a contagem começou: se a última leitura do Linx é mais velha que isso, chama o robô para ler de novo.
+const APP_INVENTARIO = "https://inventario-sertao.nobrelar.workers.dev";
+const INV_REPETE_MIN = 60; // pedido sem resposta não é repetido sozinho antes disso (o botão do app pode forçar)
+async function inventarioEstoque(db, env, req, dados) {
+  const codigo = String(req.headers.get("x-codigo") || "").trim();
+  if (!codigo || codigo.length > 60) throw new Erro(401, "código da loja inválido");
+  const c = await fetch(APP_INVENTARIO + "/api/confere", { method: "POST", headers: { "x-codigo": codigo } }).catch(() => null);
+  if (!c || (c.status !== 200 && c.status !== 401)) throw new Erro(502, "não consegui conferir o código com o app Inventário");
+  if (c.status !== 200) throw new Erro(401, "código da loja inválido");
+  const e = (await lerMeta(db, "estoque_linx")) || {};
+  const ts = e.quando ? msDe(e.quando) || 0 : 0;
+  const desde = Math.min(Number(dados.desde) || 0, Date.now());
+  let pedido = ts < desde ? await lerMeta(db, "estoque_pedido") : null;
+  let min = pedido ? (Date.now() - msDe(pedido.em)) / 60000 : Infinity;
+  let erro = null;
+  if (ts < desde && min >= (dados.forcar ? LIMITE_MIN : INV_REPETE_MIN)) {
+    try { pedido = await dispararEstoque(db, env, "App Inventário"); min = 0; } catch (x) { pedido = null; erro = x.texto || "não consegui chamar o robô do estoque"; }
+  }
+  return { ts, quando: e.quando || null, itens: (e.itens || []).map((x) => [x[0], x[2]]), andando: !!pedido && min < LIMITE_MIN, falhou: !!erro || (!!pedido && min >= LIMITE_MIN), erro };
+}
 async function estoqueValor(db, env, sessao, metodo, caminho) {
   exigirAdmin(sessao);
   const pedido = await lerMeta(db, "estoque_pedido");
@@ -921,19 +961,7 @@ async function estoqueValor(db, env, sessao, metodo, caminho) {
   if (metodo === "GET" && caminho === "/api/estoque-valor") return { estoque: await lerMeta(db, "estoque_valor"), pedido: andando ? pedido : null, semResposta: !!pedido && !andando };
   if (metodo === "POST" && caminho === "/api/estoque-valor/atualizar") {
     if (andando) return { ok: true, jaRodando: true, pedido };
-    const token = String(env.GITHUB_TOKEN_DISPARO || "").trim();
-    const repo = String(env.GITHUB_REPO || "").trim();
-    if (!token || !/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Erro(500, "o botão ainda não foi ligado ao GitHub: faltam as variáveis GITHUB_TOKEN_DISPARO e GITHUB_REPO no Cloudflare");
-    const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/estoque.yml/dispatches`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "conferencia-sertao-beer", "Content-Type": "application/json" },
-      body: JSON.stringify({ ref: String(env.GITHUB_REF || "main").trim(), inputs: { avisar: "nao" } }),
-    });
-    if (r.status === 404) throw new Erro(502, "não achei o arquivo estoque.yml no GitHub (robo-notas)");
-    if (r.status !== 204) throw new Erro(502, `o GitHub não aceitou o pedido (${r.status})`);
-    const p = { em: agora(), por: sessao.nome };
-    await db.batch([sqlMeta(db, "estoque_pedido", p), sqlRegistro(db, sessao.nome, null, "ler estoque do Linx", null)]);
-    return { ok: true, pedido: p };
+    return { ok: true, pedido: await dispararEstoque(db, env, sessao.nome) };
   }
   throw new Erro(404, "não encontrado");
 }
@@ -2331,6 +2359,7 @@ async function api(req, env, url) {
   if (metodo === "GET" && caminho === "/api/robo/ifood") return roboIfoodEntregar(db, env, req);
   if (metodo === "POST" && caminho === "/api/robo/produtos") return roboProdutosReceber(db, env, req, await corpo());
   if (metodo === "POST" && caminho === "/api/robo/ze-status") return roboZeStatus(db, env, req, await corpo()); // v2026.12.14g desligado com estoque
+  if (metodo === "POST" && caminho === "/api/inventario/estoque") return inventarioEstoque(db, env, req, await corpo()); // v2026.12.25b app Inventário
   if (metodo === "POST" && caminho === "/api/robo/estoque") return roboEstoque(db, env, req, await corpo()); // v2026.12.23i estoque em valor
   if (metodo === "GET" && caminho === "/api/robo/notas-fotos") return roboNotasFotos(db, env, req);
   if (metodo === "POST" && caminho === "/api/robo/notas-fotos") return roboNotasResultado(db, env, req, await corpo());
