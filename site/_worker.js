@@ -3006,12 +3006,57 @@ async function roboMotoboys(db, env, req, metodo, url, corpo) {
   const doc = await mbGravarZe(db, await corpo(), "robô (api.py)", "robô");
   return { ok: true, ifood: doc.ifood };
 }
+// v2026.12.25d: chave Pix de cada motoboy, em meta "pix_motoboys": { motoboy: { nome, chave } }. Só o administrador lê e grava.
+// O registro de atividades guarda só de quem é o Pix, nunca a chave.
+const MB_PIX = "pix_motoboys";
+function mbCpf(d) {
+  if (!/^\d{11}$/.test(d) || /^(\d)\1+$/.test(d)) return false;
+  const dig = (n) => {
+    let t = 0;
+    for (let i = 0; i < n; i++) t += Number(d[i]) * (n + 1 - i);
+    return ((t * 10) % 11) % 10;
+  };
+  return dig(9) === Number(d[9]) && dig(10) === Number(d[10]);
+}
+// deixa a chave do jeito que o banco aceita ao colar
+function mbPixChave(v) {
+  const c = String(v ?? "").trim();
+  const invalida = new Erro(400, "confira a chave Pix: use CPF, CNPJ, celular com DDD, e-mail ou chave aleatória");
+  if (c.includes("@")) {
+    if (c.length > 77 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c)) throw invalida;
+    return c.toLowerCase();
+  }
+  if (/^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(c)) return c.toLowerCase();
+  if (!/^\+?[\d\s().\/-]+$/.test(c)) throw invalida;
+  const d = c.replace(/\D/g, "");
+  if (c.startsWith("+")) {
+    if (!/^55\d{10,11}$/.test(d)) throw invalida;
+    return "+" + d;
+  }
+  if (d.length === 14) return d;
+  if (d.length === 11 && !c.includes("(") && mbCpf(d)) return d;
+  // escrito em grupos de CPF (000 000 000 00) e com dígito errado: é CPF digitado errado, não celular
+  if (/^[1-9]\d9\d{8}$/.test(d) && !/^\d{3}[\s.]\d{3}[\s.]\d{3}[\s-]\d{2}$/.test(c)) return "+55" + d;
+  throw invalida;
+}
 async function motoboys(db, env, sessao, metodo, caminho, corpo) {
   exigirAdmin(sessao);
   if (metodo === "GET" && caminho === "/api/motoboys") {
     const r = await db.prepare("SELECT valor FROM meta WHERE chave LIKE 'motoboys_%' ORDER BY chave DESC LIMIT 26").all();
     const semanas = r.results.map((x) => { try { return JSON.parse(x.valor); } catch { return null; } }).filter(Boolean);
-    return { semanas: semanas.map(mbSaida), extra: MB_EXTRA };
+    return { semanas: semanas.map(mbSaida), extra: MB_EXTRA, pix: (await lerMeta(db, MB_PIX)) || {} };
+  }
+  if (metodo === "POST" && caminho === "/api/motoboys/pix") {
+    const d = await corpo();
+    const k = String(d.motoboy ?? "").trim().toLowerCase().slice(0, 120);
+    if (!k) throw new Erro(400, "motoboy inválido");
+    const nome = String(d.nome ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
+    const chave = String(d.chave ?? "").trim() ? mbPixChave(d.chave) : "";
+    const pix = (await lerMeta(db, MB_PIX)) || {};
+    if (nome || chave) pix[k] = { nome, chave };
+    else delete pix[k];
+    await db.batch([sqlMeta(db, MB_PIX, pix), sqlRegistro(db, sessao.nome, null, chave ? "entregas motoboy: Pix cadastrado" : "entregas motoboy: Pix retirado", { motoboy: k })]);
+    return { ok: true, pix };
   }
   if (metodo === "POST" && caminho === "/api/motoboys/importar") {
     const doc = await mbGravarZe(db, await corpo(), "arquivo importado", sessao.nome);

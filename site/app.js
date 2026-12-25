@@ -4571,6 +4571,7 @@
     if (!$("#mb-res")) return;
     S.mb.extra = r.extra || 2;
     S.mb.semanas = r.semanas;
+    S.mb.pix = r.pix || {};
     if (!manter || !r.semanas.some((s) => s.segunda === S.mb.sel)) S.mb.sel = r.semanas[0] && r.semanas[0].segunda;
     $("#mb-sem").innerHTML = r.semanas.length
       ? r.semanas.map((s) => `<option value="${s.segunda}">Semana ${s.numero || ""} · ${MB_DM(s.segunda)} a ${MB_DM(mbFim(s.segunda))}</option>`).join("")
@@ -4596,13 +4597,59 @@
     });
   }
   const mbSoma = (o) => Object.values(o || {}).reduce((x, y) => x + y, 0);
+  // v2026.12.25d: Pix de cada motoboy ao lado do valor a pagar (só administrador)
+  const mbPix = (k) => (S.mb.pix || {})[k] || {};
+  const mbApelido = (k) => mbPix(k).nome || mbNome(k);
+  function mbPixTipo(c) {
+    if (c.includes("@")) return "e-mail";
+    if (c.startsWith("+")) return "celular";
+    return /^\d{11}$/.test(c) ? "CPF" : /^\d{14}$/.test(c) ? "CNPJ" : "aleatória";
+  }
+  function mbPixCel(k) {
+    const c = mbPix(k).chave;
+    if (!c) return `<button class="btn small" type="button" data-mb-pix-ed>+ Pix</button>`;
+    return `<button class="btn small" type="button" data-mb-pix-cp>Copiar Pix</button> <button class="link" type="button" data-mb-pix-ed>Editar</button><br><small class="foot">${mbPixTipo(c)}: ${esc(c)}</small>`;
+  }
+  function mbNomeCel(k, soIfood) {
+    const n = mbPix(k).nome;
+    return `<b>${esc(mbApelido(k))}</b>${soIfood ? ' <small class="foot">(só iFood)</small>' : ""}${n && k.includes("@") ? `<br><small class="foot">${esc(mbNome(k))}</small>` : ""}`;
+  }
+  function mbPixEditar(tr) {
+    const k = tr.dataset.mbK, p = mbPix(k);
+    const cel = tr.querySelector("[data-mb-pix]");
+    cel.innerHTML = `<div style="display:grid;gap:6px;min-width:210px">
+      <input data-mb-pix-nome maxlength="60" placeholder="Nome do motoboy" aria-label="Nome do motoboy" value="${esc(p.nome || "")}">
+      <input data-mb-pix-chave maxlength="77" placeholder="Chave Pix" aria-label="Chave Pix de ${esc(mbApelido(k))}" value="${esc(p.chave || "")}" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <span><button class="btn small primary" type="button" data-mb-pix-ok>Salvar Pix</button> <button class="link" type="button" data-mb-pix-x>Cancelar</button></span>
+      <small class="d-bad" data-mb-pix-erro></small></div>`;
+    cel.querySelector(p.nome ? "[data-mb-pix-chave]" : "[data-mb-pix-nome]").focus();
+  }
+  // troca só as células do motoboy: o iFood digitado e ainda não salvo continua na tela
+  function mbPixPronto(tr) {
+    const k = tr.dataset.mbK;
+    tr.querySelector("[data-mb-pix]").innerHTML = mbPixCel(k);
+    tr.querySelector("[data-mb-nome]").innerHTML = mbNomeCel(k, tr.hasAttribute("data-mb-so"));
+  }
+  async function mbPixSalvar(tr, b) {
+    b.disabled = true;
+    try {
+      const r = await api("POST", "/api/motoboys/pix", { motoboy: tr.dataset.mbK, nome: tr.querySelector("[data-mb-pix-nome]").value, chave: tr.querySelector("[data-mb-pix-chave]").value });
+      S.mb.pix = r.pix;
+      if (tr.isConnected) mbPixPronto(tr);
+    } catch (err) {
+      b.disabled = false;
+      const e = tr.querySelector("[data-mb-pix-erro]");
+      if (e) e.textContent = "Não salvou: " + err.message;
+    }
+  }
   function mbLinha(k, partes) {
-    const nome = esc(mbNome(k));
+    const nome = esc(mbApelido(k));
     const campo = (p) => `<input class="mb-if" data-mbg="${p.chave}" inputmode="numeric" maxlength="4" style="width:${partes.length > 1 ? 52 : 70}px;text-align:right" value="${p.ifood[k] || ""}" placeholder="0" aria-label="Entregas iFood de ${nome}${p.dias ? " em " + mbDiasTx(p) : ""}">`;
     const cel = partes.length > 1
       ? partes.map((p) => `<td class="r num" style="white-space:nowrap">${p.ze[k] || 0} + ${campo(p)}</td>`).join("")
       : `<td class="r num">${partes[0].ze[k] || 0}</td><td class="r">${campo(partes[0])}</td>`;
-    return `<tr data-mb-k="${esc(k)}"><td title="${esc(k)}"><b>${nome}</b>${partes.some((p) => p.ze[k]) ? "" : ' <small class="foot">(só iFood)</small>'}</td>${cel}<td class="r num" data-mb-tot></td><td class="r num" data-mb-pg></td></tr>`;
+    const so = !partes.some((p) => p.ze[k]);
+    return `<tr data-mb-k="${esc(k)}"${so ? " data-mb-so" : ""}><td title="${esc(k)}" data-mb-nome>${mbNomeCel(k, so)}</td>${cel}<td class="r num" data-mb-tot></td><td class="r num" data-mb-pg></td><td data-mb-pix>${mbPixCel(k)}</td></tr>`;
   }
   async function mbLerDias(seg) {
     if (S.mb.lendo) return;
@@ -4671,9 +4718,9 @@
     const pe = varios ? partes.map((p) => `<td class="r num"><b data-mb-tg="${p.chave}"></b></td>`).join("") : `<td class="r num"><b id="mb-tz"></b></td><td class="r num"><b id="mb-ti"></b></td>`;
     const regra = varios ? "a coluna Pagar já soma meta e extra de cada dia" : "+ R$ 2,00 por entrega (Zé + iFood) se bater a meta";
     el.innerHTML = `${cartao}${valores}${avisos}
-      <div class="tablewrap"><table><thead><tr><th>Motoboy</th>${cab}<th class="r">Total</th><th class="r">Pagar</th></tr></thead>
+      <div class="tablewrap"><table><thead><tr><th>Motoboy</th>${cab}<th class="r">Total</th><th class="r">Pagar</th><th>Pix</th></tr></thead>
         <tbody id="mb-corpo">${chaves.map((k) => mbLinha(k, partes)).join("")}</tbody>
-        <tfoot><tr><td><b>TOTAL A PAGAR</b></td>${pe}<td class="r num"><b id="mb-tt"></b></td><td class="r num"><b id="mb-tp" style="color:${bateu ? "#16843e" : "#c02828"}"></b></td></tr></tfoot></table></div>
+        <tfoot><tr><td><b>TOTAL A PAGAR</b></td>${pe}<td class="r num"><b id="mb-tt"></b></td><td class="r num"><b id="mb-tp" style="color:${bateu ? "#16843e" : "#c02828"}"></b></td><td></td></tr></tfoot></table></div>
       <details class="if-lista"><summary>+ Motoboy que só fez iFood</summary>
         <div class="toolbar"><input id="mb-novo" maxlength="60" placeholder="Nome do motoboy"><button class="btn" type="button" data-mb-add>Adicionar</button></div></details>
       <p class="foot" id="mb-se"></p>
@@ -4740,7 +4787,7 @@
       const c = mbConta(k, partes, ifood, bateu);
       tot += c.z + c.i;
       pagar += c.pagar;
-      return `• ${mbNome(k)}: ${c.z} Zé${c.i ? ` + ${c.i} iFood` : ""} = ${c.z + c.i} → ${brl(c.pagar)}`;
+      return `• ${mbApelido(k)}: ${c.z} Zé${c.i ? ` + ${c.i} iFood` : ""} = ${c.z + c.i} → ${brl(c.pagar)}`;
     });
     return [
       `*Motoboys · Semana ${s.numero || ""} (${MB_DM(s.segunda)} a ${MB_DM(mbFim(s.segunda))})*`,
@@ -4796,6 +4843,13 @@
       } finally {
         b.disabled = false;
       }
+    } else if (b.hasAttribute("data-mb-pix-ed")) mbPixEditar(b.closest("tr"));
+    else if (b.hasAttribute("data-mb-pix-x")) mbPixPronto(b.closest("tr"));
+    else if (b.hasAttribute("data-mb-pix-ok")) mbPixSalvar(b.closest("tr"), b);
+    else if (b.hasAttribute("data-mb-pix-cp")) {
+      const ok = await copiarTexto(mbPix(b.closest("tr").dataset.mbK).chave);
+      b.textContent = ok ? "✓ Copiado!" : "Não copiou";
+      setTimeout(() => (b.textContent = "Copiar Pix"), 2500);
     } else if (b.hasAttribute("data-mb-dias")) {
       S.mb.erroDias = null;
       desenharMotoboys();
