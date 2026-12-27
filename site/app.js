@@ -4881,7 +4881,7 @@
     div.className = "modal";
     div.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="ev-t" style="max-width:760px">
       <h3 id="ev-t">Estoque em valor</h3>
-      <p class="foot">Quanto vale o estoque que está no Linx. O robô lê sozinho todo dia às 5h40.</p>
+      <p class="foot">Quanto vale o estoque que está no Linx. O robô lê sozinho todo dia às 11h.</p>
       <div id="ev-res"><p class="foot">Carregando…</p></div>
       <div class="actions"><button class="btn primary" type="button" data-ev-ler>Ler o Linx agora</button><button class="btn" type="button" data-act="fechar-modal">Fechar</button></div>
     </div>`;

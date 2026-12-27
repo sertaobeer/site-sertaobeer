@@ -890,7 +890,7 @@ async function desligados(db, sessao, metodo, caminho, corpo) {
 }
 
 // ------------------------------------------------------------ estoque em valor (v2026.12.23i)
-// O robô do estoque (GitHub, estoque.yml, todo dia 5h40) lê Relatórios → Estoque → Posição no Linx e manda os totais
+// O robô do estoque (GitHub, estoque.yml, chamado pelo app Inventário todo dia às 11h) lê Relatórios → Estoque → Posição no Linx e manda os totais
 // (custo médio e preço de venda) e a lista de produtos. Os valores só aparecem para o administrador.
 // A lista (código, nome, quantidade) também atualiza a tela "Desligados com estoque", que antes dependia do Excel na mão.
 async function roboEstoque(db, env, req, dados) {
@@ -1665,7 +1665,7 @@ const VIGIA_ROBOS = [
   { id: "ifood", nome: "Extensão do iFood", onde: "Notebook · lê o iFood a cada 30 min, 8h às 23h", agenda: { hm: HORAS(8, 23, "00"), tol: 60 }, fazer: "Veja se o notebook está ligado, com o Brave aberto e o iFood logado." },
   { id: "stone", nome: "Extensão da Stone", onde: "Notebook · lê as maquininhas 1 vez por dia, 7h às 13h", agenda: { hm: ["13:00"], tol: 60 }, fazer: "Veja se o notebook está ligado e o Brave aberto. Se a Stone pediu login, entre de novo e aprove no celular." },
   { id: "caixa", nome: "Robô do caixa (Linx e Zé)", onde: "GitHub · quando apertam Puxar do Linx", fazer: "Aperte Puxar do Linx de novo. Se der erro outra vez, avise o Tálisson com a mensagem." },
-  { id: "estoque", nome: "Estoque do Linx em valor", onde: "GitHub · 5h40 todo dia", agenda: { hm: ["05:40"], tol: 180 }, fazer: "Abra Estoque em valor no menu e aperte Ler o Linx agora. Se não chegar, avise o Tálisson.", soSeJaAvisou: true },
+  { id: "estoque", nome: "Estoque do Linx em valor", onde: "GitHub · 11h todo dia", agenda: { hm: ["11:00"], tol: 60 }, fazer: "Abra Estoque em valor no menu e aperte Ler o Linx agora. Se não chegar, avise o Tálisson.", soSeJaAvisou: true },
   { id: "stoneconc", nome: "Conciliação da Stone", onde: "GitHub · 6h30 todo dia", agenda: { hm: ["06:30"], tol: 120 }, fazer: "Avise o Tálisson.", silenciadoPadrao: true },
   { id: "pedidos", nome: "Robô de pedidos (PC da loja)", onde: "PC da loja · aceita e imprime pedidos", agenda: { hm: HORAS(11, 23, "00"), tol: 20 }, fazer: "Veja se o PC da loja está ligado, com o Chrome aberto no Seu Zé e a janela preta da impressora aberta.", soSeJaAvisou: true },
   { id: "motoboys", nome: "Entregas Motoboy", onde: "Notebook · quando rodam o programa", fazer: "" },
