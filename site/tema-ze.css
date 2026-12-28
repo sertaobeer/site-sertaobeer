@@ -376,3 +376,33 @@ button.pg-card:focus-visible, .pg-dia:focus-visible { outline: 3px solid var(--i
 .pg .fh-faixa .fh-tx b { flex: none; font-size: 14.5px; }
 .pg .fh-faixa .fh-tx span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 @media (max-width: 700px) { .pg { gap: 8px; } .pg-gb { min-height: 44px; } .pg-topo .pg-card { padding: 10px 14px; } }
+
+/* lista (escolha do Tálisson 28/12): nome à esquerda, valor à direita, linha fina entre um e outro */
+.pg-topo { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pg-topo .pg-card { gap: 0; padding: 8px 16px; justify-content: flex-start; }
+.pg-topo .pg-li, .pg-topo .pg-leg li { padding: 8px 0; font-size: 15px; border-top: 1px solid var(--line); }
+.pg-topo .pg-card > .pg-li:first-child, .pg-topo .pg-leg li:first-child { border-top: 0; }
+.pg-topo .pg-li h3 { font-size: 15px; }
+.pg-topo .pg-hoje .pg-li-g b { font-size: 27px; font-weight: 800; }
+.pg-topo .pg-caixa .pg-li-g b { font-size: 16px; }
+.pg-topo .pg-split { height: 7px; margin: 2px 0 4px; }
+.pg-topo .pg-nota, .pg-topo .pg-aviso { padding-bottom: 7px; }
+.pg-topo .pg-nota.pg-sep { margin-top: 0; padding: 7px 0 0; }
+.pg-topo .pg-nota.pg-sep + .pg-li { border-top: 0; padding-top: 4px; }
+.pg-topo .pg-caixa .pg-sep { margin-top: 0; }
+.pg-gs { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px 6px; padding: 6px 0; }
+.pg-gb { flex-direction: column; gap: 5px; min-height: 0; padding: 2px 0; border: 0; border-radius: 14px; background: none; font-size: 12.5px; text-align: center; }
+.pg-gb i { position: relative; display: grid; place-items: center; width: 50px; height: 50px; border-radius: 50%; background: var(--ink); color: var(--bg); transition: transform 0.15s var(--ease); }
+.pg-gb:hover i { transform: translateY(-2px); }
+.pg-gb i svg { width: 22px; height: 22px; }
+.pg-gb[aria-expanded="true"] { background: none; color: var(--ink); }
+.pg-gb[aria-expanded="true"] i { background: #ffcc00; color: #0e0e10; }
+.pg-gb i .px-n { position: absolute; top: -3px; right: -5px; margin: 0; background: var(--bad); color: #fff; font-style: normal; }
+.pg-res[hidden] { display: none; }
+.pg-res { scroll-margin-top: 90px; }
+@media (max-width: 1000px) { .pg-topo { grid-template-columns: 1fr; } }
+@media (max-width: 700px) { .pg-gs { grid-template-columns: repeat(4, minmax(0, 1fr)); } .pg-topo .pg-card { padding: 6px 14px; } .pg-topo .pg-li, .pg-topo .pg-leg li { padding: 6px 0; } .pg-gb { min-height: 0; } }
+@media (prefers-reduced-motion: reduce) { .pg-gb i { transition: none; } }
+/* Registrar sangria da equipe: o campo da foto alargava a janela além da tela do celular */
+#f-sr { grid-template-columns: minmax(0, 1fr); }
+#f-sr > *, #f-sr .fs-campo input { min-width: 0; max-width: 100%; }
