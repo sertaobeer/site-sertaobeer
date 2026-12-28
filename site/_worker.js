@@ -3288,10 +3288,46 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo) {
 
 // ------------------------------------------------------------ v2026.12.24c: motoqueiros em rota e metas do Zé, ao vivo no painel
 // Só LÊ, com o mesmo login do "Buscar pedidos agora" (ZE_USUARIO e ZE_SENHA) e as mesmas consultas do portal Seu Zé.
-// Os pedidos abertos dizem quem está em rota AGORA; o site guarda a hora em que viu cada motoqueiro para contar os últimos
-// 10 minutos. Lê no máximo 1 vez por minuto com o painel aberto e a cada 3 min no resto do tempo; as metas, a cada 20 min.
+// v2026.12.28r: "na loja" = quem está em rota agora ou entregou pedido do Zé nos últimos 30 minutos. A hora da entrega vem do
+// detalhe de cada pedido (statusHistories), porque a lista só traz a hora em que o cliente pediu. Lê no máximo 1 vez por minuto com o painel aberto e a cada 3 min no resto do tempo; as metas, a cada 20 min.
 const ZV_CHAVE = "ze_vivo";
-const ZV_JANELA = 10 * 60000;
+const ZV_JANELA = 30 * 60000;
+const ZV_PEDIDOS_MS = 2 * 3600000; // olha os pedidos feitos nas últimas 2 horas (a entrega mais demorada vista levou 26 min)
+const ZV_LISTA = `query sellerOrderHistory($pagination: PaginationInput! $period: PeriodInput!) {
+  orderHistory(pagination: $pagination period: $period) { number status courierEmail delivery { type } } }`;
+const zvMs = (x) => {
+  const s = String(x || "");
+  return Date.parse(/Z$|[+-]\d\d:?\d\d$/.test(s) ? s : s + "Z"); // o Zé manda a hora em UTC, às vezes sem dizer
+};
+// pedidos entregues por motoqueiro há pouco: { número: [login, hora da entrega] }. O detalhe de cada pedido é lido uma vez só.
+async function zvEntregas(env, antes, t) {
+  const hora = (ms) => new Date(ms - 3 * 3600000).toISOString().slice(0, 19) + "-03:00";
+  const period = { start: hora(t - ZV_PEDIDOS_MS), end: hora(t + 60000) };
+  const achados = new Map();
+  for (let page = 1; page <= 10; page++) {
+    const lote = (await zvChamar(env, ZV_LISTA, { pagination: { page, perPage: 50 }, period })).orderHistory || [];
+    const n = achados.size;
+    for (const o of lote) achados.set(String(o.number), o);
+    if (!lote.length || achados.size === n) break;
+  }
+  const out = {};
+  const novos = [];
+  for (const [num, o] of achados) {
+    const q = String(o.courierEmail || "").trim().toLowerCase();
+    if (!q || o.status !== "DELIVERED" || (o.delivery && o.delivery.type === "PICKUP")) continue;
+    if (antes && antes[num]) out[num] = antes[num];
+    else novos.push([num, q]);
+  }
+  for (let k = 0; k < novos.length; k += 20) {
+    const lote = novos.slice(k, k + 20);
+    const r = await zvChamar(env, `query { ${lote.map(([num], i) => `a${i}: sellerOrderDetail(number: ${JSON.stringify(num)}) { statusHistories { date status } }`).join(" ")} }`, {});
+    lote.forEach(([num, q], i) => {
+      const h = ((r["a" + i] || {}).statusHistories || []).filter((x) => x.status === "DELIVERED").map((x) => zvMs(x.date)).filter(Number.isFinite);
+      if (h.length) out[num] = [q, Math.max(...h)];
+    });
+  }
+  return out;
+}
 const ZV_ABERTOS = "query sellerActiveOrders { activeOrders { number status delivery { courier { email } } } }";
 const ZV_METAS = {
   tenMinutesDeliveryReleaseRate: "Liberação em 10 minutos",
@@ -3365,8 +3401,13 @@ async function zvAtualizar(db, env, idadeMs) {
     const vistos = {};
     for (const [q, em] of Object.entries(d.vistos || {})) if (t - em <= ZV_JANELA) vistos[q] = em;
     for (const q of Object.keys(rota)) vistos[q] = t;
-    // ficou mais de 6 min sem olhar: a contagem dos 10 minutos recomeça
-    if (!d.desde || t - (d.em || 0) > 6 * 60000) d.desde = t;
+    delete d.desde;
+    try {
+      d.entregas = await zvEntregas(env, d.entregas, t);
+      d.entregasErro = null;
+    } catch (e) {
+      d.entregasErro = String((e && (e.texto || e.message)) || e).slice(0, 200);
+    }
     Object.assign(d, { em: t, rota, vistos, erro: null, esperarAte: 0 });
   } catch (e) {
     d.erro = String((e && (e.texto || e.message)) || e).slice(0, 200);
@@ -3397,14 +3438,26 @@ async function zeVivo(db, env) {
   const d = await zvUmaVez(db, env, 55000);
   const t = Date.now();
   const velho = !d.em || t - d.em > 5 * 60000;
+  // em rota agora + visto em rota + entregou, tudo nos últimos 30 minutos, cada pessoa uma vez
+  const loja = [
+    ...new Set([
+      ...Object.keys(d.rota || {}),
+      ...Object.keys(d.vistos || {}).filter((q) => t - d.vistos[q] <= ZV_JANELA),
+      ...Object.values(d.entregas || {}).filter(([, em]) => t - em <= ZV_JANELA).map(([q]) => q),
+    ]),
+  ];
+  const pix = (await lerMeta(db, MB_PIX)) || {}; // só o nome cadastrado nas Entregas Motoboy; a chave não sai daqui
+  const nomeDe = (q) => String((pix[q] || pix[q.split("@")[0]] || {}).nome || "").trim() || null;
   return {
     ligado: true,
     em: d.em || null,
     velho,
     erro: d.erro || null,
     agora: velho ? [] : Object.keys(d.rota || {}),
-    dez: velho ? [] : Object.keys(d.vistos || {}).filter((q) => t - d.vistos[q] <= ZV_JANELA),
-    desde: d.desde || null,
+    loja: velho ? [] : loja.map((q) => ({ q, nome: nomeDe(q) })),
+    incompleto: !!d.entregasErro,
+    dez: velho ? [] : loja, // telas abertas antes da v2026.12.28r ainda leem "dez" e "desde"
+    desde: velho ? null : t - ZV_JANELA,
     metas: d.metas || null,
     metasEm: d.metasEm || null,
     metasErro: d.metasErro || null,
@@ -3463,7 +3516,7 @@ async function vendasVivo(db, env, url) {
     },
   };
 }
-// com o site aberto na loja, vai olhando os pedidos abertos para os "últimos 10 minutos" já estarem certos ao abrir o painel
+// com o site aberto na loja, vai olhando os pedidos abertos para os últimos 30 minutos já estarem certos ao abrir o painel
 async function zvPorTras(env) {
   try {
     zvFundo = Date.now();

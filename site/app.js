@@ -2071,16 +2071,17 @@
   function htmlPgVivo() {
     const v = PG_ADM.vivo;
     const caixa = (x) => `<section class="pg-card pg-agora" id="pg-vivo">${x}</section>`;
-    const moto = (num, txt) => `<div class="pg-li pg-li-g"><h3>${num === 1 ? "Motoqueiro rodando" : "Motoqueiros rodando"}</h3><b>${num}</b></div><p class="pg-nota">${txt}</p>`;
+    const moto = (num, txt) => `<div class="pg-li pg-li-g"><h3>${num === 1 ? "Motoqueiro na loja" : "Motoqueiros na loja"}</h3><b>${num}</b></div><p class="pg-nota">${txt}</p>`;
     if (!v) return caixa(moto("—", "Lendo os pedidos do Zé"));
     if (!v.ligado) return caixa(moto("—", "Falta guardar o login do Seu Zé no Cloudflare."));
-    const n = v.dez ? v.dez.length : 0;
+    const n = v.loja ? v.loja.length : 0;
     const emRota = v.agora ? v.agora.length : 0;
-    const nomes = (v.dez || []).map((q) => esc(nomeEnt(q))).sort();
-    const cheio = v.desde && v.em - v.desde >= 9 * 60000;
+    // primeiro nome de quem está cadastrado nas Entregas Motoboy; sem cadastro, o começo do login. Nome repetido ganha o segundo nome.
+    const curto = (x, p) => (x.nome ? x.nome.split(/\s+/).slice(0, p).join(" ") : nomeEnt(x.q));
+    const nomes = (v.loja || []).map((x, _, l) => esc(curto(x, l.filter((y) => curto(y, 1) === curto(x, 1)).length > 1 ? 2 : 1))).sort();
     let h = v.velho
       ? moto("—", `Não consegui ler o Zé agora${v.em ? `. Última leitura às ${hhmm(new Date(v.em).toISOString())}` : ""}.`)
-      : moto(n, `${cheio ? "Nos últimos 10 minutos" : `Desde as ${hhmm(new Date(v.desde).toISOString())}`} · ${emRota} em rota agora${nomes.length ? ` · ${nomes.join(", ")}` : ""}`);
+      : moto(n, `Últimos 30 minutos · ${emRota} em rota agora${nomes.length ? ` · ${nomes.join(", ")}` : ""}${v.incompleto ? "<br>Não consegui ler as entregas concluídas agora; pode ter mais gente." : ""}`);
     // metas: só aparece a que NÃO está batendo. Se não deu para ler, avisa, para o vazio não parecer que está tudo certo.
     const fmt = (x, val) => (x.pct ? mbPctTx(Math.round(val * 10) / 10) : String(val).replace(".", ","));
     const fora = (v.metas || []).filter((x) => x.valor != null && x.meta != null && x.valor < x.meta);
