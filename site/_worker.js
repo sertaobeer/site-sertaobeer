@@ -914,21 +914,108 @@ async function roboEstoque(db, env, req, dados) {
   await db.batch(cmds);
   return { ok: true, produtos: itens.length };
 }
-// chama o robô do estoque no GitHub e anota o pedido (botão da tela e app Inventário)
-async function dispararEstoque(db, env, nome) {
+// chama um robô do robo-notas no GitHub
+async function chamarRobo(env, arquivo, inputs) {
   const token = String(env.GITHUB_TOKEN_DISPARO || "").trim();
   const repo = String(env.GITHUB_REPO || "").trim();
   if (!token || !/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Erro(500, "o botão ainda não foi ligado ao GitHub: faltam as variáveis GITHUB_TOKEN_DISPARO e GITHUB_REPO no Cloudflare");
-  const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/estoque.yml/dispatches`, {
+  const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${arquivo}/dispatches`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "conferencia-sertao-beer", "Content-Type": "application/json" },
-    body: JSON.stringify({ ref: String(env.GITHUB_REF || "main").trim(), inputs: { avisar: "nao" } }),
+    body: JSON.stringify({ ref: String(env.GITHUB_REF || "main").trim(), inputs }),
   });
-  if (r.status === 404) throw new Erro(502, "não achei o arquivo estoque.yml no GitHub (robo-notas)");
+  if (r.status === 404) throw new Erro(502, `não achei o arquivo ${arquivo} no GitHub (robo-notas)`);
   if (r.status !== 204) throw new Erro(502, `o GitHub não aceitou o pedido (${r.status})`);
+}
+// chama o robô do estoque e anota o pedido (botão da tela e app Inventário)
+async function dispararEstoque(db, env, nome) {
+  await chamarRobo(env, "estoque.yml", { avisar: "nao" });
   const p = { em: agora(), por: nome };
   await db.batch([sqlMeta(db, "estoque_pedido", p), sqlRegistro(db, nome, null, "ler estoque do Linx", null)]);
   return p;
+}
+
+// ------------------------------------------------------------ Fazer compras (v2026.12.28a), só administrador
+// O botão chama o robô compras.yml: Linx → planilha → carrinho do BEES → auditor. O robô NUNCA fecha o pedido.
+// meta: compras_pedido (andamento), compras_resultado (última rodada), compras_lista (o que pedir a fornecedores), compras_codigo.
+const COMPRAS_LIMITE_MIN = 70; // sem resposta depois disso, o botão volta
+const COMPRAS_ETAPAS = ["fila", "preparo", "linx", "entrando", "codigo", "procurando", "carrinho", "conferindo", "auditor", "pronto", "erro"];
+const comprasAndando = (p) => !!p && !p.fim && (Date.now() - msDe(p.em)) / 60000 < COMPRAS_LIMITE_MIN;
+async function comprasTela(db) {
+  const [p, resultado, lista] = await Promise.all(["compras_pedido", "compras_resultado", "compras_lista"].map((k) => lerMeta(db, k)));
+  return { pedido: p, andando: comprasAndando(p), resultado, lista: lista || { compra: "", itens: [] }, agora: agora() };
+}
+async function comprasFazer(db, env, nome) {
+  const p = await lerMeta(db, "compras_pedido");
+  if (comprasAndando(p)) return { jaRodando: true, ...(await comprasTela(db)) };
+  await chamarRobo(env, "compras.yml", { avisar: "nao", carrinho: "sim" });
+  await db.batch([sqlMeta(db, "compras_pedido", { em: agora(), por: nome, etapa: "fila", rodada: 0, antes: (p && p.rodada) || 0 }), sqlMeta(db, "compras_codigo", null), sqlRegistro(db, nome, null, "fazer compras", null)]);
+  return comprasTela(db);
+}
+async function comprasCodigo(db, nome, dados) {
+  const codigo = String(dados.codigo || "").replace(/[\s-]/g, "");
+  if (!/^[a-z0-9]{4,10}$/i.test(codigo)) throw new Erro(400, "confira o código: são de 4 a 10 letras ou números");
+  const p = await lerMeta(db, "compras_pedido");
+  if (!comprasAndando(p) || p.etapa !== "codigo") throw new Erro(409, "o robô não está esperando código agora");
+  await db.batch([sqlMeta(db, "compras_codigo", { codigo, em: agora() }), sqlMeta(db, "compras_pedido", { ...p, codigoEm: agora() }), sqlRegistro(db, nome, null, "código do BEES enviado", null)]);
+  return comprasTela(db);
+}
+// { ids, estado, qtd: {id: n} } → marca como copiado (enviado) ou devolve para a lista (aberto)
+async function comprasLista(db, dados) {
+  const l = await lerMeta(db, "compras_lista");
+  if (!l) throw new Erro(404, "ainda não há lista de fornecedores");
+  if (dados.compra !== l.compra) throw new Erro(409, "a lista mudou: há uma compra mais nova");
+  if (!["aberto", "enviado"].includes(dados.estado) || !Array.isArray(dados.ids)) throw new Erro(400, "pedido inválido");
+  const ids = new Set(dados.ids.map(String)), qtd = dados.qtd || {};
+  for (const i of l.itens) {
+    if (!ids.has(i.id)) continue;
+    i.estado = dados.estado;
+    i.em = agora();
+    const q = Math.round(Number(qtd[i.id]));
+    if (q >= 1 && q <= 9999) i.qtd = q;
+  }
+  await db.batch([sqlMeta(db, "compras_lista", l)]);
+  return l;
+}
+async function roboCompras(db, env, req, dados) {
+  exigirRobo(env, req);
+  const etapa = String(dados.etapa || ""), rodada = Number(dados.rodada) || 0;
+  if (!COMPRAS_ETAPAS.includes(etapa) || !rodada) throw new Erro(400, "etapa inválida");
+  const ant = await lerMeta(db, "compras_pedido");
+  if (ant && rodada < (ant.rodada || ant.antes || 0)) return { ok: true, velho: true };
+  // rodada pedida pelo chat não passou pelo botão: abre o registro aqui
+  const meu = ant && (ant.rodada === rodada || (!ant.rodada && rodada !== ant.antes));
+  if (!meu && ant && ant.antes === rodada) return { ok: true, velho: true };
+  const p = { ...(meu ? ant : { em: agora(), por: "Robô" }), rodada, etapa, visto: agora() };
+  const n = (v) => Math.max(0, Math.min(9999, Math.round(Number(v)) || 0));
+  p.n = n(dados.n);
+  p.de = n(dados.de);
+  const cmds = [];
+  if (etapa === "codigo") { delete p.codigoEm; cmds.push(sqlMeta(db, "compras_codigo", null)); }
+  if (etapa === "erro") Object.assign(p, { fim: agora(), erro: String(dados.erro || "o robô parou").slice(0, 200), planilha: !!dados.planilha });
+  if (etapa === "pronto") {
+    const r = dados.resultado || {}, t = (v, k) => String(v == null ? "" : v).slice(0, k), unid = (x) => (x.unid === "un" ? "un" : "cx");
+    const itens = (Array.isArray(r.itens) ? r.itens : []).slice(0, 1000).map((x) => ({ nome: t(x.nome, 80), un: n(x.un), cx: n(x.cx), pediu: n(x.pediu), ficou: n(x.ficou), unid: unid(x), bees: t(x.bees, 160), situacao: t(x.situacao, 12), negativo: !!x.negativo }));
+    if (!itens.length) throw new Erro(400, "o resultado das compras veio vazio");
+    p.fim = agora();
+    const compra = t(r.compra, 20);
+    cmds.push(sqlMeta(db, "compras_resultado", { em: p.fim, compra, tipo: n(r.tipo), conferido: !!r.conferido, outros: n(r.outros), itens, auditoria: (Array.isArray(r.auditoria) ? r.auditoria : []).slice(0, 30).map((l) => [t(l[0], 80), t(l[1], 20), t(l[2], 3000)]) }));
+    // mesma compra feita de novo: o que já foi mandado ao fornecedor continua fora da lista
+    const velha = await lerMeta(db, "compras_lista");
+    const ja = velha && compra && velha.compra === compra ? velha.itens.filter((i) => i.estado === "enviado") : [], ids = new Set(ja.map((i) => i.id));
+    const novos = (Array.isArray(r.lista) ? r.lista : []).slice(0, 500).map((x) => ({ id: t(x.id, 80), nome: t(x.nome, 80), qtd: Math.max(1, n(x.qtd)), unid: unid(x), grupo: t(x.grupo, 40), motivo: t(x.motivo, 60), negativo: !!x.negativo, estado: "aberto" })).filter((x) => x.id && !ids.has(x.id));
+    cmds.push(sqlMeta(db, "compras_lista", { compra, em: p.fim, itens: [...ja, ...novos] }));
+  }
+  await db.batch([sqlMeta(db, "compras_pedido", p), ...cmds]);
+  return { ok: true };
+}
+// o robô busca o código que o administrador digitou; sai do banco na mesma hora
+async function roboComprasCodigo(db, env, req) {
+  exigirRobo(env, req);
+  const c = await lerMeta(db, "compras_codigo");
+  if (!c) return { codigo: "" };
+  await db.batch([sqlMeta(db, "compras_codigo", null)]);
+  return { codigo: Date.now() - msDe(c.em) < 10 * 60000 ? c.codigo : "" };
 }
 
 // ------------------------------------------------------------ estoque para o app Inventário (v2026.12.25b)
@@ -2361,6 +2448,8 @@ async function api(req, env, url) {
   if (metodo === "POST" && caminho === "/api/robo/ze-status") return roboZeStatus(db, env, req, await corpo()); // v2026.12.14g desligado com estoque
   if (metodo === "POST" && caminho === "/api/inventario/estoque") return inventarioEstoque(db, env, req, await corpo()); // v2026.12.25b app Inventário
   if (metodo === "POST" && caminho === "/api/robo/estoque") return roboEstoque(db, env, req, await corpo()); // v2026.12.23i estoque em valor
+  if (metodo === "POST" && caminho === "/api/robo/compras") return roboCompras(db, env, req, await corpo()); // v2026.12.28a Fazer compras
+  if (metodo === "GET" && caminho === "/api/robo/compras/codigo") return roboComprasCodigo(db, env, req);
   if (metodo === "GET" && caminho === "/api/robo/notas-fotos") return roboNotasFotos(db, env, req);
   if (metodo === "POST" && caminho === "/api/robo/notas-fotos") return roboNotasResultado(db, env, req, await corpo());
   // v2026.12.21b: o robô das 6h só lê o Linx se ninguém já puxou aquele dia
@@ -2525,6 +2614,14 @@ async function api(req, env, url) {
   if (caminho === "/api/gelar" || caminho.startsWith("/api/gelar/")) return gelar(db, sessao, metodo, caminho, corpo);
   if (caminho === "/api/estoque-valor" || caminho.startsWith("/api/estoque-valor/")) return estoqueValor(db, env, sessao, metodo, caminho); // v2026.12.23i
   if (caminho === "/api/desligados" || caminho.startsWith("/api/desligados/")) return desligados(db, sessao, metodo, caminho, corpo); // v2026.12.14g
+  if (caminho === "/api/compras" || caminho.startsWith("/api/compras/")) { // v2026.12.28a Fazer compras
+    exigirAdmin(sessao);
+    if (metodo === "GET" && caminho === "/api/compras") return comprasTela(db);
+    if (metodo === "POST" && caminho === "/api/compras/fazer") return comprasFazer(db, env, usuario);
+    if (metodo === "POST" && caminho === "/api/compras/codigo") return comprasCodigo(db, usuario, await corpo());
+    if (metodo === "POST" && caminho === "/api/compras/lista") return comprasLista(db, await corpo());
+    throw new Erro(404, "não encontrado");
+  }
   if (caminho === "/api/pix" || caminho.startsWith("/api/pix/")) return pixApi(db, env, sessao, metodo, caminho, url, corpo); // v2026.12.24a
   if (caminho === "/api/devolucoes" || caminho.startsWith("/api/devolucoes/")) return devolucoes(db, sessao, metodo, caminho, url, corpo);
   if (caminho === "/api/vasilhames" || caminho.startsWith("/api/vasilhames/")) return vasilhames(db, sessao, metodo, caminho, url, corpo);
