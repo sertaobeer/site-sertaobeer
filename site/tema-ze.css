@@ -426,3 +426,6 @@ button.pg-card:focus-visible, .pg-dia:focus-visible { outline: 3px solid var(--i
 .minha-senha .d-bad:empty { display: none; }
 /* a barra do "Voltar" das páginas usa o mesmo nome de classe da tela inicial: volta a ser botão pequeno */
 .modal-box > .pg-topo { display: block; }
+/* v2026.12.29c: entrega e retirada embaixo do Zé */
+.pg .pg-topo .pg-leg li.pg-tipo { border-top: 0; padding: 0 0 4px; font-size: 14px; }
+.pg-tipo b { font-weight: 600; }

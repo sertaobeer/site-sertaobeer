@@ -3597,7 +3597,7 @@ async function vvLerZe(db, env, dia) {
   if (t - (d.em || 0) < 55000 || t < (d.esperarAte || 0)) return d;
   try {
     const { pedidos } = await zeBuscarPedidos(env, dia, true);
-    const soma = (l) => ({ n: l.length, total: r2(l.reduce((a, p) => a + p.t, 0)) });
+    const soma = (l) => ({ n: l.length, ret: l.filter((p) => p.en === ZE_ENTREGA.PICKUP).length, total: r2(l.reduce((a, p) => a + p.t, 0)) });
     Object.assign(d, {
       em: t,
       ...soma(pedidos.filter((p) => p.st === ZE_SITUACAO.DELIVERED)),
@@ -3624,7 +3624,7 @@ async function vendasVivo(db, env, url) {
   if (vivo && (!pedido || t - msDe(pedido.em) >= IV_CADA)) await sqlMeta(db, "ifoodped_pedido", { em: agora(), por: "painel", dia, auto: true }).run();
   const l = lista && lista.dia === dia ? lista : null;
   return {
-    ze: ze && ze.dia === dia ? { em: ze.em || null, n: ze.n, total: ze.total, andamento: ze.andamento, erro: ze.erro || null } : null,
+    ze: ze && ze.dia === dia ? { em: ze.em || null, n: ze.n, ret: ze.ret, total: ze.total, andamento: ze.andamento, erro: ze.erro || null } : null,
     ifood: {
       vivo,
       visto: visto ? msDe(visto.em) : null,

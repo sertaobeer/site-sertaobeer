@@ -2185,12 +2185,12 @@
     const v = c ? vendasDia(c) : { balcao: null, temLinx: false };
     const e = (t && t.entradas) || {};
     const ms = (x) => (x ? Date.parse(x) || 0 : 0);
-    const ze = { n: c ? c.tot.n : 0, total: c ? c.tot.total : 0, em: ms(t && t.importadoEm) };
+    const ze = { n: c ? c.tot.n : 0, ret: c ? c.retir : 0, total: c ? c.tot.total : 0, em: ms(t && t.importadoEm) };
     const ifd = { n: t ? (t.ifoodPedidos || []).filter((p) => !p.cancel).length : 0, total: c ? c.iT.total : 0, em: ms(e.ifood && e.ifood.recebidoEm) };
     if (PG_VD.id === id && !(t && t.status === "fechado")) {
       const z = PG_VD.r && PG_VD.r.ze;
       const i = PG_VD.ifood;
-      if (z && z.em > ze.em) Object.assign(ze, { n: z.n, total: z.total, em: z.em, andamento: z.andamento });
+      if (z && z.em > ze.em) Object.assign(ze, { n: z.n, ret: z.ret, total: z.total, em: z.em, andamento: z.andamento });
       if (i && i.leu && i.em > ifd.em) Object.assign(ifd, { n: i.n, total: i.total, em: i.em });
     }
     return { ze, ifd, balcao: v.balcao, temLinx: v.temLinx, total: r2(ze.total + ifd.total + (v.balcao || 0)) };
@@ -2322,6 +2322,10 @@
       lin(cls, nome, x.em ? `${ped(x.n)} · ${as(x.em)}` : espera, x.em ? brl(x.total) : "—");
     const avisos = [];
     const and = v.ze.andamento;
+    // v2026.12.29c: pedidos do Zé separados em entrega e retirada (concluídos até agora; o que está em andamento vai ao lado)
+    const zeTipo = (nome, n, falta) => `<li class="pg-tipo"><span></span><span>${nome}${falta ? `<small>mais ${falta} em andamento</small>` : ""}</span><b>${n}</b></li>`;
+    const aRet = and && and.ret != null ? and.ret : 0;
+    const tipos = v.ze.em && v.ze.ret != null ? zeTipo("Entregues", v.ze.n - v.ze.ret, and && and.ret != null ? and.n - aRet : 0) + zeTipo("Retirados na loja", v.ze.ret, aRet) : "";
     if (and && and.n) avisos.push(`Fora da soma: ${and.n} do Zé em andamento, ${brl(and.total)}.`);
     if (!fechado) {
       if (PG_VD.falhou) avisos.push("Não consegui atualizar agora. Tento de novo em 1 minuto.");
@@ -2334,7 +2338,7 @@
     const chegou = v.ze.em || v.ifd.em || v.temLinx;
     return `<section class="pg-card pg-hoje"><div class="pg-li pg-li-g"><h3>Vendas de ${id === turnoHojeCal() ? "hoje" : `${L.wd} ${L.curto}`}</h3><b>${chegou ? brl(v.total) : "—"}</b></div>
       ${v.total > 0 ? `<div class="pg-split" aria-hidden="true">${[["ze", v.ze.total], ["if", v.ifd.total], ["ba", v.balcao]].map(([k, x]) => (x > 0 ? `<i class="${k}" style="flex-grow:${x}"></i>` : "")).join("")}</div>` : ""}
-      <ul class="pg-leg">${canal("ze", "Zé", v.ze, PG_VD.r || PG_VD.falhou ? "sem leitura" : "lendo")}${canal("if", "iFood", v.ifd, r.ifood && r.ifood.vivo ? "lendo" : "sem leitura")}${lin("ba", "Loja", v.temLinx ? "fechamento do Linx" : "entra no fechamento", v.temLinx ? brl(v.balcao) : "—")}</ul>
+      <ul class="pg-leg">${canal("ze", "Zé", v.ze, PG_VD.r || PG_VD.falhou ? "sem leitura" : "lendo")}${tipos}${canal("if", "iFood", v.ifd, r.ifood && r.ifood.vivo ? "lendo" : "sem leitura")}${lin("ba", "Loja", v.temLinx ? "fechamento do Linx" : "entra no fechamento", v.temLinx ? brl(v.balcao) : "—")}</ul>
       ${avisos.map((x) => `<p class="pg-nota">${x}</p>`).join("")}
       ${chegou ? "" : `<button class="btn small" type="button" data-act="receber">Receber pedidos</button>`}</section>`;
   }
