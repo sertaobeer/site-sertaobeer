@@ -3059,3 +3059,15 @@ select.pill {
 }
 .ds-linha { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
 #ds-outro { margin-top: 8px; }
+
+/* v2026.12.28j: Entregas Motoboy, o que eles já receberam. No celular o quadrinho fica embaixo do valor, para caber tudo na tela */
+.mb-rec label { display: inline-flex; gap: 8px; align-items: center; justify-content: flex-end; min-height: 40px; white-space: nowrap; cursor: pointer; }
+.mb-rec input[type="checkbox"] { width: 20px; height: 20px; margin: 0; accent-color: #16843e; cursor: pointer; }
+@media (max-width: 640px) {
+  .mb-rec table { width: 100%; min-width: 0; font-size: 13px; }
+  .mb-rec th, .mb-rec td { padding: 8px 5px; text-align: center; white-space: normal; }
+  .mb-rec th { font-size: 12px; }
+  .mb-rec th:first-child, .mb-rec td:first-child { text-align: left; padding-left: 10px; }
+  .mb-rec label { flex-direction: column; gap: 6px; justify-content: center; min-width: 48px; min-height: 56px; }
+  .mb-rec input[type="checkbox"] { width: 24px; height: 24px; }
+}

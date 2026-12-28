@@ -4590,16 +4590,23 @@
   const MB_FIXO = 5.5;
   const mbDiasTx = (g) => (g.dias.length === 1 ? MB_DM(g.dias[0]) : `${g.dias[0].slice(5, 7) === g.dias[g.dias.length - 1].slice(5, 7) ? g.dias[0].slice(8) : MB_DM(g.dias[0])} ${g.dias.length === 2 ? "e" : "a"} ${MB_DM(g.dias[g.dias.length - 1])}`);
   const mbMeta = (bateu) => (bateu ? S.mb.extra : 0);
-  // v2026.12.28h: em alguns dias o extra também fica para a segunda, junto com a meta (g.naSegunda), e só se bater
-  const mbPagar = (g, bateu) => (bateu ? S.mb.extra + (g.naSegunda ? g.extra : 0) : 0);
-  const mbNoDia = (g) => g.fixo + (g.naSegunda ? 0 : g.extra);
+  // v2026.12.28j: o administrador marca o que eles já receberam (fixo, extra, meta) em cada grupo de dias; "Pagar" é o que falta.
+  // Sem marcação salva: fixo recebido no dia, extra recebido no dia (menos g.naSegunda) e meta ainda não.
+  const mbMarcas = (s, g) => (s.recebido && s.recebido[g.chave]) || { fixo: true, extra: !g.naSegunda, meta: false };
+  // valor por entrega de cada parte; o extra de sábado e domingo só vale batendo a meta (ou se já foi pago)
+  const mbValores = (g, bateu) => ({ fixo: g.fixo, extra: g.soMeta && !bateu && !g.rec.extra ? 0 : g.extra, meta: mbMeta(bateu) });
+  const mbPor = (g, bateu, recebido) => { const v = mbValores(g, bateu); return ["fixo", "extra", "meta"].reduce((n, x) => n + (g.rec[x] === recebido ? v[x] : 0), 0); };
+  const mbPagar = (g, bateu) => mbPor(g, bateu, false);
   function mbPartes(s) {
-    if (!s.grupos) return [{ chave: "semana", fixo: MB_FIXO, extra: 0, soMeta: false, ze: s.ze || {}, ifood: s.ifood || {} }];
+    if (!s.grupos) {
+      const g = { chave: "semana", fixo: MB_FIXO, extra: 0, soMeta: false };
+      return [{ ...g, rec: mbMarcas(s, g), ze: s.ze || {}, ifood: s.ifood || {} }];
+    }
     return s.grupos.map((g, i) => {
       const ze = {};
       for (const d of g.dias) for (const [k, n] of Object.entries((s.zeDias || {})[d] || {})) ze[k] = (ze[k] || 0) + n;
       // iFood digitado antes sem separar os dias: entra no primeiro grupo e a tela pede para separar
-      return { ...g, ze, ifood: s.ifoodDias ? s.ifoodDias[g.chave] || {} : i ? {} : s.ifood || {} };
+      return { ...g, rec: mbMarcas(s, g), ze, ifood: s.ifoodDias ? s.ifoodDias[g.chave] || {} : i ? {} : s.ifood || {} };
     });
   }
   const mbSoma = (o) => Object.values(o || {}).reduce((x, y) => x + y, 0);
@@ -4694,8 +4701,6 @@
     const bateu = s.liberacao >= s.meta;
     const partes = mbPartes(s);
     const varios = partes.length > 1;
-    const adia = partes.find((p) => p.naSegunda); // dias com o extra pago na segunda
-    const noDia = partes.find((p) => p.extra && !p.naSegunda); // dias com o extra já pago no dia
     const cartao = `
       <div class="r-card" style="border-color:${bateu ? "#16843e" : "#c02828"};background:${bateu ? "#eaf6ee" : "#fbecec"};margin:8px 0 14px">
         <p class="r-tit">Semana ${s.numero || ""} · ${MB_DM(s.segunda)} a ${MB_DM(mbFim(s.segunda))}</p>
@@ -4718,21 +4723,24 @@
       ? (somaDias !== mbSoma(s.ze) ? `<p class="foot d-bad"><b>A soma dos dias deu ${somaDias} entregas do Zé, mas a semana veio com ${mbSoma(s.ze)}. Confira antes de pagar.</b></p>` : "") +
         (!s.ifoodDias && mbSoma(s.ifood) ? `<p class="foot d-bad"><b>O iFood desta semana foi digitado sem separar os dias e está todo em ${mbDiasTx(partes[0])}. Separe por dia e salve.</b></p>` : "")
       : "";
-    const valores = varios
-      ? `<div class="tablewrap" style="margin-bottom:14px"><table><thead><tr><th>Dias</th><th class="r">Fixo + extra + meta</th><th class="r">Total</th></tr></thead><tbody>${partes
-          .map((p) => {
-            const v = [p.fixo, p.naSegunda && !bateu ? 0 : p.extra, mbMeta(bateu)];
-            return `<tr><td style="white-space:nowrap"><b>${mbDiasTx(p)}</b></td><td class="r num">${v.map((x) => x.toFixed(2).replace(".", ",")).join(" + ")}</td><td class="r num"><b>${brl(v[0] + v[1] + v[2])}</b></td></tr>`;
-          })
-          .join("")}</tbody></table></div>`
-      : "";
+    // o que eles já receberam: marcar ou desmarcar refaz a conta na hora e já salva
+    const marca = (p, x, v) => (x === "extra" && !p.extra
+      ? `<td class="r foot">sem extra</td>`
+      : `<td class="r num"><label><span data-mb-v>${brl(v[x])}</span><input type="checkbox" data-mb-rec="${p.chave}" data-mb-x="${x}"${p.rec[x] ? " checked" : ""} aria-label="Já receberam: ${x}, ${p.dias ? mbDiasTx(p) : "semana toda"}"></label></td>`);
+    const valores = `<p style="margin:0 0 2px"><b>O que eles já receberam?</b></p><p class="foot" style="margin:0 0 8px">Marque o que já foi pago. O valor é por entrega. <span id="mb-rec-msg" role="status"></span></p>
+      <div class="tablewrap mb-rec" style="margin-bottom:14px"><table><thead><tr><th>Dias</th><th class="r">Fixo</th><th class="r">Extra</th><th class="r">Meta</th><th class="r">Falta pagar</th></tr></thead><tbody id="mb-rec">${partes
+        .map((p) => {
+          const v = mbValores(p, bateu);
+          return `<tr data-mb-rg="${p.chave}"><td style="white-space:nowrap"><b>${p.dias ? mbDiasTx(p) : "Semana toda"}</b></td>${marca(p, "fixo", v)}${marca(p, "extra", v)}${marca(p, "meta", v)}<td class="r num"><b data-mb-falta></b></td></tr>`;
+        })
+        .join("")}</tbody></table></div>`;
     const cab = varios
-      ? partes.map((p) => `<th class="r">${mbDiasTx(p)}<br><small>Zé + iFood${adia ? `<br>${brl(mbPagar(p, bateu))} cada` : ""}</small></th>`).join("")
+      ? partes.map((p) => `<th class="r">${mbDiasTx(p)}<br><small>Zé + iFood<br><span data-mb-cada="${p.chave}"></span> cada</small></th>`).join("")
       : `<th class="r">Entregas Zé</th><th class="r">Entregas iFood</th>`;
     const pe = varios ? partes.map((p) => `<td class="r num"><b data-mb-tg="${p.chave}"></b></td>`).join("") : `<td class="r num"><b id="mb-tz"></b></td><td class="r num"><b id="mb-ti"></b></td>`;
-    const nota = `<b>Pagar</b> é ${adia ? "" : "só "}a meta: ${brl(S.mb.extra)} por entrega (Zé + iFood)${adia ? `, mais o extra de ${brl(adia.extra)} de ${mbDiasTx(adia)},` : ""} se bater. O fixo${noDia ? ` e o extra de ${mbDiasTx(noDia)} já foram pagos` : `${varios ? "" : ` de ${brl(MB_FIXO)}`} já foi pago`} no dia`;
+    const nota = "<b>Pagar</b> é o que não está marcado como recebido";
     el.innerHTML = `${cartao}${valores}${avisos}
-      <div class="tablewrap"><table><thead><tr><th>Motoboy</th><th class="r">Pagar<br><small>${adia ? "meta + extra" : "só a meta"}</small></th>${cab}<th class="r">Entregas</th><th class="r">Já pago no dia<br><small>${noDia ? "fixo + extra" : "fixo"}</small></th><th class="r">Total geral</th><th>Pix</th></tr></thead>
+      <div class="tablewrap"><table><thead><tr><th>Motoboy</th><th class="r">Pagar<br><small>o que falta</small></th>${cab}<th class="r">Entregas</th><th class="r">Já receberam</th><th class="r">Total geral</th><th>Pix</th></tr></thead>
         <tbody id="mb-corpo">${chaves.map((k) => mbLinha(k, partes)).join("")}</tbody>
         <tfoot><tr><td><b>TOTAL</b></td><td class="r num"><b id="mb-tp" style="color:${bateu ? "#16843e" : "#c02828"}"></b></td>${pe}<td class="r num"><b id="mb-tt"></b></td><td class="r num"><b id="mb-tj"></b></td><td class="r num"><b id="mb-tg"></b></td><td></td></tr></tfoot></table></div>
       <details class="if-lista"><summary>+ Motoboy que só fez iFood</summary>
@@ -4761,7 +4769,7 @@
       c.i += i;
       c.pagar += (z + i) * mbPagar(p, bateu);
       c.seBatesse += (z + i) * mbPagar(p, true);
-      c.pago += (z + i) * mbNoDia(p);
+      c.pago += (z + i) * mbPor(p, bateu, true);
       c.grupos.push(z + i);
     }
     return c;
@@ -4773,6 +4781,12 @@
     const ifood = mbLer(), partes = mbPartes(s);
     let tz = 0, ti = 0, pagar = 0, pago = 0, se = 0;
     const tg = partes.map(() => 0);
+    for (const p of partes) {
+      const tr = $(`[data-mb-rg="${p.chave}"]`), cada = $(`[data-mb-cada="${p.chave}"]`), v = mbValores(p, bateu);
+      tr.querySelectorAll("[data-mb-rec]").forEach((c) => (c.parentElement.querySelector("[data-mb-v]").textContent = brl(v[c.dataset.mbX])));
+      tr.querySelector("[data-mb-falta]").textContent = brl(mbPagar(p, bateu));
+      if (cada) cada.textContent = brl(mbPagar(p, bateu));
+    }
     document.querySelectorAll("#mb-corpo tr").forEach((tr) => {
       const c = mbConta(tr.dataset.mbK, partes, ifood, bateu);
       tz += c.z;
@@ -4795,15 +4809,12 @@
     $("#mb-tp").textContent = brl(pagar);
     $("#mb-tj").textContent = brl(pago);
     $("#mb-tg").textContent = brl(pago + pagar);
-    $("#mb-se").textContent = bateu ? "" : `Se tivesse batido a meta seriam ${brl(se)}.`;
+    $("#mb-se").textContent = bateu || se === pagar ? "" : `Se tivesse batido a meta, faltaria pagar ${brl(se)}.`;
   }
   function mbMensagem() {
     const s = mbSemana();
     const bateu = s.liberacao >= s.meta;
     const ifood = mbLer(), partes = mbPartes(s);
-    const adia = partes.find((p) => p.naSegunda);
-    const noDia = partes.find((p) => p.extra && !p.naSegunda);
-    const pagos = noDia ? `O fixo e o extra de ${mbDiasTx(noDia)} já foram pagos no dia.` : "O fixo já foi pago no dia.";
     let tot = 0, pagar = 0;
     const ls = [...document.querySelectorAll("#mb-corpo tr")].map((tr) => {
       const k = tr.dataset.mbK;
@@ -4815,15 +4826,41 @@
     return [
       `*Motoboys · Semana ${s.numero || ""} (${MB_DM(s.segunda)} a ${MB_DM(mbFim(s.segunda))})*`,
       `${bateu ? "✅ BATEU A META" : "❌ NÃO BATEU A META"} · Liberação em 10min ${mbPctTx(s.liberacao)} (meta ${mbPctTx(s.meta)})`,
-      adia
-        ? `Meta: ${brl(mbMeta(bateu))} por entrega. Em ${mbDiasTx(adia)}, meta + extra: ${brl(mbPagar(adia, bateu))}. ${pagos}`
-        : `Só a meta: ${brl(mbMeta(bateu))} por entrega. ${pagos}`,
+      `Falta pagar por entrega: ${partes.map((p) => (p.dias ? `${mbDiasTx(p)} ${brl(mbPagar(p, bateu))}` : brl(mbPagar(p, bateu)))).join(" · ")}`,
       "",
       ...ls,
       "",
-      `*Total ${adia ? "" : "da meta "}a pagar: ${brl(pagar)}* (${tot} entregas)`,
+      `*Total a pagar: ${brl(pagar)}* (${tot} entregas)`,
     ].join("\n");
   }
+  // marcou ou desmarcou: refaz a conta sem redesenhar (o iFood digitado continua na tela) e salva; se não salvar, volta como estava
+  async function mbMarcar(c) {
+    const s = mbSemana(), antes = s.recebido, seg = s.segunda;
+    s.recebido = Object.fromEntries(mbPartes(s).map((p) => [p.chave, { ...p.rec }]));
+    s.recebido[c.dataset.mbRec][c.dataset.mbX] = c.checked;
+    mbSomar();
+    const travar = (sim) => document.querySelectorAll("#mb-rec input, #mb-salvar").forEach((x) => (x.disabled = sim));
+    const diz = (t) => $("#mb-rec-msg") && ($("#mb-rec-msg").innerHTML = t);
+    travar(true);
+    diz("Salvando…");
+    try {
+      await api("POST", "/api/motoboys/recebido", { segunda: seg, recebido: s.recebido });
+      diz("<b>Salvo ✓</b>");
+    } catch (err) {
+      s.recebido = antes;
+      if (c.isConnected) {
+        c.checked = !c.checked;
+        mbSomar();
+      }
+      diz(`<b class="d-bad">Não salvou: ${esc(err.message)}</b>`);
+    }
+    travar(false);
+    const nova = document.querySelector(`#mb-rec [data-mb-rec="${c.dataset.mbRec}"][data-mb-x="${c.dataset.mbX}"]`);
+    if (nova) nova.focus({ preventScroll: true });
+  }
+  document.addEventListener("change", (ev) => {
+    if (ev.target.hasAttribute && ev.target.hasAttribute("data-mb-rec")) mbMarcar(ev.target);
+  });
   async function mbImportar(arq) {
     try {
       const d = JSON.parse(await arq.text());
@@ -4857,6 +4894,7 @@
       if (novo) novo.focus();
     } else if (b.hasAttribute("data-mb-salvar")) {
       b.disabled = true;
+      document.querySelectorAll("#mb-rec input").forEach((x) => (x.disabled = true));
       try {
         const r = await api("POST", "/api/motoboys/ifood", { segunda: S.mb.sel, ...(mbSemana().grupos ? { ifoodDias: mbLer() } : { ifood: mbLer().semana }) });
         const i = S.mb.semanas.findIndex((x) => x.segunda === S.mb.sel);
@@ -4867,6 +4905,7 @@
         mbMsg("Não salvou: " + esc(err.message));
       } finally {
         b.disabled = false;
+        document.querySelectorAll("#mb-rec input").forEach((x) => (x.disabled = false));
       }
     } else if (b.hasAttribute("data-mb-pix-ed")) mbPixEditar(b.closest("tr"));
     else if (b.hasAttribute("data-mb-pix-x")) mbPixPronto(b.closest("tr"));

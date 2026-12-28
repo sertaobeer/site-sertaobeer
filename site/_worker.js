@@ -3245,6 +3245,22 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo) {
     const doc = await mbGravarZe(db, { segunda: seg, numero: mbNumero(seg), liberacao: m.valor, meta: m.meta ?? 82, motoboys: motoboysZe }, "site (Seu Zé)", sessao.nome);
     return { ok: true, semana: mbSaida(doc) };
   }
+  // v2026.12.28j: o que os motoboys já receberam, por grupo de dias: { grupo: { fixo, extra, meta } }
+  if (metodo === "POST" && caminho === "/api/motoboys/recebido") {
+    const d = await corpo();
+    const seg = mbSegunda(d.segunda);
+    const ant = await lerMeta(db, mbChave(seg));
+    if (!ant) throw new Erro(404, "semana não encontrada");
+    const recebido = {};
+    for (const g of mbGrupos(seg) || [{ chave: "semana" }]) {
+      const m = d.recebido && d.recebido[g.chave];
+      if (!m || ["fixo", "extra", "meta"].some((x) => typeof m[x] !== "boolean")) throw new Erro(400, "atualize a página e marque de novo");
+      recebido[g.chave] = { fixo: m.fixo, extra: m.extra, meta: m.meta };
+    }
+    const doc = { ...ant, recebido };
+    await db.batch([sqlMeta(db, mbChave(seg), doc), sqlRegistro(db, sessao.nome, null, "entregas motoboy: marcou o que já receberam", { segunda: seg, recebido })]);
+    return { ok: true, recebido };
+  }
   if (metodo === "POST" && caminho === "/api/motoboys/ifood") {
     const d = await corpo();
     const seg = mbSegunda(d.segunda);
