@@ -4550,11 +4550,10 @@
     div.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mb-t" style="max-width:860px">
       <h3 id="mb-t">Entregas Motoboy</h3>
       <div class="toolbar"><label class="foot" for="mb-sem">Semana</label><select id="mb-sem"><option>Carregando…</option></select>
-        <button class="btn" type="button" data-mb-importar>Importar semana (arquivo)</button>
         <input type="file" id="mb-arq" accept=".json,application/json" hidden></div>
       <div id="mb-msg"></div>
       <div id="mb-res"><p class="foot">Carregando…</p></div>
-      <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Fechar</button></div>
+      <div class="actions mb-fim"><button class="link" type="button" data-mb-importar>Importar semana (arquivo)</button><button class="btn" type="button" data-act="fechar-modal">Fechar</button></div>
     </div>`;
     document.body.appendChild(div);
     carregarMotoboys();
@@ -4664,10 +4663,10 @@
     const nome = esc(mbApelido(k));
     const campo = (p) => `<input class="mb-if" data-mbg="${p.chave}" inputmode="numeric" maxlength="4" style="width:${partes.length > 1 ? 52 : 70}px;text-align:right" value="${p.ifood[k] || ""}" placeholder="0" aria-label="Entregas iFood de ${nome}${p.dias ? " em " + mbDiasTx(p) : ""}">`;
     const cel = partes.length > 1
-      ? partes.map((p) => `<td class="r num" style="white-space:nowrap">${p.ze[k] || 0} + ${campo(p)}</td>`).join("")
-      : `<td class="r num">${partes[0].ze[k] || 0}</td><td class="r">${campo(partes[0])}</td>`;
+      ? partes.map((p) => `<td class="r num mb-g" data-l="${mbDiasTx(p)}">${p.ze[k] || 0} + ${campo(p)}</td>`).join("")
+      : `<td class="r num mb-g" data-l="Zé">${partes[0].ze[k] || 0}</td><td class="r mb-g" data-l="iFood">${campo(partes[0])}</td>`;
     const so = !partes.some((p) => p.ze[k]);
-    return `<tr data-mb-k="${esc(k)}"${so ? " data-mb-so" : ""}><td title="${esc(k)}" data-mb-nome>${mbNomeCel(k, so)}</td><td class="r num" style="white-space:nowrap"><b data-mb-pg></b><div data-mb-pix-bt style="margin-top:6px">${mbPixBotao(k)}</div></td>${cel}<td class="r num" data-mb-tot></td><td class="r num" data-mb-pago></td><td class="r num" data-mb-geral></td><td data-mb-pix>${mbPixCel(k)}</td></tr>`;
+    return `<tr data-mb-k="${esc(k)}"${so ? " data-mb-so" : ""}><td title="${esc(k)}" data-mb-nome>${mbNomeCel(k, so)}</td><td class="r num mb-p"><b data-mb-pg></b><div data-mb-pix-bt style="margin-top:6px">${mbPixBotao(k)}</div></td>${cel}<td class="r num mb-d" data-l="Entregas" data-mb-tot></td><td class="r num mb-d" data-l="Já receberam" data-mb-pago></td><td class="r num mb-d" data-l="Total geral" data-mb-geral></td><td class="mb-d mb-d-pix" data-l="Pix" data-mb-pix>${mbPixCel(k)}</td></tr>`;
   }
   async function mbLerDias(seg) {
     if (S.mb.lendo) return;
@@ -4690,6 +4689,10 @@
     S.mb.lendo = null;
     desenharMotoboys();
   }
+  // v2026.12.28l: o que está aberto ou recolhido na tela fica lembrado no aparelho
+  const mbAberto = (k) => { try { return localStorage.getItem(k) === "1"; } catch { return false; } };
+  const mbGuardar = (k, v) => { try { localStorage.setItem(k, v ? "1" : "0"); } catch { /* sem armazenamento: só não lembra */ } };
+  const mbDetTx = (v) => (v ? "Ocultar detalhes" : "Ver detalhes");
   function desenharMotoboys() {
     const el = $("#mb-res");
     const s = mbSemana();
@@ -4702,11 +4705,7 @@
     const partes = mbPartes(s);
     const varios = partes.length > 1;
     const cartao = `
-      <div class="r-card" style="border-color:${bateu ? "#16843e" : "#c02828"};background:${bateu ? "#eaf6ee" : "#fbecec"};margin:8px 0 14px">
-        <p class="r-tit">Semana ${s.numero || ""} · ${MB_DM(s.segunda)} a ${MB_DM(mbFim(s.segunda))}</p>
-        <div class="r-num" style="color:${bateu ? "#16843e" : "#c02828"}">${bateu ? "BATEU A META" : "NÃO BATEU A META"}</div>
-        <p class="foot">Liberação em 10min: <b>${mbPctTx(s.liberacao)}</b> (meta ${mbPctTx(s.meta)})</p>
-      </div>`;
+      <div class="mb-st ${bateu ? "ok" : "nao"}"><span><b>${bateu ? "Bateu a meta" : "Não bateu a meta"}</b><small>Liberação em 10min: ${mbPctTx(s.liberacao)} (meta ${mbPctTx(s.meta)})</small></span><span class="mb-st-v"><small></small><b id="mb-tp2"></b></span></div>`;
     // sem todos os dias lidos não mostra valor nenhum: a conta sairia errada
     if (s.faltaDias.length || s.incompleta) {
       const erro = S.mb.erroDias && S.mb.erroDias.seg === s.segunda ? S.mb.erroDias.texto : null;
@@ -4727,22 +4726,24 @@
     const marca = (p, x, v) => (x === "extra" && !p.extra
       ? `<td class="r foot">sem extra</td>`
       : `<td class="r num"><label><span data-mb-v>${brl(v[x])}</span><input type="checkbox" data-mb-rec="${p.chave}" data-mb-x="${x}"${p.rec[x] ? " checked" : ""} aria-label="Já receberam: ${x}, ${p.dias ? mbDiasTx(p) : "semana toda"}"></label></td>`);
-    const valores = `<p style="margin:0 0 2px"><b>O que eles já receberam?</b></p><p class="foot" style="margin:0 0 8px">Marque o que já foi pago. O valor é por entrega. <span id="mb-rec-msg" role="status"></span></p>
-      <div class="tablewrap mb-rec" style="margin-bottom:14px"><table><thead><tr><th>Dias</th><th class="r">Fixo</th><th class="r">Extra</th><th class="r">Meta</th><th class="r">Falta pagar</th></tr></thead><tbody id="mb-rec">${partes
+    const valores = `<details class="mb-dobra" data-mb-guarda="mb-rec-aberto"${mbAberto("mb-rec-aberto") ? " open" : ""}><summary><b>O que eles já receberam?</b><small id="mb-rec-res"></small></summary>
+      <p class="foot" style="margin:0 0 8px">Marque o que já foi pago. O valor é por entrega. <span id="mb-rec-msg" role="status"></span></p>
+      <div class="tablewrap mb-rec"><table><thead><tr><th>Dias</th><th class="r">Fixo</th><th class="r">Extra</th><th class="r">Meta</th><th class="r">Falta pagar</th></tr></thead><tbody id="mb-rec">${partes
         .map((p) => {
           const v = mbValores(p, bateu);
           return `<tr data-mb-rg="${p.chave}"><td style="white-space:nowrap"><b>${p.dias ? mbDiasTx(p) : "Semana toda"}</b></td>${marca(p, "fixo", v)}${marca(p, "extra", v)}${marca(p, "meta", v)}<td class="r num"><b data-mb-falta></b></td></tr>`;
         })
-        .join("")}</tbody></table></div>`;
+        .join("")}</tbody></table></div></details>`;
     const cab = varios
       ? partes.map((p) => `<th class="r">${mbDiasTx(p)}<br><small>Zé + iFood<br><span data-mb-cada="${p.chave}"></span> cada</small></th>`).join("")
       : `<th class="r">Entregas Zé</th><th class="r">Entregas iFood</th>`;
-    const pe = varios ? partes.map((p) => `<td class="r num"><b data-mb-tg="${p.chave}"></b></td>`).join("") : `<td class="r num"><b id="mb-tz"></b></td><td class="r num"><b id="mb-ti"></b></td>`;
+    const pe = varios ? partes.map((p) => `<td class="r num mb-g" data-l="${mbDiasTx(p)}"><b data-mb-tg="${p.chave}"></b></td>`).join("") : `<td class="r num mb-g" data-l="Zé"><b id="mb-tz"></b></td><td class="r num mb-g" data-l="iFood"><b id="mb-ti"></b></td>`;
     const nota = "<b>Pagar</b> é o que não está marcado como recebido";
     el.innerHTML = `${cartao}${valores}${avisos}
-      <div class="tablewrap"><table><thead><tr><th>Motoboy</th><th class="r">Pagar<br><small>o que falta</small></th>${cab}<th class="r">Entregas</th><th class="r">Já receberam</th><th class="r">Total geral</th><th>Pix</th></tr></thead>
+      <div class="mb-tit"><span><b>Quanto pagar</b><small>Entregas Zé + iFood (digite o iFood)</small></span><button class="link" type="button" data-mb-det>${mbDetTx(mbAberto("mb-det"))}</button></div>
+      <div class="tablewrap mb-lista${mbAberto("mb-det") ? " aberto" : ""}"><table><thead><tr><th>Motoboy</th><th class="r">Pagar<br><small>o que falta</small></th>${cab}<th class="r mb-d">Entregas</th><th class="r mb-d">Já receberam</th><th class="r mb-d">Total geral</th><th class="mb-d">Pix</th></tr></thead>
         <tbody id="mb-corpo">${chaves.map((k) => mbLinha(k, partes)).join("")}</tbody>
-        <tfoot><tr><td><b>TOTAL</b></td><td class="r num"><b id="mb-tp" style="color:${bateu ? "#16843e" : "#c02828"}"></b></td>${pe}<td class="r num"><b id="mb-tt"></b></td><td class="r num"><b id="mb-tj"></b></td><td class="r num"><b id="mb-tg"></b></td><td></td></tr></tfoot></table></div>
+        <tfoot><tr><td><b>TOTAL</b></td><td class="r num mb-p"><b id="mb-tp" style="color:${bateu ? "#16843e" : "#c02828"}"></b></td>${pe}<td class="r num mb-d" data-l="Entregas"><b id="mb-tt"></b></td><td class="r num mb-d" data-l="Já receberam"><b id="mb-tj"></b></td><td class="r num mb-d" data-l="Total geral"><b id="mb-tg"></b></td><td class="mb-d mb-d-pix"></td></tr></tfoot></table></div>
       <details class="if-lista"><summary>+ Motoboy que só fez iFood</summary>
         <div class="toolbar"><input id="mb-novo" maxlength="60" placeholder="Nome do motoboy"><button class="btn" type="button" data-mb-add>Adicionar</button></div></details>
       <p class="foot" id="mb-se"></p>
@@ -4807,6 +4808,10 @@
     }
     $("#mb-tt").textContent = tz + ti;
     $("#mb-tp").textContent = brl(pagar);
+    $("#mb-tp2").textContent = brl(pagar);
+    $("#mb-tp2").previousElementSibling.textContent = "Total a pagar";
+    const faltas = partes.map((p) => mbPagar(p, bateu)), menor = Math.min(...faltas), maior = Math.max(...faltas);
+    $("#mb-rec-res").textContent = !maior ? "Nada a pagar" : menor === maior ? `Falta ${brl(maior)} por entrega` : `Falta de ${brl(menor)} a ${brl(maior)} por entrega`;
     $("#mb-tj").textContent = brl(pago);
     $("#mb-tg").textContent = brl(pago + pagar);
     $("#mb-se").textContent = bateu || se === pagar ? "" : `Se tivesse batido a meta, faltaria pagar ${brl(se)}.`;
@@ -4858,6 +4863,9 @@
     const nova = document.querySelector(`#mb-rec [data-mb-rec="${c.dataset.mbRec}"][data-mb-x="${c.dataset.mbX}"]`);
     if (nova) nova.focus({ preventScroll: true });
   }
+  document.addEventListener("toggle", (ev) => {
+    if (ev.target.dataset && ev.target.dataset.mbGuarda) mbGuardar(ev.target.dataset.mbGuarda, ev.target.open);
+  }, true);
   document.addEventListener("change", (ev) => {
     if (ev.target.hasAttribute && ev.target.hasAttribute("data-mb-rec")) mbMarcar(ev.target);
   });
@@ -4881,6 +4889,10 @@
     if (b.id === "btn-motoboys") {
       fecharMenu();
       abrirMotoboys();
+    } else if (b.hasAttribute("data-mb-det")) {
+      const v = document.querySelector(".mb-lista").classList.toggle("aberto");
+      b.textContent = mbDetTx(v);
+      mbGuardar("mb-det", v);
     } else if (b.hasAttribute("data-mb-importar")) $("#mb-arq").click();
     else if (b.hasAttribute("data-mb-add")) {
       const nome = String($("#mb-novo").value).trim().toLowerCase();

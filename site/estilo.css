@@ -3071,3 +3071,50 @@ select.pill {
   .mb-rec label { flex-direction: column; gap: 6px; justify-content: center; min-width: 48px; min-height: 56px; }
   .mb-rec input[type="checkbox"] { width: 24px; height: 24px; }
 }
+
+/* v2026.12.28l: Entregas Motoboy mais enxuta */
+.mb-st { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0 12px; padding: 10px 14px; border-radius: 12px; }
+.mb-st.ok { background: var(--ok-bg); color: var(--ok); }
+.mb-st.nao { background: var(--bad-bg); color: var(--bad); }
+.mb-st b { display: block; font-size: 15px; line-height: 1.3; }
+.mb-st small { display: block; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.mb-st-v { text-align: right; white-space: nowrap; }
+.mb-st-v b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.mb-dobra { margin: 0 0 14px; border: 1px solid var(--line); border-radius: 12px; padding: 0 14px; }
+.mb-dobra summary { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 12px 0; cursor: pointer; list-style: none; }
+.mb-dobra summary::-webkit-details-marker { display: none; }
+.mb-dobra summary small { color: var(--muted); font-size: 12.5px; }
+.mb-dobra summary::after { content: "Mostrar"; margin-left: auto; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.mb-dobra[open] summary::after { content: "Ocultar"; }
+.mb-dobra[open] { padding-bottom: 14px; }
+.mb-tit { display: flex; justify-content: space-between; align-items: center; margin: 0 0 8px; }
+.mb-tit { gap: 12px; }
+.mb-tit small { display: block; font-size: 12.5px; color: var(--muted); }
+.mb-tit .link { font-size: 13px; white-space: nowrap; }
+.mb-rec [data-mb-falta] { white-space: nowrap; }
+.modal-box:has(#mb-res) > .toolbar { margin-bottom: 0; }
+.mb-lista:not(.aberto) .mb-d { display: none; }
+.mb-lista .mb-p, .mb-lista .mb-g { white-space: nowrap; }
+.mb-fim { justify-content: space-between; align-items: center; }
+@media (max-width: 640px) {
+  .mb-dobra { padding: 0 10px; }
+  .mb-dobra .mb-rec { margin: 0 -4px; }
+  .mb-dobra .mb-rec th, .mb-dobra .mb-rec td { padding-left: 3px; padding-right: 3px; }
+  .mb-dobra .mb-rec th:first-child, .mb-dobra .mb-rec td:first-child { padding-left: 8px; }
+  .mb-dobra summary small { order: 3; flex-basis: 100%; }
+  .mb-lista table, .mb-lista tbody, .mb-lista tfoot { display: block; width: 100%; min-width: 0; }
+  .mb-lista thead { display: none; }
+  .mb-lista tr { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px; border-bottom: 1px solid var(--line); }
+  .mb-lista tfoot tr { border-bottom: 0; background: var(--sunk); }
+  .mb-lista td { display: block; padding: 0; border: 0; background: none; }
+  .mb-lista td:first-child { flex: 1 1 45%; min-width: 0; overflow-wrap: anywhere; }
+  .mb-lista td.mb-p { flex: 0 0 34%; text-align: right; }
+  .mb-lista td:first-child:has([data-mb-pix-nome]) { flex-basis: 100%; }
+  .mb-lista td:first-child:has([data-mb-pix-nome]) + .mb-p { flex-basis: 100%; }
+  .mb-lista td.mb-p > b { font-size: 17px; }
+  .mb-lista td.mb-g { align-self: flex-start; flex: 1 1 26%; text-align: left; font-size: 14px; }
+  .mb-lista.aberto td.mb-d { flex: 1 1 26%; text-align: left; font-size: 14px; }
+  .mb-lista.aberto td.mb-d-pix { flex-basis: 100%; overflow-wrap: anywhere; }
+  .mb-lista td.mb-d-pix:empty { display: none; }
+  .mb-lista td[data-l]::before { content: attr(data-l); display: block; margin-bottom: 3px; font-size: 11.5px; color: var(--muted); }
+}
