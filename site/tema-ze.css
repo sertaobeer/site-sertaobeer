@@ -429,3 +429,14 @@ button.pg-card:focus-visible, .pg-dia:focus-visible { outline: 3px solid var(--i
 /* v2026.12.29c: entrega e retirada embaixo do Zé */
 .pg .pg-topo .pg-leg li.pg-tipo { border-top: 0; padding: 0 0 4px; font-size: 14px; }
 .pg-tipo b { font-weight: 600; }
+/* v2026.12.29d: faixa lateral em cada bloco da tela inicial, alternando amarelo e preto */
+.pg-topo .pg-card { position: relative; padding-left: 22px; }
+.pg-topo .pg-card::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 5px; border-radius: 0 5px 5px 0; background: #ffcc00; }
+.pg-topo .pg-contas::before, .pg-topo .pg-saidas::before, .pg-topo .pg-mes::before { background: #0e0e10; }
+.pg-topo .pg-contas { font: inherit; color: inherit; text-align: left; width: 100%; }
+.pg-contas .pg-li { width: 100%; box-sizing: border-box; }
+.pg-contas .pg-h { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
+.pg-topo .pg-contas .pg-li-g b { font-size: 16px; }
+.pg-topo .pg-contas > .pg-li:first-child { border-top: 0; }
+.pg-sg small.pg-venc { color: var(--bad); font-weight: 600; }
+@media (max-width: 700px) { .pg-topo .pg-card { padding-left: 20px; } }

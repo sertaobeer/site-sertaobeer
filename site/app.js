@@ -2223,6 +2223,20 @@
     else if (semLer.length) h += `<p class="pg-nota pg-semler">O Zé ainda não informou nesta semana: ${semLer.map((x) => esc(x.nome)).join(" e ")}.</p>`;
     return caixa(h);
   }
+  // v2026.12.29d: contas cadastradas em Contas a pagar que vencem hoje (ou já venceram). Tocar abre a tela. Dados do pix.js.
+  function htmlPgContas() {
+    const r = window.pixResumo && window.pixResumo();
+    const l = (r && r.hoje) || [];
+    const hoje = turnoHojeCal().slice(2);
+    const total = l.reduce((s, x) => s + x.centavos, 0) / 100;
+    return `<button class="pg-card pg-contas" id="pg-contas" type="button" data-act="pix"><span class="pg-li pg-li-g"><span class="pg-h">Contas a pagar hoje</span><b>${!r ? "—" : l.length ? brl(total) : "Nenhuma"}</b></span>${l
+      .map((x) => `<span class="pg-li pg-sg"><span>${esc(x.empresa)}<small${x.vence < hoje ? ' class="pg-venc"' : ""}>${x.vence < hoje ? `venceu em ${x.vence.slice(8, 10)}/${x.vence.slice(5, 7)}` : "vence hoje"}</small></span><b>${brl(x.centavos / 100)}</b></span>`)
+      .join("")}</button>`;
+  }
+  document.addEventListener("pix-resumo", () => {
+    const el = $("#pg-contas");
+    if (el) el.outerHTML = htmlPgContas();
+  });
   // caixa: com quanto fechou o último turno contado e com quanto o de agora abriu
   function htmlPgCaixa(id) {
     const e = (S.turnos[id] || {}).entradas || {};
@@ -2241,7 +2255,8 @@
     const dia = (k) => `${dLabel(k).wd} ${dLabel(k).curto}`;
     const lin = (nome, sub, val) => `<div class="pg-li"><span>${nome} <small>${sub}</small></span><b>${val}</b></div>`;
     return `<section class="pg-card pg-caixa">${lin("Caixa fechou", ant ? dia(ant.id) : "sem registro", ant ? brl(ant.contado) : "—")}${lin("Caixa abriu", dia(id), abriu == null ? '<span class="pg-semv">sem leitura</span>' : brl(abriu))}
-      ${abriu == null ? '<p class="pg-aviso">O caixa pode já estar aberto. O Linx só passa o valor da abertura para o site depois do fechamento no PDV.</p>' : ""}${av[1] ? `<p class="pg-aviso ${av[0]}">${av[1]}</p>` : ""}${htmlPgSangrias(id)}</section>`;
+      ${abriu == null ? '<p class="pg-aviso">O caixa pode já estar aberto. O Linx só passa o valor da abertura para o site depois do fechamento no PDV.</p>' : ""}${av[1] ? `<p class="pg-aviso ${av[0]}">${av[1]}</p>` : ""}</section>
+      <section class="pg-card pg-caixa pg-saidas">${htmlPgSangrias(id)}</section>`;
   }
   // despesas de hoje = sangrias do dia menos o depósito no cofre
   // sangrias do turno de agora: valor e quem pegou (nas antigas, sem esse campo, quem lançou)
@@ -2259,7 +2274,7 @@
     };
     const lista = (f) => l.filter(f).reverse().map(linha).join("");
     const gasto = c ? saidasPorTipo(c).gasto : 0;
-    return `<div class="pg-li pg-li-g pg-sep"><h3>Sangrias de hoje</h3><b>${total ? brl(total) : "Nenhuma"}</b></div>${lista((x) => x.cat === "recolhimento")}${
+    return `<div class="pg-li pg-li-g"><h3>Sangrias de hoje</h3><b>${total ? brl(total) : "Nenhuma"}</b></div>${lista((x) => x.cat === "recolhimento")}${
       falta ? `<div class="pg-li bad"><span>Falta dizer para onde foi</span><b>${brl(falta)}</b></div>` : ""
     }<div class="pg-li pg-li-g"><h3>Despesas de hoje</h3><b>${gasto ? brl(gasto) : "Nenhuma"}</b></div>${lista((x) => x.cat !== "recolhimento")}`;
   }
@@ -2365,7 +2380,7 @@
       <div class="ini-topo pg-tit"><h2>Painel</h2><p class="lead">Olá, ${esc((S.usuario && S.usuario.nome) || "")}</p></div>
       ${htmlFaltaFaixa()}
       ${htmlCxwFaixa()}
-      <div class="pg-topo">${htmlPgVivo()}${htmlPgCaixa(turnoAgora())}<div id="pg-vd">${PG_VD.topo}</div></div>
+      <div class="pg-topo">${htmlPgVivo()}${htmlPgContas()}${htmlPgCaixa(turnoAgora())}<div id="pg-vd">${PG_VD.topo}</div></div>
       <div id="pg-grupos">${htmlPgGrupos()}</div>
       <section class="pg-res" id="pg-res"${PG_ADM.hist ? "" : " hidden"}>
         <div class="pg-grade" id="pg-grade">${PG_VD.html}</div>

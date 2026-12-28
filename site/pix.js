@@ -445,8 +445,10 @@
     if (u) return { sub: (u === 1 ? "1 conta vence" : u + " contas vencem") + " hoje ou já passou", cls: admin() ? "destaque" : "" };
     return { sub: n ? (n === 1 ? "1 pagamento" : n + " pagamentos") + " · " + brl(resumo.centavos) : resumo ? "Nada pendente" : "Cadastrar e ver comprovantes", cls: n && admin() ? "destaque" : "" };
   };
+  window.pixResumo = function () { return resumo; };
   function contar(r) {
     resumo = r;
+    document.dispatchEvent(new Event("pix-resumo")); // a tela inicial redesenha as contas de hoje
     var c = window.pixCartao();
     document.querySelectorAll('.sx-card[data-act="pix"]').forEach(function (el) {
       $("small", el).textContent = c.sub;

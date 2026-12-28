@@ -3835,7 +3835,11 @@ async function pixResumo(db) {
   };
   const conta = de("conta"),
     pix = de("pix");
-  return { n: conta.n + pix.n, centavos: conta.centavos + pix.centavos, conta, pix };
+  // v2026.12.29d: contas que vencem hoje ou já venceram, para a tela inicial
+  const hoje = conta.urgentes
+    ? (await db.prepare("SELECT empresa, centavos, vence FROM pix_pagar WHERE status='pendente' AND tipo='conta' AND vence<=? ORDER BY vence, id LIMIT 30").bind(agora().slice(0, 10)).all()).results
+    : [];
+  return { n: conta.n + pix.n, centavos: conta.centavos + pix.centavos, conta, pix, hoje };
 }
 async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
   const usuario = sessao.nome;
