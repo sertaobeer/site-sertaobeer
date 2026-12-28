@@ -1,0 +1,52 @@
+/* Fazer compras (v2026.12.28a). Usa as cores do estilo.css e as abas e avisos do pix.css. */
+.cp { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.modal:has(.cp-pe), .modal:has(.cp-pe) > .modal-box { padding-bottom: 0; border-end-start-radius: 0; border-end-end-radius: 0; }
+.cp p { margin: 0; }
+.cp h4 { margin: 0 0 6px; font-size: 16px; }
+.cp-sub { color: var(--muted); font-size: 14px; }
+.cp-fazer { display: grid; gap: 10px; justify-items: start; }
+.cp-fazer .btn, .cp-abre { min-height: 50px; padding: 12px 26px; font-size: 16px; }
+.cp-abre { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+.cp-certeza { background: var(--warn-bg); border-radius: 14px; padding: 14px 16px; display: grid; gap: 12px; width: 100%; box-sizing: border-box; }
+.cp-passos { list-style: none; margin: 0; padding: 0 !important; display: grid; }
+.cp-passos li { display: grid; grid-template-columns: 26px 1fr; gap: 10px; align-items: center; padding: 9px 0; margin: 0 !important; color: var(--muted); }
+.cp-passos li i { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); box-sizing: border-box; }
+.cp-passos li.foi { color: var(--ink); }
+.cp-passos li.foi i { background: var(--ok); border-color: var(--ok); position: relative; }
+.cp-passos li.foi i::after { content: ""; position: absolute; left: 6px; top: 2px; width: 4px; height: 9px; border: solid var(--surface); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.cp-passos li.agora { color: var(--ink); font-weight: 600; }
+.cp-passos li.agora i { border-color: var(--accent); border-right-color: transparent; animation: cp-gira 1s linear infinite; }
+@keyframes cp-gira { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .cp-passos li.agora i { animation: none; border-right-color: var(--accent); } }
+.cp-codigo { background: var(--accent-soft); border-radius: 14px; padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.cp-codigo form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.cp-codigo input { width: 100%; box-sizing: border-box; font-size: 20px; letter-spacing: 0.12em; min-height: 48px; }
+.cp-pronto { background: var(--ok-bg); border-radius: 16px; padding: 16px; display: grid; gap: 12px; justify-items: start; }
+.cp-pronto.velho { background: none; border: 1px solid var(--line); }
+.cp-pronto b { font-size: 19px; }
+.cp-lin { list-style: none; margin: 0; padding: 0 !important; }
+.cp-lin li { display: flex; justify-content: space-between; gap: 14px; padding: 9px 0; margin: 0 !important; border-bottom: 1px solid var(--line); font-size: 15px; }
+.cp-lin li > span:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cp-lin small { display: block; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.cp details > summary { cursor: pointer; font-weight: 600; font-size: 15px; min-height: 44px; display: flex; align-items: center; }
+.cp-aud.ruim { color: var(--bad); }
+.cp-g { display: flex; justify-content: space-between; align-items: center; padding-top: 14px; border-bottom: 2px solid var(--ink); }
+.cp-g h4 { margin: 0; }
+.cp-g .link, .cp-ja .link { min-height: 44px; }
+.cp-i { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--line); margin: 0 -8px; padding: 0 8px; }
+.cp-i.on { background: var(--accent-soft); }
+.cp-i .cp-m { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; text-align: start; background: none; border: 0; color: inherit; font: inherit; padding: 9px 0; min-height: 56px; cursor: pointer; }
+.cp-m > i { flex: none; width: 24px; height: 24px; box-sizing: border-box; border: 2px solid var(--muted); border-radius: 6px; position: relative; }
+.on .cp-m > i { background: var(--accent); border-color: var(--accent); }
+.on .cp-m > i::after { content: ""; position: absolute; left: 6px; top: 1px; width: 5px; height: 11px; border: solid var(--accent-ink); border-width: 0 3px 3px 0; transform: rotate(45deg); }
+.cp-m b { display: block; font-weight: 600; font-size: 15px; }
+.cp-m small { color: var(--muted); font-size: 13px; }
+.cp-m small em { font-style: normal; color: var(--warn); }
+.cp-q { flex: none; display: flex; align-items: center; }
+.cp-q button { width: 40px; height: 44px; border: 0; background: none; color: inherit; font-size: 22px; cursor: pointer; }
+.cp-q span { min-width: 46px; text-align: center; font-weight: 600; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.cp-pe { position: sticky; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); display: grid; gap: 10px; }
+.cp-pe .btn { width: 100%; min-height: 50px; font-size: 16px; box-sizing: border-box; }
+.cp-pe textarea { width: 100%; height: 130px; box-sizing: border-box; font-size: 16px; }
+.cp-copiou { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.cp-copiou .link { min-height: 44px; }
