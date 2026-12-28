@@ -338,6 +338,77 @@ button.pg-card:focus-visible, .pg-dia:focus-visible { outline: 3px solid var(--i
 .pg-semler { flex-basis: 100%; }
 @media (max-width: 700px) { .pg-vivo { gap: 10px; } .pg-vivo > .pg-card { flex-basis: 100%; } }
 
+/* v2026.12.28n: tela inicial do administrador enxuta */
+.pg-topo { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+.pg-topo #pg-vd { display: contents; }
+.pg-topo .pg-card { grid-column: auto; grid-row: auto; gap: 4px; padding: 12px 14px; border-radius: 16px; }
+.pg-topo .pg-num { font-size: 19px; }
+.pg-topo .pg-caixa .pg-duplo { margin: 2px 0; }
+.pg-topo .pg-leg li { padding: 3px 0; font-size: 14.5px; }
+.pg-topo .btn { align-self: flex-start; }
+.pg-li { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 14.5px; line-height: 1.35; }
+.pg-li > span:last-child { white-space: nowrap; }
+.pg-topo .pg-leg small { white-space: nowrap; }
+.pg-li b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pg-li small { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.pg-li.bad b { color: var(--bad); }
+.pg-li-g b { font-size: 21px; font-weight: 750; letter-spacing: -0.03em; line-height: 1.1; }
+.pg-sep { margin-top: 4px; padding-top: 7px; border-top: 1px solid var(--line); }
+/* a lista abre logo abaixo da linha do botão tocado; "dense" completa a linha com os outros botões */
+.pg-gs { display: grid; grid-auto-flow: row dense; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.pg-gb, .pg-gi { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 46px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14.5px; line-height: 1.2; text-align: left; text-decoration: none; cursor: pointer; }
+.pg-gb { font-weight: 650; }
+.pg-gb:hover, .pg-gi:hover { border-color: var(--line-strong); }
+.pg-gb:focus-visible, .pg-gi:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.pg-gb[aria-expanded="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.pg-gb svg, .pg-gi svg { flex: none; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.pg-gb .px-n { margin-left: auto; }
+.pg-gl { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 12px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.pg-gi { min-height: 44px; border: 0; padding: 4px 8px; background: none; }
+.pg-gi:hover { background: var(--sunk); }
+.pg-res > summary { cursor: pointer; min-height: 44px; padding: 12px 2px; font-size: 14.5px; font-weight: 650; }
+.pg-res > .pg-mais { margin-top: 10px; }
+@media (max-width: 1000px) { .pg-topo { grid-template-columns: 1fr; gap: 8px; } }
+@media (max-width: 700px) { .pg-gs { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pg-gl { grid-template-columns: 1fr; } }
+.pg .fh-faixa { padding: 7px 12px; gap: 10px; border-radius: 14px; }
+.pg .fh-faixa .fh-ic { width: 24px; height: 24px; font-size: 13px; }
+.pg .fh-faixa .fh-tx { display: flex; flex-flow: row nowrap; align-items: baseline; gap: 10px; min-width: 0; }
+.pg .fh-faixa .fh-tx b { flex: none; font-size: 14.5px; }
+.pg .fh-faixa .fh-tx span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+@media (max-width: 700px) { .pg { gap: 8px; } .pg-gb { min-height: 44px; } .pg-topo .pg-card { padding: 10px 14px; } }
+
+/* lista (escolha do Tálisson 28/12): nome à esquerda, valor à direita, linha fina entre um e outro */
+.pg-topo { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pg-topo .pg-card { gap: 0; padding: 8px 16px; justify-content: flex-start; }
+.pg-topo .pg-li, .pg-topo .pg-leg li { padding: 8px 0; font-size: 15px; border-top: 1px solid var(--line); }
+.pg-topo .pg-card > .pg-li:first-child, .pg-topo .pg-leg li:first-child { border-top: 0; }
+.pg-topo .pg-li h3 { font-size: 15px; }
+.pg-topo .pg-hoje .pg-li-g b { font-size: 27px; font-weight: 800; }
+.pg-topo .pg-caixa .pg-li-g b { font-size: 16px; }
+.pg-topo .pg-split { height: 7px; margin: 2px 0 4px; }
+.pg-topo .pg-nota, .pg-topo .pg-aviso { padding-bottom: 7px; }
+.pg-topo .pg-nota.pg-sep { margin-top: 0; padding: 7px 0 0; }
+.pg-topo .pg-nota.pg-sep + .pg-li { border-top: 0; padding-top: 4px; }
+.pg-topo .pg-caixa .pg-sep { margin-top: 0; }
+.pg-gs { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px 6px; padding: 6px 0; }
+.pg-gb { flex-direction: column; gap: 5px; min-height: 0; padding: 2px 0; border: 0; border-radius: 14px; background: none; font-size: 12.5px; text-align: center; }
+.pg-gb i { position: relative; display: grid; place-items: center; width: 50px; height: 50px; border-radius: 50%; background: var(--ink); color: var(--bg); transition: transform 0.15s var(--ease); }
+.pg-gb:hover i { transform: translateY(-2px); }
+.pg-gb i svg { width: 22px; height: 22px; }
+.pg-gb[aria-expanded="true"] { background: none; color: var(--ink); }
+.pg-gb[aria-expanded="true"] i { background: #ffcc00; color: #0e0e10; }
+.pg-gb i .px-n { position: absolute; top: -3px; right: -5px; margin: 0; background: var(--bad); color: #fff; font-style: normal; }
+.pg-res[hidden] { display: none; }
+.pg-res { scroll-margin-top: 90px; }
+@media (max-width: 1000px) { .pg-topo { grid-template-columns: 1fr; } }
+@media (max-width: 700px) { .pg-gs { grid-template-columns: repeat(4, minmax(0, 1fr)); } .pg-topo .pg-card { padding: 6px 14px; } .pg-topo .pg-li, .pg-topo .pg-leg li { padding: 6px 0; } .pg-gb { min-height: 0; } }
+@media (prefers-reduced-motion: reduce) { .pg-gb i { transition: none; } }
+/* Registrar sangria da equipe: o campo da foto alargava a janela além da tela do celular */
+#f-sr { grid-template-columns: minmax(0, 1fr); }
+#f-sr > *, #f-sr .fs-campo input { min-width: 0; max-width: 100%; }
+.pg-topo .pg-sg { padding-left: 12px; align-items: center; }
+.pg-sg small { display: block; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
+
 /* v2026.12.29a: senha própria na tela de entrada */
 .l-corpo, .minha-senha { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; }
 .l-corpo:empty { display: none; }

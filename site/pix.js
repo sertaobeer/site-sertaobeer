@@ -371,8 +371,7 @@
       $("small", el).textContent = c.sub;
       el.classList.toggle("destaque", !!c.cls);
     });
-    var n = $("#btn-pix .px-n");
-    if (n) { n.hidden = !(r && r.n); n.textContent = r ? r.n : ""; }
+    document.querySelectorAll("#btn-pix .px-n, .pg-gb .px-n").forEach(function (n) { n.hidden = !(r && r.n); n.textContent = r ? r.n : ""; });
   }
   function ciclo() {
     var s = sessao(), b = $("#btn-pix");
