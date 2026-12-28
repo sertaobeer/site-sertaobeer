@@ -2227,7 +2227,7 @@
       <div class="ini-topo pg-tit"><h2>Painel</h2><p class="lead">Olá, ${esc((S.usuario && S.usuario.nome) || "")}</p></div>
       ${htmlFaltaFaixa()}
       ${htmlCxwFaixa()}
-      <div class="pg-topo"><div id="pg-vd">${PG_VD.topo}</div>${htmlPgVivo()}${htmlPgCaixa(turnoAgora())}</div>
+      <div class="pg-topo">${htmlPgVivo()}${htmlPgCaixa(turnoAgora())}<div id="pg-vd">${PG_VD.topo}</div></div>
       <div id="pg-grupos">${htmlPgGrupos()}</div>
       <section class="pg-res" id="pg-res"${PG_ADM.hist ? "" : " hidden"}>
         <div class="pg-grade" id="pg-grade">${PG_VD.html}</div>
