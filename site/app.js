@@ -4588,10 +4588,10 @@
   // v2026.12.25c: semana com extra de fim de ano vem dividida em grupos de dias com o mesmo valor (regra no _worker.js);
   // semana comum é um grupo só. v2026.12.28e: fixo (R$ 5,50) e extra são pagos no próprio dia; "Pagar" é SÓ a meta da semana.
   const MB_FIXO = 5.5;
-  const mbDiasTx = (g) => (g.dias.length === 1 ? MB_DM(g.dias[0]) : `${g.dias[0].slice(8)} ${g.dias.length === 2 ? "e" : "a"} ${MB_DM(g.dias[g.dias.length - 1])}`);
+  const mbDiasTx = (g) => (g.dias.length === 1 ? MB_DM(g.dias[0]) : `${g.dias[0].slice(5, 7) === g.dias[g.dias.length - 1].slice(5, 7) ? g.dias[0].slice(8) : MB_DM(g.dias[0])} ${g.dias.length === 2 ? "e" : "a"} ${MB_DM(g.dias[g.dias.length - 1])}`);
   const mbMeta = (bateu) => (bateu ? S.mb.extra : 0);
   function mbPartes(s) {
-    if (!s.grupos) return [{ chave: "semana", extra: 0, soMeta: false, ze: s.ze || {}, ifood: s.ifood || {} }];
+    if (!s.grupos) return [{ chave: "semana", fixo: MB_FIXO, extra: 0, soMeta: false, ze: s.ze || {}, ifood: s.ifood || {} }];
     return s.grupos.map((g, i) => {
       const ze = {};
       for (const d of g.dias) for (const [k, n] of Object.entries((s.zeDias || {})[d] || {})) ze[k] = (ze[k] || 0) + n;
@@ -4716,7 +4716,7 @@
     const valores = varios
       ? `<div class="tablewrap" style="margin-bottom:14px"><table><thead><tr><th>Dias</th><th class="r">Fixo + extra + meta</th><th class="r">Total</th></tr></thead><tbody>${partes
           .map((p) => {
-            const v = [MB_FIXO, p.extra, mbMeta(bateu)];
+            const v = [p.fixo, p.extra, mbMeta(bateu)];
             return `<tr><td style="white-space:nowrap"><b>${mbDiasTx(p)}</b></td><td class="r num">${v.map((x) => x.toFixed(2).replace(".", ",")).join(" + ")}</td><td class="r num"><b>${brl(v[0] + v[1] + v[2])}</b></td></tr>`;
           })
           .join("")}</tbody></table></div>`
@@ -4725,7 +4725,7 @@
       ? partes.map((p) => `<th class="r">${mbDiasTx(p)}<br><small>Zé + iFood</small></th>`).join("")
       : `<th class="r">Entregas Zé</th><th class="r">Entregas iFood</th>`;
     const pe = varios ? partes.map((p) => `<td class="r num"><b data-mb-tg="${p.chave}"></b></td>`).join("") : `<td class="r num"><b id="mb-tz"></b></td><td class="r num"><b id="mb-ti"></b></td>`;
-    const nota = `<b>Pagar</b> é só a meta: ${brl(S.mb.extra)} por entrega (Zé + iFood) se bater. O fixo de ${brl(MB_FIXO)}${varios ? " e o extra já foram pagos" : " já foi pago"} no dia`;
+    const nota = `<b>Pagar</b> é só a meta: ${brl(S.mb.extra)} por entrega (Zé + iFood) se bater. O fixo${varios ? " e o extra já foram pagos" : ` de ${brl(MB_FIXO)} já foi pago`} no dia`;
     el.innerHTML = `${cartao}${valores}${avisos}
       <div class="tablewrap"><table><thead><tr><th>Motoboy</th><th class="r">Pagar<br><small>só a meta</small></th>${cab}<th class="r">Entregas</th><th class="r">Já pago no dia<br><small>${varios ? "fixo + extra" : "fixo"}</small></th><th class="r">Total geral</th><th>Pix</th></tr></thead>
         <tbody id="mb-corpo">${chaves.map((k) => mbLinha(k, partes)).join("")}</tbody>
@@ -4755,7 +4755,7 @@
       c.z += z;
       c.i += i;
       c.pagar += (z + i) * mbMeta(bateu);
-      c.pago += (z + i) * (MB_FIXO + p.extra);
+      c.pago += (z + i) * (p.fixo + p.extra);
       c.grupos.push(z + i);
     }
     return c;

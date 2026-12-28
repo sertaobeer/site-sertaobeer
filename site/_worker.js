@@ -3031,6 +3031,7 @@ async function devolucoes(db, sessao, metodo, caminho, url, corpo) {
 // ROBO_TOKEN) ou do arquivo semanas/AAAA-semana-NN.json importado na tela. iFood é digitado à mão pelo administrador.
 // Valor: bateu a meta da Liberação em 10min → (Zé + iFood) × R$ 2,00; não bateu → zero. Os R$ 5,50 do dia não entram.
 const MB_EXTRA = 2;
+const MB_FIXO = 5.5; // pago no próprio dia
 const mbChave = (seg) => "motoboys_" + seg;
 // v2026.12.25c: cronograma de fim de ano. O extra é pago no próprio dia, junto com o fixo: a tela só mostra, não soma no "Pagar".
 // soMeta = pelo cronograma o extra só valeria batendo a meta (só para separar os dias na tela).
@@ -3041,18 +3042,23 @@ const MB_DIAS = {
   "2026-12-25": { extra: 3, soMeta: false },
   "2026-12-26": { extra: 1, soMeta: true },
   "2026-12-27": { extra: 1, soMeta: true },
+  // virada de ano (v2026.12.28g): 31/12 e 01/01 o fixo é R$ 8,50, sem extra
+  "2026-12-31": { fixo: 8.5 },
+  "2027-01-01": { fixo: 8.5 },
+  "2027-01-02": { extra: 1, soMeta: true },
+  "2027-01-03": { extra: 1, soMeta: true },
 };
 // junta os dias seguidos com o mesmo valor; semana sem nenhum dia com extra devolve null (conta normal)
 function mbGrupos(seg) {
   const grupos = [];
   for (let i = 0; i < 7; i++) {
     const dia = new Date(Date.parse(seg + "T12:00:00Z") + i * 86400000).toISOString().slice(0, 10);
-    const { extra, soMeta } = MB_DIAS[dia] || { extra: 0, soMeta: false };
+    const { fixo = MB_FIXO, extra = 0, soMeta = false } = MB_DIAS[dia] || {};
     const g = grupos[grupos.length - 1];
-    if (g && g.extra === extra && g.soMeta === soMeta) g.dias.push(dia);
-    else grupos.push({ chave: dia, dias: [dia], extra, soMeta });
+    if (g && g.fixo === fixo && g.extra === extra && g.soMeta === soMeta) g.dias.push(dia);
+    else grupos.push({ chave: dia, dias: [dia], fixo, extra, soMeta });
   }
-  return grupos.some((g) => g.extra) ? grupos : null;
+  return grupos.some((g) => g.extra || g.fixo !== MB_FIXO) ? grupos : null;
 }
 // v2026.12.28d: o site monta a semana sozinho, lendo o Seu Zé (7 dias + meta da semana), sem esperar o computador.
 // "Lendo" = dias que ainda faltam; "incompleta" = ainda sem o total ou sem a meta da semana.
