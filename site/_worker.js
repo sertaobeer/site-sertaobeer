@@ -3045,18 +3045,19 @@ const MB_DIAS = {
   // virada de ano (v2026.12.28g): 31/12 e 01/01 o fixo é R$ 8,50, sem extra
   "2026-12-31": { fixo: 8.5 },
   "2027-01-01": { fixo: 8.5 },
-  "2027-01-02": { extra: 1, soMeta: true },
-  "2027-01-03": { extra: 1, soMeta: true },
+  // naSegunda (v2026.12.28h): o extra não é pago no dia; entra no "Pagar" da segunda, junto com a meta, se bater
+  "2027-01-02": { extra: 1, soMeta: true, naSegunda: true },
+  "2027-01-03": { extra: 1, soMeta: true, naSegunda: true },
 };
 // junta os dias seguidos com o mesmo valor; semana sem nenhum dia com extra devolve null (conta normal)
 function mbGrupos(seg) {
   const grupos = [];
   for (let i = 0; i < 7; i++) {
     const dia = new Date(Date.parse(seg + "T12:00:00Z") + i * 86400000).toISOString().slice(0, 10);
-    const { fixo = MB_FIXO, extra = 0, soMeta = false } = MB_DIAS[dia] || {};
+    const { fixo = MB_FIXO, extra = 0, soMeta = false, naSegunda = false } = MB_DIAS[dia] || {};
     const g = grupos[grupos.length - 1];
-    if (g && g.fixo === fixo && g.extra === extra && g.soMeta === soMeta) g.dias.push(dia);
-    else grupos.push({ chave: dia, dias: [dia], fixo, extra, soMeta });
+    if (g && g.fixo === fixo && g.extra === extra && g.soMeta === soMeta && g.naSegunda === naSegunda) g.dias.push(dia);
+    else grupos.push({ chave: dia, dias: [dia], fixo, extra, soMeta, naSegunda });
   }
   return grupos.some((g) => g.extra || g.fixo !== MB_FIXO) ? grupos : null;
 }

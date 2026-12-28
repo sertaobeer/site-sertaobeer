@@ -4590,6 +4590,9 @@
   const MB_FIXO = 5.5;
   const mbDiasTx = (g) => (g.dias.length === 1 ? MB_DM(g.dias[0]) : `${g.dias[0].slice(5, 7) === g.dias[g.dias.length - 1].slice(5, 7) ? g.dias[0].slice(8) : MB_DM(g.dias[0])} ${g.dias.length === 2 ? "e" : "a"} ${MB_DM(g.dias[g.dias.length - 1])}`);
   const mbMeta = (bateu) => (bateu ? S.mb.extra : 0);
+  // v2026.12.28h: em alguns dias o extra também fica para a segunda, junto com a meta (g.naSegunda), e só se bater
+  const mbPagar = (g, bateu) => (bateu ? S.mb.extra + (g.naSegunda ? g.extra : 0) : 0);
+  const mbNoDia = (g) => g.fixo + (g.naSegunda ? 0 : g.extra);
   function mbPartes(s) {
     if (!s.grupos) return [{ chave: "semana", fixo: MB_FIXO, extra: 0, soMeta: false, ze: s.ze || {}, ifood: s.ifood || {} }];
     return s.grupos.map((g, i) => {
@@ -4691,6 +4694,7 @@
     const bateu = s.liberacao >= s.meta;
     const partes = mbPartes(s);
     const varios = partes.length > 1;
+    const adia = partes.find((p) => p.naSegunda); // dias com o extra pago na segunda
     const cartao = `
       <div class="r-card" style="border-color:${bateu ? "#16843e" : "#c02828"};background:${bateu ? "#eaf6ee" : "#fbecec"};margin:8px 0 14px">
         <p class="r-tit">Semana ${s.numero || ""} · ${MB_DM(s.segunda)} a ${MB_DM(mbFim(s.segunda))}</p>
@@ -4716,18 +4720,18 @@
     const valores = varios
       ? `<div class="tablewrap" style="margin-bottom:14px"><table><thead><tr><th>Dias</th><th class="r">Fixo + extra + meta</th><th class="r">Total</th></tr></thead><tbody>${partes
           .map((p) => {
-            const v = [p.fixo, p.extra, mbMeta(bateu)];
+            const v = [p.fixo, p.naSegunda && !bateu ? 0 : p.extra, mbMeta(bateu)];
             return `<tr><td style="white-space:nowrap"><b>${mbDiasTx(p)}</b></td><td class="r num">${v.map((x) => x.toFixed(2).replace(".", ",")).join(" + ")}</td><td class="r num"><b>${brl(v[0] + v[1] + v[2])}</b></td></tr>`;
           })
           .join("")}</tbody></table></div>`
       : "";
     const cab = varios
-      ? partes.map((p) => `<th class="r">${mbDiasTx(p)}<br><small>Zé + iFood</small></th>`).join("")
+      ? partes.map((p) => `<th class="r">${mbDiasTx(p)}<br><small>Zé + iFood${adia ? `<br>${brl(mbPagar(p, bateu))} cada` : ""}</small></th>`).join("")
       : `<th class="r">Entregas Zé</th><th class="r">Entregas iFood</th>`;
     const pe = varios ? partes.map((p) => `<td class="r num"><b data-mb-tg="${p.chave}"></b></td>`).join("") : `<td class="r num"><b id="mb-tz"></b></td><td class="r num"><b id="mb-ti"></b></td>`;
-    const nota = `<b>Pagar</b> é só a meta: ${brl(S.mb.extra)} por entrega (Zé + iFood) se bater. O fixo${varios ? " e o extra já foram pagos" : ` de ${brl(MB_FIXO)} já foi pago`} no dia`;
+    const nota = `<b>Pagar</b> é ${adia ? "" : "só "}a meta: ${brl(S.mb.extra)} por entrega (Zé + iFood)${adia ? `, mais o extra de ${brl(adia.extra)} de ${mbDiasTx(adia)},` : ""} se bater. O fixo${varios && !adia ? " e o extra já foram pagos" : `${varios ? "" : ` de ${brl(MB_FIXO)}`} já foi pago`} no dia`;
     el.innerHTML = `${cartao}${valores}${avisos}
-      <div class="tablewrap"><table><thead><tr><th>Motoboy</th><th class="r">Pagar<br><small>só a meta</small></th>${cab}<th class="r">Entregas</th><th class="r">Já pago no dia<br><small>${varios ? "fixo + extra" : "fixo"}</small></th><th class="r">Total geral</th><th>Pix</th></tr></thead>
+      <div class="tablewrap"><table><thead><tr><th>Motoboy</th><th class="r">Pagar<br><small>${adia ? "meta + extra" : "só a meta"}</small></th>${cab}<th class="r">Entregas</th><th class="r">Já pago no dia<br><small>${varios && !adia ? "fixo + extra" : "fixo"}</small></th><th class="r">Total geral</th><th>Pix</th></tr></thead>
         <tbody id="mb-corpo">${chaves.map((k) => mbLinha(k, partes)).join("")}</tbody>
         <tfoot><tr><td><b>TOTAL</b></td><td class="r num"><b id="mb-tp" style="color:${bateu ? "#16843e" : "#c02828"}"></b></td>${pe}<td class="r num"><b id="mb-tt"></b></td><td class="r num"><b id="mb-tj"></b></td><td class="r num"><b id="mb-tg"></b></td><td></td></tr></tfoot></table></div>
       <details class="if-lista"><summary>+ Motoboy que só fez iFood</summary>
@@ -4749,13 +4753,14 @@
   }
   // conta de um motoboy, com o que está digitado na tela
   function mbConta(k, partes, ifood, bateu) {
-    const c = { z: 0, i: 0, pagar: 0, pago: 0, grupos: [] };
+    const c = { z: 0, i: 0, pagar: 0, pago: 0, seBatesse: 0, grupos: [] };
     for (const p of partes) {
       const z = p.ze[k] || 0, i = (ifood[p.chave] || {})[k] || 0;
       c.z += z;
       c.i += i;
-      c.pagar += (z + i) * mbMeta(bateu);
-      c.pago += (z + i) * (p.fixo + p.extra);
+      c.pagar += (z + i) * mbPagar(p, bateu);
+      c.seBatesse += (z + i) * mbPagar(p, true);
+      c.pago += (z + i) * mbNoDia(p);
       c.grupos.push(z + i);
     }
     return c;
@@ -4765,7 +4770,7 @@
     if (!s || !$("#mb-corpo")) return;
     const bateu = s.liberacao >= s.meta;
     const ifood = mbLer(), partes = mbPartes(s);
-    let tz = 0, ti = 0, pagar = 0, pago = 0;
+    let tz = 0, ti = 0, pagar = 0, pago = 0, se = 0;
     const tg = partes.map(() => 0);
     document.querySelectorAll("#mb-corpo tr").forEach((tr) => {
       const c = mbConta(tr.dataset.mbK, partes, ifood, bateu);
@@ -4773,6 +4778,7 @@
       ti += c.i;
       pagar += c.pagar;
       pago += c.pago;
+      se += c.seBatesse;
       c.grupos.forEach((n, x) => (tg[x] += n));
       tr.querySelector("[data-mb-tot]").textContent = c.z + c.i;
       tr.querySelector("[data-mb-pg]").textContent = brl(c.pagar);
@@ -4788,12 +4794,13 @@
     $("#mb-tp").textContent = brl(pagar);
     $("#mb-tj").textContent = brl(pago);
     $("#mb-tg").textContent = brl(pago + pagar);
-    $("#mb-se").textContent = bateu ? "" : `Se tivesse batido a meta seriam ${brl((tz + ti) * S.mb.extra)}.`;
+    $("#mb-se").textContent = bateu ? "" : `Se tivesse batido a meta seriam ${brl(se)}.`;
   }
   function mbMensagem() {
     const s = mbSemana();
     const bateu = s.liberacao >= s.meta;
     const ifood = mbLer(), partes = mbPartes(s);
+    const adia = partes.find((p) => p.naSegunda);
     let tot = 0, pagar = 0;
     const ls = [...document.querySelectorAll("#mb-corpo tr")].map((tr) => {
       const k = tr.dataset.mbK;
@@ -4805,11 +4812,13 @@
     return [
       `*Motoboys · Semana ${s.numero || ""} (${MB_DM(s.segunda)} a ${MB_DM(mbFim(s.segunda))})*`,
       `${bateu ? "✅ BATEU A META" : "❌ NÃO BATEU A META"} · Liberação em 10min ${mbPctTx(s.liberacao)} (meta ${mbPctTx(s.meta)})`,
-      `Só a meta: ${brl(mbMeta(bateu))} por entrega. O fixo${partes.length > 1 ? " e o extra já foram pagos" : " já foi pago"} no dia.`,
+      adia
+        ? `Meta: ${brl(mbMeta(bateu))} por entrega. Em ${mbDiasTx(adia)}, meta + extra: ${brl(mbPagar(adia, bateu))}. O fixo já foi pago no dia.`
+        : `Só a meta: ${brl(mbMeta(bateu))} por entrega. O fixo${partes.length > 1 ? " e o extra já foram pagos" : " já foi pago"} no dia.`,
       "",
       ...ls,
       "",
-      `*Total da meta a pagar: ${brl(pagar)}* (${tot} entregas)`,
+      `*Total ${adia ? "" : "da meta "}a pagar: ${brl(pagar)}* (${tot} entregas)`,
     ].join("\n");
   }
   async function mbImportar(arq) {
