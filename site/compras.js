@@ -12,7 +12,7 @@
     ["Pôr a sugestão no carrinho", ["carrinho"]],
     ["Robô auditor confere tudo", ["conferindo", "auditor"]],
   ];
-  var d = null, aba = "compra", certeza = false, ocupado = false, relogio = null;
+  var d = null, aba = "compra", vista = "pedir", certeza = false, ocupado = false, relogio = null;
   var sel = {}, qtd = {}, ultimo = null, codigo = "", listaDe = "";
 
   function $(s, el) { return (el || document).querySelector(s); }
@@ -86,9 +86,14 @@
     return d.lista.itens.filter(function (i) { return i.estado === "aberto" && (!g || (GRUPOS.indexOf(i.grupo) >= 0 ? i.grupo : "Outros") === g); }).sort(function (a, b) { return a.nome.localeCompare(b.nome, "pt"); });
   }
   function htmlLista() {
-    var ab = abertosDo(), ja = d.lista.itens.filter(function (i) { return i.estado === "enviado"; }), n = ab.filter(function (i) { return sel[i.id]; }).length;
-    return (ab.length ? '<p class="cp-sub">Toque nos produtos do mesmo fornecedor e copie. A mensagem já sai pronta, e os copiados somem da lista.</p>'
-        : '<p class="px-vazio">' + (ja.length ? "Tudo já foi copiado. A lista enche de novo na próxima compra." : "A lista aparece aqui depois da primeira compra feita pelo site.") + "</p>") +
+    var ab = abertosDo(), ja = d.lista.itens.filter(function (i) { return i.estado === "enviado"; });
+    if (!ab.length && !ja.length) return '<p class="px-vazio">A lista aparece aqui depois da primeira compra feita pelo site.</p>';
+    var bt = function (v, t, n) { return '<button type="button" data-cp-vista="' + v + '" aria-pressed="' + (vista === v) + '">' + t + " (" + n + ")</button>"; };
+    return '<div class="cp-vistas">' + bt("pedir", "Para pedir", ab.length) + bt("copiados", "Já copiados", ja.length) + "</div>" + (vista === "pedir" ? htmlPedir(ab) : htmlCopiados(ja));
+  }
+  function htmlPedir(ab) {
+    var n = ab.filter(function (i) { return sel[i.id]; }).length;
+    return (ab.length ? '<p class="cp-sub">Toque nos produtos do mesmo fornecedor e copie. A mensagem já sai pronta, e os copiados vão para a outra lista.</p>' : '<p class="px-vazio">Tudo já foi copiado. A lista enche de novo na próxima compra.</p>') +
       "<div>" + GRUPOS.map(function (g) {
         var l = abertosDo(g);
         return !l.length ? "" : '<div class="cp-g"><h4>' + g + '</h4><button class="link" type="button" data-cp-grupo="' + g + '">' + (l.every(function (i) { return sel[i.id]; }) ? "Limpar" : "Marcar todos") + "</button></div>" + l.map(function (i) {
@@ -96,9 +101,19 @@
             '<span class="cp-q"><button type="button" data-cp-menos aria-label="Menos ' + esc(i.nome) + '">−</button><span>' + q(i) + " " + i.unid + '</span><button type="button" data-cp-mais aria-label="Mais ' + esc(i.nome) + '">+</button></span></div>';
         }).join("");
       }).join("") + "</div>" +
-      (ja.length ? '<details class="cp-ja"><summary>Já copiados (' + ja.length + ")</summary>" + '<ul class="cp-lin">' + ja.map(function (i) { return "<li><span>" + esc(i.qtd + " " + i.unid + " " + i.nome) + '</span><span><button class="link" type="button" data-cp-volta="' + esc(i.id) + '">Voltar</button></span></li>'; }).join("") + "</ul></details>" : "") +
       (ab.length || ultimo ? '<div class="cp-pe">' + (ultimo ? '<div class="cp-copiou" role="status"><span>' + (ultimo.foi ? "Mensagem copiada. Cole no WhatsApp." : "Segure o dedo no texto para copiar.") + '</span><button class="link" type="button" data-cp-desfaz>Desfazer</button></div>' + (ultimo.foi ? "" : '<textarea readonly aria-label="Mensagem para copiar">' + esc(ultimo.texto) + "</textarea>") + '<a class="btn cp-abre" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(ultimo.texto) + '">Abrir no WhatsApp</a>' : "") +
         (ab.length ? '<button class="btn primary" type="button" data-cp-copia' + (n ? "" : " disabled") + ">" + (n ? "Copiar para fornecedor (" + n + ")" : "Toque nos produtos") + "</button>" : "") + "</div>" : "");
+  }
+  // cada mensagem copiada é um bloco (mesma hora), a mais nova em cima
+  function htmlCopiados(ja) {
+    if (!ja.length) return '<p class="px-vazio">Nada copiado ainda.</p>';
+    var horas = ja.map(function (i) { return i.em || ""; }).filter(function (h, k, l) { return l.indexOf(h) === k; }).sort().reverse();
+    return '<p class="cp-sub">O fornecedor não tem? Toque em Voltar, e o produto vai de novo para a lista de pedir.</p>' + horas.map(function (h) {
+      var l = ja.filter(function (i) { return (i.em || "") === h; });
+      return '<section><div class="cp-g"><h4>Copiado ' + esc(quando(h)) + '</h4><button class="link" type="button" data-cp-volta-todos="' + esc(h) + '">Voltar todos</button></div><ul class="cp-lin cp-ja">' + l.map(function (i) {
+        return "<li><span>" + esc(i.nome) + "<small>" + esc(i.qtd + " " + i.unid) + '</small></span><span><button class="btn small" type="button" data-cp-volta="' + esc(i.id) + '" aria-label="Voltar ' + esc(i.nome) + '">Voltar</button></span></li>';
+      }).join("") + "</ul></section>";
+    }).join("");
   }
   function marcar(ids, estado) {
     var mudou = {};
@@ -173,6 +188,7 @@
     if (!b || ocupado) return;
     var x = b.dataset, linha = b.closest(".cp-i"), i = linha && d.lista.itens.find(function (y) { return y.id === linha.dataset.id; });
     if (x.cpAba) { aba = x.cpAba; certeza = false; diz(""); pinta(); $("#modal").scrollTop = 0; return; }
+    if (x.cpVista) { vista = x.cpVista; pinta(); $("#modal").scrollTop = 0; return; }
     if ("cpNao" in x) { certeza = false; return pinta(); }
     if ("cpFazer" in x) {
       if (!certeza && d.resultado && d.resultado.em.slice(0, 10) === d.agora.slice(0, 10)) { certeza = true; return pinta(); }
@@ -189,7 +205,10 @@
       ultimo = null;
       return pinta();
     }
-    if (x.cpVolta) return faz(marcar([x.cpVolta], "aberto"));
+    if (x.cpVolta || "cpVoltaTodos" in x) {
+      var volta = x.cpVolta ? [x.cpVolta] : d.lista.itens.filter(function (y) { return y.estado === "enviado" && (y.em || "") === x.cpVoltaTodos; }).map(function (y) { return y.id; });
+      return faz(marcar(volta, "aberto").then(function () { ultimo = null; return volta.length; })).then(function () { if (!$("#cp-msg").textContent) diz(volta.length === 1 ? "Voltou para a lista de pedir." : "Voltaram para a lista de pedir."); });
+    }
     if ("cpDesfaz" in x) { var u = ultimo; return faz(marcar(u.ids, "aberto").then(function () { ultimo = null; u.ids.forEach(function (id) { sel[id] = true; }); })); }
     if ("cpCopia" in x) {
       var vai = abertosDo().filter(function (y) { return sel[y.id]; }), t = mensagem(vai), ids = vai.map(function (y) { return y.id; });

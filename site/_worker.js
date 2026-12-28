@@ -966,11 +966,11 @@ async function comprasLista(db, dados) {
   if (!l) throw new Erro(404, "ainda não há lista de fornecedores");
   if (dados.compra !== l.compra) throw new Erro(409, "a lista mudou: há uma compra mais nova");
   if (!["aberto", "enviado"].includes(dados.estado) || !Array.isArray(dados.ids)) throw new Erro(400, "pedido inválido");
-  const ids = new Set(dados.ids.map(String)), qtd = dados.qtd || {};
+  const ids = new Set(dados.ids.map(String)), qtd = dados.qtd || {}, em = agora();
   for (const i of l.itens) {
     if (!ids.has(i.id)) continue;
     i.estado = dados.estado;
-    i.em = agora();
+    i.em = em; // a mesma hora para toda a mensagem: a tela junta por ela
     const q = Math.round(Number(qtd[i.id]));
     if (q >= 1 && q <= 9999) i.qtd = q;
   }
