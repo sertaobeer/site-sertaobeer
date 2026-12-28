@@ -406,3 +406,5 @@ button.pg-card:focus-visible, .pg-dia:focus-visible { outline: 3px solid var(--i
 /* Registrar sangria da equipe: o campo da foto alargava a janela além da tela do celular */
 #f-sr { grid-template-columns: minmax(0, 1fr); }
 #f-sr > *, #f-sr .fs-campo input { min-width: 0; max-width: 100%; }
+.pg-topo .pg-sg { padding-left: 12px; align-items: center; }
+.pg-sg small { display: block; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }

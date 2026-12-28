@@ -2114,7 +2114,7 @@
     return `<section class="pg-card pg-caixa">${lin("Caixa fechou", ant ? dia(ant.id) : "sem registro", ant ? brl(ant.contado) : "—")}${lin("Caixa abriu", dia(id), brl(abriu))}
       <p class="pg-aviso ${av[0]}">${av[1]}</p>${htmlPgSangrias(id)}</section>`;
   }
-  // despesas de hoje = sangrias do dia menos o depósito no cofre (só o total)
+  // despesas de hoje = sangrias do dia menos o depósito no cofre
   // sangrias do turno de agora: valor e quem pegou (nas antigas, sem esse campo, quem lançou)
   function htmlPgSangrias(id) {
     const t = S.turnos[id];
@@ -2122,14 +2122,17 @@
     const l = c ? c.saidas || [] : [];
     const falta = c && c.semDestino != null && c.semDestino > (S.cfg.tol || 0) ? c.semDestino : 0;
     const total = r2(l.reduce((s, x) => s + (x.valor || 0), 0) + falta);
-    return `<div class="pg-li pg-li-g pg-sep"><h3>Sangrias de hoje</h3><b>${total ? brl(total) : "Nenhuma"}</b></div>${l
-      .slice()
-      .reverse()
-      .map((x) => {
-        const quem = x.recebeu ? `pegou: ${esc(x.recebeu)}` : x.por ? `lançou: ${esc(x.por)}` : "";
-        return `<div class="pg-li"><span>${esc(curtoCat(x.cat))} <small>${[x.em ? hhmm(x.em) : "", quem].filter(Boolean).join(" · ")}</small></span><b>${brl(x.valor)}</b></div>`;
-      })
-      .join("")}${falta ? `<div class="pg-li bad"><span>Falta dizer para onde foi</span><b>${brl(falta)}</b></div>` : ""}<div class="pg-li pg-li-g"><h3>Despesas de hoje</h3><b>${brl(c ? saidasPorTipo(c).gasto : 0)}</b></div>`;
+    // cada saída aparece uma vez: o depósito embaixo das sangrias, o resto embaixo das despesas (com o motivo)
+    const linha = (x) => {
+      const quem = x.recebeu ? `pegou: ${esc(x.recebeu)}` : x.por ? `lançou: ${esc(x.por)}` : "";
+      const sub = [x.em ? hhmm(x.em) : "", x.desc ? esc(x.desc) : "", quem].filter(Boolean).join(" · ");
+      return `<div class="pg-li pg-sg"><span>${esc(curtoCat(x.cat))}<small>${sub}</small></span><b>${brl(x.valor)}</b></div>`;
+    };
+    const lista = (f) => l.filter(f).reverse().map(linha).join("");
+    const gasto = c ? saidasPorTipo(c).gasto : 0;
+    return `<div class="pg-li pg-li-g pg-sep"><h3>Sangrias de hoje</h3><b>${total ? brl(total) : "Nenhuma"}</b></div>${lista((x) => x.cat === "recolhimento")}${
+      falta ? `<div class="pg-li bad"><span>Falta dizer para onde foi</span><b>${brl(falta)}</b></div>` : ""
+    }<div class="pg-li pg-li-g"><h3>Despesas de hoje</h3><b>${gasto ? brl(gasto) : "Nenhuma"}</b></div>${lista((x) => x.cat !== "recolhimento")}`;
   }
   // faturamento do mês; a comparação usa os mesmos dias do mês passado, até ontem (hoje ainda está vendendo)
   function htmlPgMes(id) {
