@@ -941,15 +941,37 @@ async function dispararEstoque(db, env, nome) {
 const COMPRAS_LIMITE_MIN = 70; // sem resposta depois disso, o botão volta
 const COMPRAS_ETAPAS = ["fila", "preparo", "linx", "entrando", "codigo", "procurando", "carrinho", "conferindo", "auditor", "pronto", "erro"];
 const comprasAndando = (p) => !!p && !p.fim && (Date.now() - msDe(p.em)) / 60000 < COMPRAS_LIMITE_MIN;
+// datas da rotina: Compra 1 = vendas de terça a quinta; Compra 2 = de sexta a segunda. Vale o último período que já terminou.
+function comprasRotina(hoje) {
+  const ultimo = (diaSemana, dias) => {
+    let ate = diaMais(hoje, -1);
+    while (new Date(ate + "T00:00:00Z").getUTCDay() !== diaSemana) ate = diaMais(ate, -1);
+    return { de: diaMais(ate, -dias), ate };
+  };
+  const r = { 1: ultimo(4, 2), 2: ultimo(1, 3) };
+  return { ...r, vez: r[1].ate > r[2].ate ? 1 : 2 };
+}
+// { compra: 1|2, de, ate } da tela → compra conferida; "propria" = as datas não são as da rotina
+function comprasEscolha(dados) {
+  const hoje = agora().slice(0, 10), rot = comprasRotina(hoje), tipo = Number(dados.compra) || rot.vez;
+  if (tipo !== 1 && tipo !== 2) throw new Erro(400, "escolha Compra 1 ou Compra 2");
+  const de = String(dados.de || rot[tipo].de), ate = String(dados.ate || rot[tipo].ate);
+  for (const x of [de, ate]) if (!/^\d{4}-\d{2}-\d{2}$/.test(x) || isNaN(Date.parse(x + "T00:00:00Z")) || diaMais(x, 0) !== x) throw new Erro(400, "preencha as duas datas das vendas");
+  if (de > ate) throw new Erro(400, "a primeira data tem de vir antes da segunda");
+  if (ate > hoje) throw new Erro(400, "a segunda data não pode passar de hoje");
+  if (diaMais(de, 6) < ate) throw new Erro(400, "o período das vendas pode ter no máximo 7 dias");
+  return { tipo, de, ate, propria: de !== rot[tipo].de || ate !== rot[tipo].ate };
+}
 async function comprasTela(db) {
   const [p, resultado, lista] = await Promise.all(["compras_pedido", "compras_resultado", "compras_lista"].map((k) => lerMeta(db, k)));
-  return { pedido: p, andando: comprasAndando(p), resultado, lista: lista || { compra: "", itens: [] }, agora: agora() };
+  return { pedido: p, andando: comprasAndando(p), resultado, lista: lista || { compra: "", itens: [] }, rotina: comprasRotina(agora().slice(0, 10)), agora: agora() };
 }
-async function comprasFazer(db, env, nome) {
+async function comprasFazer(db, env, nome, dados) {
+  const c = comprasEscolha(dados);
   const p = await lerMeta(db, "compras_pedido");
   if (comprasAndando(p)) return { jaRodando: true, ...(await comprasTela(db)) };
-  await chamarRobo(env, "compras.yml", { avisar: "nao", carrinho: "sim" });
-  await db.batch([sqlMeta(db, "compras_pedido", { em: agora(), por: nome, etapa: "fila", rodada: 0, antes: (p && p.rodada) || 0 }), sqlMeta(db, "compras_codigo", null), sqlRegistro(db, nome, null, "fazer compras", null)]);
+  await chamarRobo(env, "compras.yml", { avisar: "nao", carrinho: "sim", compra: String(c.tipo), de: c.propria ? c.de : "", ate: c.propria ? c.ate : "" });
+  await db.batch([sqlMeta(db, "compras_pedido", { em: agora(), por: nome, etapa: "fila", tipo: c.tipo, de: c.de, ate: c.ate, rodada: 0, antes: (p && p.rodada) || 0 }), sqlMeta(db, "compras_codigo", null), sqlRegistro(db, nome, null, "fazer compras", { compra: c.tipo, de: c.de, ate: c.ate })]);
   return comprasTela(db);
 }
 async function comprasCodigo(db, nome, dados) {
@@ -999,7 +1021,7 @@ async function roboCompras(db, env, req, dados) {
     if (!itens.length) throw new Erro(400, "o resultado das compras veio vazio");
     p.fim = agora();
     const compra = t(r.compra, 20);
-    cmds.push(sqlMeta(db, "compras_resultado", { em: p.fim, compra, tipo: n(r.tipo), conferido: !!r.conferido, outros: n(r.outros), itens, auditoria: (Array.isArray(r.auditoria) ? r.auditoria : []).slice(0, 30).map((l) => [t(l[0], 80), t(l[1], 20), t(l[2], 3000)]) }));
+    cmds.push(sqlMeta(db, "compras_resultado", { em: p.fim, compra, tipo: n(r.tipo), de: t(r.de, 10), ate: t(r.ate, 10), conferido: !!r.conferido, outros: n(r.outros), itens, auditoria: (Array.isArray(r.auditoria) ? r.auditoria : []).slice(0, 30).map((l) => [t(l[0], 80), t(l[1], 20), t(l[2], 3000)]) }));
     // mesma compra feita de novo: o que já foi mandado ao fornecedor continua fora da lista
     const velha = await lerMeta(db, "compras_lista");
     const ja = velha && compra && velha.compra === compra ? velha.itens.filter((i) => i.estado === "enviado") : [], ids = new Set(ja.map((i) => i.id));
@@ -2617,7 +2639,7 @@ async function api(req, env, url) {
   if (caminho === "/api/compras" || caminho.startsWith("/api/compras/")) { // v2026.12.28a Fazer compras
     exigirAdmin(sessao);
     if (metodo === "GET" && caminho === "/api/compras") return comprasTela(db);
-    if (metodo === "POST" && caminho === "/api/compras/fazer") return comprasFazer(db, env, usuario);
+    if (metodo === "POST" && caminho === "/api/compras/fazer") return comprasFazer(db, env, usuario, await corpo());
     if (metodo === "POST" && caminho === "/api/compras/codigo") return comprasCodigo(db, usuario, await corpo());
     if (metodo === "POST" && caminho === "/api/compras/lista") return comprasLista(db, await corpo());
     throw new Erro(404, "não encontrado");

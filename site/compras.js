@@ -13,13 +13,14 @@
     ["Robô auditor confere tudo", ["conferindo", "auditor"]],
   ];
   var d = null, aba = "compra", vista = "pedir", certeza = false, ocupado = false, relogio = null;
-  var sel = {}, qtd = {}, ultimo = null, codigo = "", listaDe = "";
+  var escolha = null, sel = {}, qtd = {}, ultimo = null, codigo = "", listaDe = "";
 
   function $(s, el) { return (el || document).querySelector(s); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function sessao() { try { var g = JSON.parse(localStorage.getItem("conf-sessao") || "null"); return g && g.t && g.u ? g : null; } catch (e) { return null; } }
   function admin() { var s = sessao(); return !!(s && s.u.admin); }
   function quando(s) { return s ? s.slice(8, 10) + "/" + s.slice(5, 7) + " às " + s.slice(11, 16) : ""; }
+  function diaMes(s) { return s ? s.slice(8, 10) + "/" + s.slice(5, 7) : ""; }
   function plural(n, um, varios) { return n + " " + (n === 1 ? um : varios); }
   function api(met, url, body) {
     var s = sessao();
@@ -31,6 +32,16 @@
   function aberta() { return !!$("#cp-corpo"); }
 
   /* ---------- aba Compra ---------- */
+  // escolha = { tipo, de, ate }; começa na compra da vez, com as datas da rotina
+  function padrao(tipo) { return { tipo: tipo, de: d.rotina[tipo].de, ate: d.rotina[tipo].ate }; }
+  function htmlEscolha() {
+    if (!escolha) escolha = padrao(d.rotina.vez);
+    var rot = d.rotina[escolha.tipo], mudou = escolha.de !== rot.de || escolha.ate !== rot.ate;
+    var bt = function (n) { return '<button type="button" data-cp-tipo="' + n + '" aria-pressed="' + (escolha.tipo === n) + '">Compra ' + n + "<small>" + diaMes(d.rotina[n].de) + " a " + diaMes(d.rotina[n].ate) + "</small></button>"; };
+    var campo = function (k, rotulo) { return '<label>' + rotulo + '<input type="date" data-cp-data="' + k + '" value="' + esc(escolha[k]) + '" max="' + d.agora.slice(0, 10) + '"></label>'; };
+    return '<div class="cp-escolha"><div class="cp-vistas">' + bt(1) + bt(2) + '</div><div class="cp-datas">' + campo("de", "Vendas de") + campo("ate", "até") + "</div>" +
+      (mudou ? '<button class="link" type="button" data-cp-rotina>Voltar às datas da rotina</button>' : '<p class="cp-sub">Datas da rotina. Troque se precisar de outras, até 7 dias.</p>') + "</div>";
+  }
   function htmlPassos(p) {
     var em = PASSOS.findIndex(function (x) { return x[1].indexOf(p.etapa) >= 0; });
     return '<ol class="cp-passos">' + PASSOS.map(function (x, i) {
@@ -48,7 +59,7 @@
     var de = function () { var s = [].slice.call(arguments); return r.itens.filter(function (i) { return s.indexOf(i.situacao) >= 0; }); };
     var no = r.itens.filter(function (i) { return i.ficou > 0; }), quer = function (i) { return i.cx + " " + i.unid; }, abertos = d.lista.itens.filter(function (i) { return i.estado === "aberto"; }).length;
     var ruins = r.auditoria.filter(function (a) { return /CONFER/.test(a[1]); });
-    return '<div class="cp-pronto' + (velho ? " velho" : "") + '"><b>' + (velho ? "Compra anterior, a última que terminou" : no.length ? "Carrinho pronto, falta você finalizar" : "Nada entrou no carrinho") + "</b><p>" + plural(no.length, "produto", "produtos") + " no carrinho do BEES · Compra " + r.tipo + " · " + quando(r.em) + "</p>" +
+    return '<div class="cp-pronto' + (velho ? " velho" : "") + '"><b>' + (velho ? "Compra anterior, a última que terminou" : no.length ? "Carrinho pronto, falta você finalizar" : "Nada entrou no carrinho") + "</b><p>" + plural(no.length, "produto", "produtos") + " no carrinho do BEES · Compra " + r.tipo + (r.de ? ", vendas de " + diaMes(r.de) + " a " + diaMes(r.ate) : "") + "</p><p class=\"cp-sub\">Feita em " + quando(r.em) + "</p>" +
       (no.length ? '<a class="btn primary cp-abre" href="' + BEES + '" target="_blank" rel="noopener">Abrir o carrinho do BEES</a>' : "") + "</div>" +
       (ruins.length
         ? '<section class="cp-aud ruim"><h4>O robô auditor achou ' + plural(ruins.length, "ponto", "pontos") + " para conferir</h4>" + '<ul class="cp-lin">' + ruins.map(function (a) { return "<li><span>" + esc(a[0]) + "<small>" + esc(a[2]) + "</small></span></li>"; }).join("") + "</ul></section>"
@@ -65,15 +76,15 @@
   function htmlCompra() {
     var p = d.pedido, r = d.resultado;
     if (d.andando) {
-      return '<div><p class="cp-sub">Pedido por ' + esc(p.por) + ", " + quando(p.em) + ". Leva de 10 a 20 minutos, e você pode fechar esta tela.</p></div>" + htmlPassos(p) +
+      return "<div>" + (p.de ? "<p><b>Compra " + p.tipo + ", vendas de " + diaMes(p.de) + " a " + diaMes(p.ate) + "</b></p>" : "") + '<p class="cp-sub">Pedido por ' + esc(p.por) + ", " + quando(p.em) + ". Leva de 10 a 20 minutos, e você pode fechar esta tela.</p></div>" + htmlPassos(p) +
         (p.etapa !== "codigo" ? "" : p.codigoEm ? '<div class="cp-codigo"><p><b>Código enviado.</b> O robô está entrando no BEES.</p></div>'
           : '<div class="cp-codigo"><p><b>O BEES pediu um código.</b> Digite aqui o que chegou para você. O robô espera 8 minutos.</p><form id="cp-codigo"><input id="cp-cod" inputmode="numeric" autocomplete="one-time-code" maxlength="12" aria-label="Código do BEES" value="' + esc(codigo) + '"><button class="btn primary" type="submit">Enviar</button></form></div>');
     }
     var parou = p && !p.fim, erro = p && p.erro;
     return (erro || parou ? '<div class="px-msg ruim"><b>A última compra não terminou.</b> ' + esc(erro ? erro.charAt(0).toUpperCase() + erro.slice(1) : "O robô não respondeu") + "." + (p.planilha ? " A planilha foi atualizada." : "") + " " + quando(p.fim || p.em) + "</div>" : "") +
       '<div class="cp-fazer">' + (certeza
-        ? '<div class="cp-certeza"><p><b>Já há uma compra feita hoje.</b> Se continuar, as quantidades da sugestão voltam para o carrinho, mesmo as que você mudou. Se já finalizou o pedido, os produtos entram de novo.</p><div class="px-bts"><button class="btn" type="button" data-cp-nao>Voltar</button><button class="btn primary" type="button" data-cp-fazer>Fazer de novo</button></div></div>'
-        : '<button class="btn primary" type="button" data-cp-fazer>Fazer compras</button><p class="cp-sub">Lê o Linx, atualiza a planilha e põe a sugestão no carrinho do BEES. Quem finaliza o pedido é você.</p>') + "</div>" + (r ? htmlResultado(r, erro || parou) : "");
+        ? '<div class="cp-certeza"><p><b>Já há uma compra feita hoje.</b> Você vai fazer a Compra ' + escolha.tipo + ", vendas de " + diaMes(escolha.de) + " a " + diaMes(escolha.ate) + '. Se continuar, as quantidades da sugestão voltam para o carrinho, mesmo as que você mudou. Se já finalizou o pedido, os produtos entram de novo.</p><div class="px-bts"><button class="btn" type="button" data-cp-nao>Voltar</button><button class="btn primary" type="button" data-cp-fazer>Fazer de novo</button></div></div>'
+        : htmlEscolha() + '<button class="btn primary" type="button" data-cp-fazer>Fazer compras</button><p class="cp-sub">Lê o Linx, atualiza a planilha e põe a sugestão no carrinho do BEES. Quem finaliza o pedido é você.</p>') + "</div>" + (r ? htmlResultado(r, erro || parou) : "");
   }
 
   /* ---------- aba Fornecedores ---------- */
@@ -167,6 +178,7 @@
     div.innerHTML = '<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="cp-t"><h3 id="cp-t">Fazer compras</h3><div id="cp-msg" class="px-msg" role="status"></div><div id="cp-corpo" class="cp"></div></div>';
     div.addEventListener("click", clique);
     div.addEventListener("input", function (ev) { if (ev.target.id === "cp-cod") codigo = ev.target.value; });
+    div.addEventListener("change", function (ev) { var k = ev.target.dataset.cpData; if (k) { escolha[k] = ev.target.value; diz(""); pinta(); } });
     div.addEventListener("submit", function (ev) {
       ev.preventDefault();
       if (!codigo.trim()) return $("#cp-cod").focus();
@@ -175,6 +187,7 @@
     window.scrollTo(0, 0);
     document.body.appendChild(div);
     certeza = false;
+    escolha = null;
     pinta();
     carregar();
   }
@@ -189,13 +202,19 @@
     var x = b.dataset, linha = b.closest(".cp-i"), i = linha && d.lista.itens.find(function (y) { return y.id === linha.dataset.id; });
     if (x.cpAba) { aba = x.cpAba; certeza = false; diz(""); pinta(); $("#modal").scrollTop = 0; return; }
     if (x.cpVista) { vista = x.cpVista; pinta(); $("#modal").scrollTop = 0; return; }
+    if (x.cpTipo) { escolha = padrao(Number(x.cpTipo)); diz(""); return pinta(); }
+    if ("cpRotina" in x) { escolha = padrao(escolha.tipo); diz(""); return pinta(); }
     if ("cpNao" in x) { certeza = false; return pinta(); }
     if ("cpFazer" in x) {
+      var erro = !escolha.de || !escolha.ate ? "Preencha as duas datas das vendas." : escolha.de > escolha.ate ? "A primeira data tem de vir antes da segunda."
+        : escolha.ate > d.agora.slice(0, 10) ? "A segunda data não pode passar de hoje." : (Date.parse(escolha.ate) - Date.parse(escolha.de)) / 86400000 > 6 ? "O período pode ter no máximo 7 dias." : "";
+      if (erro) return diz(erro, "ruim");
+      diz("");
       if (!certeza && d.resultado && d.resultado.em.slice(0, 10) === d.agora.slice(0, 10)) { certeza = true; return pinta(); }
       certeza = false;
       b.disabled = true;
       b.textContent = "Chamando o robô…";
-      return faz(api("POST", "/api/compras/fazer", {}).then(recebe));
+      return faz(api("POST", "/api/compras/fazer", { compra: escolha.tipo, de: escolha.de, ate: escolha.ate }).then(recebe));
     }
     if (i && "cpSel" in x) { if (sel[i.id]) delete sel[i.id]; else sel[i.id] = true; ultimo = null; return pinta(); }
     if (i && ("cpMais" in x || "cpMenos" in x)) { qtd[i.id] = Math.max(1, q(i) + ("cpMais" in x ? 1 : -1)); return pinta(); }

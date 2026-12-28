@@ -55,3 +55,10 @@
 .cp-pe textarea { width: 100%; height: 130px; box-sizing: border-box; font-size: 16px; }
 .cp-copiou { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .cp-copiou .link { min-height: 44px; }
+.cp-vistas button small { display: block; font-size: 12.5px; font-weight: 500; }
+.cp-escolha { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; width: 100%; max-width: 460px; justify-items: start; }
+.cp-escolha .cp-vistas { width: 100%; box-sizing: border-box; }
+.cp-datas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; width: 100%; }
+.cp-datas label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; font-size: 13.5px; font-weight: 600; }
+.cp-datas input { width: 100%; box-sizing: border-box; min-height: 46px; font-size: 16px; }
+.cp-escolha .link { min-height: 36px; }
