@@ -81,7 +81,7 @@ const r2 = (v) => Math.round(Number(v) * 100) / 100;
 let iniciado = false;
 // número do "esquema" do banco: as tabelas e índices só são (re)criados quando este número muda
 // (antes eram ~30 comandos CREATE toda vez que o servidor acordava)
-const ESQUEMA = "2026.12.24a";
+const ESQUEMA = "2026.12.28t";
 async function iniciarBanco(db) {
   if (iniciado) return;
   try {
@@ -125,8 +125,17 @@ async function iniciarBanco(db) {
     db.prepare("CREATE INDEX IF NOT EXISTS gelar_ifood ON gelar(ifood_res)"),
     db.prepare("CREATE INDEX IF NOT EXISTS dev_status ON devolucoes(status)"),
     db.prepare("INSERT OR IGNORE INTO meta VALUES ('versao','0')"),
-    db.prepare("INSERT OR REPLACE INTO meta (chave, valor) VALUES ('esquema', ?)").bind(ESQUEMA),
   ]);
+  // v2026.12.28t: contas a pagar usam a mesma tabela do Pix, com mais duas colunas
+  for (const col of ["tipo TEXT NOT NULL DEFAULT 'pix'", "vence TEXT"]) {
+    try {
+      await db.prepare("ALTER TABLE pix_pagar ADD COLUMN " + col).run();
+    } catch (e) {
+      if (!/duplicate column/i.test(String((e && e.message) || e))) throw e; // já existe: tudo certo
+    }
+  }
+  // por último: se algo acima falhar, a próxima visita tenta de novo
+  await db.prepare("INSERT OR REPLACE INTO meta (chave, valor) VALUES ('esquema', ?)").bind(ESQUEMA).run();
   iniciado = true;
 }
 const sqlVersao = (db) => db.prepare("UPDATE meta SET valor = CAST(valor AS INTEGER) + 1 WHERE chave='versao'");
@@ -2210,6 +2219,8 @@ async function zeChamar(query, variables, token, cookies) {
   const j = await r.json().catch(() => null);
   if (!j) throw new Erro(502, `o Seu Zé respondeu ${r.status} sem dados (pode ter bloqueado o acesso automático)`);
   if (j.errors && j.errors.length) throw new Erro(502, "o Seu Zé recusou: " + j.errors.map((e) => e.message || "?").join("; ").slice(0, 200));
+  // algumas recusas vêm dentro de "data", com "errors" vazio (ex.: "Alias disabled")
+  if (j.data && j.data.error) throw new Erro(502, "o Seu Zé recusou: " + String(j.data.error.message || JSON.stringify(j.data.error)).slice(0, 200));
   if (cookies) {
     const novos = typeof r.headers.getSetCookie === "function" ? r.headers.getSetCookie() : [r.headers.get("set-cookie")].filter(Boolean);
     for (const c of novos) {
@@ -3318,15 +3329,25 @@ async function zvEntregas(env, antes, t) {
     if (antes && antes[num]) out[num] = antes[num];
     else novos.push([num, q]);
   }
-  for (let k = 0; k < novos.length; k += 20) {
-    const lote = novos.slice(k, k + 20);
-    const r = await zvChamar(env, `query { ${lote.map(([num], i) => `a${i}: sellerOrderDetail(number: ${JSON.stringify(num)}) { statusHistories { date status } }`).join(" ")} }`, {});
-    lote.forEach(([num, q], i) => {
-      const h = ((r["a" + i] || {}).statusHistories || []).filter((x) => x.status === "DELIVERED").map((x) => zvMs(x.date)).filter(Number.isFinite);
-      if (h.length) out[num] = [q, Math.max(...h)];
-    });
+  // um pedido por chamada (o Zé não aceita vários na mesma), 5 por vez e no máximo 25 por leitura; o que faltar fica para a próxima
+  let faltou = Math.max(0, novos.length - 25);
+  const agoraLe = novos.slice(-25);
+  for (let k = 0; k < agoraLe.length; k += 5) {
+    await Promise.all(
+      agoraLe.slice(k, k + 5).map(async ([num, q]) => {
+        try {
+          const r = await zvChamar(env, `query { sellerOrderDetail(number: ${JSON.stringify(num)}) { statusHistories { date status } } }`, {});
+          const h = ((r.sellerOrderDetail || {}).statusHistories || []).filter((x) => x.status === "DELIVERED").map((x) => zvMs(x.date)).filter(Number.isFinite);
+          if (h.length) out[num] = [q, Math.max(...h)];
+          else faltou++;
+        } catch (_) {
+          faltou++;
+        }
+      }),
+    );
+    if (k === 0 && faltou >= 5 && !Object.keys(out).length) break; // o Zé está recusando: não insiste
   }
-  return out;
+  return { out, faltou };
 }
 const ZV_ABERTOS = "query sellerActiveOrders { activeOrders { number status delivery { courier { email } } } }";
 const ZV_METAS = {
@@ -3403,8 +3424,9 @@ async function zvAtualizar(db, env, idadeMs) {
     for (const q of Object.keys(rota)) vistos[q] = t;
     delete d.desde;
     try {
-      d.entregas = await zvEntregas(env, d.entregas, t);
-      d.entregasErro = null;
+      const r = await zvEntregas(env, d.entregas, t);
+      d.entregas = r.out;
+      d.entregasErro = r.faltou ? `faltou ler ${r.faltou} entrega(s)` : null;
     } catch (e) {
       d.entregasErro = String((e && (e.texto || e.message)) || e).slice(0, 200);
     }
@@ -3526,13 +3548,14 @@ async function zvPorTras(env) {
   } catch (_) {}
 }
 
-// ------------------------------------------------------------ Pix a pagar (v2026.12.24a)
+// ------------------------------------------------------------ Contas a pagar (Pix v2026.12.24a, contas v2026.12.28t)
+// tipo 'pix' = pagamento na hora; tipo 'conta' = boleto com vencimento (o código de barras fica na coluna chave, só números).
 // A equipe cadastra (empresa, chave, valor, nota e produtos); o administrador paga, marca como pago e anexa o comprovante.
 // Qualquer pessoa logada vê tudo. Enquanto está pendente, quem cadastrou pode corrigir ou cancelar; o resto é só do administrador.
 // Aviso ao cadastrar: WhatsApp (Green API do vigia, número escolhido na tela) e notificação do aparelho (Web Push).
 // O valor fica em centavos. Fotos e PDFs ficam em pix_arquivos (o D1 aceita até 2 MB por linha).
 const PIX_MAX_ARQ = 1900000;
-const PIX_TIPOS_ARQ = ["nota", "comprovante"];
+const PIX_TIPOS_ARQ = ["nota", "boleto", "comprovante"];
 function sqlPixTabelas(db) {
   return [
     db.prepare(
@@ -3554,6 +3577,17 @@ function pixCentavos(v) {
   if (!(c > 0) || c > 100000000) throw new Erro(400, "confira o valor (exemplo: 1.250,00)");
   return c;
 }
+function contaCampos(d, temFoto) {
+  const empresa = String(d.empresa ?? "").replace(/\s+/g, " ").trim().slice(0, 100);
+  if (empresa.length < 2) throw new Erro(400, "preencha qual é a conta");
+  const vence = String(d.vence ?? "");
+  const dt = new Date(vence + "T12:00:00Z");
+  if (!/^20\d\d-\d\d-\d\d$/.test(vence) || isNaN(dt) || dt.toISOString().slice(0, 10) !== vence) throw new Erro(400, "confira a data de vencimento");
+  const chave = String(d.chave ?? "").replace(/[\s.\-]/g, "");
+  if (chave && !/^(\d{47}|\d{48})$/.test(chave)) throw new Erro(400, "o código de barras tem 47 ou 48 números: confira o que foi digitado");
+  if (!chave && !temFoto) throw new Erro(400, "coloque o código de barras ou a foto do boleto");
+  return { empresa, chave, centavos: pixCentavos(d.valor), nota: null, produtos: null, vence };
+}
 function pixCampos(d) {
   const linha = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
   const empresa = linha(d.empresa, 100);
@@ -3561,7 +3595,7 @@ function pixCampos(d) {
   const chave = String(d.chave ?? "").replace(/[\r\n\t]+/g, "").trim();
   if (chave.length < 5) throw new Erro(400, "preencha a chave Pix");
   if (chave.length > 600) throw new Erro(400, "a chave Pix está grande demais: cole só a chave ou o copia e cola");
-  return { empresa, chave, centavos: pixCentavos(d.valor), nota: linha(d.nota, 60) || null, produtos: String(d.produtos ?? "").trim().slice(0, 1500) || null };
+  return { empresa, chave, centavos: pixCentavos(d.valor), nota: linha(d.nota, 60) || null, produtos: String(d.produtos ?? "").trim().slice(0, 1500) || null, vence: null };
 }
 function pixArquivos(lista) {
   if (lista == null) return [];
@@ -3653,13 +3687,13 @@ function pixPushEndereco(s) {
   }
 }
 // manda para o WhatsApp e para os aparelhos; nunca dá erro: devolve o que conseguiu
-async function pixAvisar(db, env, origem, titulo, linhas, soPara) {
+async function pixAvisar(db, env, origem, titulo, linhas, soPara, onde = "pix") {
   const res = { whats: "desligado", aparelhos: 0, falhas: 0 };
   const cfg = (await lerMeta(db, "pix_avisos")) || {};
   const tarefas = [];
   if (soPara !== "aparelho" && cfg.whats && cxWhatsLigado(env))
     tarefas.push(
-      pixWhats(env, cfg.whats, `*${titulo}*\n${linhas.join("\n")}\n\nAbrir: ${origem}/#pix`).then(
+      pixWhats(env, cfg.whats, `*${titulo}*\n${linhas.join("\n")}\n\nAbrir: ${origem}/#${onde}`).then(
         () => (res.whats = "enviado"),
         (e) => {
           res.whats = "erro";
@@ -3676,7 +3710,7 @@ async function pixAvisar(db, env, origem, titulo, linhas, soPara) {
       const chaves = await pixChavesPush(db);
       for (const s of results)
         tarefas.push(
-          pixPushUm(chaves, origem, s, { titulo, texto: linhas.slice(0, 3).join("\n"), url: "/#pix" }).then(
+          pixPushUm(chaves, origem, s, { titulo, texto: linhas.slice(0, 3).join("\n"), url: "/#" + onde }).then(
             async (r) => {
               if (r.ok) res.aparelhos++;
               else res.falhas++;
@@ -3692,18 +3726,29 @@ async function pixAvisar(db, env, origem, titulo, linhas, soPara) {
   return res;
 }
 const pixLinhas = (p, por) =>
-  [`${pixBrl(p.centavos)} para ${p.empresa}`, p.nota ? `Nota fiscal: ${p.nota}` : null, `Cadastrado por ${por}`, p.produtos ? `Produtos: ${p.produtos.replace(/\s*\n\s*/g, ", ").slice(0, 300)}` : null].filter(Boolean);
+  [`${pixBrl(p.centavos)} para ${p.empresa}`, p.vence ? `Vence em ${p.vence.slice(8, 10)}/${p.vence.slice(5, 7)}` : null, p.nota ? `Nota fiscal: ${p.nota}` : null, `Cadastrado por ${por}`, p.produtos ? `Produtos: ${p.produtos.replace(/\s*\n\s*/g, ", ").slice(0, 300)}` : null].filter(Boolean);
 
 async function pixResumo(db) {
-  const r = await db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(centavos),0) AS centavos FROM pix_pagar WHERE status='pendente'").first();
-  return { n: r.n, centavos: r.centavos };
+  const { results } = await db
+    .prepare("SELECT tipo, COUNT(*) AS n, COALESCE(SUM(centavos),0) AS centavos, COALESCE(SUM(vence<=?),0) AS urgentes FROM pix_pagar WHERE status='pendente' GROUP BY tipo")
+    .bind(agora().slice(0, 10))
+    .all();
+  const de = (t) => {
+    const r = results.find((x) => x.tipo === t);
+    return { n: r ? r.n : 0, centavos: r ? r.centavos : 0, urgentes: r ? r.urgentes : 0 }; // urgentes = vencidas ou vencendo hoje
+  };
+  const conta = de("conta"),
+    pix = de("pix");
+  return { n: conta.n + pix.n, centavos: conta.centavos + pix.centavos, conta, pix };
 }
 async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
   const usuario = sessao.nome;
   if (metodo === "GET" && caminho === "/api/pix/resumo") return pixResumo(db);
   if (metodo === "GET" && caminho === "/api/pix") {
     const pago = url.searchParams.get("status") === "pago";
-    const qual = pago ? "status='pago' ORDER BY pago_em DESC LIMIT 100" : "status='pendente' ORDER BY criado_em LIMIT 300";
+    const tipo = url.searchParams.get("tipo") === "conta" ? "conta" : "pix";
+    // Pagos mostra contas e Pix juntos
+    const qual = pago ? "status='pago' ORDER BY pago_em DESC LIMIT 100" : `tipo='${tipo}' AND status='pendente' ORDER BY ${tipo === "conta" ? "vence, " : ""}criado_em LIMIT 300`;
     const [l, a] = await db.batch([
       db.prepare(`SELECT * FROM pix_pagar WHERE ${qual}`),
       db.prepare(`SELECT id, pix_id, tipo, nome, mime FROM pix_arquivos WHERE pix_id IN (SELECT id FROM pix_pagar WHERE ${qual}) ORDER BY criado_em`),
@@ -3715,30 +3760,36 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
   }
   if (metodo === "POST" && caminho === "/api/pix") {
     const d = await corpo();
-    const c = pixCampos(d);
+    const conta = d.tipo === "conta";
     const arqs = pixArquivos(d.arquivos);
+    const c = conta ? contaCampos(d, arqs.length > 0) : pixCampos(d);
     if (!d.confirmar) {
       // evita pagar duas vezes: mesma chave e valor nos últimos 7 dias, ou mesma nota da mesma empresa
-      const igual = await db
-        .prepare(
-          "SELECT por, criado_em, status FROM pix_pagar WHERE status IN ('pendente','pago') AND ((chave=? AND centavos=? AND criado_em>=?) OR (nota IS NOT NULL AND nota=? AND empresa=? COLLATE NOCASE)) ORDER BY id DESC LIMIT 1",
-        )
-        .bind(c.chave, c.centavos, depoisDe(-7 * 86400000), c.nota, c.empresa)
-        .first();
+      // conta: mesmo código de barras, ou mesma conta com o mesmo valor e vencimento
+      const igual = await (conta
+        ? db
+            .prepare("SELECT por, criado_em, status FROM pix_pagar WHERE tipo='conta' AND status IN ('pendente','pago') AND ((chave<>'' AND chave=?) OR (empresa=? COLLATE NOCASE AND centavos=? AND vence=?)) ORDER BY id DESC LIMIT 1")
+            .bind(c.chave, c.empresa, c.centavos, c.vence)
+        : db
+            .prepare(
+              "SELECT por, criado_em, status FROM pix_pagar WHERE tipo='pix' AND status IN ('pendente','pago') AND ((chave=? AND centavos=? AND criado_em>=?) OR (nota IS NOT NULL AND nota=? AND empresa=? COLLATE NOCASE)) ORDER BY id DESC LIMIT 1",
+            )
+            .bind(c.chave, c.centavos, depoisDe(-7 * 86400000), c.nota, c.empresa)
+      ).first();
       if (igual)
         throw new Erro(409, `Parece repetido: ${igual.por} já cadastrou este pagamento em ${igual.criado_em.slice(8, 10)}/${igual.criado_em.slice(5, 7)} às ${igual.criado_em.slice(11, 16)}${igual.status === "pago" ? " e ele já foi pago" : ""}.`);
     }
     const novo = await db
-      .prepare("INSERT INTO pix_pagar (criado_em, por, empresa, chave, centavos, nota, produtos) VALUES (?,?,?,?,?,?,?) RETURNING id")
-      .bind(agora(), usuario, c.empresa, c.chave, c.centavos, c.nota, c.produtos)
+      .prepare("INSERT INTO pix_pagar (criado_em, por, empresa, chave, centavos, nota, produtos, tipo, vence) VALUES (?,?,?,?,?,?,?,?,?) RETURNING id")
+      .bind(agora(), usuario, c.empresa, c.chave, c.centavos, c.nota, c.produtos, conta ? "conta" : "pix", c.vence)
       .first();
     try {
-      await db.batch([...arqs.map((a) => sqlPixArquivo(db, novo.id, "nota", a, usuario)), sqlRegistro(db, usuario, null, "cadastrou Pix a pagar", { id: novo.id, empresa: c.empresa, chave: c.chave, valor: c.centavos / 100, nota: c.nota })]);
+      await db.batch([...arqs.map((a) => sqlPixArquivo(db, novo.id, conta ? "boleto" : "nota", a, usuario)), sqlRegistro(db, usuario, null, conta ? "cadastrou conta a pagar" : "cadastrou Pix a pagar", { id: novo.id, empresa: c.empresa, chave: c.chave, valor: c.centavos / 100, nota: c.nota })]);
     } catch (e) {
       await db.prepare("DELETE FROM pix_pagar WHERE id=?").bind(novo.id).run();
       throw e;
     }
-    return { ok: true, id: novo.id, aviso: await pixAvisar(db, env, url.origin, "Novo Pix a pagar", pixLinhas(c, usuario)) };
+    return { ok: true, id: novo.id, aviso: await pixAvisar(db, env, url.origin, conta ? "Nova conta a pagar" : "Novo Pix a pagar", pixLinhas(c, usuario), null, conta ? "contas" : "pix") };
   }
 
   // avisos (só administrador)
@@ -3773,7 +3824,7 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
       return { ok: true };
     }
     if (metodo === "POST" && caminho === "/api/pix/avisos/teste")
-      return { ok: true, aviso: await pixAvisar(db, env, url.origin, "Teste do Pix a pagar", ["Se você recebeu isto, o aviso está funcionando."], d.onde === "whats" ? "whats" : "aparelho") };
+      return { ok: true, aviso: await pixAvisar(db, env, url.origin, "Teste do Contas a pagar", ["Se você recebeu isto, o aviso está funcionando."], d.onde === "whats" ? "whats" : "aparelho") };
   }
 
   const mA = /^\/api\/pix\/arquivo\/([a-f0-9]{32})$/.exec(caminho);
@@ -3787,6 +3838,8 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
   const id = Number(m[1]);
   const atual = await db.prepare("SELECT * FROM pix_pagar WHERE id=?").bind(id).first();
   if (!atual || atual.status === "cancelado") throw new Erro(404, "esse pagamento não existe mais");
+  const conta = atual.tipo === "conta",
+    oque = conta ? "conta a pagar" : "Pix";
   const podeMexer = sessao.admin || atual.por === usuario;
   const mudou = (r) => {
     if (!(r.meta && r.meta.changes)) throw new Erro(409, "esse pagamento mudou agora há pouco. Confira de novo antes de continuar");
@@ -3799,13 +3852,13 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
     if (atual.status === "pago") throw new Erro(409, "esse pagamento já está marcado como pago");
     // rev = a versão que estava na tela de quem pagou: se a chave ou o valor mudou no meio, não marca
     mudou(await db.prepare("UPDATE pix_pagar SET status='pago', pago_em=?, pago_por=? WHERE id=? AND status='pendente' AND rev=?").bind(agora(), usuario, id, Number(d.rev)).run());
-    await db.batch([...arqs.map((a) => sqlPixArquivo(db, id, "comprovante", a, usuario)), sqlRegistro(db, usuario, null, "marcou Pix como pago", { id, empresa: atual.empresa, chave: atual.chave, valor: atual.centavos / 100 })]);
+    await db.batch([...arqs.map((a) => sqlPixArquivo(db, id, "comprovante", a, usuario)), sqlRegistro(db, usuario, null, conta ? "marcou conta como paga" : "marcou Pix como pago", { id, empresa: atual.empresa, chave: atual.chave, valor: atual.centavos / 100 })]);
     return { ok: true };
   }
   if (metodo === "POST" && m[2] === "desfazer") {
     exigirAdmin(sessao);
     mudou(await db.prepare("UPDATE pix_pagar SET status='pendente', pago_em=NULL, pago_por=NULL, rev=rev+1 WHERE id=? AND status='pago'").bind(id).run());
-    await db.batch([sqlRegistro(db, usuario, null, "voltou Pix para pendente", { id, empresa: atual.empresa })]);
+    await db.batch([sqlRegistro(db, usuario, null, `voltou ${oque} para pendente`, { id, empresa: atual.empresa })]);
     return { ok: true };
   }
   if (metodo === "POST" && m[2] === "arquivos") {
@@ -3817,7 +3870,7 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
     } else if (!podeMexer) throw new Erro(403, "só quem cadastrou ou o administrador pode anexar a nota");
     const arqs = pixArquivos(d.arquivos);
     if (!arqs.length) throw new Erro(400, "escolha um arquivo");
-    await db.batch([...arqs.map((a) => sqlPixArquivo(db, id, d.tipo, a, usuario)), sqlRegistro(db, usuario, null, d.tipo === "nota" ? "anexou nota ao Pix" : "anexou comprovante do Pix", { id, empresa: atual.empresa })]);
+    await db.batch([...arqs.map((a) => sqlPixArquivo(db, id, d.tipo, a, usuario)), sqlRegistro(db, usuario, null, `anexou ${d.tipo} (${oque})`, { id, empresa: atual.empresa })]);
     return { ok: true };
   }
   if (m[2]) throw new Erro(404, "endereço não encontrado");
@@ -3825,23 +3878,24 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
   if (atual.status !== "pendente") throw new Erro(400, "esse pagamento já foi feito e não pode mais ser mudado");
   if (metodo === "PATCH") {
     const d = await corpo();
-    const c = pixCampos(d);
     const arqs = pixArquivos(d.arquivos);
-    const grave = c.chave !== atual.chave || c.centavos !== atual.centavos || c.empresa !== atual.empresa;
+    const temFoto = arqs.length > 0 || !!(conta && (await db.prepare("SELECT 1 AS s FROM pix_arquivos WHERE pix_id=? AND tipo='boleto' LIMIT 1").bind(id).first()));
+    const c = conta ? contaCampos(d, temFoto) : pixCampos(d);
+    const grave = c.vence !== atual.vence || c.chave !== atual.chave || c.centavos !== atual.centavos || c.empresa !== atual.empresa;
     mudou(
       await db
-        .prepare("UPDATE pix_pagar SET empresa=?, chave=?, centavos=?, nota=?, produtos=?, rev=rev+1, alterado_em=?, alterado_por=? WHERE id=? AND status='pendente' AND rev=?")
-        .bind(c.empresa, c.chave, c.centavos, c.nota, c.produtos, agora(), usuario, id, Number(d.rev))
+        .prepare("UPDATE pix_pagar SET empresa=?, chave=?, centavos=?, nota=?, produtos=?, vence=?, rev=rev+1, alterado_em=?, alterado_por=? WHERE id=? AND status='pendente' AND rev=?")
+        .bind(c.empresa, c.chave, c.centavos, c.nota, c.produtos, c.vence, agora(), usuario, id, Number(d.rev))
         .run(),
     );
-    const antes = { empresa: atual.empresa, chave: atual.chave, valor: atual.centavos / 100 };
-    await db.batch([...arqs.map((a) => sqlPixArquivo(db, id, "nota", a, usuario)), sqlRegistro(db, usuario, null, "alterou Pix a pagar", { id, antes, depois: { empresa: c.empresa, chave: c.chave, valor: c.centavos / 100 } })]);
-    return { ok: true, aviso: grave ? await pixAvisar(db, env, url.origin, "Pix a pagar foi alterado", pixLinhas(c, atual.por).concat(`Alterado por ${usuario}`)) : null };
+    const antes = { vence: atual.vence || undefined, empresa: atual.empresa, chave: atual.chave, valor: atual.centavos / 100 };
+    await db.batch([...arqs.map((a) => sqlPixArquivo(db, id, conta ? "boleto" : "nota", a, usuario)), sqlRegistro(db, usuario, null, conta ? "alterou conta a pagar" : "alterou Pix a pagar", { id, antes, depois: { vence: c.vence || undefined, empresa: c.empresa, chave: c.chave, valor: c.centavos / 100 } })]);
+    return { ok: true, aviso: grave ? await pixAvisar(db, env, url.origin, conta ? "Conta a pagar foi alterada" : "Pix a pagar foi alterado", pixLinhas(c, atual.por).concat(`Alterado por ${usuario}`), null, conta ? "contas" : "pix") : null };
   }
   if (metodo === "DELETE") {
     // não apaga: fica como cancelado, para o histórico
     mudou(await db.prepare("UPDATE pix_pagar SET status='cancelado', rev=rev+1, alterado_em=?, alterado_por=? WHERE id=? AND status='pendente'").bind(agora(), usuario, id).run());
-    await db.batch([sqlRegistro(db, usuario, null, "cancelou Pix a pagar", { id, empresa: atual.empresa, valor: atual.centavos / 100 })]);
+    await db.batch([sqlRegistro(db, usuario, null, conta ? "cancelou conta a pagar" : "cancelou Pix a pagar", { id, empresa: atual.empresa, valor: atual.centavos / 100 })]);
     return { ok: true };
   }
   throw new Erro(404, "endereço não encontrado");

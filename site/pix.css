@@ -61,3 +61,14 @@
 .px-n { display: inline-block; min-width: 19px; padding: 0 5px; margin-left: 8px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 11.5px; line-height: 19px; text-align: center; }
 .px-n[hidden] { display: none; }
 @media (max-width: 480px) { .px-dupla { grid-template-columns: 1fr; } }
+/* v2026.12.28t: vencimento e conferência do código de barras */
+.px-abas button { white-space: nowrap; }
+.px-abas .px-n { margin-left: 6px; }
+.px-sug { display: flex; gap: 8px; margin-top: -6px; }
+.px-prazo { font-size: 13.5px; font-weight: 600; }
+.px-prazo.ruim, .px-prazo.atencao { display: inline-block; padding: 3px 10px; border-radius: 999px; }
+.px-prazo.ruim { background: var(--bad-bg); color: var(--bad); }
+.px-prazo.atencao { background: var(--warn-bg); color: var(--warn); }
+.px-dica { font-size: 13px; line-height: 18px; min-height: 36px; color: var(--muted); } /* altura fixa: a tela não pula quando o texto muda */
+.px-dica.certo { color: var(--ok); }
+.px-dica.ruim { color: var(--bad); }

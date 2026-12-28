@@ -6,7 +6,7 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (_) {}
-  e.waitUntil(self.registration.showNotification(d.titulo || "Pix a pagar", {
+  e.waitUntil(self.registration.showNotification(d.titulo || "Contas a pagar", {
     body: d.texto || "Abra o painel para ver.",
     icon: "/icones/icone-192.png",
     data: { url: d.url || "/#pix" },
@@ -18,7 +18,7 @@ self.addEventListener("notificationclick", (e) => {
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((l) => {
     const c = l.find((x) => new URL(x.url).origin === self.location.origin);
     if (!c) return self.clients.openWindow(url);
-    c.postMessage({ abrir: "pix" });
+    c.postMessage({ abrir: url.endsWith("#contas") ? "contas" : "pix" });
     return c.focus();
   }));
 });

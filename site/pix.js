@@ -1,12 +1,12 @@
-/* Pix a pagar (v2026.12.24a)
+/* Contas a pagar: abas Contas a pagar (boleto com vencimento, v2026.12.28t), Pix (v2026.12.24a) e Pagos (os dois juntos)
    Arquivo separado do app.js. A equipe cadastra o pagamento; o administrador copia a chave e o valor, paga no banco,
    marca como pago e anexa o comprovante, que todos veem. Dados e avisos: /api/pix (_worker.js). */
 (function () {
   "use strict";
   var CADA = 3 * 60000; // confere a contagem a cada 3 min
-  var aba = "pendente", lista = null, resumo = null, avisos = null, ultima = 0, sessaoVista = "";
+  var tipo = "conta", aba = "pendente", lista = null, resumo = null, avisos = null, ultima = 0, sessaoVista = "";
   var pagando = null; // { id, arquivos } do cartão aberto em "Já paguei"
-  var form = null; // rascunho do cadastro: não se perde se a página fechar sem querer
+  var form = null, rascunho = {}; // rascunho do cadastro (um por aba): não se perde se a página fechar sem querer
   var ocupado = false;
 
   function $(s, el) { return (el || document).querySelector(s); }
@@ -46,6 +46,52 @@
     if (/^\d{3}\.\d{3}\.\d{3}-\d{2}$/.test(c)) return "CPF";
     if (/^\+?[\d\s()-]+$/.test(c) && (/^\+|\(/.test(c) || d.length === 10 || d.length === 13)) return "Telefone";
     return "Chave Pix";
+  }
+
+  /* ---------- boleto ---------- */
+  function mod10(s) {
+    for (var i = s.length - 1, p = 2, t = 0; i >= 0; i--, p = 3 - p) { var x = s[i] * p; t += x > 9 ? x - 9 : x; }
+    return String((10 - t % 10) % 10);
+  }
+  function mod11(s) {
+    for (var i = s.length - 1, p = 2, t = 0; i >= 0; i--, p = p === 9 ? 2 : p + 1) t += s[i] * p;
+    var r = t % 11;
+    return String(r < 2 ? 0 : 11 - r);
+  }
+  // confere os dígitos e devolve { linha, centavos, vence } ou { erro }; leitor de código de barras manda 44 números e vira a linha digitável
+  function lerBoleto(v) {
+    var d = String(v || "").replace(/[\s.\-]/g, ""), i, b;
+    if (!d) return { linha: "" };
+    if (/\D/.test(d)) return { erro: "O código de barras só tem números." };
+    var conv = d[0] === "8", dv = conv && (d[2] === "8" || d[2] === "9") ? mod11 : mod10;
+    if (d.length === 44) {
+      b = d;
+      if (conv) for (d = "", i = 0; i < 44; i += 11) d += b.substr(i, 11) + dv(b.substr(i, 11));
+      else {
+        var c = [b.slice(0, 4) + b.slice(19, 24), b.slice(24, 34), b.slice(34)];
+        d = c.map(function (x) { return x + mod10(x); }).join("") + b[4] + b.slice(5, 19);
+      }
+    }
+    if (d.length !== (conv ? 48 : 47)) return { erro: "O código tem " + d.length + " números, e o certo são " + (conv ? 48 : 47) + ". Confira." };
+    if (conv) {
+      for (i = 0; i < 48; i += 12) if (dv(d.substr(i, 11)) !== d[i + 11]) return { erro: "Tem número errado na " + (i / 12 + 1) + "ª parte do código. Confira." };
+      b = d.replace(/(\d{11})\d/g, "$1");
+      return { linha: d, centavos: d[2] === "6" || d[2] === "8" ? Number(b.slice(4, 15)) || null : null };
+    }
+    var f = [d.slice(0, 10), d.slice(10, 21), d.slice(21, 32)];
+    for (i = 0; i < 3; i++) if (mod10(f[i].slice(0, -1)) !== f[i].slice(-1)) return { erro: "Tem número errado na " + (i + 1) + "ª parte do código. Confira." };
+    var fator = Number(d.slice(33, 37)); // desde 22/02/2025 a contagem recomeçou em 1000
+    return { linha: d, centavos: Number(d.slice(37)) || null, vence: fator >= 1000 ? new Date(Date.UTC(2025, 1, 22) + (fator - 1000) * 864e5).toISOString().slice(0, 10) : null };
+  }
+  function linhaBonita(d) {
+    return d.length === 47 ? d.replace(/^(.{5})(.{5})(.{5})(.{6})(.{5})(.{6})(.)(.{14})$/, "$1.$2 $3.$4 $5.$6 $7 $8") : d.replace(/(.{11})(.)/g, "$1-$2 ").trim();
+  }
+  function hoje() { return new Date().toLocaleDateString("sv-SE", { timeZone: "America/Fortaleza" }); }
+  function prazo(v) {
+    var n = Math.round((Date.parse(v) - Date.parse(hoje())) / 864e5), dt = v.slice(8, 10) + "/" + v.slice(5, 7) + (v.slice(0, 4) === hoje().slice(0, 4) ? "" : "/" + v.slice(0, 4));
+    if (n < 0) return { t: "Venceu em " + dt, c: "ruim" };
+    if (n < 2) return { t: (n ? "Vence amanhã, " : "Vence hoje, ") + dt, c: "atencao" };
+    return { t: "Vence em " + dt, c: "" };
   }
 
   /* ---------- arquivos (foto ou PDF) ---------- */
@@ -132,20 +178,22 @@
     }).join("") + '<button class="btn small" type="button" data-px-junta>' + (arqs.length ? "Adicionar outro" : oque) + "</button></div>";
   }
   function htmlItem(p) {
-    var adm = admin(), pago = p.status === "pago", t = tipoChave(p.chave), aberto = pagando && pagando.id === p.id;
+    var adm = admin(), pago = p.status === "pago", conta = p.tipo === "conta", t = conta ? "Código de barras" : tipoChave(p.chave), aberto = pagando && pagando.id === p.id;
     var arqs = function (tipo, rot) {
       var l = p.arquivos.filter(function (a) { return a.tipo === tipo; });
       return l.map(function (a, i) { return '<button class="link" type="button" data-px-ver="' + a.id + '">Ver ' + rot + (l.length > 1 ? " " + (i + 1) : "") + "</button>"; }).join("");
     };
-    var comp = arqs("comprovante", "comprovante"), nota = arqs("nota", "nota fiscal"), h = "";
+    var comp = arqs("comprovante", "comprovante"), nota = arqs("nota", "nota fiscal") + arqs("boleto", "boleto"), h = "", pz = conta && prazo(p.vence);
     h += '<div class="px-cab"><b>' + esc(p.empresa) + '</b><b class="px-v">' + brl(p.centavos) + "</b></div>";
+    if (conta) h += pago ? '<p class="px-sub">' + pz.t.replace(/^Vence (hoje, |amanhã, |em )/, "Vencimento ").replace("Venceu em", "Vencimento") + "</p>" : '<p><span class="px-prazo ' + pz.c + '">' + pz.t + "</span></p>";
     h += '<p class="px-sub">' + (p.nota ? "Nota " + esc(p.nota) + " · " : "") + "Cadastrado por " + esc(p.por) + ", " + dia(p.criado_em) + "</p>";
     if (p.alterado_em) h += '<p class="px-alerta">Alterado por ' + esc(p.alterado_por) + ", " + dia(p.alterado_em) + "</p>";
-    if (!pago) h += '<div class="px-chave ' + (p.chave.length > 60 ? "longa" : "") + '"><small>' + t + "</small><span>" + esc(p.chave) + "</span></div>";
+    if (!pago && !p.chave) h += '<p class="px-sub">Sem código digitado. Use a foto do boleto.</p>';
+    else if (!pago) h += '<div class="px-chave ' + (p.chave.length > 60 ? "longa" : "") + '"><small>' + t + "</small><span>" + esc(conta ? linhaBonita(p.chave) : p.chave) + "</span></div>";
     if (p.produtos) h += '<p class="px-prod"><span class="px-sub">Chegando</span>' + esc(p.produtos) + "</p>";
-    if (pago) h += '<p class="px-sub">Pago por ' + esc(p.pago_por) + ", " + dia(p.pago_em) + (comp ? "" : " · sem comprovante") + "</p>";
+    if (pago) h += '<p class="px-sub">' + (conta ? "Pago" : "Pix pago") + ' por ' + esc(p.pago_por) + ", " + dia(p.pago_em) + (comp ? "" : " · sem comprovante") + "</p>";
     if (!pago && adm && !aberto)
-      h += '<div class="px-bts px-acoes"><button class="btn" type="button" data-px-copia="chave">Copiar chave</button><button class="btn" type="button" data-px-copia="valor">Copiar valor</button><button class="btn primary" type="button" data-px-pagar>Já paguei</button></div>';
+      h += '<div class="px-bts px-acoes">' + (conta ? (p.chave ? '<button class="btn" type="button" data-px-copia="chave" style="grid-column:1/-1">Copiar código de barras</button>' : "") : '<button class="btn" type="button" data-px-copia="chave">Copiar chave</button><button class="btn" type="button" data-px-copia="valor">Copiar valor</button>') + '<button class="btn primary" type="button" data-px-pagar>Já paguei</button></div>';
     if (aberto)
       h += '<div class="px-pagar"><p>Anexe o comprovante. Se não estiver com ele agora, dá para anexar depois.</p>' + htmlArqs(pagando.arquivos, "Anexar comprovante") +
         '<div class="px-bts"><button class="btn" type="button" data-px-nao>Voltar</button><button class="btn primary" type="button" data-px-confirma>Marcar como pago</button></div></div>';
@@ -158,16 +206,20 @@
   }
   function htmlLista() {
     if (!lista) return '<p class="px-vazio">Carregando…</p>';
-    if (!lista.length) return '<p class="px-vazio">' + (aba === "pago" ? "Nenhum Pix pago ainda." : "Nenhum Pix a pagar.") + "</p>";
+    if (!lista.length) return '<p class="px-vazio">' + (aba === "pago" ? "Nada pago ainda." : tipo === "conta" ? "Nenhuma conta a pagar." : "Nenhum Pix a pagar.") + "</p>";
     return '<div class="px-lista">' + lista.map(htmlItem).join("") + "</div>" + (aba === "pago" && lista.length >= 100 ? '<p class="px-sub">Mostrando os 100 pagamentos mais recentes.</p>' : "");
   }
   function pinta() {
     var c = $("#px-corpo");
     if (!c) return;
+    var r = resumo && resumo[tipo], n = function (t) { return resumo && resumo[t].n ? '<span class="px-n">' + resumo[t].n + "</span>" : ""; };
+    var bn = $("#modal [data-px-novo]");
+    if (bn) bn.textContent = tipo === "conta" ? "Nova conta" : "Novo Pix";
     c.innerHTML =
-      '<div class="px-abas" role="tablist"><button type="button" role="tab" data-px-aba="pendente" aria-selected="' + (aba === "pendente") + '">A pagar' + (resumo && resumo.n ? " (" + resumo.n + ")" : "") + '</button>' +
-      '<button type="button" role="tab" data-px-aba="pago" aria-selected="' + (aba === "pago") + '">Pagos</button></div>' +
-      (aba === "pendente" && resumo && resumo.n ? '<div class="px-total"><span>Total a pagar</span><b>' + brl(resumo.centavos) + "</b></div>" : "") + htmlLista();
+      '<div class="px-abas" role="tablist">' + [["conta", "Contas a pagar"], ["pix", "Pix"], ["pago", "Pagos"]].map(function (x) {
+        return '<button type="button" role="tab" data-px-aba="' + x[0] + '" aria-selected="' + (x[0] === (aba === "pago" ? "pago" : tipo)) + '">' + x[1] + (x[0] === "pago" ? "" : n(x[0])) + "</button>";
+      }).join("") + "</div>" +
+      (aba === "pendente" && r && r.n ? '<div class="px-total"><span>Total a pagar</span><b>' + brl(r.centavos) + "</b></div>" : "") + htmlLista();
   }
   function pagina(tit, corpo, novo) {
     var velho = $("#modal");
@@ -185,16 +237,16 @@
   function abrir(texto, cls) {
     if (!sessao()) return;
     pagando = null;
-    pagina("Pix a pagar", (admin() ? '<div id="px-avisos"></div>' : "") + '<div id="px-corpo" style="display:grid;gap:14px"></div>', true);
+    pagina("Contas a pagar", (admin() ? '<div id="px-avisos"></div>' : "") + '<div id="px-corpo" style="display:grid;gap:14px"></div>', true);
     if (texto) diz(texto, cls);
     pinta();
     carregar();
     if (admin()) lerAvisos();
   }
   function carregar() {
-    var qual = aba;
-    return api("GET", "/api/pix?status=" + qual).then(function (r) {
-      if (qual !== aba) return;
+    var qual = aba, qt = tipo;
+    return api("GET", "/api/pix?tipo=" + qt + "&status=" + qual).then(function (r) {
+      if (qual !== aba || qt !== tipo) return;
       lista = r.lista;
       contar(r.resumo);
       pinta();
@@ -203,39 +255,66 @@
 
   /* ---------- cadastro ---------- */
   function abrirForm(p) {
-    if (p) form = { id: p.id, rev: p.rev, empresa: p.empresa, chave: p.chave, valor: num(p.centavos), nota: p.nota || "", produtos: p.produtos || "", arquivos: [] };
-    else if (!form || form.id) form = { empresa: "", chave: "", valor: "", nota: "", produtos: "", arquivos: [] };
+    var conta = (p ? p.tipo : tipo) === "conta";
+    if (p && conta) form = { tipo: "conta", id: p.id, rev: p.rev, empresa: p.empresa, chave: p.chave && linhaBonita(p.chave), valor: num(p.centavos), vence: p.vence, arquivos: [], temFoto: p.arquivos.some(function (a) { return a.tipo === "boleto"; }) };
+    else if (p) form = { tipo: "pix", id: p.id, rev: p.rev, empresa: p.empresa, chave: p.chave, valor: num(p.centavos), nota: p.nota || "", produtos: p.produtos || "", arquivos: [] };
+    else form = rascunho[tipo] = rascunho[tipo] || { tipo: tipo, empresa: "", chave: "", valor: "", vence: "", nota: "", produtos: "", arquivos: [] };
     var f = form;
     var campo = function (k, rot, dica, extra) { return '<div class="field"><label for="px-' + k + '">' + rot + '</label><input id="px-' + k + '" name="' + k + '" value="' + esc(f[k]) + '" placeholder="' + dica + '" ' + (extra || "") + "></div>"; };
-    var div = pagina(f.id ? "Corrigir Pix" : "Novo Pix a pagar",
-      '<form class="px-form" id="px-form" autocomplete="off" novalidate>' +
+    var pe = '<div class="actions"><button class="btn" type="button" data-px-sair>Voltar</button><button class="btn primary" type="submit" id="px-salvar">' + (f.id ? "Salvar" : "Cadastrar") + "</button></div></form>";
+    var ini = '<form class="px-form" id="px-form" autocomplete="off" novalidate>';
+    var div = conta ? pagina(f.id ? "Corrigir conta" : "Nova conta a pagar", ini +
+      campo("empresa", "Qual é a conta", "Toque abaixo ou escreva", 'maxlength="100"') +
+      '<div class="px-sug">' + ["Energia", "Internet", "Água"].map(function (x) { return '<button class="btn small" type="button" data-px-sug="' + x + '">' + x + "</button>"; }).join("") + "</div>" +
+      '<div class="field"><label for="px-chave">Código de barras</label><div class="px-lado"><input id="px-chave" name="chave" maxlength="80" inputmode="numeric" value="' + esc(f.chave) + '" placeholder="Digite ou cole os números"><button class="btn" type="button" data-px-colar>Colar</button></div><small class="px-dica" id="px-dica">' + DICA + '</small></div>' +
+      '<div class="px-dupla">' + campo("valor", "Valor (R$)", "0,00", 'inputmode="decimal"') + campo("vence", "Vencimento", "", 'type="date"') + "</div>" +
+      '<div class="field"><label>Foto do boleto ou do código de barras</label><div id="px-form-arqs">' + htmlArqs(f.arquivos, f.temFoto ? "Adicionar outra foto" : "Tirar ou escolher foto") + "</div></div>" + pe, false)
+      : pagina(f.id ? "Corrigir Pix" : "Novo Pix a pagar", ini +
       campo("empresa", "Empresa ou pessoa", "Quem vai receber", 'maxlength="100"') +
       '<div class="field"><label for="px-chave">Chave Pix ou copia e cola</label><div class="px-lado"><input id="px-chave" name="chave" maxlength="600" value="' + esc(f.chave) + '" placeholder="CNPJ, telefone, e-mail ou código" autocapitalize="off" spellcheck="false"><button class="btn" type="button" data-px-colar>Colar</button></div></div>' +
       '<div class="px-dupla">' + campo("valor", "Valor (R$)", "0,00", 'inputmode="decimal"') + campo("nota", "Número da nota (opcional)", "Ex.: 12345", 'maxlength="60"') + "</div>" +
       '<div class="field"><label for="px-produtos">Produtos que estão chegando</label><textarea id="px-produtos" name="produtos" maxlength="1500" placeholder="Ex.: 20 caixas de Heineken 600 ml">' + esc(f.produtos) + "</textarea></div>" +
-      '<div class="field"><label>Nota fiscal (foto ou PDF)</label><div id="px-form-arqs">' + htmlArqs(f.arquivos, "Anexar nota") + "</div></div>" +
-      '<div class="actions"><button class="btn" type="button" data-px-sair>Voltar</button><button class="btn primary" type="submit" id="px-salvar">' + (f.id ? "Salvar" : "Cadastrar") + "</button></div></form>", false);
+      '<div class="field"><label>Nota fiscal (foto ou PDF)</label><div id="px-form-arqs">' + htmlArqs(f.arquivos, "Anexar nota") + "</div></div>" + pe, false);
+    if (conta) $("#px-chave", div).addEventListener("change", conferirCodigo);
     $("#px-form", div).addEventListener("input", function (ev) { if (ev.target.name) f[ev.target.name] = ev.target.value; });
     $("#px-valor", div).addEventListener("blur", function (ev) { var c = centavos(ev.target.value); if (c) ev.target.value = f.valor = num(c); });
     $("#px-form", div).addEventListener("submit", function (ev) { ev.preventDefault(); salvar(false); });
   }
+  // confere o código e aproveita o valor e o vencimento que vêm dentro dele
+  var DICA = "Se não tiver os números, mande só a foto.";
+  function conferirCodigo() {
+    var b = lerBoleto(form.chave), el = $("#px-dica"), veio = [];
+    if (!el) return b;
+    if (b.linha) form.chave = $("#px-chave").value = linhaBonita(b.linha);
+    if (b.centavos && !centavos(form.valor)) { form.valor = $("#px-valor").value = num(b.centavos); veio.push("valor"); }
+    if (b.vence && !form.vence) { form.vence = $("#px-vence").value = b.vence; veio.push("vencimento"); }
+    el.className = "px-dica " + (b.erro ? "ruim" : b.linha ? "certo" : "");
+    el.textContent = b.erro || (b.linha ? "Código conferido." + (veio.length ? " Preenchi o " + veio.join(" e o ") + ": confira com o boleto." : "") : DICA);
+    return b;
+  }
   function salvar(confirmar) {
     if (ocupado) return;
     var f = form, foca = function (id, t) { diz(t, "ruim"); $("#px-" + id).focus(); };
-    if (f.empresa.trim().length < 2) return foca("empresa", "Preencha a empresa ou pessoa.");
-    if (f.chave.trim().length < 5) return foca("chave", "Preencha a chave Pix.");
+    var conta = f.tipo === "conta", bol = conta ? conferirCodigo() : null;
+    if (f.empresa.trim().length < 2) return foca("empresa", conta ? "Preencha qual é a conta." : "Preencha a empresa ou pessoa.");
+    if (bol && bol.erro) return foca("chave", bol.erro);
+    if (!conta && f.chave.trim().length < 5) return foca("chave", "Preencha a chave Pix.");
     if (!centavos(f.valor)) return foca("valor", "Confira o valor. Exemplo: 1.250,00");
+    if (conta && !f.vence) return foca("vence", "Preencha a data de vencimento.");
+    if (conta && !bol.linha && !f.arquivos.length && !f.temFoto) return foca("chave", "Coloque o código de barras ou a foto do boleto.");
     ocupado = true;
     var b = $("#px-salvar");
     b.disabled = true;
     b.textContent = "Salvando…";
     diz("");
-    api(f.id ? "PATCH" : "POST", "/api/pix" + (f.id ? "/" + f.id : ""), { empresa: f.empresa, chave: f.chave, valor: f.valor, nota: f.nota, produtos: f.produtos, arquivos: f.arquivos, rev: f.rev, confirmar: confirmar }).then(function (r) {
+    api(f.id ? "PATCH" : "POST", "/api/pix" + (f.id ? "/" + f.id : ""), { tipo: f.tipo, vence: f.vence, empresa: f.empresa, chave: conta ? bol.linha : f.chave, valor: f.valor, nota: f.nota, produtos: f.produtos, arquivos: f.arquivos, rev: f.rev, confirmar: confirmar }).then(function (r) {
       var a = r.aviso, saiu = a && (a.whats === "enviado" || a.aparelhos > 0);
+      if (!f.id) delete rascunho[f.tipo];
       form = null;
+      tipo = f.tipo;
       aba = "pendente";
       lista = null;
-      abrir((f.id ? "Pix corrigido." : "Pix cadastrado.") + (!a ? "" : saiu ? " O aviso foi enviado para o administrador." : " O aviso automático não saiu: fale com o administrador."), a && !saiu ? "atencao" : "");
+      abrir((conta ? (f.id ? "Conta corrigida." : "Conta cadastrada.") : f.id ? "Pix corrigido." : "Pix cadastrado.") + (!a ? "" : saiu ? " O aviso foi enviado para o administrador." : " O aviso automático não saiu: fale com o administrador."), a && !saiu ? "atencao" : "");
     }).catch(function (e) {
       if (!f.id && e.status === 409) {
         var bt = document.createElement("button");
@@ -271,7 +350,7 @@
         : podePush() ? '<p>Aparece na tela mesmo com o painel fechado.</p><div class="px-bts"><button class="btn small" type="button" data-px-liga>Ativar neste aparelho</button></div>'
         : "<p>" + (iphone ? "No iPhone, primeiro instale o painel: no Safari, toque em Compartilhar e em Adicionar à Tela de Início. Depois abra por lá e volte aqui." : "Este navegador não aceita notificações.") + "</p>";
       el.innerHTML = '<details class="px-avisos ' + (tem ? "" : "falta") + '"' + (abertoAntes || !tem ? " open" : "") + "><summary>" +
-        (tem ? "Avisos ligados: " + [zap ? "WhatsApp" : "", avisos.aparelhos ? "notificação" : ""].filter(Boolean).join(" e ") : "Escolha onde receber o aviso de Pix novo") + "</summary>" +
+        (tem ? "Avisos ligados: " + [zap ? "WhatsApp" : "", avisos.aparelhos ? "notificação" : ""].filter(Boolean).join(" e ") : "Escolha onde receber o aviso de conta ou Pix novo") + "</summary>" +
         '<div class="px-avisos-corpo"><div class="field"><label for="px-zap">WhatsApp</label>' +
         (avisos.whatsLigado ? "" : "<p>O WhatsApp do site ainda não está configurado no Cloudflare.</p>") +
         '<div class="px-lado"><input id="px-zap" type="tel" inputmode="tel" placeholder="DDD e número" value="' + esc(avisos.whats.replace(/^55/, "")) + '"><button class="btn small" type="button" data-px-zap>Salvar</button></div>' +
@@ -312,16 +391,17 @@
     if (!b) return;
     var d = b.dataset, art = b.closest(".px-item"), p = art && lista && lista.find(function (x) { return x.id === Number(art.dataset.id); });
     if ("pxNovo" in d) return abrirForm(null);
-    if ("pxSair" in d) { if (form && form.id) form = null; return abrir(); }
-    if (d.pxAba) { if (d.pxAba !== aba) { aba = d.pxAba; lista = null; pagando = null; diz(""); pinta(); carregar(); } return; }
+    if (d.pxSug) { form.empresa = $("#px-empresa").value = d.pxSug; return; }
+    if ("pxSair" in d) { form = null; return abrir(); }
+    if (d.pxAba) { if (d.pxAba !== (aba === "pago" ? "pago" : tipo)) { aba = d.pxAba === "pago" ? "pago" : "pendente"; if (d.pxAba !== "pago") tipo = d.pxAba; lista = null; pagando = null; diz(""); pinta(); carregar(); } return; }
     if (d.pxVer) return ver(d.pxVer);
     if ("pxColar" in d) {
-      return navigator.clipboard.readText().then(function (t) { form.chave = $("#px-chave").value = t.replace(/[\r\n\t]+/g, "").trim(); })
+      return navigator.clipboard.readText().then(function (t) { form.chave = $("#px-chave").value = t.replace(/[\r\n\t]+/g, "").trim(); if (form.tipo === "conta") conferirCodigo(); })
         .catch(function () { $("#px-chave").focus(); diz("O navegador não deixou colar. Segure o dedo no campo e escolha Colar.", "atencao"); });
     }
     if ("pxJunta" in d || d.pxTira) {
       var dono = $("#px-form") ? form : pagando;
-      var refaz = function () { if ($("#px-form")) $("#px-form-arqs").innerHTML = htmlArqs(form.arquivos, "Anexar nota"); else pinta(); };
+      var refaz = function () { if ($("#px-form")) $("#px-form-arqs").innerHTML = htmlArqs(form.arquivos, form.tipo === "conta" ? "Tirar ou escolher foto" : "Anexar nota"); else pinta(); };
       if (d.pxTira) { dono.arquivos.splice(Number(d.pxTira), 1); return refaz(); }
       return escolher(function (l) { dono.arquivos = dono.arquivos.concat(l).slice(0, 4); refaz(); });
     }
@@ -339,14 +419,14 @@
     if (d.pxCopia) return copiar(b, d.pxCopia === "chave" ? p.chave : num(p.centavos).replace(/\./g, ""));
     if ("pxPagar" in d) { pagando = { id: p.id, arquivos: [] }; return pinta(); }
     if ("pxNao" in d) { pagando = null; return pinta(); }
-    if ("pxConfirma" in d) return acao(b, function () { return api("POST", "/api/pix/" + p.id + "/pagar", { rev: p.rev, arquivos: pagando.arquivos }); }, "Marcado como pago. A equipe já consegue ver.");
+    if ("pxConfirma" in d) return acao(b, function () { return api("POST", "/api/pix/" + p.id + "/pagar", { rev: p.rev, arquivos: pagando.arquivos }); }, (p.tipo === "conta" ? "Conta paga" : "Pix pago") + ". Já está em Pagos, e a equipe consegue ver.");
     if ("pxComp" in d) return escolher(function (l) { acao(b, function () { return api("POST", "/api/pix/" + p.id + "/arquivos", { tipo: "comprovante", arquivos: l }); }, "Comprovante anexado."); });
     if ("pxEdita" in d) return abrirForm(p);
     if ("pxCancela" in d || "pxDesfaz" in d) {
       // segundo toque confirma
       if (!d.certeza) { d.certeza = "1"; var rot = b.textContent; b.textContent = "Toque de novo para confirmar"; setTimeout(function () { delete d.certeza; b.textContent = rot; }, 4000); return; }
-      if ("pxCancela" in d) return acao(b, function () { return api("DELETE", "/api/pix/" + p.id); }, "Pix cancelado.");
-      return acao(b, function () { return api("POST", "/api/pix/" + p.id + "/desfazer", {}); }, "Voltou para A pagar.");
+      if ("pxCancela" in d) return acao(b, function () { return api("DELETE", "/api/pix/" + p.id); }, p.tipo === "conta" ? "Conta cancelada." : "Pix cancelado.");
+      return acao(b, function () { return api("POST", "/api/pix/" + p.id + "/desfazer", {}); }, p.tipo === "conta" ? "Voltou para Contas a pagar." : "Voltou para Pix.");
     }
   }
   // cartão da tela inicial e item do menu (os dois têm data-act="pix")
@@ -354,14 +434,15 @@
     if (!ev.target.closest || !ev.target.closest('[data-act="pix"]')) return;
     var f = $("#btn-menu-fechar"), m = $("#menu");
     if (f && m && m.classList.contains("aberto")) f.click();
-    aba = "pendente";
-    lista = null;
-    abrir();
+    irPara("conta");
   });
+  function irPara(t) { tipo = t; aba = "pendente"; lista = null; abrir(); }
 
   /* ---------- contagem na tela inicial e no menu ---------- */
   window.pixCartao = function () {
     var n = resumo ? resumo.n : 0;
+    var u = resumo && resumo.conta ? resumo.conta.urgentes : 0;
+    if (u) return { sub: (u === 1 ? "1 conta vence" : u + " contas vencem") + " hoje ou já passou", cls: admin() ? "destaque" : "" };
     return { sub: n ? (n === 1 ? "1 pagamento" : n + " pagamentos") + " · " + brl(resumo.centavos) : resumo ? "Nada pendente" : "Cadastrar e ver comprovantes", cls: n && admin() ? "destaque" : "" };
   };
   function contar(r) {
@@ -376,8 +457,8 @@
   function ciclo() {
     var s = sessao(), b = $("#btn-pix");
     if (b) b.hidden = !s;
-    if (!s) { sessaoVista = ""; resumo = null; form = null; return; }
-    if (location.hash === "#pix") { history.replaceState(null, "", location.pathname + location.search); aba = "pendente"; lista = null; abrir(); }
+    if (!s) { sessaoVista = ""; resumo = null; form = null; rascunho = {}; return; }
+    if (location.hash === "#pix" || location.hash === "#contas") { var h = location.hash; history.replaceState(null, "", location.pathname + location.search); irPara(h === "#pix" ? "pix" : "conta"); }
     if (document.hidden || (s.t === sessaoVista && Date.now() - ultima < CADA)) return;
     sessaoVista = s.t;
     ultima = Date.now();
@@ -386,7 +467,7 @@
   setInterval(ciclo, 2000);
   window.addEventListener("hashchange", ciclo);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) { ultima = 0; ciclo(); } });
-  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", function (e) { if (e.data && e.data.abrir === "pix") { aba = "pendente"; lista = null; abrir(); } });
+  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", function (e) { if (e.data && (e.data.abrir === "pix" || e.data.abrir === "contas")) irPara(e.data.abrir === "pix" ? "pix" : "conta"); });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ciclo);
   else ciclo();
 })();

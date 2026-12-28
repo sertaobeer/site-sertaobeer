@@ -530,6 +530,13 @@
       m.innerHTML = htmlPainel(ids);
       return;
     }
+    // v2026.12.28t: enquanto os dados não chegam, mostra o painel carregando (antes aparecia "Nenhum turno ainda")
+    if (!ids.length && S.usuario && !S.carregado) {
+      m.innerHTML = S.falhou
+        ? `<div class="pg"><section class="pg-card pg-espera"><p>Não consegui carregar o painel. Confira a internet.</p><button class="btn primary" type="button" data-pg-denovo>Tentar de novo</button></section></div>`
+        : `<div class="pg" aria-busy="true"><div class="ini-topo pg-tit"><h2>${adm ? "Painel" : "Início"}</h2><p class="lead">Olá, ${esc(S.usuario.nome || "")}</p></div><p class="pg-nota" role="status">Carregando…</p>${'<div class="pg-card pg-osso"></div>'.repeat(3)}</div>`;
+      return;
+    }
     if (!ids.length) {
       m.innerHTML = `<div class="empty"><h2>Nenhum turno ainda</h2>
     <p>Traga os pedidos do portal do Zé para começar. Cada pedido entra no turno do dia em que foi feito; os da madrugada, antes do horário de corte, ficam no turno da noite anterior.</p>
@@ -1959,7 +1966,7 @@
         ${cardIni('data-act="desativado"', 6, IC_DES, "Avisar produto desativado", "Mensagem pronta para o grupo DESATIVADOS")}
         ${cardIni('data-act="nota-foto"', 7, IC_INI.nf, "Notas fiscais", "Ver se as notas do grupo já foram lançadas")}
         ${cardIni('data-act="vasilhames"', 8, IC_VAS, "Vasilhames", "Caixas e cascos devendo")}
-        ${cardIni('data-act="pix"', "R$", IC_PIX, "Pix a pagar", pixCartao().sub, pixCartao().cls)}
+        ${cardIni('data-act="pix"', "R$", IC_PIX, "Contas a pagar", pixCartao().sub, pixCartao().cls)}
         ${cardIni('data-ver="pedidos"', 9, IC_INI.ped, "Ver pedidos", nZe || nIf ? `${nZe + nIf} pedidos hoje` : "Aparecem depois de receber")}
         ${cardIni('data-act="produtos"', 10, IC_INI.prod, "Status dos produtos", "Zé × iFood: mensagem e planilha")}
       </div>`;
@@ -2099,7 +2106,7 @@
     const e = (S.turnos[id] || {}).entradas || {};
     const ant = ultimoFech(id);
     const abriu = e.abertura && e.abertura.contado != null ? e.abertura.contado : e.linx && e.linx.suprimento != null ? e.linx.suprimento : e.gaveta && e.gaveta.saldoInicial != null ? e.gaveta.saldoInicial : null;
-    let av = ["", "O troco de hoje aparece depois que o caixa for fechado no PDV e lido no Linx."];
+    let av = ["", ""];
     // dia sem a gaveta contada entre o último fechamento e hoje: diz qual é, para não parecer que o painel pulou o dia
     const sem = Object.keys(S.turnos).filter((k) => ant && k > ant.id && k < id).sort();
     const curto = (k) => `${dLabel(k).wd} ${dLabel(k).curto}`;
@@ -2111,8 +2118,8 @@
     }
     const dia = (k) => `${dLabel(k).wd} ${dLabel(k).curto}`;
     const lin = (nome, sub, val) => `<div class="pg-li"><span>${nome} <small>${sub}</small></span><b>${val}</b></div>`;
-    return `<section class="pg-card pg-caixa">${lin("Caixa fechou", ant ? dia(ant.id) : "sem registro", ant ? brl(ant.contado) : "—")}${lin("Caixa abriu", dia(id), brl(abriu))}
-      <p class="pg-aviso ${av[0]}">${av[1]}</p>${htmlPgSangrias(id)}</section>`;
+    return `<section class="pg-card pg-caixa">${lin("Caixa fechou", ant ? dia(ant.id) : "sem registro", ant ? brl(ant.contado) : "—")}${lin("Caixa abriu", dia(id), abriu == null ? '<span class="pg-semv">sem leitura</span>' : brl(abriu))}
+      ${abriu == null ? '<p class="pg-aviso">O caixa pode já estar aberto. O Linx só passa o valor da abertura para o site depois do fechamento no PDV.</p>' : ""}${av[1] ? `<p class="pg-aviso ${av[0]}">${av[1]}</p>` : ""}${htmlPgSangrias(id)}</section>`;
   }
   // despesas de hoje = sangrias do dia menos o depósito no cofre
   // sangrias do turno de agora: valor e quem pegou (nas antigas, sem esse campo, quem lançou)
@@ -2879,7 +2886,7 @@
         ${card('data-act="desativado"', 6, IC_DES, "Avisar produto desativado", "Mensagem pronta para o grupo DESATIVADOS", "meio")}
         ${card('data-act="nota-foto"', 7, IC_INI.nf, "Notas fiscais", "Ver se as notas do grupo já foram lançadas", "meio")}
         ${card('data-act="vasilhames"', 8, IC_VAS, "Vasilhames", "Caixas e cascos devendo", "meio")}
-        ${card('data-act="pix"', "R$", IC_PIX, "Pix a pagar", pixCartao().sub, "meio " + pixCartao().cls)}
+        ${card('data-act="pix"', "R$", IC_PIX, "Contas a pagar", pixCartao().sub, "meio " + pixCartao().cls)}
         ${card('data-ver="pedidos"', 9, IC.ped, "Ver pedidos", nZe || nIf ? `${nZe + nIf} pedidos hoje` : "Aparecem depois de receber", "meio")}
         ${card('data-act="produtos"', 10, IC_INI.prod, "Status dos produtos", "Zé × iFood: mensagem e planilha", "meio")}
       </div>
@@ -4585,6 +4592,7 @@
   function abrirMotoboys() {
     fecharModal();
     S.mb = S.mb || {};
+    S.mb.ab = new Set(); // v2026.12.28t: motoboys abertos na lista; a tela sempre começa com todos fechados
     const div = document.createElement("div");
     div.id = "modal";
     div.className = "modal";
@@ -4668,7 +4676,7 @@
     : `<button class="link" type="button" data-mb-pix-ed>Cadastrar Pix</button>`);
   function mbNomeCel(k, soIfood) {
     const n = mbPix(k).nome;
-    return `<b>${esc(mbApelido(k))}</b>${soIfood ? ' <small class="foot">(só iFood)</small>' : ""}${n && k.includes("@") ? `<br><small class="foot">${esc(mbNome(k))}</small>` : ""}`;
+    return `<button class="mb-ab" type="button" data-mb-ab aria-expanded="${S.mb.ab.has(k)}"><b>${esc(mbApelido(k))}</b>${soIfood ? ' <small class="foot">(só iFood)</small>' : ""}</button>${n && k.includes("@") ? `<small class="foot mb-login">${esc(mbNome(k))}</small>` : ""}`;
   }
   function mbPixEditar(tr) {
     const k = tr.dataset.mbK, p = mbPix(k);
@@ -4707,7 +4715,7 @@
       ? partes.map((p) => `<td class="r num mb-g" data-l="${mbDiasTx(p)}">${p.ze[k] || 0} + ${campo(p)}</td>`).join("")
       : `<td class="r num mb-g" data-l="Zé">${partes[0].ze[k] || 0}</td><td class="r mb-g" data-l="iFood">${campo(partes[0])}</td>`;
     const so = !partes.some((p) => p.ze[k]);
-    return `<tr data-mb-k="${esc(k)}"${so ? " data-mb-so" : ""}><td title="${esc(k)}" data-mb-nome>${mbNomeCel(k, so)}</td><td class="r num mb-p"><b data-mb-pg></b><div data-mb-pix-bt style="margin-top:6px">${mbPixBotao(k)}</div></td>${cel}<td class="r num mb-d" data-l="Entregas" data-mb-tot></td><td class="r num mb-d" data-l="Já receberam" data-mb-pago></td><td class="r num mb-d" data-l="Total geral" data-mb-geral></td><td class="mb-d mb-d-pix" data-l="Pix" data-mb-pix>${mbPixCel(k)}</td></tr>`;
+    return `<tr${S.mb.ab.has(k) ? ' class="ab"' : ""} data-mb-k="${esc(k)}"${so ? " data-mb-so" : ""}><td title="${esc(k)}" data-mb-nome>${mbNomeCel(k, so)}</td><td class="r num mb-p"><b data-mb-pg></b><div data-mb-pix-bt style="margin-top:6px">${mbPixBotao(k)}</div></td>${cel}<td class="r num mb-d" data-l="Entregas" data-mb-tot></td><td class="r num mb-d" data-l="Já receberam" data-mb-pago></td><td class="r num mb-d" data-l="Total geral" data-mb-geral></td><td class="mb-d mb-d-pix" data-l="Pix" data-mb-pix>${mbPixCel(k)}</td></tr>`;
   }
   async function mbLerDias(seg) {
     if (S.mb.lendo) return;
@@ -4733,7 +4741,14 @@
   // v2026.12.28l: o que está aberto ou recolhido na tela fica lembrado no aparelho
   const mbAberto = (k) => { try { return localStorage.getItem(k) === "1"; } catch { return false; } };
   const mbGuardar = (k, v) => { try { localStorage.setItem(k, v ? "1" : "0"); } catch { /* sem armazenamento: só não lembra */ } };
-  const mbDetTx = (v) => (v ? "Ocultar detalhes" : "Ver detalhes");
+  const mbDetTx = (v) => (v ? "Fechar todos" : "Abrir todos");
+  function mbAbrir(tr, v) {
+    tr.classList.toggle("ab", v);
+    if (!tr.dataset.mbK) return; // linha do total
+    S.mb.ab[v ? "add" : "delete"](tr.dataset.mbK);
+    const b = tr.querySelector("[data-mb-ab]");
+    if (b) b.setAttribute("aria-expanded", v);
+  }
   function desenharMotoboys() {
     const el = $("#mb-res");
     const s = mbSemana();
@@ -4781,8 +4796,8 @@
     const pe = varios ? partes.map((p) => `<td class="r num mb-g" data-l="${mbDiasTx(p)}"><b data-mb-tg="${p.chave}"></b></td>`).join("") : `<td class="r num mb-g" data-l="Zé"><b id="mb-tz"></b></td><td class="r num mb-g" data-l="iFood"><b id="mb-ti"></b></td>`;
     const nota = "<b>Pagar</b> é o que não está marcado como recebido";
     el.innerHTML = `${cartao}${valores}${avisos}
-      <div class="mb-tit"><span><b>Quanto pagar</b><small>Entregas Zé + iFood (digite o iFood)</small></span><button class="link" type="button" data-mb-det>${mbDetTx(mbAberto("mb-det"))}</button></div>
-      <div class="tablewrap mb-lista${mbAberto("mb-det") ? " aberto" : ""}"><table><thead><tr><th>Motoboy</th><th class="r">Pagar<br><small>o que falta</small></th>${cab}<th class="r mb-d">Entregas</th><th class="r mb-d">Já receberam</th><th class="r mb-d">Total geral</th><th class="mb-d">Pix</th></tr></thead>
+      <div class="mb-tit"><span><b>Quanto pagar</b><small>Toque no nome para ver as entregas ou digitar o iFood</small></span><button class="link" type="button" data-mb-det>${mbDetTx(false)}</button></div>
+      <div class="tablewrap mb-lista"><table><thead><tr><th>Motoboy</th><th class="r">Pagar<br><small>o que falta</small></th>${cab}<th class="r mb-d">Entregas</th><th class="r mb-d">Já receberam</th><th class="r mb-d">Total geral</th><th class="mb-d">Pix</th></tr></thead>
         <tbody id="mb-corpo">${chaves.map((k) => mbLinha(k, partes)).join("")}</tbody>
         <tfoot><tr><td><b>TOTAL</b></td><td class="r num mb-p"><b id="mb-tp" style="color:${bateu ? "#16843e" : "#c02828"}"></b></td>${pe}<td class="r num mb-d" data-l="Entregas"><b id="mb-tt"></b></td><td class="r num mb-d" data-l="Já receberam"><b id="mb-tj"></b></td><td class="r num mb-d" data-l="Total geral"><b id="mb-tg"></b></td><td class="mb-d mb-d-pix"></td></tr></tfoot></table></div>
       <details class="if-lista"><summary>+ Motoboy que só fez iFood</summary>
@@ -4927,18 +4942,26 @@
   document.addEventListener("click", async (ev) => {
     const b = ev.target.closest && ev.target.closest("button");
     if (!b) return;
-    if (b.id === "btn-motoboys") {
+    if (b.hasAttribute("data-pg-denovo")) {
+      S.falhou = false;
+      render();
+      carregar();
+    } else if (b.id === "btn-motoboys") {
       fecharMenu();
       abrirMotoboys();
     } else if (b.hasAttribute("data-mb-det")) {
-      const v = document.querySelector(".mb-lista").classList.toggle("aberto");
+      const v = b.textContent === mbDetTx(false);
+      document.querySelectorAll(".mb-lista tbody tr, .mb-lista tfoot tr").forEach((tr) => mbAbrir(tr, v));
       b.textContent = mbDetTx(v);
-      mbGuardar("mb-det", v);
+    } else if (b.hasAttribute("data-mb-ab")) {
+      const tr = b.closest("tr");
+      mbAbrir(tr, !tr.classList.contains("ab"));
     } else if (b.hasAttribute("data-mb-importar")) $("#mb-arq").click();
     else if (b.hasAttribute("data-mb-add")) {
       const nome = String($("#mb-novo").value).trim().toLowerCase();
       if (!nome) return;
       if (!document.querySelector(`#mb-corpo tr[data-mb-k="${CSS.escape(nome)}"]`)) {
+        S.mb.ab.add(nome); // já abre, para digitar o iFood
         $("#mb-corpo").insertAdjacentHTML("beforeend", mbLinha(nome, mbPartes(mbSemana()).map((p) => ({ ...p, ifood: {} }))));
       }
       $("#mb-novo").value = "";
@@ -10620,6 +10643,8 @@
       S.roboStone = e.roboStone || null;
       S.versao = e.versao || 0;
       S.online = true;
+      S.carregado = true;
+      S.falhou = false;
       S.hist = {};
       mostrarUsuario();
       render();
@@ -10635,6 +10660,9 @@
         guardarSessao();
         msg("");
         telaLogin(/expirad/.test(err.message) ? "Sua sessão terminou. Entre de novo." : "");
+      } else if (!S.carregado) {
+        S.falhou = true;
+        render();
       } else
         msg("Não consegui carregar os dados: " + esc(err.message) + ". Confira a internet e recarregue a página.");
     }
