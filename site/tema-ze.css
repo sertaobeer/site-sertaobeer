@@ -424,3 +424,5 @@ button.pg-card:focus-visible, .pg-dia:focus-visible { outline: 3px solid var(--i
 .minha-senha { align-items: flex-start; margin-top: 12px; }
 .minha-senha .d-bad { margin: 0; }
 .minha-senha .d-bad:empty { display: none; }
+/* a barra do "Voltar" das páginas usa o mesmo nome de classe da tela inicial: volta a ser botão pequeno */
+.modal-box > .pg-topo { display: block; }
