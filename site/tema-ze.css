@@ -337,3 +337,19 @@ button.pg-card:focus-visible, .pg-dia:focus-visible { outline: 3px solid var(--i
 .pg-mt { display: grid; gap: 4px; font-size: 15px; }
 .pg-semler { flex-basis: 100%; }
 @media (max-width: 700px) { .pg-vivo { gap: 10px; } .pg-vivo > .pg-card { flex-basis: 100%; } }
+
+/* v2026.12.29a: senha própria na tela de entrada */
+.l-corpo, .minha-senha { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; }
+.l-corpo:empty { display: none; }
+.l-corpo h4 { margin: 4px 0 0; font-size: 18px; }
+.l-corpo .pin, .minha-senha .pin { flex: none; width: 100%; max-width: 340px; text-align: left; }
+.l-corpo .pin::before { content: none; }
+.l-corpo .pin span, .minha-senha .pin span { display: block; margin: 0 0 5px 4px; font-size: 13px; color: var(--muted); }
+.l-corpo .pin input, .minha-senha .pin input { width: 100%; min-height: 46px; padding: 8px 18px !important; border-radius: 999px !important; font-size: 16px; letter-spacing: normal; }
+.l-corpo .btn.primary, .minha-senha .btn.primary { width: 100%; max-width: 340px; min-height: 46px; justify-content: center; }
+.ver-senha { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--muted); cursor: pointer; }
+.login .aviso.bom { color: var(--ok); }
+.so-senha .login { margin-top: 24px; }
+.minha-senha { align-items: flex-start; margin-top: 12px; }
+.minha-senha .d-bad { margin: 0; }
+.minha-senha .d-bad:empty { display: none; }

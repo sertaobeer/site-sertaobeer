@@ -1,7 +1,7 @@
 // Conferência de Caixa · Sertão Beer — versão para Cloudflare Pages (modo avançado, arquivo _worker.js)
 //
 // - Os dados ficam num banco Cloudflare D1, ligado ao projeto com o nome de variável DB.
-// - O PIN do "Administrador" principal fica no segredo CONFERENCIA_PIN (Configurações > Variáveis e segredos).
+// - Cada pessoa entra com a senha que ela mesma cadastra. A chave do acesso de emergência fica no segredo CONFERENCIA_PIN (Configurações > Variáveis e segredos).
 // - As tabelas são criadas sozinhas na primeira vez que o site é aberto.
 // - Mesma API da versão Python (conferencia.py), então a tela (index.html, app.js, estilo.css) é a mesma.
 
@@ -212,10 +212,26 @@ function validarResultado(o) {
   }
   return out;
 }
-function validarPinNovo(pin) {
-  pin = String(pin ?? "").trim();
-  if (pin.length < 4 || pin.length > 20) throw new Erro(400, "o PIN precisa ter de 4 a 20 caracteres");
-  return pin;
+// v2026.12.29a: senha própria no lugar do PIN. Fica na mesma coluna (pin_hash), em 3 formatos:
+//   "s1:p2$..."     senha criada pela própria pessoa (a única que entra)
+//   "livre:<ms>"    liberada pelo administrador: a pessoa pode cadastrar a senha até essa hora
+//   "p2$..."        PIN antigo: não entra mais; o administrador usa uma última vez, só para provar que é ele
+const SENHA_PROPRIA = "s1:";
+const senhaLivreAte = (h) => (/^livre:\d+$/.test(h || "") ? Number(h.slice(6)) : 0);
+// administrador tem prazo menor, porque a conta dele mexe em tudo
+const senhaLivre = (admin) => "livre:" + (Date.now() + (admin ? 2 : 48) * 3600 * 1000);
+function situacaoSenha(f) {
+  const h = f.pin_hash || "";
+  if (h.startsWith(SENHA_PROPRIA)) return "ok";
+  if (h.startsWith("livre:")) return senhaLivreAte(h) > Date.now() ? "cadastrar" : "pedir";
+  return f.admin ? "confirmar" : "cadastrar";
+}
+const confereSenha = (senha, f) => confereHash(senha, f.sal, String(f.pin_hash || "").slice(SENHA_PROPRIA.length));
+function validarSenhaNova(senha) {
+  senha = String(senha ?? "").trim();
+  if (senha.length < 6 || senha.length > 60) throw new Erro(400, "a senha precisa ter pelo menos 6 caracteres");
+  if (!/\p{L}/u.test(senha) || !/\d/.test(senha)) throw new Erro(400, "a senha precisa ter letras e números");
+  return senha;
 }
 
 // ------------------------------------------------------------ sessões e equipe
@@ -231,16 +247,18 @@ async function sessaoAtual(db, req) {
   if (s.expira_em < depoisDe(DURACAO_SESSAO_MS - 24 * 3600 * 1000)) {
     await db.prepare("UPDATE sessoes SET expira_em=? WHERE token=?").bind(depoisDe(DURACAO_SESSAO_MS), token).run();
   }
-  let admin = !!s.admin;
+  let admin = !!s.admin,
+    semSenha = false;
   if (s.func_id) {
-    const f = await db.prepare("SELECT ativo, admin FROM funcionarios WHERE id=?").bind(s.func_id).first();
+    const f = await db.prepare("SELECT ativo, admin, pin_hash FROM funcionarios WHERE id=?").bind(s.func_id).first();
     if (!f || !f.ativo) {
       await db.prepare("DELETE FROM sessoes WHERE token=?").bind(token).run();
       throw new Erro(401, "usuário desativado");
     }
     admin = !!f.admin;
+    semSenha = situacaoSenha(f) !== "ok"; // entrou no tempo do PIN: o site pede para cadastrar a senha
   }
-  return { token, id: s.func_id, nome: s.nome, admin };
+  return { token, id: s.func_id, nome: s.nome, admin, semSenha };
 }
 function exigirAdmin(s) {
   if (!s.admin) throw new Erro(403, "só o administrador pode fazer isso");
@@ -251,54 +269,125 @@ async function lancouAlgo(db, nome) {
 async function equipe(db, todos) {
   const { results } = await db
     .prepare(
-      "SELECT id, nome, ativo, criado_em, ultimo_acesso, admin FROM funcionarios" + (todos ? "" : " WHERE ativo=1") + " ORDER BY nome COLLATE NOCASE",
+      "SELECT id, nome, ativo, criado_em, ultimo_acesso, admin, pin_hash FROM funcionarios" + (todos ? "" : " WHERE ativo=1") + " ORDER BY nome COLLATE NOCASE",
     )
     .all();
-  const lista = results.map((f) => ({ ...f, ativo: f.ativo, admin: !!f.admin }));
-  if (todos) for (const f of lista) f.lancou = await lancouAlgo(db, f.nome);
-  return lista;
-}
-async function login(db, env, dados) {
-  const fid = Number.parseInt(dados.id, 10);
-  if (!Number.isFinite(fid)) throw new Erro(400, "escolha o seu nome");
-  const pin = String(dados.pin ?? "");
-  const nowS = Math.floor(Date.now() / 1000);
-  const falha = (await db.prepare("SELECT n, ate FROM falhas WHERE id=?").bind(fid).first()) || { n: 0, ate: 0 };
-  if (falha.ate > nowS) throw new Erro(429, "muitas tentativas erradas; espere 5 minutos");
-  let ok = false,
-    nome = "",
-    admin = false;
-  if (fid === 0) {
-    const alvo = String(env.CONFERENCIA_PIN || "").trim();
-    ok = !!alvo && iguais(pin, alvo);
-    nome = "Administrador";
-    admin = true;
-  } else {
-    const f = await db.prepare("SELECT nome, pin_hash, sal, ativo, admin FROM funcionarios WHERE id=?").bind(fid).first();
-    if (f && f.ativo) {
-      ok = await confereHash(pin, f.sal, f.pin_hash);
-      nome = f.nome;
-      admin = !!f.admin;
+  const lista = results.map(({ pin_hash, ...f }) => ({ ...f, admin: !!f.admin, senha: situacaoSenha({ pin_hash, admin: f.admin }), livreAte: senhaLivreAte(pin_hash) || null }));
+  if (todos) {
+    const pedidos = (await lerMeta(db, "senha_pedidos")) || {};
+    for (const f of lista) {
+      f.lancou = await lancouAlgo(db, f.nome);
+      f.pediuSenha = (pedidos[f.id] && pedidos[f.id].em) || null;
     }
   }
-  if (!ok) {
-    const n = (falha.n || 0) + 1;
-    await db
-      .prepare("INSERT OR REPLACE INTO falhas VALUES (?,?,?)")
-      .bind(fid, n >= 5 ? 0 : n, n >= 5 ? nowS + 300 : 0)
-      .run();
-    throw new Erro(401, "PIN incorreto");
-  }
+  return lista;
+}
+async function tentativas(db, fid) {
+  const nowS = Math.floor(Date.now() / 1000);
+  const f = (await db.prepare("SELECT n, ate FROM falhas WHERE id=?").bind(fid).first()) || { n: 0, ate: 0 };
+  if (f.ate > nowS) throw new Erro(429, "muitas tentativas erradas; espere 5 minutos");
+  return f;
+}
+async function errou(db, fid, falha, texto) {
+  const n = (falha.n || 0) + 1;
+  await db
+    .prepare("INSERT OR REPLACE INTO falhas VALUES (?,?,?)")
+    .bind(fid, n >= 5 ? 0 : n, n >= 5 ? Math.floor(Date.now() / 1000) + 300 : 0)
+    .run();
+  throw new Erro(401, texto);
+}
+const idPessoa = (v) => {
+  const fid = Number.parseInt(v, 10);
+  if (!Number.isFinite(fid)) throw new Erro(400, "escolha o seu nome");
+  return fid;
+};
+const lerPessoa = (db, fid) => db.prepare("SELECT id, nome, pin_hash, sal, ativo, admin FROM funcionarios WHERE id=?").bind(fid).first();
+async function abrirSessao(db, fid, nome, admin, acao) {
   const token = tokenNovo();
   const cmds = [
     db.prepare("DELETE FROM falhas WHERE id=?").bind(fid),
     db.prepare("DELETE FROM sessoes WHERE expira_em < ?").bind(agora()),
     db.prepare("INSERT INTO sessoes VALUES (?,?,?,?,?,?)").bind(token, fid, nome, admin ? 1 : 0, agora(), depoisDe(DURACAO_SESSAO_MS)),
-    sqlRegistro(db, nome, null, "entrou", null),
+    sqlRegistro(db, nome, null, acao, null),
   ];
   if (fid) cmds.push(db.prepare("UPDATE funcionarios SET ultimo_acesso=? WHERE id=?").bind(agora(), fid));
   await db.batch(cmds);
   return { token, nome, admin };
+}
+async function login(db, env, dados) {
+  const fid = idPessoa(dados.id);
+  const senha = String(dados.senha ?? dados.pin ?? "");
+  const falha = await tentativas(db, fid);
+  if (fid === 0) {
+    // acesso de emergência: a chave fica só no Cloudflare
+    const alvo = String(env.CONFERENCIA_PIN || "").trim();
+    if (!alvo || !iguais(senha, alvo)) await errou(db, fid, falha, "Chave incorreta");
+    return abrirSessao(db, 0, "Administrador", true, "entrou");
+  }
+  const f = await lerPessoa(db, fid);
+  if (f && f.ativo && situacaoSenha(f) !== "ok") throw new Erro(409, "o PIN não vale mais. Atualize a página e cadastre a sua senha");
+  if (!f || !f.ativo || !(await confereSenha(senha, f))) await errou(db, fid, falha, "Senha incorreta");
+  return abrirSessao(db, fid, f.nome, !!f.admin, "entrou");
+}
+// a própria pessoa cria a senha: no primeiro acesso ou depois de o administrador liberar
+async function senhaCadastrar(db, req, dados) {
+  const fid = idPessoa(dados.id);
+  const f = fid ? await lerPessoa(db, fid) : null;
+  if (!f || !f.ativo) throw new Erro(404, "pessoa não encontrada");
+  const sit = situacaoSenha(f);
+  if (sit === "ok") throw new Erro(409, "esta pessoa já tem senha. Entre com ela ou use Esqueci a senha");
+  const nova = validarSenhaNova(dados.senha);
+  // quem ainda está conectado do tempo do PIN já provou quem é
+  const conectado = req.headers.get("x-sessao") ? await sessaoAtual(db, req).catch(() => null) : null;
+  if (!conectado || conectado.id !== fid) {
+    if (sit === "pedir") throw new Erro(403, "peça ao administrador para liberar uma senha nova");
+    if (sit === "confirmar") {
+      const falha = await tentativas(db, fid);
+      if (!(await confereHash(String(dados.atual ?? "").trim(), f.sal, f.pin_hash))) await errou(db, fid, falha, "PIN antigo incorreto");
+    }
+  }
+  const sal = aleatorioHex(16);
+  const guardar = SENHA_PROPRIA + (await hashPin(nova, sal));
+  // só grava se ninguém cadastrou nesse meio tempo
+  await db.prepare("UPDATE funcionarios SET pin_hash=?, sal=? WHERE id=? AND pin_hash=?").bind(guardar, sal, fid, f.pin_hash).run();
+  if ((await lerPessoa(db, fid)).pin_hash !== guardar) throw new Erro(409, "a senha desta pessoa acabou de ser cadastrada em outro aparelho");
+  await db.batch([db.prepare("DELETE FROM sessoes WHERE func_id=?").bind(fid), ...(await senhaPedidoTirar(db, fid)), sqlVersao(db)]);
+  return abrirSessao(db, fid, f.nome, !!f.admin, "cadastrou a própria senha");
+}
+async function senhaPedidoTirar(db, fid) {
+  const p = (await lerMeta(db, "senha_pedidos")) || {};
+  if (!p[fid]) return [];
+  delete p[fid];
+  return [sqlMeta(db, "senha_pedidos", p)];
+}
+// "Esqueci a senha": só avisa os administradores; nada muda até um deles liberar
+async function senhaEsqueci(db, dados) {
+  const fid = idPessoa(dados.id);
+  const f = fid ? await lerPessoa(db, fid) : null;
+  if (!f || !f.ativo) throw new Erro(404, "pessoa não encontrada");
+  if (situacaoSenha(f) === "cadastrar") return { ok: true };
+  const p = (await lerMeta(db, "senha_pedidos")) || {};
+  if (p[fid]) return { ok: true };
+  p[fid] = { nome: f.nome, em: agora() };
+  await gravar(db, [sqlMeta(db, "senha_pedidos", p), sqlRegistro(db, f.nome, null, "esqueceu a senha", null)]);
+  return { ok: true };
+}
+async function senhaTrocar(db, sessao, dados) {
+  if (!sessao.id) throw new Erro(400, "a chave de emergência só muda no Cloudflare");
+  const f = await lerPessoa(db, sessao.id);
+  const nova = validarSenhaNova(dados.senha);
+  const falha = await tentativas(db, f.id);
+  if (situacaoSenha(f) !== "ok") throw new Erro(409, "atualize a página e cadastre a sua senha");
+  // 400 e não 401: 401 derruba a sessão na tela
+  if (!(await confereSenha(String(dados.atual ?? "").trim(), f))) await errou(db, f.id, falha, "").catch(() => { throw new Erro(400, "a senha atual está incorreta"); });
+  const sal = aleatorioHex(16);
+  await db.batch([
+    db.prepare("UPDATE funcionarios SET pin_hash=?, sal=? WHERE id=?").bind(SENHA_PROPRIA + (await hashPin(nova, sal)), sal, f.id),
+    db.prepare("DELETE FROM falhas WHERE id=?").bind(f.id),
+    db.prepare("DELETE FROM sessoes WHERE func_id=? AND token<>?").bind(f.id, sessao.token),
+    sqlRegistro(db, f.nome, null, "trocou a própria senha", null),
+  ]);
+  return { ok: true };
 }
 
 // ------------------------------------------------------------ estado, backup
@@ -2449,8 +2538,10 @@ async function api(req, env, url) {
   };
 
   if (metodo === "GET" && caminho === "/api/equipe-publica")
-    return (await equipe(db, false)).map((f) => ({ id: f.id, nome: f.nome, admin: f.admin }));
+    return (await equipe(db, false)).map((f) => ({ id: f.id, nome: f.nome, admin: f.admin, senha: f.senha }));
   if (metodo === "POST" && caminho === "/api/login") return login(db, env, await corpo());
+  if (metodo === "POST" && caminho === "/api/senha/cadastrar") return senhaCadastrar(db, req, await corpo()); // v2026.12.29a senha própria
+  if (metodo === "POST" && caminho === "/api/senha/esqueci") return senhaEsqueci(db, await corpo());
   if (metodo === "POST" && caminho === "/api/robo/linx") return roboLinx(db, env, req, await corpo());
   if (metodo === "POST" && caminho === "/api/robo/ze") return roboZe(db, env, req, await corpo());
   if (metodo === "POST" && caminho === "/api/robo/status") return roboStatus(db, env, req, await corpo());
@@ -2500,6 +2591,7 @@ async function api(req, env, url) {
   const usuario = sessao.nome;
 
   if (caminho === "/api/eu") return { nome: sessao.nome, admin: sessao.admin };
+  if (metodo === "POST" && caminho === "/api/senha/trocar") return senhaTrocar(db, sessao, await corpo());
   if (caminho === "/api/vigia" || caminho.startsWith("/api/vigia/")) return vigiaApi(db, env, sessao, metodo, caminho, corpo); // v2026.12.14v
   if (caminho === "/api/caixa-whats" || caminho.startsWith("/api/caixa-whats/")) return cxWhatsApi(db, env, sessao, metodo, caminho, corpo); // v2026.12.17b
   if (metodo === "GET" && caminho === "/api/produtos/planilha") return produtosPlanilha(db);
@@ -2659,15 +2751,13 @@ async function api(req, env, url) {
     const dados = await corpo();
     const nome = String(dados.nome ?? "").split(/\s+/).filter(Boolean).join(" ").slice(0, 60);
     if (nome.length < 2) throw new Erro(400, "digite o nome do funcionário");
-    const pin = validarPinNovo(dados.pin);
     if (await db.prepare("SELECT 1 AS x FROM funcionarios WHERE nome=? COLLATE NOCASE").bind(nome).first())
       throw new Erro(400, "já existe um funcionário com esse nome");
-    const sal = aleatorioHex(16);
     const adm = dados.admin ? 1 : 0;
     return gravar(db, [
       db
         .prepare("INSERT INTO funcionarios (nome, pin_hash, sal, ativo, criado_em, admin) VALUES (?,?,?,1,?,?)")
-        .bind(nome, await hashPin(pin, sal), sal, agora(), adm),
+        .bind(nome, senhaLivre(adm), aleatorioHex(16), agora(), adm),
       sqlRegistro(db, usuario, null, "cadastrou funcionário", { nome, admin: !!adm }),
     ]);
   }
@@ -2676,7 +2766,7 @@ async function api(req, env, url) {
     exigirAdmin(sessao);
     const dados = await corpo();
     const fid = Number(mEq[1]);
-    const f = await db.prepare("SELECT nome FROM funcionarios WHERE id=?").bind(fid).first();
+    const f = await db.prepare("SELECT nome, admin FROM funcionarios WHERE id=?").bind(fid).first();
     if (!f) throw new Erro(404, "funcionário não encontrado");
     const cmds = [],
       mudou = {};
@@ -2690,11 +2780,12 @@ async function api(req, env, url) {
       cmds.push(db.prepare("UPDATE funcionarios SET admin=? WHERE id=?").bind(dados.admin ? 1 : 0, fid));
       mudou.admin = !!dados.admin;
     }
-    if (dados.pin) {
-      const sal = aleatorioHex(16);
-      cmds.push(db.prepare("UPDATE funcionarios SET pin_hash=?, sal=? WHERE id=?").bind(await hashPin(validarPinNovo(dados.pin), sal), sal, fid));
+    if (dados.liberarSenha) {
+      cmds.push(db.prepare("UPDATE funcionarios SET pin_hash=?, sal=? WHERE id=?").bind(senhaLivre(f.admin), aleatorioHex(16), fid));
       cmds.push(db.prepare("DELETE FROM sessoes WHERE func_id=?").bind(fid));
-      mudou.pin = "trocado";
+      cmds.push(db.prepare("DELETE FROM falhas WHERE id=?").bind(fid));
+      cmds.push(...(await senhaPedidoTirar(db, fid)));
+      mudou.senha = "liberada";
     }
     cmds.push(sqlRegistro(db, usuario, null, "alterou funcionário", { ...mudou, nome: f.nome }));
     return gravar(db, cmds);
@@ -2733,7 +2824,12 @@ async function api(req, env, url) {
   }
 
   if (metodo === "GET") {
-    if (caminho === "/api/estado") return estado(db, String(url.searchParams.get("desde") || ""));
+    if (caminho === "/api/estado") {
+      const e = await estado(db, String(url.searchParams.get("desde") || ""));
+      e.eu = { id: sessao.id, nome: sessao.nome, semSenha: sessao.semSenha };
+      if (sessao.admin) e.senhaPedidos = Object.values((await lerMeta(db, "senha_pedidos")) || {}).map((p) => p.nome);
+      return e;
+    }
     if (caminho === "/api/versao") return { versao: await versaoAtual(db) };
     if (caminho === "/api/historico") {
       const turno = url.searchParams.get("turno"),
