@@ -2113,6 +2113,7 @@
     return `<section class="pg-card pg-caixa">${lin("Caixa fechou", ant ? dia(ant.id) : "sem registro", ant ? brl(ant.contado) : "—")}${lin("Caixa abriu", dia(id), brl(abriu))}
       <p class="pg-aviso ${av[0]}">${av[1]}</p>${htmlPgSangrias(id)}</section>`;
   }
+  // despesas de hoje = sangrias do dia menos o depósito no cofre (só o total)
   // sangrias do turno de agora: valor e quem pegou (nas antigas, sem esse campo, quem lançou)
   function htmlPgSangrias(id) {
     const t = S.turnos[id];
@@ -2127,7 +2128,7 @@
         const quem = x.recebeu ? `pegou: ${esc(x.recebeu)}` : x.por ? `lançou: ${esc(x.por)}` : "";
         return `<div class="pg-li"><span>${esc(curtoCat(x.cat))} <small>${[x.em ? hhmm(x.em) : "", quem].filter(Boolean).join(" · ")}</small></span><b>${brl(x.valor)}</b></div>`;
       })
-      .join("")}${falta ? `<div class="pg-li bad"><span>Falta dizer para onde foi</span><b>${brl(falta)}</b></div>` : ""}`;
+      .join("")}${falta ? `<div class="pg-li bad"><span>Falta dizer para onde foi</span><b>${brl(falta)}</b></div>` : ""}<div class="pg-li pg-li-g"><h3>Despesas de hoje</h3><b>${brl(c ? saidasPorTipo(c).gasto : 0)}</b></div>`;
   }
   // faturamento do mês; a comparação usa os mesmos dias do mês passado, até ontem (hoje ainda está vendendo)
   function htmlPgMes(id) {
