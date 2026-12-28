@@ -2238,6 +2238,44 @@
     if (el) el.outerHTML = htmlPgContas();
   });
   // caixa: com quanto fechou o último turno contado e com quanto o de agora abriu
+  // v2026.12.29f: a abertura em dinheiro é confirmada num toque (equipe ou administrador), sem esperar o Linx
+  function htmlAbriuBts(ant) {
+    return `<div class="cx-abriu">${ant ? `<button class="btn primary" type="button" data-act="cx-abriu-igual">Abriu com ${brl(ant.contado)}</button>` : ""}<button class="btn" type="button" data-act="cx-abriu-outro">${ant ? "Foi outro valor" : "Informar o valor"}</button></div>`;
+  }
+  function htmlAbriuEquipe() {
+    const id = turnoHojeCal();
+    const e = (S.turnos[id] || {}).entradas || {};
+    if (id !== turnoAgora() || (e.abertura && e.abertura.contado != null) || (e.linx && e.linx.suprimento != null) || new Date().getHours() < CX_ABRE_H[new Date().getDay()] - 1) return "";
+    const ant = ultimoFech(id);
+    return `<section class="cx-abriu-eq"><h3>Com quanto dinheiro o caixa abriu?</h3><p>${ant ? `Fechou ${dLabel(ant.id).wd} ${dLabel(ant.id).curto} com ${brl(ant.contado)}. ` : ""}Conte a gaveta e confirme.</p>${htmlAbriuBts(ant)}</section>`;
+  }
+  async function guardarAbriu(id, v) {
+    const f = ultimoFech(id);
+    await garantirTurno(id);
+    setEntradas(id, [[["abertura"], { contado: v, por: (S.usuario && S.usuario.nome) || "", em: new Date().toISOString(), fechou: f ? { id: f.id, contado: f.contado, por: f.por } : null }]]);
+    render();
+  }
+  function abrirAbriuOutro() {
+    fecharModal();
+    const id = turnoAgora();
+    const a = ((S.turnos[id] || {}).entradas || {}).abertura;
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<form class="modal-box" role="dialog" aria-modal="true" aria-labelledby="oa-t" style="max-width:440px" autocomplete="off"><h3 id="oa-t">Com quanto dinheiro o caixa abriu?</h3>
+      <div class="field"><label for="oa-val">Dinheiro na gaveta (R$)</label><input class="money" inputmode="decimal" id="oa-val" placeholder="0,00" value="${a && a.contado != null ? brl(a.contado).replace(/[^\d.,]/g, "") : ""}"></div>
+      <p class="cxw-st erro" id="oa-erro" role="alert" hidden>Digite o valor contado. Exemplo: 1.000,00</p>
+      <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Cancelar</button><button class="btn primary" type="submit">Salvar</button></div></form>`;
+    document.body.appendChild(div);
+    $("#oa-val").focus();
+    $("form", div).addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const v = parseMoney($("#oa-val").value);
+      if (v == null || v < 0) return void ($("#oa-erro").hidden = false);
+      fecharModal();
+      guardarAbriu(id, v);
+    });
+  }
   function htmlPgCaixa(id) {
     const e = (S.turnos[id] || {}).entradas || {};
     const ant = ultimoFech(id);
@@ -2252,10 +2290,10 @@
       const d = r2(abriu - ant.contado);
       av = Math.abs(d) <= (S.cfg.tol || 0) ? ["ok", "Abriu com o mesmo valor que fechou."] : ["bad", `Abriu com ${brl(Math.abs(d))} a ${d > 0 ? "mais" : "menos"} do que fechou.`];
     }
-    const dia = (k) => `${dLabel(k).wd} ${dLabel(k).curto}`;
+    const dia = (k) => `${dLabel(k).wd} ${dLabel(k).curto} · dinheiro`;
     const lin = (nome, sub, val) => `<div class="pg-li"><span>${nome} <small>${sub}</small></span><b>${val}</b></div>`;
-    return `<section class="pg-card pg-caixa">${lin("Caixa fechou", ant ? dia(ant.id) : "sem registro", ant ? brl(ant.contado) : "—")}${lin("Caixa abriu", dia(id), abriu == null ? '<span class="pg-semv">sem leitura</span>' : brl(abriu))}
-      ${abriu == null ? '<p class="pg-aviso">O caixa pode já estar aberto. O Linx só passa o valor da abertura para o site depois do fechamento no PDV.</p>' : ""}${av[1] ? `<p class="pg-aviso ${av[0]}">${av[1]}</p>` : ""}</section>
+    return `<section class="pg-card pg-caixa">${lin("Caixa fechou", ant ? dia(ant.id) : "sem registro", ant ? brl(ant.contado) : "—")}${lin("Caixa abriu", dia(id), abriu == null ? '<span class="pg-semv">falta confirmar</span>' : brl(abriu))}
+      ${abriu == null ? htmlAbriuBts(ant) : ""}${av[1] ? `<p class="pg-aviso ${av[0]}">${av[1]}</p>` : ""}${e.abertura && e.abertura.contado != null ? `<p class="pg-aviso">Confirmado${e.abertura.por ? " por " + esc(e.abertura.por) : ""}${e.abertura.em ? ` às ${hhmm(e.abertura.em)}` : ""}. <button class="link" type="button" data-act="cx-abriu-outro">Corrigir</button></p>` : ""}</section>
       <section class="pg-card pg-caixa pg-saidas">${htmlPgSangrias(id)}</section>`;
   }
   // despesas de hoje = sangrias do dia menos o depósito no cofre
@@ -2471,6 +2509,7 @@
     return `<div class="sx-topo ini-topo"><h2>Olá, ${esc((S.usuario && S.usuario.nome) || "")}</h2><p class="lead">Caixa de ${L.wd} ${L.curto}</p></div>
       ${htmlFaltaFaixa()}
       ${htmlCxwFaixa()}
+      ${htmlAbriuEquipe()}
       ${htmlAtalhosEquipe()}
       ${htmlEquipeResumo()}`;
   }
@@ -10124,6 +10163,13 @@
       cliqueDif(b);
       return;
     }
+    if (b && b.dataset.act === "cx-abriu-igual") {
+      const id = turnoAgora(), f = ultimoFech(id);
+      b.disabled = true;
+      if (f) guardarAbriu(id, f.contado);
+      return;
+    }
+    if (b && b.dataset.act === "cx-abriu-outro") return void abrirAbriuOutro();
     if (b && b.dataset.act === "abrir-caixa") {
       fecharMenu();
       abrirAberturaAuto();

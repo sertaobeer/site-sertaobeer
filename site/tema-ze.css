@@ -440,3 +440,10 @@ button.pg-card:focus-visible, .pg-dia:focus-visible { outline: 3px solid var(--i
 .pg-topo .pg-contas > .pg-li:first-child { border-top: 0; }
 .pg-sg small.pg-venc { color: var(--bad); font-weight: 600; }
 @media (max-width: 700px) { .pg-topo .pg-card { padding-left: 20px; } }
+/* v2026.12.29f: confirmar a abertura do caixa em dinheiro */
+.cx-abriu { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0 10px; }
+.cx-abriu .btn { flex: 1 1 auto; min-height: 42px; padding: 8px 14px; font-size: 14px; }
+.cx-abriu-eq { position: relative; margin: 0; padding: 14px 16px 6px 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); overflow: hidden; }
+.cx-abriu-eq::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 5px; border-radius: 0 5px 5px 0; background: #ffcc00; }
+.cx-abriu-eq h3 { margin: 0; font-size: 16px; }
+.cx-abriu-eq p { margin: 4px 0 0; font-size: 13.5px; color: var(--muted); }
