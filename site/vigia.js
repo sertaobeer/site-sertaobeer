@@ -44,11 +44,11 @@
     ".vg-ponto{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--bad);margin-left:6px;vertical-align:middle}";
   document.head.appendChild(css);
 
-  /* ---------- botão no menu (Gestão) ---------- */
+  /* ---------- botão no menu (Ajustes) ---------- */
   function botaoMenu() {
     var b = $("#btn-vigia");
     if (b) return b;
-    var antes = $("#btn-sangrias") || $("#btn-config");
+    var antes = $("#btn-config");
     if (!antes || !antes.parentNode) return null;
     b = document.createElement("button");
     b.className = "mi";

@@ -88,7 +88,10 @@ body.sem-rolagem { overflow: auto; }
 .menu-topo { display: none; }
 .menu-nav { display: flex; flex-direction: column; gap: 1px; }
 .menu-lbl { margin: 6px 10px 4px; font-size: 10.5px; color: var(--muted); }
-.menu-lbl:not(:first-child) { margin-top: 12px; }
+/* v2026.12.28m: menu em grupos; grupo sem nenhum item liberado para a pessoa não aparece */
+.menu-g { display: flex; flex-direction: column; gap: 1px; }
+.menu-g + .menu-g { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.menu-g:not(:has(.mi:not([hidden]))) { display: none; }
 .mi { padding: 6px 8px; gap: 10px; border-radius: 12px; }
 .mi:hover { background: var(--chip); }
 .mi-ic { width: 30px !important; height: 30px !important; border-radius: 10px !important; flex: none; }
