@@ -3032,7 +3032,8 @@ async function devolucoes(db, sessao, metodo, caminho, url, corpo) {
 // Valor: bateu a meta da Liberação em 10min → (Zé + iFood) × R$ 2,00; não bateu → zero. Os R$ 5,50 do dia não entram.
 const MB_EXTRA = 2;
 const mbChave = (seg) => "motoboys_" + seg;
-// v2026.12.25c: cronograma de fim de ano. O extra do dia soma ao valor da meta; soMeta = só paga o extra se bater a meta.
+// v2026.12.25c: cronograma de fim de ano. O extra é pago no próprio dia, junto com o fixo: a tela só mostra, não soma no "Pagar".
+// soMeta = pelo cronograma o extra só valeria batendo a meta (só para separar os dias na tela).
 const MB_DIAS = {
   "2026-12-19": { extra: 1, soMeta: true },
   "2026-12-20": { extra: 1, soMeta: true },
