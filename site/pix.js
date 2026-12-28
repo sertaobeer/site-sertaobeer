@@ -8,6 +8,7 @@
   var pagando = null; // { id, arquivos } do cartão aberto em "Já paguei"
   var form = null, rascunho = {}; // rascunho do cadastro (um por aba): não se perde se a página fechar sem querer
   var ocupado = false;
+  var aberta = 0, fotos = {}; // linha aberta na lista e fotos do boleto já baixadas
 
   function $(s, el) { return (el || document).querySelector(s); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -76,10 +77,14 @@
     if (conv) {
       for (i = 0; i < 48; i += 12) if (dv(d.substr(i, 11)) !== d[i + 11]) return { erro: "Tem número errado na " + (i / 12 + 1) + "ª parte do código. Confira." };
       b = d.replace(/(\d{11})\d/g, "$1");
+      if (dv(b.slice(0, 3) + b.slice(4)) !== b[3]) return { erro: "Tem número errado no código. Confira." };
       return { linha: d, centavos: d[2] === "6" || d[2] === "8" ? Number(b.slice(4, 15)) || null : null };
     }
     var f = [d.slice(0, 10), d.slice(10, 21), d.slice(21, 32)];
     for (i = 0; i < 3; i++) if (mod10(f[i].slice(0, -1)) !== f[i].slice(-1)) return { erro: "Tem número errado na " + (i + 1) + "ª parte do código. Confira." };
+    // dígito geral: confere também o valor e o vencimento
+    var g = mod11(d.slice(0, 4) + d.slice(33) + d.slice(4, 9) + d.slice(10, 20) + d.slice(21, 31));
+    if ((g === "0" ? "1" : g) !== d[32]) return { erro: "Tem número errado no código. Confira." };
     var fator = Number(d.slice(33, 37)); // desde 22/02/2025 a contagem recomeçou em 1000
     return { linha: d, centavos: Number(d.slice(37)) || null, vence: fator >= 1000 ? new Date(Date.UTC(2025, 1, 22) + (fator - 1000) * 864e5).toISOString().slice(0, 10) : null };
   }
@@ -124,6 +129,79 @@
       img.src = url;
     });
   }
+  /* ---------- código de barras na foto (zxing-wasm, só baixa quando alguém manda foto) ---------- */
+  var leitor = null;
+  function carregarLeitor() {
+    leitor = leitor || new Promise(function (ok, erro) {
+      var s = document.createElement("script");
+      s.src = "/zxing/leitor.js?v=3.1.9";
+      s.onload = function () { ok(window.ZXingWASM.prepareZXingModule({ overrides: { locateFile: function () { return "/zxing/leitor.wasm?v=3.1.9"; } }, fireImmediately: true })); };
+      s.onerror = function () { s.remove(); erro(new Error("leitor não baixou")); };
+      document.head.appendChild(s);
+    }).catch(function (e) { leitor = null; throw e; });
+    return leitor;
+  }
+  // foto escura: tira o chuvisco (média de 9 linhas, no sentido das barras) e separa claro de escuro pela luz de cada trecho
+  function clarear(px) {
+    var w = px.width, h = px.height, d = px.data, R = 4, n = 2 * R + 1, col = new Float32Array(w), y, x, i, g = new Float32Array(w * h), ac = new Float32Array(w + 1), J = 40;
+    var c = function (x, y) { return d[(y * w + x) * 4 + 1]; };
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) g[y * w + x] = c(x, y);
+    for (y = R; y < h - R; y++) {
+      for (x = 0; x < w; x++) { for (i = -R, col[x] = 0; i <= R; i++) col[x] += g[(y + i) * w + x]; ac[x + 1] = ac[x] + (col[x] /= n); }
+      for (x = 0; x < w; x++) {
+        var a = Math.max(0, x - J), b = Math.min(w, x + J + 1), m = (ac[b] - ac[a]) / (b - a), v = Math.max(0, Math.min(255, 128 + (col[x] - m * 0.97) * 600 / (m + 8)));
+        i = (y * w + x) * 4;
+        d[i] = d[i + 1] = d[i + 2] = v;
+      }
+    }
+  }
+  // devolve o boleto conferido (como lerBoleto) ou null; tenta a foto reta e depois girada, porque foto torta não lê de primeira
+  function lerFoto(f) {
+    if (!/^image\//.test(f.type || "image/")) return Promise.resolve(null);
+    var tenta = [[0, 2400], [0, 1300], [6, 2000], [-6, 2000], [13, 2000], [-13, 2000], [20, 2000], [-20, 2000], [0, 2400, 1], [4, 2400, 1], [-4, 2400, 1]], url = URL.createObjectURL(f), img = new Image();
+    return Promise.all([carregarLeitor(), new Promise(function (ok, erro) { img.onload = ok; img.onerror = function () { erro(new Error("foto não abriu")); }; img.src = url; })]).then(function () {
+      var cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+      var passo = function (i) {
+        if (i >= tenta.length) return null;
+        var a = tenta[i][0] * Math.PI / 180, k = Math.min(1, tenta[i][1] / Math.max(img.width, img.height)), w = img.width * k, h = img.height * k;
+        cv.width = Math.ceil(w * Math.cos(a) + h * Math.abs(Math.sin(a)));
+        cv.height = Math.ceil(h * Math.cos(a) + w * Math.abs(Math.sin(a)));
+        cx.fillStyle = "#fff";
+        cx.fillRect(0, 0, cv.width, cv.height);
+        cx.translate(cv.width / 2, cv.height / 2);
+        cx.rotate(a);
+        cx.drawImage(img, -w / 2, -h / 2, w, h);
+        var px = cx.getImageData(0, 0, cv.width, cv.height);
+        if (tenta[i][2]) clarear(px);
+        return window.ZXingWASM.readBarcodes(px, { formats: ["ITF"], tryHarder: true, maxNumberOfSymbols: 4 }).then(function (l) {
+          for (var j = 0; j < l.length; j++) {
+            var t = l[j].text.replace(/\D/g, ""), b = t.length === 44 ? lerBoleto(t) : null;
+            if (b && b.linha) return b;
+          }
+          return new Promise(function (ok) { setTimeout(ok, 0); }).then(function () { return passo(i + 1); });
+        });
+      };
+      return passo(0);
+    }).then(function (b) { URL.revokeObjectURL(url); return b; }, function (e) { URL.revokeObjectURL(url); throw e; });
+  }
+  function lerFotos(arqs) {
+    var f = form, el = function () { return form === f && $("#px-leitura"); }, poe = function (t, c) { if (el()) { el().className = "px-dica " + (c || ""); el().textContent = t; } };
+    var img = arqs.filter(function (a) { return a.type !== "application/pdf" && !/\.pdf$/i.test(a.name); });
+    if (!img.length) return poe("PDF fica guardado, mas o código eu só leio de foto. Tire um print do código de barras ou cole os números.", "ruim");
+    poe("Lendo o código de barras…");
+    var falhou = false;
+    var prox = function (i) { return i >= img.length ? null : lerFoto(img[i]).catch(function () { falhou = true; return null; }).then(function (b) { return b || prox(i + 1); }); };
+    Promise.resolve(prox(0)).then(function (b) {
+      if (!el()) return;
+      if (!b) return poe(falhou ? "O leitor não abriu. A foto ficou guardada: confira a internet e tente de novo, ou digite os números." : "Não consegui ler o código nesta foto. Tire outra só do código de barras, de perto, reta e sem sombra. Ou digite os números.", "ruim");
+      var novo = f.chave.replace(/\D/g, "") !== b.linha;
+      f.chave = $("#px-chave").value = b.linha;
+      if (novo && b.centavos) f.valor = $("#px-valor").value = "";
+      if (novo && b.vence) f.vence = $("#px-vence").value = "";
+      conferirCodigo();
+      poe("Código lido e conferido. " + (b.centavos && b.vence ? "Confira o valor e o vencimento." : b.centavos ? "Falta colocar o vencimento: ele não vem neste código." : b.vence ? "Falta colocar o valor: ele não vem neste código." : "Falta colocar o valor e o vencimento: eles não vêm neste código."), "certo");
+    });
+  }
   // abre a câmera/galeria/arquivos; o seletor é criado na hora para o mesmo arquivo poder ser escolhido de novo
   function escolher(depois) {
     var i = document.createElement("input");
@@ -133,7 +211,8 @@
     i.id = "px-arquivo";
     i.hidden = true;
     i.addEventListener("change", function () {
-      Promise.all([].slice.call(i.files, 0, 4).map(lerArquivo)).then(depois).catch(function (e) { diz(e.message, "ruim"); }).then(function () { i.remove(); });
+      var crus = [].slice.call(i.files, 0, 4);
+      Promise.all(crus.map(lerArquivo)).then(function (l) { depois(l, crus); }).catch(function (e) { diz(e.message, "ruim"); }).then(function () { i.remove(); });
     });
     var velho = $("#px-arquivo");
     if (velho) velho.remove();
@@ -175,7 +254,7 @@
   function htmlArqs(arqs, oque) {
     return '<div class="px-arqs">' + arqs.map(function (a, i) {
       return '<span class="px-arq"><span>' + esc(a.nome) + '</span><button type="button" data-px-tira="' + i + '" aria-label="Tirar ' + esc(a.nome) + '">×</button></span>';
-    }).join("") + '<button class="btn small" type="button" data-px-junta>' + (arqs.length ? "Adicionar outro" : oque) + "</button></div>";
+    }).join("") + '<button class="btn small" type="button" data-px-junta>' + (arqs.length ? (/^Tirar/.test(oque) ? "Tirar outra foto" : "Adicionar outro") : oque) + "</button></div>";
   }
   function htmlItem(p) {
     var adm = admin(), pago = p.status === "pago", conta = p.tipo === "conta", t = conta ? "Código de barras" : tipoChave(p.chave), aberto = pagando && pagando.id === p.id;
@@ -183,10 +262,13 @@
       var l = p.arquivos.filter(function (a) { return a.tipo === tipo; });
       return l.map(function (a, i) { return '<button class="link" type="button" data-px-ver="' + a.id + '">Ver ' + rot + (l.length > 1 ? " " + (i + 1) : "") + "</button>"; }).join("");
     };
-    var comp = arqs("comprovante", "comprovante"), nota = arqs("nota", "nota fiscal") + arqs("boleto", "boleto"), h = "", pz = conta && prazo(p.vence);
-    h += '<div class="px-cab"><b>' + esc(p.empresa) + '</b><b class="px-v">' + brl(p.centavos) + "</b></div>";
-    if (conta) h += pago ? '<p class="px-sub">' + pz.t.replace(/^Vence (hoje, |amanhã, |em )/, "Vencimento ").replace("Venceu em", "Vencimento") + "</p>" : '<p><span class="px-prazo ' + pz.c + '">' + pz.t + "</span></p>";
-    h += '<p class="px-sub">' + (p.nota ? "Nota " + esc(p.nota) + " · " : "") + "Cadastrado por " + esc(p.por) + ", " + dia(p.criado_em) + "</p>";
+    var comp = arqs("comprovante", "comprovante"), nota = arqs("nota", "nota fiscal") + arqs("boleto", "boleto"), h = "", pz = conta && prazo(p.vence), ab = aberta === p.id;
+    var lin = '<button class="px-linha" type="button" data-px-abre aria-expanded="' + ab + '"><span class="px-nome"><b>' + esc(p.empresa) + '</b><small class="' + (!pago && pz ? pz.c : "") + '">' +
+      (pago ? (conta ? "Conta paga " : "Pix pago ") + dia(p.pago_em) : conta ? pz.t : (p.nota ? "Nota " + esc(p.nota) + " · " : "") + "por " + esc(p.por)) + '</small></span><b class="px-v">' + brl(p.centavos) + "</b></button>";
+    if (!ab) return '<article class="px-item" data-id="' + p.id + '">' + lin + "</article>";
+    var bol = p.arquivos.filter(function (a) { return a.tipo === "boleto"; })[0];
+    if (bol && fotos[bol.id] !== null) h += '<button class="px-foto" type="button" data-px-ver="' + bol.id + '" aria-label="Ver boleto em tela cheia">' + (fotos[bol.id] ? '<img alt="Boleto" src="' + fotos[bol.id] + '">' : "Abrindo o boleto…") + "</button>";
+    if (conta) h += pago ? '<p class="px-sub">' + pz.t.replace(/^Vence (hoje, |amanhã, |em )/, "Vencimento ").replace("Venceu em", "Vencimento") + "</p>" : "";
     if (p.alterado_em) h += '<p class="px-alerta">Alterado por ' + esc(p.alterado_por) + ", " + dia(p.alterado_em) + "</p>";
     if (!pago && !p.chave) h += '<p class="px-sub">Sem código digitado. Use a foto do boleto.</p>';
     else if (!pago) h += '<div class="px-chave ' + (p.chave.length > 60 ? "longa" : "") + '"><small>' + t + "</small><span>" + esc(conta ? linhaBonita(p.chave) : p.chave) + "</span></div>";
@@ -201,8 +283,20 @@
     var links = comp + nota;
     if (pago && adm) links += '<button class="link" type="button" data-px-comp>Anexar comprovante</button><button class="link" type="button" data-px-desfaz>Não foi pago</button>';
     if (!pago && (adm || p.meu) && !aberto) links += '<button class="link" type="button" data-px-edita>Corrigir</button><button class="link" type="button" data-px-cancela>Cancelar</button>';
+    h += '<p class="px-sub">' + (p.nota ? "Nota " + esc(p.nota) + " · " : "") + "Cadastrado por " + esc(p.por) + ", " + dia(p.criado_em) + "</p>";
     if (links) h += '<div class="px-links">' + links + "</div>";
-    return '<article class="px-item" data-id="' + p.id + '">' + h + "</article>";
+    return '<article class="px-item aberta" data-id="' + p.id + '">' + lin + '<div class="px-det">' + h + "</div></article>";
+  }
+  // a foto do boleto só é baixada quando a conta é aberta
+  function buscarFoto(p) {
+    var a = p.arquivos.filter(function (x) { return x.tipo === "boleto"; })[0];
+    if (!a || a.id in fotos) return;
+    api("GET", "/api/pix/arquivo/" + a.id).then(function (r) { fotos[a.id] = /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(r.dados) ? r.dados : null; }, function () { return "erro"; }).then(function (e) {
+      var b = $('.px-foto[data-px-ver="' + a.id + '"]');
+      if (!b) return;
+      if (e || fotos[a.id] === null) b.className = "btn", b.textContent = "Ver boleto";
+      else b.innerHTML = '<img alt="Boleto" src="' + fotos[a.id] + '">';
+    });
   }
   function htmlLista() {
     if (!lista) return '<p class="px-vazio">Carregando…</p>';
@@ -237,6 +331,7 @@
   function abrir(texto, cls) {
     if (!sessao()) return;
     pagando = null;
+    aberta = 0;
     pagina("Contas a pagar", (admin() ? '<div id="px-avisos"></div>' : "") + '<div id="px-corpo" style="display:grid;gap:14px"></div>', true);
     if (texto) diz(texto, cls);
     pinta();
@@ -264,11 +359,11 @@
     var pe = '<div class="actions"><button class="btn" type="button" data-px-sair>Voltar</button><button class="btn primary" type="submit" id="px-salvar">' + (f.id ? "Salvar" : "Cadastrar") + "</button></div></form>";
     var ini = '<form class="px-form" id="px-form" autocomplete="off" novalidate>';
     var div = conta ? pagina(f.id ? "Corrigir conta" : "Nova conta a pagar", ini +
+      '<div class="field px-scan"><label>Foto do código de barras</label><div id="px-form-arqs">' + htmlArqs(f.arquivos, f.temFoto ? "Tirar outra foto" : "Tirar foto ou escolher") + '</div><small class="px-dica" id="px-leitura">' + LEITURA + "</small></div>" +
       campo("empresa", "Qual é a conta", "Toque abaixo ou escreva", 'maxlength="100"') +
       '<div class="px-sug">' + ["Energia", "Internet", "Água"].map(function (x) { return '<button class="btn small" type="button" data-px-sug="' + x + '">' + x + "</button>"; }).join("") + "</div>" +
       '<div class="field"><label for="px-chave">Código de barras</label><div class="px-lado"><input id="px-chave" name="chave" maxlength="80" inputmode="numeric" value="' + esc(f.chave) + '" placeholder="Digite ou cole os números"><button class="btn" type="button" data-px-colar>Colar</button></div><small class="px-dica" id="px-dica">' + DICA + '</small></div>' +
-      '<div class="px-dupla">' + campo("valor", "Valor (R$)", "0,00", 'inputmode="decimal"') + campo("vence", "Vencimento", "", 'type="date"') + "</div>" +
-      '<div class="field"><label>Foto do boleto ou do código de barras</label><div id="px-form-arqs">' + htmlArqs(f.arquivos, f.temFoto ? "Adicionar outra foto" : "Tirar ou escolher foto") + "</div></div>" + pe, false)
+      '<div class="px-dupla">' + campo("valor", "Valor (R$)", "0,00", 'inputmode="decimal"') + campo("vence", "Vencimento", "", 'type="date"') + "</div>" + pe, false)
       : pagina(f.id ? "Corrigir Pix" : "Novo Pix a pagar", ini +
       campo("empresa", "Empresa ou pessoa", "Quem vai receber", 'maxlength="100"') +
       '<div class="field"><label for="px-chave">Chave Pix ou copia e cola</label><div class="px-lado"><input id="px-chave" name="chave" maxlength="600" value="' + esc(f.chave) + '" placeholder="CNPJ, telefone, e-mail ou código" autocapitalize="off" spellcheck="false"><button class="btn" type="button" data-px-colar>Colar</button></div></div>' +
@@ -281,7 +376,7 @@
     $("#px-form", div).addEventListener("submit", function (ev) { ev.preventDefault(); salvar(false); });
   }
   // confere o código e aproveita o valor e o vencimento que vêm dentro dele
-  var DICA = "Se não tiver os números, mande só a foto.";
+  var DICA = "Os números entram sozinhos pela foto. Dá para corrigir aqui.", LEITURA = "Os números, o valor e o vencimento entram sozinhos. Chegue perto e deixe o código reto.";
   function conferirCodigo() {
     var b = lerBoleto(form.chave), el = $("#px-dica"), veio = [];
     if (!el) return b;
@@ -393,7 +488,7 @@
     if ("pxNovo" in d) return abrirForm(null);
     if (d.pxSug) { form.empresa = $("#px-empresa").value = d.pxSug; return; }
     if ("pxSair" in d) { form = null; return abrir(); }
-    if (d.pxAba) { if (d.pxAba !== (aba === "pago" ? "pago" : tipo)) { aba = d.pxAba === "pago" ? "pago" : "pendente"; if (d.pxAba !== "pago") tipo = d.pxAba; lista = null; pagando = null; diz(""); pinta(); carregar(); } return; }
+    if (d.pxAba) { if (d.pxAba !== (aba === "pago" ? "pago" : tipo)) { aba = d.pxAba === "pago" ? "pago" : "pendente"; if (d.pxAba !== "pago") tipo = d.pxAba; lista = null; pagando = null; aberta = 0; diz(""); pinta(); carregar(); } return; }
     if (d.pxVer) return ver(d.pxVer);
     if ("pxColar" in d) {
       return navigator.clipboard.readText().then(function (t) { form.chave = $("#px-chave").value = t.replace(/[\r\n\t]+/g, "").trim(); if (form.tipo === "conta") conferirCodigo(); })
@@ -401,9 +496,9 @@
     }
     if ("pxJunta" in d || d.pxTira) {
       var dono = $("#px-form") ? form : pagando;
-      var refaz = function () { if ($("#px-form")) $("#px-form-arqs").innerHTML = htmlArqs(form.arquivos, form.tipo === "conta" ? "Tirar ou escolher foto" : "Anexar nota"); else pinta(); };
+      var refaz = function () { if ($("#px-form")) $("#px-form-arqs").innerHTML = htmlArqs(form.arquivos, form.tipo === "conta" ? "Tirar foto ou escolher" : "Anexar nota"); else pinta(); };
       if (d.pxTira) { dono.arquivos.splice(Number(d.pxTira), 1); return refaz(); }
-      return escolher(function (l) { dono.arquivos = dono.arquivos.concat(l).slice(0, 4); refaz(); });
+      return escolher(function (l, crus) { dono.arquivos = dono.arquivos.concat(l).slice(0, 4); refaz(); if (dono === form && form.tipo === "conta" && $("#px-form")) lerFotos(crus); });
     }
     if ("pxZap" in d) return api("POST", "/api/pix/avisos/whats", { numero: $("#px-zap").value }).then(function (r) { diz(r.whats ? "Número salvo. Toque em Testar para conferir." : "Aviso por WhatsApp desligado."); return lerAvisos(); }).catch(function (e) { diz(e.message, "ruim"); });
     if (d.pxTesta) {
@@ -416,6 +511,15 @@
     if ("pxLiga" in d) return ligarPush();
     if ("pxDesliga" in d) return inscricao().then(function (s) { return s && api("POST", "/api/pix/avisos/aparelho/remover", { endpoint: s.endpoint }).then(function () { return s.unsubscribe(); }); }).then(function () { diz("Notificação desligada neste aparelho."); return lerAvisos(); }).catch(function (e) { diz(e.message, "ruim"); });
     if (!p) return;
+    if ("pxAbre" in d) {
+      var ja = aberta === p.id;
+      aberta = ja ? 0 : p.id;
+      pagando = null;
+      pinta();
+      if (!ja) buscarFoto(p);
+      var bt = $('.px-item[data-id="' + p.id + '"] [data-px-abre]');
+      return bt && bt.focus({ preventScroll: true });
+    }
     if (d.pxCopia) return copiar(b, d.pxCopia === "chave" ? p.chave : num(p.centavos).replace(/\./g, ""));
     if ("pxPagar" in d) { pagando = { id: p.id, arquivos: [] }; return pinta(); }
     if ("pxNao" in d) { pagando = null; return pinta(); }
@@ -459,7 +563,7 @@
   function ciclo() {
     var s = sessao(), b = $("#btn-pix");
     if (b) b.hidden = !s;
-    if (!s) { sessaoVista = ""; resumo = null; form = null; rascunho = {}; return; }
+    if (!s) { sessaoVista = ""; resumo = null; form = null; rascunho = {}; fotos = {}; return; }
     if (location.hash === "#pix" || location.hash === "#contas") { var h = location.hash; history.replaceState(null, "", location.pathname + location.search); irPara(h === "#pix" ? "pix" : "conta"); }
     if (document.hidden || (s.t === sessaoVista && Date.now() - ultima < CADA)) return;
     sessaoVista = s.t;

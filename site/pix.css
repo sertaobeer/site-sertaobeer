@@ -72,3 +72,21 @@
 .px-dica { font-size: 13px; line-height: 18px; min-height: 36px; color: var(--muted); } /* altura fixa: a tela não pula quando o texto muda */
 .px-dica.certo { color: var(--ok); }
 .px-dica.ruim { color: var(--bad); }
+/* v2026.12.29e: lista de uma linha por conta e foto do código de barras */
+.px-lista { display: block; max-width: 720px; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.px-item { display: block; border: 0; border-radius: 0; padding: 0; }
+.px-item + .px-item { border-top: 1px solid var(--line); }
+.px-linha { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 52px; padding: 8px 14px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.px-linha:focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; border-radius: 14px; }
+.px-nome { min-width: 0; }
+.px-nome b { display: block; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-nome small { display: block; font-size: 12.5px; color: var(--muted); }
+.px-nome small.ruim { color: var(--bad); font-weight: 600; }
+.px-nome small.atencao { color: var(--warn); font-weight: 600; }
+.px-linha .px-v { font-size: 15.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.px-item.aberta { background: var(--surface); box-shadow: inset 4px 0 0 #ffcc00; }
+.px-det { display: flex; flex-direction: column; gap: 10px; padding: 2px 14px 14px; }
+.px-foto { display: flex; align-items: center; justify-content: center; width: 100%; height: 140px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--sunk); color: var(--muted); font: inherit; font-size: 13px; cursor: zoom-in; }
+.px-foto img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.px-scan { padding: 12px 14px; border-radius: 14px; background: var(--sunk); }
+.px-scan [data-px-junta] { min-height: 44px; padding: 8px 18px; font-size: 14.5px; background: #ffcc00; border-color: #ffcc00; color: #0e0e10; }
