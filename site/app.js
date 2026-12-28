@@ -9,7 +9,7 @@
  *   ajustes       : horário de corte, tolerância, seu nome, backup
  *   csv           : gera a planilha da conferência do turno
  *   eventos       : cliques, digitação e arrastar arquivo
- *   login/equipe  : entrada com nome e PIN, troca de usuário, cadastro da equipe (administrador)
+ *   login/equipe  : entrada com nome e senha própria, troca de usuário, cadastro da equipe (administrador)
  *   início        : carregamento e atualização automática a cada 10 segundos
  */
 (function () {
@@ -157,7 +157,7 @@
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const j = await r.json().catch(() => ({}));
-    if (r.status === 401 && url !== "/api/login") {
+    if (r.status === 401 && url !== "/api/login" && url !== "/api/senha/cadastrar") {
       const e = new Error(j.erro || "faça login");
       e.sessao = true;
       throw e;
@@ -753,7 +753,114 @@
   }
   /* ---------- login/equipe ---------- */
   const campo = "width:100%;max-width:280px";
-  async function telaLogin(aviso) {
+  // v2026.12.29a: o que aparece embaixo do nome: entrar com a senha, cadastrar a primeira ou pedir liberação
+  const campoSenha = (id, rotulo) => `<label class="pin"><span>${rotulo}</span><input id="${id}" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="60"></label>`;
+  const VER_SENHA = `<label class="ver-senha"><input type="checkbox" data-ver-senha> Mostrar a senha</label>`;
+  function htmlSenha(p) {
+    if (!p) return "";
+    const nome = esc(p.nome);
+    if (p.senha === "ok" || p.senha === "chave")
+      return `${campoSenha("l-senha", p.senha === "ok" ? "Sua senha" : "Chave de emergência")}
+        <button class="btn primary" type="submit">Entrar</button>
+        ${p.senha === "ok" ? `<button type="button" class="reserva" data-esqueci>Esqueci a senha</button>` : ""}`;
+    if (p.senha === "pedir")
+      return `<h4>${nome}, sua senha precisa ser liberada</h4><p class="lead">Peça a um administrador. Depois volte aqui e cadastre uma senha nova.</p>
+        <button class="btn primary" type="button" data-esqueci>Pedir liberação</button>`;
+    return `<h4>${nome}, cadastre sua senha</h4><p class="lead">Crie uma senha só sua. Use pelo menos 6 caracteres, com letras e números.</p>
+        ${p.senha === "confirmar" ? campoSenha("l-atual", "PIN antigo (só desta vez)") : ""}
+        ${campoSenha("l-nova", "Senha nova")}${campoSenha("l-nova2", "Repita a senha nova")}${VER_SENHA}
+        <button class="btn primary" type="submit">Cadastrar e entrar</button>
+        ${p.senha === "confirmar" ? `<button type="button" class="reserva" data-esqueci>Não lembro o PIN antigo</button>` : ""}
+        ${p.conectado ? `<button type="button" class="reserva" data-nao-sou>Não sou ${nome}</button>` : ""}`;
+  }
+  const focaSenha = () => {
+    const i = document.querySelector(".login .pin input");
+    if (i) i.focus();
+  };
+  function erroSenha(texto) {
+    const c = $("#l-corpo");
+    if (!c) return;
+    let e = $("#l-erro");
+    if (!e) {
+      e = document.createElement("p");
+      e.id = "l-erro";
+      e.className = "aviso";
+      e.setAttribute("role", "alert");
+      c.insertBefore(e, c.querySelector(".btn.primary"));
+    }
+    e.textContent = texto ? texto.charAt(0).toUpperCase() + texto.slice(1) + "." : "";
+  }
+  // confere no navegador antes de mandar (o servidor confere de novo)
+  function problemaSenha(a, b) {
+    if (a.length < 6) return "A senha precisa ter pelo menos 6 caracteres";
+    if (!/\p{L}/u.test(a) || !/\d/.test(a)) return "A senha precisa ter letras e números";
+    if (a !== b) return "As duas senhas estão diferentes";
+    return "";
+  }
+  // quem continuou conectado do tempo do PIN cria a senha assim que abre o site
+  function telaCriarSenha(id, nome) {
+    const p = { id: String(id), nome, senha: "cadastrar", conectado: true };
+    S.online = false;
+    S.turnos = {};
+    S.pessoas = [p];
+    S.usuario = null; // esconde o menu; a sessão continua valendo para provar quem é
+    $("#turnos").innerHTML = "";
+    $("#cfg").hidden = true;
+    fecharModal();
+    document.body.classList.remove("em-ajustes");
+    mostrarUsuario();
+    $("#main").innerHTML = `<div class="entrada so-senha"><form class="login" id="f-login" autocomplete="off"><input type="hidden" id="l-quem" value="${p.id}"><div class="l-corpo" id="l-corpo">${htmlSenha(p)}</div></form></div>`;
+  }
+  async function enviarLogin() {
+    const id = $("#l-quem").value;
+    const p = (S.pessoas || []).find((x) => x.id === id);
+    if (!p) return telaLogin("Toque no seu nome antes de entrar.");
+    S.ultimoQuem = id;
+    const v = (q) => ($(q) ? $(q).value.trim() : "");
+    if (p.senha === "ok" || p.senha === "chave") {
+      if (!v("#l-senha")) return erroSenha("Digite a sua senha");
+      return entrar("/api/login", { id: Number(id), senha: v("#l-senha") });
+    }
+    if (p.senha === "pedir") return;
+    if (p.senha === "confirmar" && !v("#l-atual")) return erroSenha("Digite o PIN antigo");
+    const ruim = problemaSenha(v("#l-nova"), v("#l-nova2"));
+    if (ruim) return erroSenha(ruim);
+    return entrar("/api/senha/cadastrar", { id: Number(id), senha: v("#l-nova"), atual: v("#l-atual") });
+  }
+  async function esqueciSenha() {
+    const id = $("#l-quem").value;
+    S.ultimoQuem = id;
+    try {
+      await api("POST", "/api/senha/esqueci", { id: Number(id) });
+      telaLogin("Pedido enviado. Avise um administrador para ele liberar. Depois volte aqui e toque no seu nome.", true);
+    } catch (err) {
+      erroSenha(err.message);
+    }
+  }
+  function abrirMinhaSenha() {
+    fecharModal();
+    const div = document.createElement("div");
+    div.id = "modal";
+    div.className = "modal";
+    div.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="ms-t" style="max-width:460px"><h3 id="ms-t">Trocar minha senha</h3>
+      <form id="f-minha-senha" class="minha-senha" autocomplete="off">${campoSenha("ms-atual", "Senha atual")}${campoSenha("ms-nova", "Senha nova")}${campoSenha("ms-nova2", "Repita a senha nova")}${VER_SENHA}
+      <p class="d-bad" id="ms-erro" role="alert"></p><button class="btn primary" type="submit">Salvar senha nova</button></form></div>`;
+    document.body.appendChild(div);
+    $("#ms-atual").focus();
+  }
+  async function salvarMinhaSenha() {
+    const v = (q) => $(q).value.trim();
+    const ruim = v("#ms-atual") ? problemaSenha(v("#ms-nova"), v("#ms-nova2")) : "Digite a senha atual";
+    if (ruim) return void ($("#ms-erro").textContent = ruim + ".");
+    try {
+      await api("POST", "/api/senha/trocar", { atual: v("#ms-atual"), senha: v("#ms-nova") });
+      fecharModal();
+      msg("Senha trocada. Nos outros aparelhos, entre de novo com a senha nova.", "ok");
+    } catch (err) {
+      if ($("#ms-erro")) $("#ms-erro").textContent = err.message.charAt(0).toUpperCase() + err.message.slice(1) + ".";
+    }
+  }
+  async function telaLogin(aviso, avisoOk) {
     S.online = false;
     S.turnos = {};
     $("#turnos").innerHTML = "";
@@ -768,10 +875,11 @@
     // ou se alguém clicar em "Acesso de emergência"
     const temAdmin = lista.some((f) => f.admin);
     const comReserva = !temAdmin || S.reserva;
-    const pessoas = lista.map((f) => ({ id: String(f.id), nome: f.nome }));
-    if (comReserva) pessoas.push({ id: "0", nome: "Administrador" });
+    const pessoas = lista.map((f) => ({ id: String(f.id), nome: f.nome, senha: f.senha || "ok" }));
+    if (comReserva) pessoas.push({ id: "0", nome: "Administrador", senha: "chave" });
     const so1 = pessoas.length === 1;
     const marcado = so1 ? "0" : pessoas.some((p) => p.id === S.ultimoQuem) ? S.ultimoQuem : "";
+    S.pessoas = pessoas;
     const chips = pessoas
       .map(
         (p) =>
@@ -789,21 +897,18 @@
       </section>
       <form class="login" id="f-login" autocomplete="off">
         <h3>Quem está usando agora?</h3>
-        <p class="lead">Escolha o seu nome e digite o seu PIN. Tudo o que você lançar fica registrado com o seu nome, a data e a hora.</p>
-        ${vazio}${aviso ? `<p class="aviso">${esc(aviso)}</p>` : ""}
+        <p class="lead">Toque no seu nome. Tudo o que você lançar fica registrado com ele.</p>
+        ${vazio}${aviso ? `<p class="aviso${avisoOk ? " bom" : ""}" role="status">${esc(aviso)}</p>` : ""}
         <input type="hidden" id="l-quem" value="${marcado}">
         <div class="nomes" role="group" aria-label="Seu nome">${chips}</div>
-        <div class="linha">
-          <label class="pin"><span class="sr">Seu PIN</span><input id="l-pin" type="password" inputmode="numeric" autocomplete="off" placeholder="Seu PIN"></label>
-          <button class="btn primary" type="submit">Entrar</button>
-        </div>
+        <div class="l-corpo" id="l-corpo">${htmlSenha(pessoas.find((p) => p.id === marcado))}</div>
         ${comReserva ? "" : `<button type="button" class="reserva" data-reserva>Acesso de emergência</button>`}
       </form>
     </div>`;
     pintaMarcas();
     setTimeout(() => {
       const c = document.querySelector(".login .chip");
-      if (marcado !== "" && $("#l-pin")) $("#l-pin").focus();
+      if (marcado !== "" && document.querySelector(".login .pin input")) focaSenha();
       else if (c) c.focus({ preventScroll: true });
     }, 50);
   }
@@ -825,6 +930,7 @@
     $("#btn-novo-turno").hidden = !admM;
     $("#btn-colar").hidden = !admM;
     $("#btn-config").hidden = !admM;
+    if ($("#btn-minha-senha")) $("#btn-minha-senha").hidden = !S.usuario || S.usuario.nome === "Administrador"; // v2026.12.29a
     $("#btn-importar").hidden = !admM;
     $("#btn-online").hidden = !(S.usuario && S.usuario.admin);
     if ($("#btn-resultados")) $("#btn-resultados").hidden = !admM;
@@ -860,9 +966,11 @@
       else localStorage.removeItem("conf-sessao");
     } catch (_) {}
   }
-  async function entrar(id, pin) {
+  async function entrar(url, dados) {
+    const bt = document.querySelector("#l-corpo .btn.primary");
+    if (bt) bt.disabled = true;
     try {
-      const r = await api("POST", "/api/login", { id, pin });
+      const r = await api("POST", url, dados);
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       S.sessao = r.token;
       S.usuario = { nome: r.nome, admin: r.admin };
@@ -883,7 +991,10 @@
           );
       }
     } catch (err) {
-      telaLogin(err.message === "PIN incorreto" ? "PIN incorreto. Tente de novo." : err.message);
+      if (bt) bt.disabled = false;
+      if (!$("#l-corpo")) return telaLogin(err.message);
+      erroSenha(err.message);
+      focaSenha();
     }
   }
   async function sair() {
@@ -907,25 +1018,33 @@
       return;
     }
     const dt = (v) => (v ? new Date(v).toLocaleString("pt-BR") : "—");
+    const sSenha = (f) =>
+      f.pediuSenha
+        ? '<span class="pill p-dif">Esqueceu a senha</span>'
+        : f.senha === "ok"
+          ? '<span class="pill p-ok">Cadastrada</span>'
+          : f.senha === "pedir"
+            ? '<span class="pill p-pend">Prazo venceu</span>'
+            : `<span class="pill p-pend">Falta cadastrar</span>${f.livreAte ? `<small class="foot" style="display:block">até ${new Date(f.livreAte).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</small>` : ""}`;
     const linhas = S.equipe
       .map(
         (f) => `<tr><td class="who">${esc(f.nome)}</td><td>${f.ativo ? '<span class="pill p-ok">Ativo</span>' : '<span class="pill p-pend">Desativado</span>'}</td>
         <td>${f.admin ? '<span class="pill p-fech">Administrador</span>' : '<span class="foot">Funcionário</span>'}</td>
+        <td>${sSenha(f)}</td>
         <td class="mono" style="white-space:nowrap">${dt(f.ultimo_acesso)}</td>
-        <td><div class="actions"><button class="btn small" type="button" data-eq-pin="${f.id}">Trocar PIN</button>
+        <td><div class="actions"><button class="btn small${f.pediuSenha ? " primary" : ""}" type="button" data-eq-senha="${f.id}">Liberar senha nova</button>
         <button class="btn small" type="button" data-eq-admin="${f.id}" data-v="${f.admin ? 0 : 1}">${f.admin ? "Tirar administrador" : "Tornar administrador"}</button>
         <button class="btn small" type="button" data-eq-ativo="${f.id}" data-v="${f.ativo ? 0 : 1}">${f.ativo ? "Desativar" : "Reativar"}</button>
         <button class="btn small" type="button" data-eq-hist="${esc(f.nome)}">Ver o que fez</button>
         ${f.lancou ? "" : `<button class="btn small" type="button" data-eq-excluir="${f.id}">Excluir</button>`}</div></td></tr>`,
       )
       .join("");
-    el.innerHTML = `<div class="tablewrap"><table><thead><tr><th>Funcionário</th><th>Situação</th><th>Acesso</th><th>Último acesso</th><th></th></tr></thead>
-      <tbody>${linhas || '<tr><td colspan="5">Nenhum funcionário cadastrado.</td></tr>'}</tbody></table></div>
+    el.innerHTML = `<div class="tablewrap"><table><thead><tr><th>Funcionário</th><th>Situação</th><th>Acesso</th><th>Senha</th><th>Último acesso</th><th></th></tr></thead>
+      <tbody>${linhas || '<tr><td colspan="6">Nenhum funcionário cadastrado.</td></tr>'}</tbody></table></div>
       <form class="toolbar" id="f-novo" autocomplete="off"><input id="n-nome" placeholder="Nome do funcionário" aria-label="Nome do funcionário" style="max-width:220px">
-      <input id="n-pin" type="password" placeholder="PIN (4 a 20)" aria-label="PIN do funcionário" style="max-width:150px" autocomplete="new-password">
       <label class="foot" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="n-admin"> Administrador</label>
       <button class="btn small primary" type="submit">Cadastrar</button></form>
-      <div id="eq-pin-form"></div>
+      <p class="foot">Cada pessoa cria a própria senha ao tocar no nome dela na tela de entrada. Se alguém esquecer, use "Liberar senha nova": a pessoa tem 48 horas para cadastrar outra (administrador, 2 horas).</p>
       <p class="foot">Administrador cadastra e desativa a equipe, muda formas de pagamento e maquininhas, confere o online e vê o histórico geral. "Excluir" só aparece para quem ainda não lançou nada nos turnos (por exemplo, cadastrado por engano). Quem já lançou valores só pode ser desativado, para não perder o registro de quem fez o quê.</p>`;
   }
   async function renderHistGeral(pessoa) {
@@ -960,6 +1079,9 @@
     "excluir turno": "Excluiu o turno",
     "carga inicial": "Carga inicial",
     entrou: "Entrou no sistema",
+    "cadastrou a própria senha": "Cadastrou a senha",
+    "trocou a própria senha": "Trocou a senha",
+    "esqueceu a senha": "Esqueceu a senha",
     saiu: "Saiu do sistema",
     ajustes: "Mudou os ajustes",
     restaurar: "Restaurou backup",
@@ -984,7 +1106,7 @@
             ? `${d.acao === "excluiu" ? "Excluiu da conta" : "Voltou a contar"} o pedido ${d.n || ""}${d.cl ? " · " + d.cl : ""}${d.t != null ? " · " + brl(d.t) : ""}`
             : `${d.acao === "removeu" ? "Removeu" : d.acao === "editou" ? "Editou" : "Adicionou"} o pedido ${d.n || ""}${d.cl ? " · " + d.cl : ""}${d.t != null ? " · " + brl(d.t) : ""}`;
       if (h.acao === "alterou funcionário")
-        return `${d.nome || ""}${d.pin ? " · PIN trocado" : ""}${d.ativo === false ? " · desativado" : d.ativo === true ? " · reativado" : ""}`;
+        return `${d.nome || ""}${d.pin ? " · PIN trocado" : ""}${d.senha ? " · senha nova liberada" : ""}${d.ativo === false ? " · desativado" : d.ativo === true ? " · reativado" : ""}`;
       if (h.acao === "ajustes" && d.maquininhas)
         return `maquininhas do balcão: ${d.maquininhas
           .filter((m) => m.ativo !== false)
@@ -8080,7 +8202,7 @@
   function aplicarRecebido() {
     if (!S.recebido) return;
     if (!S.online || !S.usuario) {
-      msg("Pedidos recebidos. Entre com o seu nome e PIN para conferir e importar.", "info");
+      msg("Pedidos recebidos. Entre com o seu nome e senha para conferir e importar.", "info");
       return;
     }
     const { texto, plat } = S.recebido;
@@ -9445,11 +9567,11 @@
     const adm = S.usuario && S.usuario.admin;
     const dis = adm ? "" : "disabled";
     const secAdm = adm
-      ? `<section class="sec" style="width:100%" id="sec-equipe"><h3>Equipe · quem usa o sistema</h3><p class="lead">Cadastre cada funcionário com o nome e um PIN só dele (4 a 20 caracteres). Ele passa a aparecer na lista "Seu nome" da tela de entrada. Quem sair da equipe deve ser desativado: o histórico dele continua guardado.</p><div id="equipe"><p class="lead">Carregando…</p></div></section>
+      ? `<section class="sec" style="width:100%" id="sec-equipe"><h3>Equipe · quem usa o sistema</h3><p class="lead">Cadastre cada funcionário só com o nome. Ele passa a aparecer na tela de entrada e cria a própria senha. Quem sair da equipe deve ser desativado: o histórico dele continua guardado.</p><div id="equipe"><p class="lead">Carregando…</p></div></section>
   <section class="sec" style="width:100%" id="sec-formas"><h3>Formas de pagamento · balcão e iFood</h3><p class="lead">Estas formas aparecem nas seções "Vendas de balcão" e "iFood" de cada turno. O tipo define a conta: dinheiro entra na gaveta, maquininha é conferida com a Stone, online vem por repasse e outro só fica registrado. Mudar o tipo refaz a conta de todos os turnos.</p><div id="formas">${htmlFormas()}</div></section>
   <section class="sec" style="width:100%" id="sec-maqs"><h3>Maquininhas do balcão</h3><p class="lead">Campos para os relatórios Stone das máquinas que ficam com a atendente, em "Fechamento do Linx". Como as máquinas revezam entre atendente e entregadores, nomes genéricos (Máquina 1, Máquina 2…) funcionam bem. A máquina de um entregador é lançada na linha dele.</p><div id="maqs">${htmlMaqs()}</div></section>`
       : "";
-    $("#cfg").innerHTML = `<div class="cfg-topo"><button class="btn small voltar" type="button" data-act="voltar-inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>Voltar ao caixa</button><h2>Equipe e ajustes</h2><p class="lead">Pessoas e PINs, formas de pagamento, maquininhas, corte, tolerância e backup.</p></div><div class="cfg">${secAdm}${adm ? htmlCxwCfg() : ""}<div class="field"><label for="c-corte">Corte da madrugada (hora)</label><input id="c-corte" type="number" min="0" max="12" value="${S.cfg.corte}" ${dis}></div>
+    $("#cfg").innerHTML = `<div class="cfg-topo"><button class="btn small voltar" type="button" data-act="voltar-inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>Voltar ao caixa</button><h2>Equipe e ajustes</h2><p class="lead">Pessoas e senhas, formas de pagamento, maquininhas, corte, tolerância e backup.</p></div><div class="cfg">${secAdm}${adm ? htmlCxwCfg() : ""}<div class="field"><label for="c-corte">Corte da madrugada (hora)</label><input id="c-corte" type="number" min="0" max="12" value="${S.cfg.corte}" ${dis}></div>
   <div class="field"><label for="c-tol">Tolerância de diferença (R$)</label><input id="c-tol" inputmode="decimal" value="${fmtIn(S.cfg.tol)}" ${dis}></div>
   <p class="foot" style="max-width:52ch;margin:0">Pedidos feitos antes do corte entram no turno da noite anterior. Diferenças até a tolerância aparecem como OK.${adm ? "" : " Só o administrador muda esses ajustes."}</p>
   ${
@@ -10165,8 +10287,18 @@
     if (b && b.dataset.quem !== undefined) {
       $("#l-quem").value = b.dataset.quem;
       document.querySelectorAll(".login .chip").forEach((c) => c.setAttribute("aria-pressed", String(c === b)));
-      const pin = $("#l-pin");
-      if (pin) pin.focus();
+      const p = (S.pessoas || []).find((x) => x.id === b.dataset.quem);
+      $("#l-corpo").innerHTML = htmlSenha(p);
+      const av = document.querySelector(".login > .aviso");
+      if (av) av.remove();
+      focaSenha();
+      return;
+    }
+    if (b && b.dataset.esqueci !== undefined) return void esqueciSenha();
+    if (b && b.dataset.naoSou !== undefined) return void sair();
+    if (b && b.id === "btn-minha-senha") {
+      fecharMenu();
+      abrirMinhaSenha();
       return;
     }
     if (!b) return;
@@ -10331,10 +10463,19 @@
       } catch (err) {
         msg("Não consegui alterar: " + esc(err.message));
       }
-    } else if (b.dataset.eqPin) {
-      const f = S.equipe.find((x) => String(x.id) === b.dataset.eqPin);
-      $("#eq-pin-form").innerHTML = `<form class="toolbar" id="f-trocapin" data-id="${b.dataset.eqPin}" autocomplete="off"><span class="foot">Novo PIN de <b>${esc(f ? f.nome : "")}</b>:</span><input id="tp-pin" type="password" autocomplete="new-password" style="max-width:150px" aria-label="Novo PIN"><button class="btn small primary" type="submit">Salvar PIN</button></form>`;
-      $("#tp-pin").focus();
+    } else if (b.dataset.eqSenha) {
+      const f = S.equipe.find((x) => String(x.id) === b.dataset.eqSenha);
+      const nome = f ? f.nome : "";
+      if (!confirm(`Liberar uma senha nova para ${nome}? A senha atual deixa de valer e a pessoa cadastra outra na tela de entrada. Só libere se foi ela mesma que pediu.`)) return;
+      try {
+        await api("PATCH", "/api/equipe/" + b.dataset.eqSenha, { liberarSenha: true });
+        if (S.usuario && nome === S.usuario.nome) return void carregar();
+        msg(`Liberado. Agora ${esc(nome)} toca no próprio nome na tela de entrada e cadastra a senha.`, "ok");
+        await renderEquipe();
+        renderHistGeral("");
+      } catch (err) {
+        msg("Não consegui liberar: " + esc(err.message));
+      }
     } else if (b.dataset.eqHist !== undefined) {
       renderHistGeral(b.dataset.eqHist);
       const hg = $("#hist-geral");
@@ -10515,9 +10656,8 @@
       S.filtro.pg = el.value;
       render();
     }
-    if (el.id === "l-quem" && el.value !== "") {
-      const pin = $("#l-pin");
-      if (pin) pin.focus();
+    if (el.dataset && el.dataset.verSenha !== undefined) {
+      el.closest("form").querySelectorAll(".pin input").forEach((i) => (i.type = el.checked ? "text" : "password"));
       return;
     }
     if (el.id === "f-ent") {
@@ -10636,6 +10776,7 @@
     try {
       const usarMarca = parcial && S.turnosMarca && S.online;
       const e = await api("GET", "/api/estado" + (usarMarca ? "?desde=" + encodeURIComponent(S.turnosMarca) : ""));
+      if (!parcial && e.eu && e.eu.semSenha) return telaCriarSenha(e.eu.id, e.eu.nome); // v2026.12.29a
       if (usarMarca && e.parcial) S.turnos = Object.assign({}, S.turnos, e.turnos || {});
       else S.turnos = e.turnos || {};
       S.turnosMarca = e.marca || null;
@@ -10648,6 +10789,9 @@
       S.hist = {};
       mostrarUsuario();
       render();
+      const esq = (e.senhaPedidos || []).join(", ");
+      if (esq && esq !== S.senhaAvisada) msg(`${esc(esq)} esqueceu a senha e pediu uma nova. <button class="btn small primary" type="button" data-act="abrir-equipe">Ver equipe</button>`, "info");
+      S.senhaAvisada = esq;
       setTimeout(autoSepararLinx, 0);
       if (S.fs && document.querySelector(".fs-modal")) setTimeout(desenhaFS, 50);
       if (S.recebido) setTimeout(aplicarRecebido, 0);
@@ -10681,19 +10825,15 @@
     }
     if (f.id === "f-login") {
       ev.preventDefault();
-      const id = $("#l-quem").value;
-      if (id === "") {
-        telaLogin("Toque no seu nome antes de entrar.");
-        return;
-      }
-      S.ultimoQuem = id;
-      msg("Entrando…", "info");
-      entrar(Number(id), $("#l-pin").value.trim());
+      enviarLogin();
+    } else if (f.id === "f-minha-senha") {
+      ev.preventDefault();
+      salvarMinhaSenha();
     } else if (f.id === "f-novo") {
       ev.preventDefault();
       try {
-        await api("POST", "/api/equipe", { nome: $("#n-nome").value, pin: $("#n-pin").value, admin: $("#n-admin").checked });
-        msg("Funcionário cadastrado. Passe o PIN para ele pessoalmente.", "ok");
+        await api("POST", "/api/equipe", { nome: $("#n-nome").value, admin: $("#n-admin").checked });
+        msg("Funcionário cadastrado. Ele já pode tocar no próprio nome na tela de entrada e criar a senha.", "ok");
         await renderEquipe();
         renderHistGeral("");
       } catch (err) {
@@ -10750,16 +10890,6 @@
       l.push({ id: "m" + Date.now().toString(36), nome, ativo: true });
       salvarMaqs(l);
       msg(`Maquininha "${esc(nome)}" adicionada.`, "ok");
-    } else if (f.id === "f-trocapin") {
-      ev.preventDefault();
-      try {
-        await api("PATCH", "/api/equipe/" + f.dataset.id, { pin: $("#tp-pin").value });
-        msg("PIN trocado. Se a pessoa estava conectada, ela vai precisar entrar de novo.", "ok");
-        await renderEquipe();
-        renderHistGeral("");
-      } catch (err) {
-        msg("Não consegui trocar o PIN: " + esc(err.message));
-      }
     }
   });
   try {
