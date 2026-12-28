@@ -4610,17 +4610,21 @@
   }
   function mbPixCel(k) {
     const c = mbPix(k).chave;
-    if (!c) return `<button class="btn small" type="button" data-mb-pix-ed>+ Pix</button>`;
-    return `<button class="btn small" type="button" data-mb-pix-cp>Copiar Pix</button> <button class="link" type="button" data-mb-pix-ed>Editar</button><br><small class="foot">${mbPixTipo(c)}: ${esc(c)}</small>`;
+    return c ? `<small class="foot">${mbPixTipo(c)}: ${esc(c)}</small><br><button class="link" type="button" data-mb-pix-ed>Editar Pix</button>` : "";
   }
+  // v2026.12.28f: embaixo do valor, um toque copia a chave Pix (ou abre o cadastro de quem ainda não tem)
+  const mbPixBotao = (k) => (mbPix(k).chave
+    ? `<button class="btn small" type="button" data-mb-pix-cp aria-label="Copiar a chave Pix de ${esc(mbApelido(k))}">Chave Pix</button>`
+    : `<button class="link" type="button" data-mb-pix-ed>Cadastrar Pix</button>`);
   function mbNomeCel(k, soIfood) {
     const n = mbPix(k).nome;
     return `<b>${esc(mbApelido(k))}</b>${soIfood ? ' <small class="foot">(só iFood)</small>' : ""}${n && k.includes("@") ? `<br><small class="foot">${esc(mbNome(k))}</small>` : ""}`;
   }
   function mbPixEditar(tr) {
     const k = tr.dataset.mbK, p = mbPix(k);
-    const cel = tr.querySelector("[data-mb-pix]");
-    cel.innerHTML = `<div style="display:grid;gap:6px;min-width:210px">
+    mbPixPronto(tr);
+    const cel = tr.querySelector("[data-mb-nome]"); // na primeira coluna, para aparecer inteiro no celular
+    cel.innerHTML = `<b>${esc(mbApelido(k))}</b><div style="display:grid;gap:6px;min-width:190px;margin-top:6px">
       <input data-mb-pix-nome maxlength="60" placeholder="Nome do motoboy" aria-label="Nome do motoboy" value="${esc(p.nome || "")}">
       <input data-mb-pix-chave maxlength="77" placeholder="Chave Pix" aria-label="Chave Pix de ${esc(mbApelido(k))}" value="${esc(p.chave || "")}" autocomplete="off" autocapitalize="off" spellcheck="false">
       <span><button class="btn small primary" type="button" data-mb-pix-ok>Salvar Pix</button> <button class="link" type="button" data-mb-pix-x>Cancelar</button></span>
@@ -4631,6 +4635,7 @@
   function mbPixPronto(tr) {
     const k = tr.dataset.mbK;
     tr.querySelector("[data-mb-pix]").innerHTML = mbPixCel(k);
+    tr.querySelector("[data-mb-pix-bt]").innerHTML = mbPixBotao(k);
     tr.querySelector("[data-mb-nome]").innerHTML = mbNomeCel(k, tr.hasAttribute("data-mb-so"));
   }
   async function mbPixSalvar(tr, b) {
@@ -4652,7 +4657,7 @@
       ? partes.map((p) => `<td class="r num" style="white-space:nowrap">${p.ze[k] || 0} + ${campo(p)}</td>`).join("")
       : `<td class="r num">${partes[0].ze[k] || 0}</td><td class="r">${campo(partes[0])}</td>`;
     const so = !partes.some((p) => p.ze[k]);
-    return `<tr data-mb-k="${esc(k)}"${so ? " data-mb-so" : ""}><td title="${esc(k)}" data-mb-nome>${mbNomeCel(k, so)}</td><td class="r num" style="white-space:nowrap"><b data-mb-pg></b><br><button class="link" type="button" data-mb-valor>Copiar valor</button></td><td data-mb-pix>${mbPixCel(k)}</td>${cel}<td class="r num" data-mb-tot></td><td class="r num" data-mb-pago></td><td class="r num" data-mb-geral></td></tr>`;
+    return `<tr data-mb-k="${esc(k)}"${so ? " data-mb-so" : ""}><td title="${esc(k)}" data-mb-nome>${mbNomeCel(k, so)}</td><td class="r num" style="white-space:nowrap"><b data-mb-pg></b><div data-mb-pix-bt style="margin-top:6px">${mbPixBotao(k)}</div></td>${cel}<td class="r num" data-mb-tot></td><td class="r num" data-mb-pago></td><td class="r num" data-mb-geral></td><td data-mb-pix>${mbPixCel(k)}</td></tr>`;
   }
   async function mbLerDias(seg) {
     if (S.mb.lendo) return;
@@ -4722,9 +4727,9 @@
     const pe = varios ? partes.map((p) => `<td class="r num"><b data-mb-tg="${p.chave}"></b></td>`).join("") : `<td class="r num"><b id="mb-tz"></b></td><td class="r num"><b id="mb-ti"></b></td>`;
     const nota = `<b>Pagar</b> é só a meta: ${brl(S.mb.extra)} por entrega (Zé + iFood) se bater. O fixo de ${brl(MB_FIXO)}${varios ? " e o extra já foram pagos" : " já foi pago"} no dia`;
     el.innerHTML = `${cartao}${valores}${avisos}
-      <div class="tablewrap"><table><thead><tr><th>Motoboy</th><th class="r">Pagar<br><small>só a meta</small></th><th>Pix</th>${cab}<th class="r">Entregas</th><th class="r">Já pago no dia<br><small>${varios ? "fixo + extra" : "fixo"}</small></th><th class="r">Total geral</th></tr></thead>
+      <div class="tablewrap"><table><thead><tr><th>Motoboy</th><th class="r">Pagar<br><small>só a meta</small></th>${cab}<th class="r">Entregas</th><th class="r">Já pago no dia<br><small>${varios ? "fixo + extra" : "fixo"}</small></th><th class="r">Total geral</th><th>Pix</th></tr></thead>
         <tbody id="mb-corpo">${chaves.map((k) => mbLinha(k, partes)).join("")}</tbody>
-        <tfoot><tr><td><b>TOTAL</b></td><td class="r num"><b id="mb-tp" style="color:${bateu ? "#16843e" : "#c02828"}"></b></td><td></td>${pe}<td class="r num"><b id="mb-tt"></b></td><td class="r num"><b id="mb-tj"></b></td><td class="r num"><b id="mb-tg"></b></td></tr></tfoot></table></div>
+        <tfoot><tr><td><b>TOTAL</b></td><td class="r num"><b id="mb-tp" style="color:${bateu ? "#16843e" : "#c02828"}"></b></td>${pe}<td class="r num"><b id="mb-tt"></b></td><td class="r num"><b id="mb-tj"></b></td><td class="r num"><b id="mb-tg"></b></td><td></td></tr></tfoot></table></div>
       <details class="if-lista"><summary>+ Motoboy que só fez iFood</summary>
         <div class="toolbar"><input id="mb-novo" maxlength="60" placeholder="Nome do motoboy"><button class="btn" type="button" data-mb-add>Adicionar</button></div></details>
       <p class="foot" id="mb-se"></p>
@@ -4851,17 +4856,13 @@
       } finally {
         b.disabled = false;
       }
-    } else if (b.hasAttribute("data-mb-valor")) {
-      const v = b.closest("td").querySelector("[data-mb-pg]").textContent.replace(/[^\d,]/g, "");
-      b.textContent = (await copiarTexto(v)) ? "✓ Copiado!" : "Não copiou";
-      setTimeout(() => (b.textContent = "Copiar valor"), 2500);
     } else if (b.hasAttribute("data-mb-pix-ed")) mbPixEditar(b.closest("tr"));
     else if (b.hasAttribute("data-mb-pix-x")) mbPixPronto(b.closest("tr"));
     else if (b.hasAttribute("data-mb-pix-ok")) mbPixSalvar(b.closest("tr"), b);
     else if (b.hasAttribute("data-mb-pix-cp")) {
       const ok = await copiarTexto(mbPix(b.closest("tr").dataset.mbK).chave);
       b.textContent = ok ? "✓ Copiado!" : "Não copiou";
-      setTimeout(() => (b.textContent = "Copiar Pix"), 2500);
+      setTimeout(() => (b.textContent = "Chave Pix"), 2500);
     } else if (b.hasAttribute("data-mb-dias")) {
       S.mb.erroDias = null;
       desenharMotoboys();
