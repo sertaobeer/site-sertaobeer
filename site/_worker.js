@@ -3053,7 +3053,33 @@ function mbGrupos(seg) {
   }
   return grupos.some((g) => g.extra) ? grupos : null;
 }
-const mbSaida = (doc) => ({ ...doc, grupos: mbGrupos(doc.segunda) });
+// v2026.12.28d: o site monta a semana sozinho, lendo o Seu Zé (7 dias + meta da semana), sem esperar o computador.
+// "Lendo" = dias que ainda faltam; "incompleta" = ainda sem o total ou sem a meta da semana.
+const mbMais = (dia, n) => new Date(Date.parse(dia + "T12:00:00Z") + n * 86400000).toISOString().slice(0, 10);
+const mbDias = (seg) => [0, 1, 2, 3, 4, 5, 6].map((i) => mbMais(seg, i));
+// o dia só fecha às 6h do dia seguinte, para entrar a entrega que passou da meia-noite
+const mbHojeAs6 = () => new Date(Date.now() - 9 * 3600000).toISOString().slice(0, 10);
+function mbAnterior() {
+  const h = mbHojeAs6();
+  return mbMais(h, -((new Date(h + "T12:00:00Z").getUTCDay() + 6) % 7) - 7);
+}
+function mbNumero(seg) {
+  const qui = mbMais(seg, 3); // semana ISO: a quinta-feira diz o ano
+  return Math.floor((Date.parse(qui) - Date.parse(qui.slice(0, 4) + "-01-01")) / (7 * 86400000)) + 1;
+}
+function mbSaida(doc) {
+  const grupos = mbGrupos(doc.segunda);
+  const incompleta = doc.liberacao == null || !doc.ze;
+  return { ...doc, ze: doc.ze || {}, ifood: doc.ifood || {}, grupos, incompleta, faltaDias: grupos || incompleta ? mbDias(doc.segunda).filter((d) => !(doc.zeDias || {})[d]) : [] };
+}
+const MB_META = `query sellerKpis($filters: KpiFilterInput) { kpis(filters: $filters) { general {
+  tenMinutesDeliveryReleaseRate { value operationalIncentive { kpiLevels { target } } } } } }`;
+async function mbLerMeta(env, seg) {
+  const r = await zvChamar(env, MB_META, { filters: { granularity: "WEEK", referenceDate: mbMais(seg, 2) + "T00:00:00-03:00", includeOperationalIncentive: true } });
+  const m = zvLerMetas(r.kpis && r.kpis.general)[0];
+  if (!m || m.valor == null) throw new Erro(502, "o Seu Zé ainda não informou a liberação em 10min dessa semana");
+  return m;
+}
 // entregas do Zé de um dia (00:00 a 23:59), por motoboy: mesma contagem do api.py (só entregue, com motoboy, sem retirada)
 const MB_PEDIDOS = `query sellerOrderHistory($pagination: PaginationInput! $period: PeriodInput!) {
   orderHistory(pagination: $pagination period: $period) { id status courierEmail delivery { type } } }`;
@@ -3163,7 +3189,14 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo) {
   if (metodo === "GET" && caminho === "/api/motoboys") {
     const r = await db.prepare("SELECT valor FROM meta WHERE chave LIKE 'motoboys_%' ORDER BY chave DESC LIMIT 26").all();
     const semanas = r.results.map((x) => { try { return JSON.parse(x.valor); } catch { return null; } }).filter(Boolean);
-    return { semanas: semanas.map(mbSaida), extra: MB_EXTRA, pix: (await lerMeta(db, MB_PIX)) || {} };
+    // a semana anterior sempre aparece, e também as 3 antes dela que não tenham chegado
+    const anterior = mbAnterior();
+    for (let i = 0; i < 4; i++) {
+      const segunda = mbMais(anterior, -7 * i);
+      if (!semanas.some((s) => s.segunda === segunda)) semanas.push({ segunda, numero: mbNumero(segunda) });
+    }
+    semanas.sort((x, y) => (x.segunda < y.segunda ? 1 : -1));
+    return { semanas: semanas.map(mbSaida), anterior, extra: MB_EXTRA, pix: (await lerMeta(db, MB_PIX)) || {} };
   }
   if (metodo === "POST" && caminho === "/api/motoboys/pix") {
     const d = await corpo();
@@ -3185,13 +3218,23 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo) {
     const d = await corpo();
     const seg = mbSegunda(d.segunda);
     const dia = String(d.dia || "");
-    if (!(mbGrupos(seg) || []).some((g) => g.dias.includes(dia))) throw new Erro(400, "dia inválido");
-    if (dia >= agora().slice(0, 10)) throw new Erro(400, "esse dia ainda não terminou");
+    if (!mbDias(seg).includes(dia)) throw new Erro(400, "dia inválido");
+    if (dia >= mbHojeAs6()) throw new Erro(400, "esse dia ainda não terminou");
     const lido = await mbLerDia(env, dia);
-    const ant = await lerMeta(db, mbChave(seg));
-    if (!ant) throw new Erro(404, "semana não encontrada");
+    const ant = (await lerMeta(db, mbChave(seg))) || { segunda: seg, numero: mbNumero(seg) };
     const doc = { ...ant, zeDias: { ...ant.zeDias, [dia]: lido } };
     await db.batch([sqlMeta(db, mbChave(seg), doc)]);
+    return { ok: true, semana: mbSaida(doc) };
+  }
+  // com os 7 dias lidos: soma as entregas e lê se a semana bateu a meta
+  if (metodo === "POST" && caminho === "/api/motoboys/fechar") {
+    const seg = mbSegunda((await corpo()).segunda);
+    const ant = await lerMeta(db, mbChave(seg));
+    if (!ant || mbSaida(ant).faltaDias.length) throw new Erro(400, "ainda falta ler algum dia da semana");
+    const motoboysZe = {};
+    for (const d of mbDias(seg)) for (const [k, n] of Object.entries((ant.zeDias || {})[d] || {})) motoboysZe[k] = (motoboysZe[k] || 0) + n;
+    const m = await mbLerMeta(env, seg);
+    const doc = await mbGravarZe(db, { segunda: seg, numero: mbNumero(seg), liberacao: m.valor, meta: m.meta ?? 82, motoboys: motoboysZe }, "site (Seu Zé)", sessao.nome);
     return { ok: true, semana: mbSaida(doc) };
   }
   if (metodo === "POST" && caminho === "/api/motoboys/ifood") {

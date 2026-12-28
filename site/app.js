@@ -4575,7 +4575,7 @@
     S.mb.extra = r.extra || 2;
     S.mb.semanas = r.semanas;
     S.mb.pix = r.pix || {};
-    if (!manter || !r.semanas.some((s) => s.segunda === S.mb.sel)) S.mb.sel = r.semanas[0] && r.semanas[0].segunda;
+    if (!manter || !r.semanas.some((s) => s.segunda === S.mb.sel)) S.mb.sel = r.anterior; // sempre abre na semana anterior, a que vai ser paga
     $("#mb-sem").innerHTML = r.semanas.length
       ? r.semanas.map((s) => `<option value="${s.segunda}">Semana ${s.numero || ""} · ${MB_DM(s.segunda)} a ${MB_DM(mbFim(s.segunda))}</option>`).join("")
       : `<option value="">Nenhuma semana ainda</option>`;
@@ -4589,7 +4589,6 @@
   // semana comum é um grupo só. Valor = complemento por entrega (meta + extra), sem os R$ 5,50 do dia.
   const mbDiasTx = (g) => (g.dias.length === 1 ? MB_DM(g.dias[0]) : `${g.dias[0].slice(8)} ${g.dias.length === 2 ? "e" : "a"} ${MB_DM(g.dias[g.dias.length - 1])}`);
   const mbValor = (g, bateu) => (bateu ? S.mb.extra + g.extra : g.soMeta ? 0 : g.extra);
-  const mbFaltaDia = (s) => (s.grupos || []).flatMap((g) => g.dias).filter((d) => !(s.zeDias || {})[d]);
   function mbPartes(s) {
     if (!s.grupos) return [{ chave: "semana", extra: 0, soMeta: false, ze: s.ze || {}, ifood: s.ifood || {} }];
     return s.grupos.map((g, i) => {
@@ -4661,10 +4660,11 @@
     try {
       for (;;) {
         const i = S.mb.semanas.findIndex((x) => x.segunda === seg);
-        const falta = i >= 0 ? mbFaltaDia(S.mb.semanas[i]) : [];
-        if (!falta.length) break;
-        if ($("#mb-lendo") && S.mb.sel === seg) $("#mb-lendo").textContent = `Lendo as entregas do Zé do dia ${MB_DM(falta[0])}…`;
-        const r = await api("POST", "/api/motoboys/dia", { segunda: seg, dia: falta[0] });
+        const s = S.mb.semanas[i];
+        if (!s || !(s.faltaDias.length || s.incompleta)) break;
+        const dia = s.faltaDias[0];
+        if ($("#mb-lendo") && S.mb.sel === seg) $("#mb-lendo").textContent = dia ? `Lendo as entregas do Zé do dia ${MB_DM(dia)}…` : "Vendo se a semana bateu a meta…";
+        const r = dia ? await api("POST", "/api/motoboys/dia", { segunda: seg, dia }) : await api("POST", "/api/motoboys/fechar", { segunda: seg });
         const j = S.mb.semanas.findIndex((x) => x.segunda === seg);
         if (j >= 0) S.mb.semanas[j] = { ...r.semana, ifood: S.mb.semanas[j].ifood, ifoodDias: S.mb.semanas[j].ifoodDias };
       }
@@ -4692,11 +4692,11 @@
         <p class="foot">Liberação em 10min: <b>${mbPctTx(s.liberacao)}</b> (meta ${mbPctTx(s.meta)})</p>
       </div>`;
     // sem todos os dias lidos não mostra valor nenhum: a conta sairia errada
-    if (varios && mbFaltaDia(s).length) {
+    if (s.faltaDias.length || s.incompleta) {
       const erro = S.mb.erroDias && S.mb.erroDias.seg === s.segunda ? S.mb.erroDias.texto : null;
-      el.innerHTML = cartao + (erro
-        ? `<p class="d-bad">Não consegui ler as entregas de cada dia no Zé: ${esc(erro)}</p><div class="actions"><button class="btn" type="button" data-mb-dias>Tentar de novo</button></div>`
-        : `<p class="foot">Esta semana tem valor diferente em alguns dias. <b id="mb-lendo">Lendo as entregas do Zé por dia…</b></p>`);
+      el.innerHTML = (s.incompleta ? "" : cartao) + (erro
+        ? `<p class="d-bad">Não consegui ler a semana no Zé: ${esc(erro)}</p><div class="actions"><button class="btn" type="button" data-mb-dias>Tentar de novo</button></div>`
+        : `<p class="foot">Buscando a semana de ${MB_DM(s.segunda)} a ${MB_DM(mbFim(s.segunda))} no Zé. Só demora na primeira vez. <b id="mb-lendo">Lendo as entregas…</b></p>`);
       if (!erro) mbLerDias(s.segunda);
       return;
     }
