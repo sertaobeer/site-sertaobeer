@@ -3062,7 +3062,9 @@
       : `<button class="pb-b pb-w s4 pb-metas" type="button" data-pb="vivo" aria-expanded="${PG_ADM.ab === "vivo"}"><strong>${fora.length ? (fora.length === 1 ? "Meta que não bate" : "Metas que não batem") : "Metas do Zé"}</strong>${
           fora.map((x) => `<span class="pb-m"><span>${esc(x.nome)}<small>meta ${pgMetaTx(x, x.meta)}</small></span><b class="r">${pgMetaTx(x, x.valor)}</b></span>`).join("") || "<small>Ainda não consegui ler.</small>"
         }</button>`;
-    if (!(S.usuario && S.usuario.admin)) return `${htmlPbFalta()}${moto}${metas}${det("vivo", htmlPgVivo)}${htmlPbEquipe(id, det)}${htmlPbMudar()}`;
+    // v2026.12.29zd: fica escondido até o vender.js confirmar que a pessoa pode vender
+    const vender = '<button class="pb-b pb-y s6 pb-vender" type="button" data-vender><strong>Vender</strong><small>Em teste. Balcão ou iFood</small></button>';
+    if (!(S.usuario && S.usuario.admin)) return `${htmlPbFalta()}${moto}${metas}${det("vivo", htmlPgVivo)}${vender}${htmlPbEquipe(id, det)}${htmlPbMudar()}`;
     // vendas
     const q = pgVendas(id);
     const chegou = q.ze.em || q.ifd.em || q.temLinx;
@@ -3080,7 +3082,7 @@
     const abriu = pbBloco("pb-y s3", "caixa", "Caixa abriu", c.abriu == null ? "—" : brl(c.abriu), c.abriu == null ? "ainda sem valor" : ruimDif ? `${brl(Math.abs(c.dif))} a ${c.dif > 0 ? "mais" : "menos"}` : c.dif != null ? "igual ao que fechou" : hora ? `${id === turnoHojeCal() ? "hoje" : dia(id)} às ${esc(hora)}` : dia(id), ruimDif);
     const { contas, sang, desp, saidas } = pbContas(id, det);
     const m = pgMesD(id);
-    return `${htmlPbFalta()}${moto}${metas}${det("vivo", htmlPgVivo)}${vendas}${det("vendas", () => htmlPgHoje(id))}${fechou}${abriu}${det("caixa", () => htmlPgCaixa(id))}${contas}${sang}${desp}${saidas}${htmlPbMudar()}${pbBloco("pb-w s3 pb-mes", "mes", m.nome, brl(m.total), m.curta || "até agora", m.curta.includes("abaixo"))}${pbBloco("pb-w s3 pb-mes", "mes", m.ant, m.antTotal == null ? "—" : brl(m.antTotal), m.antSub)}${det("mes", () => m.html)}`;
+    return `${htmlPbFalta()}${moto}${metas}${det("vivo", htmlPgVivo)}${vender}${vendas}${det("vendas", () => htmlPgHoje(id))}${fechou}${abriu}${det("caixa", () => htmlPgCaixa(id))}${contas}${sang}${desp}${saidas}${htmlPbMudar()}${pbBloco("pb-w s3 pb-mes", "mes", m.nome, brl(m.total), m.curta || "até agora", m.curta.includes("abaixo"))}${pbBloco("pb-w s3 pb-mes", "mes", m.ant, m.antTotal == null ? "—" : brl(m.antTotal), m.antSub)}${det("mes", () => m.html)}`;
   }
   // só troca o que está na tela quando mudou, e devolve o foco ao mesmo bloco
   function pbPintar() {
