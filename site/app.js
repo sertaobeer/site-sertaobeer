@@ -387,8 +387,7 @@
     if (gDif != null && Math.abs(gDif) > tol) comDif = true;
     const tudo = preench === precisa && gDif != null;
     let status = "pend";
-    if (t.status === "fechado") status = "fech";
-    else if (comDif) status = "dif";
+    if (comDif) status = "dif";
     else if (tudo) status = "ok";
     else if (preench > 0 || g.saldoInicial != null || bT.n || iT.n || linxZe != null) status = "parcial";
     if (semDestino != null && semDestino > tol)
@@ -447,13 +446,13 @@
     const lojaDif = loja && lojaLinx != null ? r2(loja.total - lojaLinx) : null;
     return { ifL, ifDin, ifMaq, loja, lojaLinx, lojaDif, stoneImp, linxDesc, linxZeQtd, maqBaixa, balMaqDifBruto, gBaixa, gDifBruto, tot, pg, linhas, retir, g, gEsp, gDif, status, alerts, bal, ifd, bT, iT, balDin, balStone, balMaqEsp, balMaqDif, dinMot: r2(dinEntregueTot), motoStone, totStone, linxZe, ifNoLinx, ifLinx, ifLinxSemPg, zeDif, zeDifBruto, zeBaixa, linxDin, saidas, somaSaidas, semDestino };
   }
+  // v2026.12.29o: turno que ninguém fechou é sempre "Em aberto"; "Com diferença" só para o que foi FECHADO e não bateu
   const PILL = {
-    pend: ["p-pend", "Pendente"],
-    parcial: ["p-parcial", "Em conferência"],
+    aberto: ["p-pend", "Em aberto"],
     dif: ["p-dif", "Com diferença"],
-    ok: ["p-ok", "Conferido"],
     fech: ["p-fech", "Fechado"],
   };
+  const sitTurno = (t, c) => (t.status !== "fechado" ? "aberto" : c.status === "dif" ? "dif" : "fech");
   function dcls(v) {
     if (v == null) return "d-na";
     if (Math.abs(v) <= S.cfg.tol) return "d-ok";
@@ -520,7 +519,7 @@
             const t = S.turnos[id];
             const c = calc(t);
             const L = dLabel(id);
-            const [pc, pl] = PILL[c.status];
+            const [pc, pl] = PILL[sitTurno(t, c)];
             const vd = vendasDia(c);
             const nApps = c.tot.n + ((S.turnos[id].ifoodPedidos || []).filter((p) => !p.cancel).length);
             return `<button class="tbtn${id === S.sel && trocou ? " agora" : ""}" type="button" data-t="${id}" aria-current="${!painel && id === S.sel}"><span class="d">${L.wd} ${L.curto}</span><span class="pill ${pc}">${pl}</span><span class="s" title="${vd.temLinx ? "Vendas do dia: Zé + iFood + balcão" : "Zé + iFood. O balcão entra quando o fechamento do Linx for lançado."}">${nApps} pedidos · ${brl(vd.total)}${vd.temLinx ? "" : " · sem balcão"}</span></button>`;
@@ -551,7 +550,7 @@
     const L = dLabel(S.sel);
     const fech = t.status === "fechado";
     const dis = fech ? "disabled" : "";
-    const [pc, pl] = PILL[c.status];
+    const [pc, pl] = PILL[sitTurno(t, c)];
     const e = t.entradas || {};
     const g = c.g;
     const cards = `<div class="stats">
@@ -1789,7 +1788,7 @@
     `<button class="sx-card ${cls || ""}" type="button" ${attr}><span class="sx-n">${n}</span><span class="sx-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg></span><b>${tit}</b><small>${sub}</small></button>`;
   /* ---------- v2026.12.14g/h: "O que falta hoje" ----------
      Junta numa tela só o que está pendente: caixa (diferença ou passo que falta), sangria sem destino,
-     dias anteriores com diferença, notas fiscais, produtos Zé × iFood e robô parado. Cada linha tem o botão
+     turno de ontem sem fechar, notas fiscais, produtos Zé × iFood e robô parado. Cada linha tem o botão
      para resolver. Embaixo, o "Resumo do dia" pronto só para COPIAR (o site não envia nada sozinho).
      O caixa usa os dados que já estão na tela; o resto vem de /api/falta-hoje (no máximo 1 vez a cada 10 min). */
   const FH = { dados: null, em: 0, buscando: false };
@@ -1845,19 +1844,11 @@
       if (c.semDestino != null && c.semDestino > tol) L.push({ nv: "bad", tit: `Sangria sem destino: ${brl(c.semDestino)}`, sub: "Saiu da gaveta no Linx e não foi dito para onde foi", bt: abrir(id) });
       if (c.semDestino != null && c.semDestino < -tol) L.push({ nv: "bad", tit: `Saídas lançadas a mais: ${brl(-c.semDestino)}`, sub: "O site tem mais saídas que a sangria do Linx", bt: abrir(id) });
     }
-    // dias anteriores (até 6) que ainda têm diferença e não foram fechados
-    const ant = Object.keys(S.turnos)
-      .filter((k) => k < id)
-      .sort()
-      .reverse()
-      .slice(0, 6);
-    for (const k of ant) {
-      const tk = S.turnos[k];
-      if (!tk || tk.status === "fechado") continue;
-      const p = pendencias(tk, calc(tk)).filter(([nv]) => nv === "bad");
-      if (!p.length) continue;
-      const D = dLabel(k);
-      L.push({ nv: "bad", tit: `${D.wd} ${D.curto}: ${p.map(([, x]) => x).join(" · ")}`, sub: "Dia anterior ainda com diferença", bt: ["Abrir o dia", `data-fh-turno="${k}"`] });
+    // v2026.12.29o: só o turno de ontem que ficou sem fechar. Os mais antigos ficam "Em aberto" na lista, sem cobrar (pedido do Tálisson)
+    const ontem = idDiaAntes(id);
+    if (S.turnos[ontem] && S.turnos[ontem].status !== "fechado") {
+      const D = dLabel(ontem);
+      L.push({ nv: "pend", tit: `${D.wd} ${D.curto}: em aberto`, sub: "O turno não foi fechado", bt: ["Abrir o dia", `data-fh-turno="${ontem}"`] });
     }
     const d = FH.dados || {};
     const notas = d.notas || [];
@@ -2421,10 +2412,10 @@
     return `<section class="pg-card pg-dias"><div class="pg-lin"><h3>Últimos ${dias.length} dias</h3><button class="link" type="button" data-ver="dias">Todos os dias</button></div>${dias
       .map((d) => {
         const L = dLabel(d.id);
-        const fech = d.t.status === "fechado";
-        const ruim = !fech && d.p.some(([k]) => k === "bad");
-        const sit = fech ? "" : d.p.length ? d.p.map(([, x]) => esc(x)).join(", ") : "Tudo certo";
-        return `<button class="pg-dia" type="button" data-t="${d.id}"><span class="pg-dd">${L.wd} <small>${L.curto}</small></span><span class="pg-bar"><i style="width:${d.v.total ? Math.max(2, Math.round((d.v.total / max) * 100)) : 0}%"></i></span><b>${brl(d.v.total)}</b>${sit ? `<small class="pg-sit ${ruim ? "bad" : d.p.length ? "" : "ok"}">${sit}</small>` : ""}</button>`;
+        const st = sitTurno(d.t, d.c);
+        const difs = d.p.filter(([k]) => k === "bad").map(([, x]) => esc(x));
+        const sit = st === "aberto" ? "Em aberto" : st === "dif" ? "Com diferença" + (difs.length ? ": " + difs.join(", ") : "") : "";
+        return `<button class="pg-dia" type="button" data-t="${d.id}"><span class="pg-dd">${L.wd} <small>${L.curto}</small></span><span class="pg-bar"><i style="width:${d.v.total ? Math.max(2, Math.round((d.v.total / max) * 100)) : 0}%"></i></span><b>${brl(d.v.total)}</b>${sit ? `<small class="pg-sit ${st === "dif" ? "bad" : ""}">${sit}</small>` : ""}</button>`;
       })
       .join("")}</section>`;
   }
@@ -7563,15 +7554,17 @@
         ["Zé × Linx", c.zeDif],
       ];
       const abertas = difs.filter(([, d]) => d != null && Math.abs(d) > tol);
-      const conf = v.temLinx && c.gDif != null;
+      const aberto = t.status !== "fechado"; // turno não fechado não conta como diferença
+      const conf = !aberto && v.temLinx && c.gDif != null;
       let st;
-      if (!v.temLinx) st = "⏳ falta o fechamento do Linx";
+      if (aberto) st = "⏳ em aberto (turno não fechado)";
+      else if (!v.temLinx) st = "⏳ falta o fechamento do Linx";
       else if (abertas.length) st = "⚠️ " + abertas.map(([n, d]) => `${n} ${d > 0 ? "+" : "−"}${brl(Math.abs(d))}`).join(" · ");
       else if (!conf) st = "⏳ falta contar a gaveta";
       else st = "✅ caixa bateu";
       if (conf) conferidos++;
       if (conf && !abertas.length) bateu++;
-      abertas.forEach(([n, d]) => pend.push(`   • ${L.wd} ${L.curto}: ${n} ${d > 0 ? "sobra" : "falta"} de ${brl(Math.abs(d))}`));
+      if (!aberto) abertas.forEach(([n, d]) => pend.push(`   • ${L.wd} ${L.curto}: ${n} ${d > 0 ? "sobra" : "falta"} de ${brl(Math.abs(d))}`));
       if (!c.tot.n && !c.iT.total && !v.temLinx && !c.saidas.length) continue;
       dias.push(`• ${L.wd} ${L.curto}: ${brl(v.total)} · ${c.tot.n} Zé${(t.ifoodPedidos || []).length ? " · " + (t.ifoodPedidos || []).filter((p) => !p.cancel).length + " iFood" : ""} · ${st}`);
     }
@@ -7594,8 +7587,8 @@
     l.push(dias.length ? dias.join("\n") : "Nenhum movimento lançado.");
     l.push("", "🧾 *Caixa*");
     l.push(`✅ Dias que bateram: ${bateu} de ${conferidos} conferidos`);
-    if (pend.length) l.push("⚠️ Diferenças em aberto:", pend.join("\n"));
-    else l.push("Nenhuma diferença em aberto.");
+    if (pend.length) l.push("⚠️ Dias fechados com diferença:", pend.join("\n"));
+    else l.push("Nenhum dia fechado com diferença.");
     l.push("", `💸 *Sangrias da semana: ${brl(sg.total)}*`);
     l.push(`🏦 Depósito (cofre): ${brl(sg.dep)}`);
     l.push(`🧾 Despesas: ${brl(sg.desp)}`);
