@@ -4670,12 +4670,13 @@ async function zvPorTras(env) {
 const VENDER_FORMAS = { balcao: ["Dinheiro", "Débito", "Crédito", "Pix"], ifood: ["Pago no app", "Dinheiro", "Débito", "Crédito", "Pix"] };
 const VENDER_CAIXAS = /^(th?all?es|juliana|moacir)\b/;
 const venderPode = (quem, f) => !!f.admin || (Array.isArray(quem) ? quem.includes(f.id) : VENDER_CAIXAS.test(String(f.nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase()));
+const venderReais = (c) => (c / 100).toFixed(2).replace(".", ",");
 let venderTabelaOk = false;
 async function venderTabela(db) {
   if (venderTabelaOk) return;
   await db.prepare("CREATE TABLE IF NOT EXISTS vendas_montadas (id INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT UNIQUE NOT NULL, criado_em TEXT, por TEXT, tipo TEXT NOT NULL, pedido TEXT, forma TEXT NOT NULL, itens TEXT NOT NULL, centavos INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'esperando', mudou_em TEXT, mudou_por TEXT)").run();
   // v2026.12.29zf: envio ao Linx. '' = não enviada, fila, montando, registrada, erro
-  for (const col of ["envio TEXT NOT NULL DEFAULT ''", "envio_ms INTEGER NOT NULL DEFAULT 0", "envio_det TEXT"]) {
+  for (const col of ["envio TEXT NOT NULL DEFAULT ''", "envio_ms INTEGER NOT NULL DEFAULT 0", "envio_det TEXT", "recebido INTEGER NOT NULL DEFAULT 0"]) {
     try { await db.prepare("ALTER TABLE vendas_montadas ADD COLUMN " + col).run(); } catch (e) { if (!/duplicate column/i.test(String((e && e.message) || e))) throw e; }
   }
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_envio ON vendas_montadas(envio)").run();
@@ -4702,7 +4703,7 @@ async function venderPrograma(db, req, caminho, d) {
     const v = await db.prepare("UPDATE vendas_montadas SET envio='montando', envio_ms=?, envio_det=NULL WHERE id=(SELECT id FROM vendas_montadas WHERE envio='fila' AND status='esperando' ORDER BY envio_ms LIMIT 1) AND envio='fila' RETURNING *").bind(Date.now()).first();
     if (!v) return { venda: null };
     const puro = (s) => String(s).normalize("NFD").replace(/[^\x20-\x7e]/g, "");
-    return { venda: { id: v.id, tipo: v.tipo, obs: puro(`${v.tipo === "ifood" ? "iFood " + v.pedido : "Balcao"} - ${v.forma} - site ${v.id}`), nome: v.tipo === "ifood" ? "IFOOD " + v.pedido : "BALCAO", centavos: v.centavos, itens: JSON.parse(v.itens).map((x) => ({ cod: x[0], nome: puro(x[1]), q: x[2] })) } };
+    return { venda: { id: v.id, tipo: v.tipo, obs: puro(`${v.tipo === "ifood" ? "iFood " + v.pedido : "Balcao"} - ${v.forma}${v.recebido ? ` ${venderReais(v.recebido)} troco ${venderReais(v.recebido - v.centavos)}` : ""} - site ${v.id}`), nome: v.tipo === "ifood" ? "IFOOD " + v.pedido : "BALCAO", centavos: v.centavos, itens: JSON.parse(v.itens).map((x) => ({ cod: x[0], nome: puro(x[1]), q: x[2] })) } };
   }
   if (caminho === "/api/robo/vender/resultado") {
     const id = Number(d.id), ok = d.registrada === true;
@@ -4744,7 +4745,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
   const mV = /^\/api\/vender\/(\d+)$/.exec(caminho);
   if (metodo === "GET" && mV) {
     await venderVencer(db);
-    const v = await db.prepare("SELECT id, tipo, pedido, forma, itens, centavos, envio, envio_det, status FROM vendas_montadas WHERE id=?").bind(Number(mV[1])).first();
+    const v = await db.prepare("SELECT id, tipo, pedido, forma, itens, centavos, recebido, envio, envio_det, status FROM vendas_montadas WHERE id=?").bind(Number(mV[1])).first();
     if (!v) throw new Erro(404, "venda não encontrada");
     return { venda: ler(v) };
   }
@@ -4758,7 +4759,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
   if (metodo === "GET" && caminho === "/api/vender") {
     const e = (await lerMeta(db, "estoque_linx")) || {};
     await venderVencer(db);
-    const l = await db.prepare("SELECT id, criado_em, por, tipo, pedido, forma, itens, centavos, envio, envio_det FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 50").all();
+    const l = await db.prepare("SELECT id, criado_em, por, tipo, pedido, forma, itens, centavos, recebido, envio, envio_det FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 50").all();
     return { pc: await pcLigado(), temPc: !!(await lerMeta(db, "vender_pc")), quando: e.quando || null, produtos: (e.itens || []).map((x) => [x[0], x[1], x[2], x[3] || null]), esperando: (l.results || []).map(ler) };
   }
   if (metodo === "POST" && caminho === "/api/vender") {
@@ -4787,9 +4788,13 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
       itens.push([cod, x[1], q, x[3]]);
     }
     if (centavos !== Number(d.centavos)) throw new Erro(409, "o preço mudou no Linx, confira o total de novo");
+    // v2026.12.29zj: quanto o cliente deu em dinheiro (0 = não informado)
+    const recebido = d.forma === "Dinheiro" ? Number(d.recebido || 0) : 0;
+    if (!Number.isInteger(recebido) || recebido < 0 || recebido > 10000000) throw new Erro(400, "confira quanto o cliente deu");
+    if (recebido && recebido < centavos) throw new Erro(400, "o valor que o cliente deu é menor que o total");
     const v = await db
-      .prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, pedido, forma, itens, centavos) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(chave) DO UPDATE SET chave=excluded.chave RETURNING *")
-      .bind(chave, agora(), sessao.nome, d.tipo, pedido || null, d.forma, JSON.stringify(itens), centavos)
+      .prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, pedido, forma, itens, centavos, recebido) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(chave) DO UPDATE SET chave=excluded.chave RETURNING *")
+      .bind(chave, agora(), sessao.nome, d.tipo, pedido || null, d.forma, JSON.stringify(itens), centavos, recebido)
       .first();
     return { ok: true, venda: ler(v) };
   }
