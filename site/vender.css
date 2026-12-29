@@ -36,3 +36,8 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-esp .vd-ac .btn { min-height: 44px; }
 .vd button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 @media (min-width: 1001px) { .pb .pb-vender { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: flex-start; gap: 14px; } }
+.vd-env { display: grid; gap: 4px; padding: 16px; border-radius: 12px; background: var(--sunk); }
+.vd-env b { font-size: 24px; font-weight: 800; letter-spacing: -0.03em; }
+.vd-env.registrada { background: var(--ok-bg); }
+.vd-env.erro { background: var(--warn-bg); }
+.vd-cod { font-size: 26px; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; }
