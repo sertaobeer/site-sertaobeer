@@ -508,21 +508,8 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 .pb-tela .pg-gb .px-n { background: #c0362c; }
 @media (max-width: 1000px) { .pb { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 @media (max-width: 375px) { .pb .s2.pb-b { padding: 12px 10px; } .pb .s2 .pb-v b { font-size: 17px; } .pb .s2 .pb-v b.p1 { font-size: 15px; } .pb .s2 .pb-v b.p2 { font-size: 13px; } .pb-moto strong { font-size: 14px; } }
-.pb-prod { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 18px; align-items: center; justify-content: stretch; }
-.pb-prod > strong, .pb-prod > small { grid-column: 1 / -1; }
 .pb-b b.pb-n { font-size: 46px; letter-spacing: -0.06em; line-height: 0.95; }
-.pb-dois { display: grid; gap: 5px; border-left: 3px solid #ffcc00; padding-left: 14px; }
-.pb-dois:empty { display: none; }
 /* v2026.12.29l: produtos na tela inicial, com o botão de copiar a lista */
-.pb-pw { display: flex; flex-direction: column; min-width: 0; background: var(--surface); color: var(--ink); border-radius: 8px; overflow: hidden; }
-.pb-pw > .pb-b { flex: 1; background: none; color: inherit; }
-.pb-pw > .pb-b:focus-visible { outline-offset: -3px; }
-.pb-at { margin: 0 14px 14px; min-height: 44px; border: 0; border-radius: 8px; background: #ffcc00; color: #0e0e10; font: inherit; font-size: 15px; font-weight: 650; cursor: pointer; }
-.pb-at:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
-.pb-pw .r { color: var(--bad); opacity: 1; }
-.pb-nomes { font-size: 14px; }
-.pb-nomes > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pb-nomes > span:only-child { white-space: normal; }
 @media (min-width: 1001px) { .pb .pb-mes { grid-column: span 6; } }
 /* v2026.12.29m: ligar um produto por vez, no Zé ou no iFood */
 .lg h4 { margin: 18px 0 2px; font-size: 14px; font-weight: 650; }
@@ -589,10 +576,36 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 .ch.indo { cursor: default; }
 .ch.indo i { opacity: 0.55; }
 @media (prefers-reduced-motion: reduce) { .ch i, .ch i::after { transition: none; } }
-.ld-li .lg-l { flex-wrap: nowrap; gap: 12px; }
-.ld-li .lg-n { flex: 1 1 0; }
-@media (max-width: 600px) { .ld-li .chs { flex-direction: column; align-items: flex-end; gap: 0; } }
-/* v2026.12.29u: ativar/desativar produtos nos dois apps */
+/* v2026.12.29zb: o estoque da loja, com o Zé e o iFood sempre na mesma coluna */
+.modal .lg-ul > li.ld-li { padding: 8px 0; }
+.ld-l { display: flex; align-items: center; gap: 4px 12px; }
+.ld-l .lg-n { flex: 1 1 0; }
+.ld-cs { flex: none; display: flex; align-items: center; gap: 12px; }
+.ld-cs .ch, .ch-na { flex: none; width: 58px; flex-direction: column; justify-content: center; align-items: center; gap: 3px; font-size: 13px; line-height: 1.2; }
+.ld-cs .ch { min-height: 50px; }
+.ch-na { display: inline-flex; min-height: 50px; color: var(--ink); font-weight: 600; }
+.ch-na small { font-size: 12.5px; font-weight: 400; opacity: 0.75; white-space: nowrap; }
+.floco-na { flex: none; width: 44px; }
+.ld-dois { flex: none; min-height: 44px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.ld-lks { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
+.ld-lk { min-height: 32px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+.ld-gl { color: #0b62bd; }
+:root[data-theme="dark"] .ld-gl { color: #7fb8f5; }
+.ld-fs { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 10px; }
+.ld-fi { min-height: 44px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+.ld-fi b { margin-left: 3px; font-variant-numeric: tabular-nums; }
+.ld-fi[aria-pressed="true"] { border-color: #ffcc00; background: #ffcc00; color: #0e0e10; font-weight: 650; }
+.ld-dois:focus-visible, .ld-lk:focus-visible, .ld-fi:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.modal .ld-mais { width: 100%; min-height: 48px; margin-top: 12px; justify-content: center; }
+@media (max-width: 600px) {
+  .ld-l { flex-wrap: wrap; }
+  .ld-fs { flex-wrap: nowrap; margin-inline: -4px; padding: 4px; overflow-x: auto; scrollbar-width: none; }
+  .ld-fi { flex: none; white-space: nowrap; }
+  .lg-dois .ld-dois { flex: 1 1 0; padding: 0 6px; }
+  .ld-l .lg-n { flex-basis: 100%; }
+  .ld-cs { width: 100%; justify-content: flex-end; }
+  .ld-cs .ld-dois { margin-right: auto; }
+}
 .ld-rot { display: block; margin: 0 0 6px; font-size: 14px; }
 .modal .ld-q { width: 100%; min-height: 48px; padding: 0 14px; border: 2px solid var(--ink); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 17px; }
 .modal .ld-q:focus-visible { outline: 3px solid #ffcc00; outline-offset: 0; }
@@ -617,6 +630,9 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 /* barra de pesquisa de produto, na tela inicial e na janela (v2026.12.29x) */
 .pb-mudar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 14px; border-radius: 8px; background: var(--surface); color: var(--ink); }
 .pb-mudar > div { flex: 0 1 auto; min-width: 0; }
+.pb-todo { flex: none; min-height: 46px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.pb-todo:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+@media (max-width: 600px) { .pb-todo { flex: 1 1 100%; } }
 .pb-mudar strong { display: block; font-size: 15px; font-weight: 650; }
 .pb-mudar small { display: block; font-size: 13px; opacity: 0.75; }
 .pb-mudar .pb-ruim { min-height: 32px; padding: 0; border: 0; background: none; color: var(--bad); font: inherit; font-size: 13px; font-weight: 600; text-decoration: underline; text-align: left; cursor: pointer; }

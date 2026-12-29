@@ -1126,7 +1126,7 @@ async function desligadosDados(db) {
     ze.itens = [];
     for (let i = 0; i < ze.pedacos; i++) ze.itens.push(...((await lerMeta(db, `ze_status_${i}`)) || []));
   }
-  const so = (l) => (l ? { quando: l.quando, itens: l.itens.map((x) => [x.id, x.nome, x.ean, x.ativo]) } : null);
+  const so = (l) => (l ? { quando: l.quando, completo: l.completo, itens: l.itens.map((x) => [x.id, x.nome, x.ean, x.ativo]) } : null);
   // vendas dos últimos 30 turnos, somadas por produto dentro do próprio banco (sem abrir cada turno aqui)
   const d = new Date(Date.now() - 3 * 3600000 - 30 * 86400000).toISOString().slice(0, 10);
   const v = await db
@@ -1145,7 +1145,9 @@ async function desligadosDados(db) {
     gelando: await gelandoLista(db),
     ocultos: (await lerMeta(db, "desligados_ocultos")) || {},
     ativados: await ativadoLista(db),
-    agora: agora(),
+    pares: (await lerMeta(db, "produtos_pares")) || {},
+    desativados: await desligadosPeloSite(db),
+    ...(await mudarDados(db)),
   };
 }
 async function desligados(db, sessao, metodo, caminho, corpo) {
@@ -2144,7 +2146,6 @@ async function gelandoLista(db) {
   return (r.results || []).map((x) => ({ ...x, ze: (jsonOu(x.ze, null) || []).length, ifood: (jsonOu(x.ifood, null) || []).length }));
 }
 async function gelarMarcar(db, sessao, d) {
-  exigirAdmin(sessao);
   if (Array.isArray(d.cancelar)) {
     const ids = d.cancelar.slice(0, 20).map(Number).filter(Boolean);
     if (!ids.length) throw new Erro(400, "falta o produto");

@@ -101,6 +101,10 @@
   .lg-l, .lg-op { min-height: 34px; }
   .lg-b, .lg-b2, .lg-b3, .lg-bts .btn { min-height: 34px; }
   .modal .lg-ul > li { padding: 3px 0; }
+  .modal .lg-ul > li.ld-li { padding: 4px 0; }
+  .ld-dois, .ld-fi, .modal .lg-dois .ld-dois { min-height: 34px; }
+  .ld-cs .ch, .ch-na { min-height: 46px; }
+  .ld-lk { min-height: 26px; }
 
   /* tela inicial em blocos */
   .pb-b { padding: 9px 13px; gap: 3px; }
@@ -113,8 +117,6 @@
   .pb-m small { display: inline; margin-left: 6px; }
   .pb-vendas b.pb-t { font-size: 34px; }
   .pb-b b.pb-n { font-size: 34px; }
-  .pb-prod { gap: 2px 16px; }
-  .pb-dois { gap: 2px; }
   .pb-tela .pg-gb { min-height: 0; flex-direction: row; align-items: center; justify-content: flex-start; gap: 9px; padding: 11px 10px; }
   .pb-tela .pg-gb i svg { display: block; width: 19px; height: 19px; }
   .pb-tela .pg-gb i .px-n { top: -9px; left: 10px; }
@@ -125,11 +127,5 @@
   .pg-dia, .pg-din li { padding: 5px 0; }
   .pb-tela .cxw-faixa { padding: 6px 13px; border-radius: 10px; }
   .pb-tela .cxw-faixa .cxw-ic { width: 26px; height: 26px; border-radius: 8px; }
-}
-/* botão de copiar ao lado do número só quando a tela tem largura para isso */
-@media (min-width: 1200px) {
-  .pb-pw { flex-direction: row; align-items: center; }
-  .pb-pw > .pb-b { align-self: stretch; }
-  .pb-pw > .pb-at { flex: none; min-height: 34px; margin: 0 13px 0 0; padding: 0 14px; font-size: 13.5px; }
 }
 @media (prefers-reduced-motion: reduce) { .turnos, .turnos.aberto { transition: none; } }
