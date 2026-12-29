@@ -87,6 +87,8 @@
 .cp-sug.cp-sug2 { margin-top: 4px; padding-top: 0; border-top: 0; }
 
 /* v2026.12.29zp: no computador as abas usam a tela toda, em colunas. No celular os embrulhos somem e nada muda. */
+/* botão preto apagado: o texto saía preto no preto */
+.cp .btn.primary:disabled { color: var(--inv-ink); }
 .cp-topo, .cp-esq, .cp-mcs, .cp-mc, .cp-blocos { display: contents; }
 @media (min-width: 1001px) {
   .cp { gap: 16px; }
