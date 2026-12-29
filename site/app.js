@@ -184,6 +184,8 @@
   function ifoodNoLinx(t, x) {
     const e = t.entradas || {};
     const val = (p) => (p.pg != null ? p.pg : p.v || 0);
+    // v2026.12.29i: a equipe pode ter lançado com a entrega (pago pelo cliente) ou só os produtos: aceita os dois
+    const bate = (y, p) => C(y.v) === C(val(p)) || (p.it != null && C(y.v) === C(p.it));
     const ped = (t.ifoodPedidos || []).filter((p) => !p.cancel && p.cod === "app");
     const vazio = { ze: [], por: {}, notas: new Set(), fora: [], achados: [], como: "nada" };
     if (!ped.length) return vazio;
@@ -205,7 +207,7 @@
       const peso = {};
       let com = 0;
       for (const p of ped) {
-        const fs = new Set(cand.filter((y) => C(y.v) === C(val(p))).map((y) => formaDoRel(y.f)));
+        const fs = new Set(cand.filter((y) => bate(y, p)).map((y) => formaDoRel(y.f)));
         if (fs.size) com++;
         fs.forEach((f) => (peso[f] = (peso[f] || 0) + 1 / fs.size));
       }
@@ -225,7 +227,7 @@
         };
         const resto = [];
         for (const p of ped) {
-          const y = ordem.map((f) => cand.find((y) => !y.u && formaDoRel(y.f) === f && C(y.v) === C(val(p)))).find(Boolean);
+          const y = ordem.map((f) => cand.find((y) => !y.u && formaDoRel(y.f) === f && bate(y, p))).find(Boolean);
           if (y) usa(p, y);
           else resto.push(p);
         }
@@ -2830,7 +2832,7 @@
         <div class="fs-nav"><button class="btn fs-btn" type="button" data-act="fechar-modal">Fechar e voltar depois</button><button class="btn primary fs-btn" type="button" data-fs="linx">Tentar de novo</button></div></div>`;
     }
     if (!S.fs.manual && (rodando || (S.fs.esperaLinx && !lidoDepois))) {
-      return `<div class="fs-fim"><h3 class="fs-tit">Lendo o Linx… ⏳</h3><p class="fs-txt">O robô está lendo o fechamento no Linx (leva de 2 a 5 minutos). Esta tela muda sozinha quando ele terminar.</p>
+      return `<div class="fs-fim"><h3 class="fs-tit">Lendo o Linx… ⏳</h3><p class="fs-txt">O robô está lendo o Linx, o Zé e o iFood ao mesmo tempo. Esta tela muda sozinha quando terminar.</p><div id="pl-mini">${rodando ? plAndando() : ""}</div>
         <div class="fs-nav"><button class="btn fs-btn" type="button" data-fs="voltar">‹ Voltar</button><button class="btn fs-btn" type="button" data-act="fechar-modal">Fechar e voltar depois</button></div></div>`;
     }
     if (!S.fs.manual && lx0.semTurno) {
@@ -2848,6 +2850,7 @@
     const mot = (k) => { const d = difs.find((x) => x.k === k); return d ? htmlMotivosDif(d) : ""; };
     const lxd = linxDiaProblemas(t, c);
     if (lxd.length || (t.entradas || {}).linxJunto) lst.push(`<li class="${lxd.length ? "bad" : "ok"}" style="display:block">${htmlLinxDia(t, c, false)}</li>`);
+    for (const a of auditar(S.fs.id)) if (a.st === "ruim" && a.q !== "Linx") lst.push(item(false, `${a.q}: não puxou tudo`, esc(a.txt), '<button class="btn small" type="button" data-fs="linx">Puxar de novo</button>'));
     const za = zeAtrasado(t);
     if (za)
       lst.push(item(false, "Pedidos do Zé: receba de novo", `${za.nunca ? "Ainda não foram recebidos." : `Recebidos às ${hhmm(za.em)}.`} Assim os pedidos cancelados saem da conta.`, '<button class="btn small" type="button" data-act="receber">Receber pedidos agora</button>'));
@@ -8307,7 +8310,25 @@
     const ic = e ? (e.ok ? "✓" : "!") : rodando ? "…" : "";
     return `<li class="pl-et ${e ? (e.ok ? "ok" : "bad") : rodando ? "andando" : ""}"><span class="pl-ic">${ic}</span><span><b>${rotulo}</b>${e && e.msg ? `<small>${esc(e.msg)}</small>` : ""}</span></li>`;
   }
+  // o Linx (robô), o Zé (direto do site) e o iFood (extensão) andam ao mesmo tempo
+  function plEtapaBusca(rotulo, q) {
+    const b = S.bp && S.bp[q];
+    if (!b) return plEtapa(rotulo, null, true);
+    const ok = b.html.startsWith("✓");
+    const txt = b.html.replace(/^✓?\s*(Zé|iFood):\s*/, "");
+    return `<li class="pl-et ${ok ? "ok" : b.ruim ? "bad" : "andando"}"><span class="pl-ic">${ok ? "✓" : b.ruim ? "!" : "…"}</span><span><b>${rotulo}</b><small>${txt}</small></span></li>`;
+  }
+  function plAndando() {
+    const d = (S.pl && S.pl.d) || {};
+    return `${S.ifoodLogin ? `<p class="fc-pista pl-login" role="alert">${S.ifoodLoginTxt}</p>` : ""}<ul class="pl-lista">${plEtapa("Linx: fechamento e sangrias", d.linx, true)}${plEtapaBusca("Pedidos do Zé", "ze")}${plEtapaBusca("Pedidos do iFood", "ifood")}</ul>`;
+  }
+  // a mesma lista dentro da tela "Fechar o turno", enquanto ela espera o Linx
+  function pintaMiniPl() {
+    const el = $("#pl-mini");
+    if (el) el.innerHTML = plAndando();
+  }
   function pintaPuxar() {
+    pintaMiniPl();
     const el = $("#pl-corpo");
     const p = S.pl;
     if (!el || !p) return;
@@ -8325,9 +8346,9 @@
         })
         .join("")}</div>`;
       el.innerHTML = `${tit}${escolha}
-        <p class="fs-txt">O robô vai entrar no Linx, ler o <b>fechamento do caixa</b> e as <b>sangrias</b>, e buscar os <b>pedidos do Zé</b>. Leva de <b>5 a 8 minutos</b>.</p>
+        <p class="fs-txt">O robô vai entrar no Linx, ler o <b>fechamento do caixa</b> e as <b>sangrias</b>. Ao mesmo tempo, busca os <b>pedidos do Zé</b> e do <b>iFood</b> e no fim confere se veio tudo.</p>
         <p class="fc-pista"><b>Só aperte depois de fechar o caixa no PDV.</b> Antes disso o Linx ainda não tem o fechamento do turno e o robô volta de mãos vazias.</p>
-        <p class="foot">O que você já digitou aqui não é trocado. Os pedidos do iFood o Linx não guarda: eles continuam vindo pelo "Receber pedidos".</p>
+        <p class="foot">O que você já digitou aqui não é trocado. Para o iFood, o Chrome da loja precisa estar aberto.</p>
         <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Cancelar</button><button class="btn primary" type="button" data-pl="iniciar">Puxar agora</button></div>`;
       return;
     }
@@ -8338,15 +8359,11 @@
     }
     const d = p.d || {};
     if (p.fase === "rodando") {
-      const min = Math.floor((Date.now() - p.t0) / 60000);
+      const seg = Math.floor((Date.now() - p.t0) / 1000);
       el.innerHTML = `${tit}
-        <p class="fs-txt">${p.jaRodando ? "Já tinha um robô a caminho: acompanhando ele." : "Pedido enviado. O robô está trabalhando."} <span class="foot">${min < 1 ? "agora há pouco" : "há " + min + " min"}</span></p>
-        <ul class="pl-lista">
-          <li class="pl-et ok"><span class="pl-ic">✓</span><span><b>Pedido enviado ao robô</b></span></li>
-          ${plEtapa("Lendo o Linx (fechamento e sangrias)", d.linx, true)}
-          ${plEtapa("Lendo os pedidos do Zé", d.ze, !!d.linx)}
-        </ul>
-        <p class="foot">Pode fechar esta janela: o robô continua e o site avisa quando terminar.</p>
+        <p class="fs-txt">${p.jaRodando ? "Já tinha um robô a caminho: acompanhando ele." : "Pedido enviado. O robô está trabalhando."} <span class="foot">há ${seg < 60 ? seg + " s" : Math.floor(seg / 60) + " min " + (seg % 60) + " s"}</span></p>
+        ${plAndando()}
+        <p class="foot">Pode fechar esta janela e continuar usando o site, mas <b>não feche o site</b>: ele avisa quando terminar.</p>
         <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Fechar e continuar usando</button></div>`;
       return;
     }
@@ -8366,15 +8383,17 @@
       resumo = `<p class="fs-txt">Recebido no Linx: <b>${brl(lx.recebido)}</b></p><ul class="pl-res">${linhas.join("")}</ul>`;
       if (t && t.status === "fechado") resumo += '<p class="foot">Este turno já estava fechado no site: guardei os números do Linx, mas não mexi nos campos.</p>';
     }
-    const zeLinha = d.ze ? plEtapa(d.ze.ok ? "Pedidos do Zé" : "Pedidos do Zé: não consegui", d.ze, false) : "";
+    const zeLinha = (S.bp && S.bp.ze ? plEtapaBusca("Pedidos do Zé", "ze") : d.ze ? plEtapa(d.ze.ok ? "Pedidos do Zé" : "Pedidos do Zé: não consegui", d.ze, false) : "") + (S.bp && S.bp.ifood ? plEtapaBusca("Pedidos do iFood", "ifood") : "");
     const linxLinha = d.linx ? plEtapa(linxOk ? "Linx lido" : "Linx: não consegui ler", d.linx, false) : "";
     const aviso = p.timeout ? '<p class="fc-pista"><b>O robô está demorando mais que o normal.</b> Ele ainda pode terminar sozinho; se os números não aparecerem em alguns minutos, avise o administrador.</p>' : "";
     const botoes = [];
     if (p.zePend) botoes.push('<button class="btn primary" type="button" data-pl="ze">Conferir pedidos do Zé</button>');
     if (linxOk && p.id === turnoAgora() && !(t && t.status === "fechado")) botoes.push('<button class="btn primary" type="button" data-pl="fechar">Ir para Fechar o turno</button>');
+    const falhouBusca = ["ze", "ifood"].some((q) => S.bp && S.bp[q] && S.bp[q].ruim);
     if (!linxOk) botoes.push('<button class="btn" type="button" data-pl="iniciar">Puxar de novo</button>');
+    else if (falhouBusca || auditar(p.id).some((x) => x.st === "ruim" && x.q !== "Linx")) botoes.push('<button class="btn" type="button" data-pl="pedidos">Buscar os pedidos de novo</button>');
     const colunas = lx && (lx.colunas || []).filter((c) => c.valor && c.valor !== "0,00" && c.valor !== "0");
-    el.innerHTML = `${tit}${aviso}<ul class="pl-lista">${linxLinha}${zeLinha}</ul>${resumo}
+    el.innerHTML = `${tit}${aviso}<ul class="pl-lista">${linxLinha}${zeLinha}</ul>${htmlAuditor(p.id)}${resumo}
       ${colunas && colunas.length ? `<details class="fc-mais"><summary>Tudo que o Linx trouxe do turno (${colunas.length} campos)</summary><ul class="pl-res">${colunas.map((c) => `<li><span>${esc(c.nome)}</span><b>${esc(c.valor)}</b></li>`).join("")}</ul></details>` : ""}
       <div class="actions">${fechar}${botoes.join("")}</div>`;
   }
@@ -8769,7 +8788,8 @@
     const p = S.pl;
     if (!p) return;
     if (p.timer) clearInterval(p.timer);
-    Object.assign(p, { fase: "rodando", t0: Date.now(), erro: "", d: null, jaRodando: false, timeout: false, zePend: null });
+    Object.assign(p, { fase: "rodando", t0: Date.now(), erro: "", d: null, jaRodando: false, timeout: false, zePend: null, busca: false });
+    plBuscar(p);
     pintaPuxar();
     try {
       const r = await api("POST", "/api/robo/disparar", { dia: p.dia });
@@ -8783,7 +8803,27 @@
       return;
     }
     pintaPuxar();
-    p.timer = setInterval(plVerificar, 5000);
+    p.timer = setInterval(plVerificar, 3000);
+  }
+  // Zé e iFood saem junto com o Linx (antes o Zé só começava depois, e o iFood era outro botão)
+  function plBuscar(p) {
+    if (S.bpRodando) cancelarBusca();
+    S.bp = {};
+    p.busca = true;
+    buscarPedidosAgora(p.dia).catch(() => {}).finally(() => {
+      p.busca = false;
+      if (S.pl === p && p.fase === "rodando") plVerificar();
+    });
+  }
+  // o Linx já veio: repete só o Zé e o iFood
+  function plSoPedidos() {
+    const p = S.pl;
+    if (!p) return;
+    if (p.timer) clearInterval(p.timer);
+    Object.assign(p, { fase: "rodando", t0: Date.now(), timeout: false });
+    plBuscar(p);
+    pintaPuxar();
+    p.timer = setInterval(plVerificar, 3000);
   }
   async function plVerificar() {
     const p = S.pl;
@@ -8793,7 +8833,10 @@
       const d = r.disparo;
       if (d && d.dia === p.dia && (!p.d || d.em >= p.d.em)) p.d = d;
     } catch (_) {}
-    if (p.d && p.d.fim) return plTerminou();
+    if (p.fase !== "rodando") return;
+    // com o Zé já lido pelo site, não precisa esperar o robô ler o Zé outra vez
+    const zeOk = S.bp && S.bp.ze && S.bp.ze.html.startsWith("✓");
+    if (!p.busca && p.d && (p.d.fim || (p.d.linx && zeOk))) return plTerminou();
     if (Date.now() - p.t0 > PL_MAX_MS) {
       p.timeout = true;
       return plTerminou();
@@ -8803,10 +8846,12 @@
   async function plTerminou() {
     const p = S.pl;
     clearInterval(p.timer);
+    if (p.fase === "fim") return;
     p.fase = "fim";
     try {
+      await queue[p.id]; // espera gravar o que chegou do Zé e do iFood antes de recarregar
       await carregar(); // traz os números que o robô gravou
-      if (p.d && p.d.ze && p.d.ze.ok) {
+      if (p.d && p.d.ze && p.d.ze.ok && !(S.bp && S.bp.ze && S.bp.ze.html.startsWith("✓"))) {
         const lista = await api("GET", "/api/robo/pendentes");
         p.zePend = (lista || []).find((x) => x.tipo === "ze" && x.texto && x.dia === p.dia) || null;
       }
@@ -8839,6 +8884,8 @@
   function bpStatus(qual, html, ruim) {
     S.bp = S.bp || {};
     S.bp[qual] = html ? { html, ruim: !!ruim } : null;
+    if ($("#pl-corpo") && S.pl && S.pl.fase === "rodando") pintaPuxar();
+    pintaMiniPl();
     const el = $("#bp-" + qual);
     if (el) {
       el.innerHTML = html || "";
@@ -8888,6 +8935,7 @@
   async function bpZe(dia) {
     const run = S.bpRun;
     bpStatus("ze", "Zé: buscando no Seu Zé…");
+    if (S.aud && S.aud["t-" + dia]) delete S.aud["t-" + dia].ze;
     try {
       const r = await api("POST", "/api/ze/buscar", { dia });
       if (S.bpRun !== run) return;
@@ -8907,6 +8955,9 @@
         return bpStatus("ze", `Zé: trouxe ${ped.length} pedidos, mas <b>não importei</b> para não duplicar: só ${batem} números batem com os ${ja.size} que já estão no turno (ex.: ${esc(String(ped[0].n))}). Mande este print ao Claude.`, true);
       const modal = $("#modal");
       await gravarPedidos(ped, "Zé (Buscar pedidos)", false);
+      const doDia = ped.filter((p) => turnoDe(p.dt) === "t-" + dia);
+      const entr = doDia.filter(entregue);
+      audGuardar("t-" + dia, "ze", { n: entr.length, todos: doDia.length, total: r2(entr.reduce((a, p) => a + (p.t || 0), 0)), em: new Date().toISOString() });
       // gravarPedidos redesenha a tela; a janela continua aberta
       if (modal && !$("#modal")) document.body.appendChild(modal);
       const onl = ped.filter((p) => ONLINE.includes(p.p)).length;
@@ -8930,52 +8981,174 @@
     }
     return false;
   }
-  async function bpIfood(dia) {
+  // a extensão está instalada NESTE computador? então ela começa na hora, sem esperar a próxima checagem (até 30 s)
+  window.addEventListener("message", (ev) => {
+    if (ev.source === window && ev.data && ev.data.sbIfoodAqui) S.ifoodAqui = String(ev.data.sbIfoodAqui);
+  });
+  const bpChamaExtensao = () => window.postMessage({ sbIfoodAgora: true }, location.origin);
+  function bpAvisoLogin(ligado) {
+    if (!!S.ifoodLogin === !!ligado) return;
+    S.ifoodLogin = !!ligado;
+    const onde = S.ifoodAqui ? "neste computador" : "no computador em que o iFood fica aberto";
+    S.ifoodLoginTxt = `<b>Falta entrar no iFood.</b><br>A página do iFood está aberta no Chrome, ${onde}. A senha já fica salva: toque em Entrar e digite o <b>código</b> que o iFood mandar. Não precisa voltar aqui: a leitura continua sozinha.`;
+    if (ligado) msg(S.ifoodLoginTxt, "info");
+    else if (/Falta entrar no iFood/.test(($("#msg") || {}).innerHTML || "")) msg("");
+    if ($("#pl-corpo")) pintaPuxar();
+    pintaMiniPl();
+  }
+  async function bpIfood(dia, repetindo) {
     const run = S.bpRun;
+    const id = "t-" + dia;
     const hm = (iso) => (iso ? String(iso).slice(11, 16) : "");
     const vivo = (e) => e && e.visto && Date.parse(String(e.agora) + "-03:00") - Date.parse(String(e.visto.em) + "-03:00") < 7 * 60000;
-    bpStatus("ifood", "iFood: pedindo ao computador com a extensão do iFood…");
+    if (S.aud && S.aud[id]) delete S.aud[id].ifood;
+    bpStatus("ifood", repetindo ? "iFood: faltou pedido na 1ª leitura, lendo de novo…" : "iFood: chamando a leitura do iFood…");
     try {
       const em = (await api("POST", "/api/ifood/buscar", { dia })).pedido.em;
+      bpChamaExtensao();
       const e0 = await api("GET", "/api/ifood/buscar").catch(() => null);
       if (e0 && !vivo(e0) && !(await bpEsperaExtensao(em, run)))
-        return bpStatus("ifood", `iFood: o computador com a extensão do iFood não está respondendo${e0.visto ? ` (último contato às ${hm(e0.visto.em)})` : " (a extensão nova ainda não foi instalada?)"}. Use o <b>Enviar ao caixa</b> no Portal do Parceiro.`, true);
+        return bpStatus("ifood", `iFood: o Chrome do iFood está fechado${e0.visto ? ` (último contato às ${hm(e0.visto.em)})` : ""}. Abra o Chrome no computador da loja e tente de novo.`, true);
       if (S.bpRun !== run) return;
       const inicio = Date.now();
-      while (Date.now() - inicio < 7 * 60000) {
-        await new Promise((ok) => setTimeout(ok, 5000));
+      let limite = 7 * 60000;
+      while (Date.now() - inicio < limite) {
+        await new Promise((ok) => setTimeout(ok, 2500));
         if (S.bpRun !== run) return;
         const e = await api("GET", "/api/ifood/buscar?pedido=" + encodeURIComponent(em)).catch(() => null);
-        if (!e || !e.pedido || e.pedido.em !== em) continue;
-        const st = e.estado && e.estado.pedidoEm === em ? e.estado : null;
-        if (st && st.erro) return bpStatus("ifood", `iFood: não deu certo. ${esc(st.erro)}`, true);
-        if (st && e.fila && e.fila.texto) {
-          // lança direto nos turnos, sem abrir a janela de conferência (pedido do Tálisson, 14/12)
-          S.ifDia = hojeISO(); // lista sem data = pedidos de hoje (a página acabou de ser lida)
-          const peds = lerIfood(e.fila.texto);
-          S.ifDia = null;
-          const validos = peds.filter((p) => !p.cancel);
-          if (!validos.length) {
-            bpStatus("ifood", "iFood: a lista chegou, mas não reconheci os pedidos. Abri a janela para você conferir.", true);
-            abrirIfood(e.fila.texto);
-            return;
-          }
-          if (S.bpRun !== run) return;
-          const modal = $("#modal");
-          S.ifLista = peds;
-          await importarIfood();
-          if (modal && !$("#modal")) document.body.appendChild(modal);
-          bpStatus("ifood", `✓ iFood: ${validos.length} pedidos lançados nos turnos${peds.length > validos.length ? ` (${peds.length - validos.length} cancelado(s) fora da conta)` : ""}, às ${hm(st.em)} · ${st.paginas || 1} página(s) lida(s).${st.diag ? ` <small>(${esc(st.diag)})</small>` : ""}`);
-          return;
+        if (!e || !e.pedido) continue;
+        // outra pessoa apertou o botão depois: a leitura dela vale para as duas telas
+        if (e.pedido.em !== em) {
+          if (!e.pedido.auto && e.pedido.em > em) return bpStatus("ifood", `iFood: ${esc(e.pedido.por || "outra pessoa")} pediu uma leitura mais nova; os pedidos chegam por ela.`);
+          continue;
         }
+        const st = e.estado && e.estado.pedidoEm === em ? e.estado : null;
+        if (st) bpAvisoLogin(false);
+        if (st && st.erro) return bpStatus("ifood", `iFood: não deu certo. ${esc(st.erro)}`, true);
+        if (st && e.fila && e.fila.texto) return await bpIfoodChegou(id, e.fila.texto, st, run, repetindo);
+        const an = e.andamento && e.andamento.pedidoEm === em ? e.andamento : null;
+        const login = !!(an && an.login);
+        if (login) limite = 15 * 60000; // dá tempo de achar o celular e digitar o código
+        bpAvisoLogin(login);
         const seg = Math.round((Date.now() - inicio) / 1000);
-        const an = e.andamento && e.andamento.pedidoEm === em ? e.andamento.texto : "";
-        bpStatus("ifood", `iFood: pedido enviado há ${seg} s. ${an ? "Extensão: " + esc(an) : e.pedido.atendidoEm ? "A extensão pegou o pedido…" : "Esperando a extensão pegar (até 1 min)…"}`);
+        bpStatus("ifood", login ? "iFood: esperando você entrar no iFood e digitar o código." : `iFood: ${an ? esc(an.texto) : e.pedido.atendidoEm ? "lendo os pedidos" : "esperando o Chrome do iFood responder"} · ${seg} s`, false);
       }
-      bpStatus("ifood", "iFood: a extensão não respondeu em 7 minutos. Use o <b>Enviar ao caixa</b> no Portal do Parceiro.", true);
+      bpStatus("ifood", S.ifoodLogin ? "iFood: ninguém entrou no iFood a tempo. Entre no iFood no Chrome e aperte de novo." : "iFood: o Chrome do iFood não respondeu em 7 minutos. Aperte de novo; se repetir, avise o administrador.", true);
     } catch (e) {
+      if (S.bpRun !== run) return;
       bpStatus("ifood", `iFood: não consegui pedir. ${esc(e.message || String(e))}`, true);
+    } finally {
+      if (S.bpRun === run) bpAvisoLogin(false);
     }
+  }
+  async function bpIfoodChegou(id, texto, st, run, repetindo) {
+    const v3 = lerIfoodV3(texto);
+    // lança direto nos turnos, sem abrir a janela de conferência (pedido do Tálisson, 14/12)
+    S.ifDia = hojeISO(); // lista sem data = pedidos de hoje (a página acabou de ser lida)
+    const todos = lerIfood(texto);
+    S.ifDia = null;
+    if (!todos.length && !v3) {
+      bpStatus("ifood", "iFood: a lista chegou, mas não reconheci os pedidos. Avise o administrador.", true);
+      return;
+    }
+    if (S.bpRun !== run) return;
+    // só o turno pedido: a lista também traz pedidos de outros dias, que não estão inteiros nela
+    const peds = todos.filter((p) => !p.dt || turnoDe(p.dt) === id);
+    const validos = peds.filter((p) => !p.cancel);
+    if (v3) {
+      // o iFood diz quantos pedidos teve em cada dia: confere se vieram todos os dias que entram neste turno
+      const seg = isoLocal(new Date(Date.parse(id.slice(2) + "T12:00:00") + 864e5)).slice(0, 10);
+      const falta = v3.dias.filter((d) => (d.d === id.slice(2) || d.d === seg) && (d.veio !== d.n || d.ok === false)).map((d) => ({ d: d.d, n: d.n, veio: d.veio }));
+      const inteiro = v3.completo && !falta.length;
+      audGuardar(id, "ifood", { n: validos.length, total: r2(validos.reduce((a, p) => a + (p.pg || 0), 0)), inteiro, falta, em: new Date().toISOString() });
+      if (!inteiro && !repetindo) return bpIfood(id.slice(2), true);
+    } else audGuardar(id, "ifood", { n: validos.length, total: r2(validos.reduce((a, p) => a + (p.pg || 0), 0)), inteiro: null, em: new Date().toISOString() });
+    const fechado = (S.turnos[id] || {}).status === "fechado";
+    const sel = S.sel;
+    if (validos.length && !fechado) {
+      const modal = $("#modal");
+      S.ifLista = peds;
+      await importarIfood(true);
+      if (modal && !$("#modal")) document.body.appendChild(modal);
+      if (sel && S.sel !== sel && S.turnos[sel]) S.sel = sel;
+    }
+    const canc = peds.length - validos.length;
+    const pi = ((S.aud || {})[id] || {}).ifood;
+    if (pi && pi.inteiro === false) return bpStatus("ifood", `iFood: lancei ${validos.length} pedido(s), mas <b>faltou pedido</b> mesmo lendo 2 vezes. Aperte de novo daqui a pouco.`, true);
+    bpStatus("ifood", `✓ iFood: ${validos.length ? `${validos.length} pedido(s)` : "nenhum pedido neste turno"}${canc ? ` (${canc} cancelado(s) fora da conta)` : ""}, às ${String(st.em || "").slice(11, 16)}${fechado ? ". O turno já estava fechado: só conferi" : ""}.`);
+  }
+
+  /* ---------- v2026.12.29i: ROBÔ AUDITOR ----------
+     Depois que o Linx, o Zé e o iFood chegam, confere se o que está gravado no turno é o mesmo que cada um mandou:
+     quantidade e total. Só diz "conferido" quando tem a prova; sem prova, diz que não deu para conferir. */
+  function audGuardar(id, qual, v) {
+    S.aud = S.aud || {};
+    (S.aud[id] = S.aud[id] || {})[qual] = v;
+    const t = S.turnos[id];
+    if (t && t.status !== "fechado") {
+      t.entradas = t.entradas || {};
+      t.entradas.auditoria = Object.assign({}, t.entradas.auditoria, { [qual]: v });
+      write(id, () => api("PATCH", "/api/turnos/" + id, { entradas: { auditoria: { [qual]: v } } }));
+    }
+  }
+  function auditar(id) {
+    const t = S.turnos[id];
+    const out = [];
+    const add = (q, st, txt) => out.push({ q, st, txt });
+    if (!t) return out;
+    const e = t.entradas || {};
+    const prova = Object.assign({}, e.auditoria, (S.aud || {})[id]);
+    const perto = (a, b) => Math.abs(r2((a || 0) - (b || 0))) < 0.05;
+    const quanto = (dif, total) => (dif > 0 ? `faltam ${dif}` : dif < 0 ? `${-dif} a mais` : `total diferente em ${brl(Math.abs(total))}`);
+    // Linx: as sangrias uma a uma e as vendas uma a uma têm que dar o fechamento
+    const lx = e.linx;
+    if (!lx || !lx.lidoEm) add("Linx", "espera", "ainda não foi lido");
+    else if (lx.semTurno) add("Linx", "ruim", "o caixa deste dia ainda não aparece fechado no Linx");
+    else {
+      const erros = [];
+      const ls = (lx.sangrias || []).filter((x) => x.valor != null);
+      if (lx.sangria != null && !perto(somaV(ls, "valor"), lx.sangria)) erros.push(`as ${ls.length} sangrias somam ${brl(somaV(ls, "valor"))} e o fechamento diz ${brl(lx.sangria)}`);
+      const rel = lx.pagamentos && Array.isArray(lx.pagamentos.vendas) ? lx.pagamentos.vendas.filter((x) => !x.ve || x.ve === t.data) : [];
+      if (rel.length && !e.linxJunto) {
+        const soma = {};
+        for (const x of rel) {
+          const f = formaDoRel(x.f) || "outras";
+          soma[f] = r2((soma[f] || 0) + (x.v || 0));
+        }
+        const nomes = { din: "Dinheiro", deb: "Débito", cre: "Crédito", pix: "Pix", vale: "Vale", ze: "Zé Delivery" };
+        const fech = Object.assign({}, lx.formas, { ze: lx.ze });
+        for (const k of Object.keys(nomes)) if (!perto(soma[k], fech[k])) erros.push(`${nomes[k]}: as vendas somam ${brl(soma[k] || 0)} e o fechamento diz ${brl(fech[k] || 0)}`);
+      }
+      if (erros.length) add("Linx", "ruim", erros.join("; "));
+      else if (rel.length) add("Linx", "ok", `${rel.length} vendas e ${ls.length} sangrias batem com o fechamento`);
+      else add("Linx", "espera", `${ls.length} sangrias batem; a lista de vendas não veio, então as formas não foram conferidas`);
+    }
+    const lista = (q, gravados, total, p, oque) => {
+      const dn = p.n - gravados.length;
+      if (dn || !perto(total, p.total)) add(q, "ruim", `${quanto(dn, r2(p.total - total))} no turno: ${oque} ${p.n} pedido(s), ${brl(p.total)}; aqui tem ${gravados.length}, ${brl(total)}`);
+      else return true;
+    };
+    const pz = prova.ze;
+    const gz = (t.pedidos || []).filter((p) => entregue(p) && !p.m);
+    if (!pz) add("Zé", "espera", "sem a leitura direta do Zé para comparar");
+    else if (lista("Zé", gz, r2(gz.reduce((a, p) => a + (p.t || 0), 0)), pz, "o Zé mandou")) add("Zé", "ok", `${pz.n} pedidos entregues, ${brl(pz.total)}`);
+    const pi = prova.ifood;
+    const gi = (t.ifoodPedidos || []).filter((p) => !p.cancel && !p.add);
+    if (!pi) add("iFood", "espera", "sem a leitura do iFood para comparar");
+    else if (pi.inteiro === false) add("iFood", "ruim", pi.falta && pi.falta.length ? `leitura incompleta: ${pi.falta.map((f) => `dia ${f.d.slice(8, 10)}/${f.d.slice(5, 7)} o iFood tem ${f.n} pedido(s) e vieram ${f.veio}`).join("; ")}` : "leitura incompleta: não cheguei até o começo do turno");
+    else if (lista("iFood", gi, r2(gi.reduce((a, p) => a + (p.pg || 0), 0)), pi, "o iFood mandou")) {
+      if (pi.inteiro) add("iFood", "ok", pi.n ? `${pi.n} pedidos, ${brl(pi.total)} pagos pelos clientes` : "nenhum pedido neste turno");
+      else add("iFood", "espera", `${pi.n} pedidos lançados; a extensão antiga não informa o total do dia para conferir`);
+    }
+    return out;
+  }
+  function htmlAuditor(id) {
+    const l = auditar(id);
+    if (!l.length) return "";
+    const ruim = l.some((x) => x.st === "ruim"), espera = l.some((x) => x.st === "espera");
+    return `<div class="aud"><p class="aud-tit">Robô auditor: ${ruim ? "achei diferença na leitura" : espera ? "conferi uma parte" : "puxou tudo certo"}</p><ul class="pl-lista">${l
+      .map((x) => `<li class="pl-et ${x.st === "ok" ? "ok" : x.st === "ruim" ? "bad" : ""}"><span class="pl-ic">${x.st === "ok" ? "✓" : x.st === "ruim" ? "!" : "–"}</span><span><b>${x.q}</b><small>${esc(x.txt)}</small></span></li>`)
+      .join("")}</ul></div>`;
   }
   document.addEventListener("click", (ev) => {
     if (ev.target.closest && ev.target.closest("[data-cancelar-busca]")) {
@@ -9310,9 +9483,53 @@
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
   // Lê o texto recebido: primeiro tenta a lista do Portal do Parceiro; senão, o formato antigo.
+  // v2026.12.29i (extensão v3): a lista vem pronta da própria página do iFood, com o valor que o cliente pagou, a forma
+  // de pagamento e quantos pedidos e reais o iFood diz que teve em cada dia (é com isso que o robô auditor confere).
+  const IF_MARCA = "SB-IFOOD-3 ";
+  function lerIfoodV3(txt) {
+    const x = String(txt || "");
+    if (!x.startsWith(IF_MARCA)) return null;
+    let j;
+    try {
+      j = JSON.parse(x.slice(IF_MARCA.length));
+    } catch (_) {
+      return null;
+    }
+    const local = (iso) => {
+      const s = String(iso || "");
+      if (!/(Z|[+-]\d{2}:?\d{2})$/.test(s)) return s.slice(0, 19); // já veio na hora daqui
+      const t = Date.parse(s);
+      return isNaN(t) ? "" : new Date(t - 3 * 3600000).toISOString().slice(0, 19);
+    };
+    const forma = (l) => {
+      const naEntrega = (l || []).find((m) => m[1] && m[1] !== "IFOOD");
+      if (!naEntrega) return "app";
+      const m = String(naEntrega[0]).toUpperCase();
+      return /CASH|DINHEIRO/.test(m) ? "din" : /DEBIT/.test(m) ? "deb" : /CREDIT/.test(m) ? "cre" : /PIX/.test(m) ? "pix" : /VOUCHER|MEAL|FOOD/.test(m) ? "vale" : "?";
+    };
+    const peds = (j.pedidos || [])
+      .map((o) => {
+        const it = o.it == null ? null : r2(o.it), pg = o.pg == null ? it : r2(o.pg);
+        const cancel = /CANCEL|REJECT|DECLIN/i.test(o.st || "");
+        // "A Faturar": o iFood ainda não calculou o líquido; vale o valor dos produtos até a próxima leitura
+        const v = o.liq != null && o.liq > 0 ? r2(o.liq) : it != null ? it : pg || 0;
+        const p = { n: String(o.n), k: String(o.id), dt: local(o.dt), v, cod: forma(o.m), cancel, liq: v, pg };
+        p.h = p.dt.slice(11, 16);
+        if (it != null) p.it = it;
+        if (it != null && pg != null) p.en = Math.max(0, r2(pg - it));
+        return p;
+      })
+      .filter((p) => p.dt && p.n);
+    return { peds, dias: j.dias || [], completo: !!j.completo };
+  }
   function lerIfood(txt) {
+    const v3 = lerIfoodV3(txt);
+    if (v3) {
+      S.ifPortal = null;
+      return v3.peds;
+    }
     const pp = parsePortalIfood(txt);
-    const portal = pp.peds.length && (/total\s+l[ií]quido|valor\s+bruto/i.test(txt) || !parseIfood(txt).some((p) => !p.cancel));
+    const portal = pp.peds.length && (/total\s+l[ií]quido|valor\s+bruto|valor\s+l[ií]quido|valor\s+das?\s+vendas?/i.test(txt) || !parseIfood(txt).some((p) => !p.cancel));
     S.ifPortal = portal ? pp : null;
     if (!portal) return parseIfood(txt);
     const dia = S.ifDia || ontemISO();
@@ -9437,12 +9654,12 @@
     }
     return vendas;
   }
-  async function importarIfood() {
+  async function importarIfood(semFechar) {
     // os cancelados também entram na lista: assim um pedido que já tinha sido lançado e depois foi cancelado no iFood sai da conta
     const peds = S.ifLista || lerIfood($("#if-txt").value);
     S.ifLista = null;
     if (!peds.some((p) => !p.cancel)) return;
-    fecharModal();
+    if (!semFechar) fecharModal();
     const g = gruposIfood(peds, true);
     const agoraIso = new Date().toISOString();
     let feitos = 0,
@@ -9458,7 +9675,13 @@
       const mapa = new Map(((ex && ex.ifoodPedidos) || []).map((p) => [p.k || p.n, p]));
       g[id].forEach((p) => {
         const chave = p.k || p.n;
-        const antigo = mapa.get(chave);
+        // o mesmo pedido pode ter chegado antes sem o código comprido (lista copiada) ou só com ele (planilha): não duplica
+        let velha = chave;
+        if (!mapa.has(chave)) {
+          const igual = [...mapa].find(([, a]) => String(a.n) === String(p.n) && (!a.k || !p.k) && (!a.dt || !p.dt || Math.abs(Date.parse(a.dt) - Date.parse(p.dt)) < 12 * 3600000));
+          if (igual) velha = igual[0];
+        }
+        const antigo = mapa.get(velha);
         if (antigo && antigo.man) return; // corrigido à mão no site: a importação não troca
         if (p.cancel && antigo && !antigo.cancel) cancelados++;
         const o = { n: p.n, dt: p.dt, v: p.cancel ? 0 : p.v, cod: p.cod };
@@ -9469,6 +9692,7 @@
         if (p.pg != null) o.pg = p.pg;
         if (p.it != null) o.it = p.it;
         if (p.en != null) o.en = p.en;
+        if (velha !== chave) mapa.delete(velha);
         mapa.set(chave, o);
       });
       const todos = [...mapa.values()].sort((a, b) => ((a.dt || "") < (b.dt || "") ? -1 : 1));
@@ -9931,6 +10155,7 @@
     if (b && b.dataset.pl) {
       const a = b.dataset.pl;
       if (a === "iniciar") plIniciar();
+      else if (a === "pedidos") plSoPedidos();
       else if (a.startsWith("dia:")) {
         if (S.pl && S.pl.fase === "confirma") Object.assign(S.pl, { id: a.slice(4), dia: a.slice(6) });
         pintaPuxar();

@@ -154,6 +154,30 @@ async function gravar(db, comandos) {
   return { ok: true, versao: await versaoAtual(db) };
 }
 
+// v2026.12.29i: o Linx, o Zé e o iFood agora chegam ao mesmo tempo no mesmo turno. Cada um lê o turno, muda a sua parte e grava;
+// sem esta trava, quem gravasse por último apagava o que o outro tinha acabado de pôr. Só grava se ninguém mexeu desde a leitura;
+// se mexeu, lê de novo e refaz a mudança por cima do que está lá.
+const MUDOU_NO_MEIO = Symbol("turno mudou no meio");
+async function gravarTurno(db, tid, linha, doc, comandos) {
+  const novo = JSON.stringify(doc);
+  const r = linha
+    ? await db.prepare("UPDATE turnos SET doc=?, atualizado_em=? WHERE id=? AND doc=?").bind(novo, agora(), tid, linha.doc).run()
+    : await db.prepare("INSERT OR IGNORE INTO turnos VALUES (?,?,?)").bind(tid, novo, agora()).run();
+  if (!(r && r.meta && r.meta.changes)) throw MUDOU_NO_MEIO;
+  return gravar(db, comandos);
+}
+async function semAtropelar(fn) {
+  for (let i = 0; i < 8; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (e !== MUDOU_NO_MEIO) throw e;
+      await new Promise((ok) => setTimeout(ok, 20 + Math.random() * 60 * (i + 1)));
+    }
+  }
+  throw new Erro(409, "muita gente gravando neste turno ao mesmo tempo; tente de novo");
+}
+
 // ------------------------------------------------------------ validações
 function validarFormas(lista) {
   if (!Array.isArray(lista) || lista.length < 1 || lista.length > 40) throw new Erro(400, "lista de formas de pagamento inválida");
@@ -569,6 +593,7 @@ async function roboLinx(db, env, req, dados) {
     }
     linx.semTurno = true; // o caixa ainda vai vender: não vale como leitura do fechamento
   }
+  return semAtropelar(async () => {
   const linha = await db.prepare("SELECT doc FROM turnos WHERE id=?").bind(tid).first();
   const doc = linha ? JSON.parse(linha.doc) : { data: dia, pedidos: [], arquivo: null, importadoEm: null, status: "aberto", entradas: { entregadores: {}, gaveta: {} } };
   const e = (doc.entradas = doc.entradas || {});
@@ -591,14 +616,11 @@ async function roboLinx(db, env, req, dados) {
   }
   linx.preenchidos = preenchidos;
   e.linx = linx;
-  const cmds = [
-    linha
-      ? db.prepare("UPDATE turnos SET doc=?, atualizado_em=? WHERE id=?").bind(JSON.stringify(doc), agora(), tid)
-      : db.prepare("INSERT INTO turnos VALUES (?,?,?)").bind(tid, JSON.stringify(doc), agora()),
+  const r = await gravarTurno(db, tid, linha, doc, [
     sqlRegistro(db, "Robô do Linx", tid, "robô do Linx", { preenchidos, recebido: linx.recebido, sangrias: linx.sangrias.length }),
-  ];
-  const r = await gravar(db, cmds);
+  ]);
   return { ...r, turno: tid, preenchidos, fechado: doc.status === "fechado" };
+  });
 }
 
 // ------------------------------------------------------------ botão "Puxar do Linx"
@@ -2456,8 +2478,19 @@ async function zeBuscarPedidos(env, dia, vivo) {
   const lerPeriodo = async (periodo, consulta = ZE_HIST) => {
     const vistos = new Map();
     let lidos = 0, exemploData = null;
+    // v2026.12.29i: no botão, pede 4 páginas de cada vez (dia cheio cai de vários segundos para poucos); a ordem de leitura é a mesma
+    const JUNTAS = vivo ? 1 : 4;
+    let fila = [];
     for (let pagina = 1; pagina <= 60; pagina++) {
-      const lote = (await chamar(consulta, { pagination: { page: pagina, perPage: POR }, period: periodo })).orderHistory || [];
+      if (!fila.length) {
+        const pedir = (n) => chamar(consulta, { pagination: { page: n, perPage: POR }, period: periodo });
+        // a 1ª vai sozinha: dia pequeno não gasta chamada à toa
+        const quantas = pagina === 1 ? 1 : Math.min(JUNTAS, 61 - pagina);
+        fila = await Promise.all(Array.from({ length: quantas }, (_, k) => pedir(pagina + k).catch(() => pedir(pagina + k)).catch((erro) => ({ erro }))));
+      }
+      const resp = fila.shift();
+      if (resp.erro) throw resp.erro; // só vale se a leitura chegou nesta página (as adiantadas podem passar do fim)
+      const lote = resp.orderHistory || [];
       const antes = vistos.size;
       lidos += lote.length;
       if (lote[0] && exemploData == null) exemploData = String(lote[0].date).slice(0, 40);
@@ -2565,8 +2598,8 @@ async function roboIfoodPedidosReceber(db, env, req, dados) {
   const pedidoEm = String(dados.pedidoEm || "").slice(0, 30);
   const marca = pedido && pedido.em === pedidoEm && !pedido.atendidoEm ? [sqlMeta(db, "ifoodped_pedido", { ...pedido, atendidoEm: agora() })] : [];
   if (dados.andamento) {
-    await db.batch([...marca, sqlMeta(db, "ifoodped_andamento", { em: agora(), pedidoEm, texto: String(dados.andamento).slice(0, 200) })]);
-    return { ok: true };
+    await db.batch([...marca, sqlMeta(db, "ifoodped_andamento", { em: agora(), pedidoEm, texto: String(dados.andamento).slice(0, 200), ...(dados.login ? { login: true } : {}) })]);
+    return { ok: true, cancelado: !!(pedido && pedido.em === pedidoEm && pedido.cancelado) };
   }
   if (dados.erro) {
     await db.batch([...marca, sqlMeta(db, "ifoodped_estado", { em: agora(), pedidoEm, erro: String(dados.erro).slice(0, 300) })]);
@@ -2982,17 +3015,31 @@ async function api(req, env, url) {
   }
   const filaZe = Array.isArray(dados.pedidos) && dados.pedidos.length ? [db.prepare("UPDATE robo_fila SET aplicado=1 WHERE aplicado=0 AND dia=? AND tipo='ze'").bind(tid.slice(2))] : [];
   if (metodo === "PUT") {
-    return gravar(db, [
+    return semAtropelar(async () => {
+    // a tela acha que o turno é novo, mas o robô (ou outra pessoa) pode ter acabado de criá-lo: junta, não troca
+    const ja = await db.prepare("SELECT doc FROM turnos WHERE id=?").bind(tid).first();
+    let doc = dados;
+    if (ja) {
+      const veio = { ...dados };
+      for (const k of ["pedidos", "ifoodPedidos"]) if (Array.isArray(veio[k]) && !veio[k].length) delete veio[k];
+      for (const k of ["arquivo", "importadoEm"]) if (veio[k] == null) delete veio[k];
+      delete veio.status; // turno que já existe só abre ou fecha pelo botão próprio
+      delete veio.fechadoPor;
+      delete veio.fechadoEm;
+      doc = mesclar(JSON.parse(ja.doc), veio);
+    }
+    return gravarTurno(db, tid, ja, doc, [
       ...filaZe,
-      db.prepare("INSERT OR REPLACE INTO turnos VALUES (?,?,?)").bind(tid, JSON.stringify(dados), agora()),
       manual && manual.acao === "abriu turno"
         ? sqlRegistro(db, usuario, tid, "abriu turno", null)
         : Array.isArray(dados.ifoodPedidos) && !(dados.pedidos || []).length
           ? sqlRegistro(db, usuario, tid, "importar ifood", { pedidos: dados.ifoodPedidos.length })
           : sqlRegistro(db, usuario, tid, "importar", { pedidos: (dados.pedidos || []).length, arquivo: dados.arquivo ?? null }),
     ]);
+    });
   }
   // PATCH
+  return semAtropelar(async () => {
   const linha = await db.prepare("SELECT doc FROM turnos WHERE id=?").bind(tid).first();
   if (!linha) throw new Erro(404, "turno não existe");
   if (manual && typeof manual === "object" && Array.isArray(dados.pedidos)) {
@@ -3008,7 +3055,8 @@ async function api(req, env, url) {
   else if ("pedidos" in dados) reg = sqlRegistro(db, usuario, tid, "importar", { pedidos: dados.pedidos.length, arquivo: dados.arquivo ?? null });
   else if ("status" in dados) reg = sqlRegistro(db, usuario, tid, dados.status === "fechado" ? "fechar turno" : "reabrir turno", null);
   else reg = sqlRegistro(db, usuario, tid, "lançamento", dados);
-  return gravar(db, [...filaZe, db.prepare("UPDATE turnos SET doc=?, atualizado_em=? WHERE id=?").bind(JSON.stringify(doc), agora(), tid), reg]);
+  return gravarTurno(db, tid, linha, doc, [...filaZe, reg]);
+  });
 }
 
 // ------------------------------------------------------------ devoluções (só administrador)
@@ -3685,7 +3733,9 @@ async function vendasVivo(db, env, url) {
   const [ze, lista, pedido, visto, estado] = await Promise.all([zvLigado(env) ? vvRodando : null, lerMeta(db, IV_CHAVE), lerMeta(db, "ifoodped_pedido"), lerMeta(db, "ifoodped_visto"), lerMeta(db, "ifoodped_estado")]);
   const t = Date.now();
   const vivo = !!visto && t - msDe(visto.em) < 7 * 60000;
-  if (vivo && (!pedido || t - msDe(pedido.em) >= IV_CADA)) await sqlMeta(db, "ifoodped_pedido", { em: agora(), por: "painel", dia, auto: true }).run();
+  // v2026.12.29i: pedido de botão que ainda está sendo atendido não é trocado (antes, depois de 5 min o painel apagava o pedido da equipe)
+  const doBotao = pedido && !pedido.auto && !pedido.cancelado && !(estado && estado.pedidoEm === pedido.em) && t - msDe(pedido.em) < 15 * 60000;
+  if (vivo && !doBotao && (!pedido || t - msDe(pedido.em) >= IV_CADA)) await sqlMeta(db, "ifoodped_pedido", { em: agora(), por: "painel", dia, auto: true }).run();
   const l = lista && lista.dia === dia ? lista : null;
   return {
     ze: ze && ze.dia === dia ? { em: ze.em || null, n: ze.n, ret: ze.ret, total: ze.total, andamento: ze.andamento, erro: ze.erro || null } : null,
