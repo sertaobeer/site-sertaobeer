@@ -94,3 +94,10 @@ body:not(.vd-pode) .pb-vender { display: none; }
   .vd-env b { font-size: 32px; }
   .vd-env > span { font-size: 17px; }
 }
+/* duas formas de pagamento na mesma venda */
+.vd-din { display: grid; gap: 12px; }
+.vd-din:empty { display: none; }
+.vd-partes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.modal .vd .vd-partes input { font-size: 20px; font-weight: 700; }
+.vd-cobra li { justify-content: space-between; }
+.vd-cobra li b { font-size: 22px; }
