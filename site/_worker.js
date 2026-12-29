@@ -3499,6 +3499,7 @@ async function api(req, env, url) {
   if (metodo === "POST" && caminho === "/api/robo/produtos") return roboProdutosReceber(db, env, req, await corpo());
   if (metodo === "POST" && caminho === "/api/robo/ze-status") return roboZeStatus(db, env, req, await corpo()); // v2026.12.14g desligado com estoque
   if (metodo === "POST" && caminho === "/api/inventario/estoque") return inventarioEstoque(db, env, req, await corpo()); // v2026.12.25b app Inventário
+  if (metodo === "POST" && caminho.startsWith("/api/robo/vender/")) return venderPrograma(db, req, caminho, await corpo()); // v2026.12.29zf programinha do caixa
   if (metodo === "POST" && caminho === "/api/robo/estoque") return roboEstoque(db, env, req, await corpo()); // v2026.12.23i estoque em valor
   if (metodo === "POST" && caminho === "/api/robo/compras") return roboCompras(db, env, req, await corpo()); // v2026.12.28a Fazer compras
   if (metodo === "POST" && caminho === "/api/robo/compras/auto") return roboComprasAuto(db, env, req, await corpo());
@@ -4600,13 +4601,56 @@ async function zvPorTras(env) {
   } catch (_) {}
 }
 
-// ------------------------------------------------------------ Vender (v2026.12.29zd), EM TESTE
+// ------------------------------------------------------------ Vender (v2026.12.29zd), monta a venda e manda ao caixa
 // Usam: administrador e os caixas marcados em "Quem pode vender" (meta vender_quem, lista de ids). Sem lista salva, valem os nomes que o Tálisson deu.
-// Monta a venda (balcão ou iFood) com os produtos e preços lidos do Linx. Não manda nada ao Linx e nunca finaliza venda:
-// a venda fica esperando alguém lançar no caixa. O preço é sempre o do servidor; "chave" evita gravar a mesma venda 2 vezes.
+// Monta a venda (balcão ou iFood) com os produtos e preços lidos do Linx. O programinha do caixa registra o pedido na aba Delivery;
+// nunca finaliza venda, quem dá baixa é a equipe. O preço é sempre o do servidor; "chave" evita gravar a mesma venda 2 vezes.
 const VENDER_FORMAS = { balcao: ["Dinheiro", "Débito", "Crédito", "Pix"], ifood: ["Pago no app", "Dinheiro", "Débito", "Crédito", "Pix"] };
 const VENDER_CAIXAS = /^(th?all?es|juliana|moacir)\b/;
 const venderPode = (quem, f) => !!f.admin || (Array.isArray(quem) ? quem.includes(f.id) : VENDER_CAIXAS.test(String(f.nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase()));
+let venderTabelaOk = false;
+async function venderTabela(db) {
+  if (venderTabelaOk) return;
+  await db.prepare("CREATE TABLE IF NOT EXISTS vendas_montadas (id INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT UNIQUE NOT NULL, criado_em TEXT, por TEXT, tipo TEXT NOT NULL, pedido TEXT, forma TEXT NOT NULL, itens TEXT NOT NULL, centavos INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'esperando', mudou_em TEXT, mudou_por TEXT)").run();
+  // v2026.12.29zf: envio ao Linx. '' = não enviada, fila, montando, registrada, erro
+  for (const col of ["envio TEXT NOT NULL DEFAULT ''", "envio_ms INTEGER NOT NULL DEFAULT 0", "envio_det TEXT"]) {
+    try { await db.prepare("ALTER TABLE vendas_montadas ADD COLUMN " + col).run(); } catch (e) { if (!/duplicate column/i.test(String((e && e.message) || e))) throw e; }
+  }
+  await db.prepare("CREATE INDEX IF NOT EXISTS vendas_envio ON vendas_montadas(envio)").run();
+  venderTabelaOk = true;
+}
+// Programinha no computador do caixa: pega um pedido por vez e só REGISTRA (guarda na aba Delivery). Quem dá baixa é a equipe.
+// Pedido que ninguém pegou em 5 min vence, para não ser montado depois de já lançado à mão. O que começou a ser montado nunca volta sozinho para a fila.
+const VENDER_VENCE = 5 * 60000, VENDER_MONTA = 6 * 60000;
+async function venderVencer(db) {
+  const t = Date.now();
+  await db.batch([
+    db.prepare("UPDATE vendas_montadas SET envio='erro', envio_det='O computador do caixa não pegou o pedido em 5 minutos.' WHERE envio='fila' AND envio_ms<?").bind(t - VENDER_VENCE),
+    db.prepare("UPDATE vendas_montadas SET envio='erro', envio_det='O programinha não respondeu. Veja na aba Delivery do Linx se o pedido já está lá antes de enviar de novo.' WHERE envio='montando' AND envio_ms<?").bind(t - VENDER_MONTA),
+  ]);
+}
+async function venderPrograma(db, req, caminho, d) {
+  const g = await lerMeta(db, "vender_pc"), veio = String(req.headers.get("x-vender-codigo") || "").trim().toUpperCase();
+  if (!g || !g.resumo || !/^[A-Z2-9]{12}$/.test(veio) || !iguais(await resumoCodigo(veio), g.resumo)) throw new Erro(401, "código do programinha inválido");
+  await venderTabela(db);
+  if (caminho === "/api/robo/vender/pegar") {
+    const visto = (await lerMeta(db, "vender_visto")) || 0;
+    if (Date.now() - visto > 45000) await db.batch([sqlMeta(db, "vender_visto", Date.now())]);
+    await venderVencer(db);
+    const v = await db.prepare("UPDATE vendas_montadas SET envio='montando', envio_ms=?, envio_det=NULL WHERE id=(SELECT id FROM vendas_montadas WHERE envio='fila' AND status='esperando' ORDER BY envio_ms LIMIT 1) AND envio='fila' RETURNING *").bind(Date.now()).first();
+    if (!v) return { venda: null };
+    const puro = (s) => String(s).normalize("NFD").replace(/[^\x20-\x7e]/g, "");
+    return { venda: { id: v.id, tipo: v.tipo, obs: puro(`${v.tipo === "ifood" ? "iFood " + v.pedido : "Balcao"} - ${v.forma} - site ${v.id}`), nome: v.tipo === "ifood" ? "IFOOD " + v.pedido : "BALCAO", centavos: v.centavos, itens: JSON.parse(v.itens).map((x) => ({ cod: x[0], nome: puro(x[1]), q: x[2] })) } };
+  }
+  if (caminho === "/api/robo/vender/resultado") {
+    const id = Number(d.id), ok = d.registrada === true;
+    const det = String(d.det || "").slice(0, 300);
+    const r = await db.prepare("UPDATE vendas_montadas SET envio=?, envio_det=?, envio_ms=? WHERE id=? AND envio IN ('montando','erro') RETURNING id").bind(ok ? "registrada" : "erro", det || null, Date.now(), id).first();
+    await db.batch([sqlMeta(db, "vender_relatorio", { em: agora(), id, texto: String(d.relatorio || "").slice(0, 60000) })]);
+    return { ok: !!r };
+  }
+  throw new Erro(404, "não encontrado");
+}
 async function venderApi(db, sessao, metodo, caminho, corpo) {
   const quem = await lerMeta(db, "vender_quem");
   const pode = venderPode(quem, sessao);
@@ -4624,14 +4668,36 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
     }
   }
   if (!pode) throw new Erro(403, "peça ao administrador para liberar a tela Vender");
-  await db.batch([
-    db.prepare("CREATE TABLE IF NOT EXISTS vendas_montadas (id INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT UNIQUE NOT NULL, criado_em TEXT, por TEXT, tipo TEXT NOT NULL, pedido TEXT, forma TEXT NOT NULL, itens TEXT NOT NULL, centavos INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'esperando', mudou_em TEXT, mudou_por TEXT)"),
-  ]);
+  await venderTabela(db);
   const ler = (v) => ({ ...v, itens: JSON.parse(v.itens) });
+  const pcLigado = async () => Date.now() - ((await lerMeta(db, "vender_visto")) || 0) < 120000;
+  if (metodo === "POST" && caminho === "/api/vender/ligar-pc") {
+    exigirAdmin(sessao);
+    const a = crypto.getRandomValues(new Uint8Array(12)), letras = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const codigo = [...a].map((x) => letras[x % 32]).join("");
+    await db.batch([sqlMeta(db, "vender_pc", { resumo: await resumoCodigo(codigo), em: agora() }), sqlMeta(db, "vender_visto", 0), sqlRegistro(db, sessao.nome, null, "gerou código do programinha do Vender", {})]);
+    return { codigo };
+  }
+  if (metodo === "GET" && caminho === "/api/vender/relatorio") { exigirAdmin(sessao); return { relatorio: await lerMeta(db, "vender_relatorio") }; }
+  const mV = /^\/api\/vender\/(\d+)$/.exec(caminho);
+  if (metodo === "GET" && mV) {
+    await venderVencer(db);
+    const v = await db.prepare("SELECT id, tipo, pedido, forma, itens, centavos, envio, envio_det, status FROM vendas_montadas WHERE id=?").bind(Number(mV[1])).first();
+    if (!v) throw new Erro(404, "venda não encontrada");
+    return { venda: ler(v) };
+  }
+  const mE = /^\/api\/vender\/(\d+)\/enviar$/.exec(caminho);
+  if (metodo === "POST" && mE) {
+    if (!(await pcLigado())) throw new Erro(409, "o programinha do caixa está desligado, abra ele no computador do caixa");
+    const v = await db.prepare("UPDATE vendas_montadas SET envio='fila', envio_ms=?, envio_det=NULL WHERE id=? AND status='esperando' AND envio IN ('','erro') RETURNING *").bind(Date.now(), Number(mE[1])).first();
+    if (!v) throw new Erro(409, "esse pedido já foi enviado ou saiu da lista");
+    return { ok: true, venda: ler(v) };
+  }
   if (metodo === "GET" && caminho === "/api/vender") {
     const e = (await lerMeta(db, "estoque_linx")) || {};
-    const l = await db.prepare("SELECT id, criado_em, por, tipo, pedido, forma, itens, centavos FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 50").all();
-    return { quando: e.quando || null, produtos: (e.itens || []).map((x) => [x[0], x[1], x[2], x[3] || null]), esperando: (l.results || []).map(ler) };
+    await venderVencer(db);
+    const l = await db.prepare("SELECT id, criado_em, por, tipo, pedido, forma, itens, centavos, envio, envio_det FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 50").all();
+    return { pc: await pcLigado(), temPc: !!(await lerMeta(db, "vender_pc")), quando: e.quando || null, produtos: (e.itens || []).map((x) => [x[0], x[1], x[2], x[3] || null]), esperando: (l.results || []).map(ler) };
   }
   if (metodo === "POST" && caminho === "/api/vender") {
     const d = await corpo();
@@ -4667,8 +4733,8 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
   }
   const m = /^\/api\/vender\/(\d+)\/(lancada|cancelada)$/.exec(caminho);
   if (metodo === "POST" && m) {
-    const r = await db.prepare("UPDATE vendas_montadas SET status=?, mudou_em=?, mudou_por=? WHERE id=? AND status='esperando' RETURNING id").bind(m[2], agora(), sessao.nome, Number(m[1])).first();
-    if (!r) throw new Erro(409, "essa venda já saiu da lista");
+    const r = await db.prepare("UPDATE vendas_montadas SET status=?, mudou_em=?, mudou_por=? WHERE id=? AND status='esperando' AND envio NOT IN ('fila','montando') RETURNING id").bind(m[2], agora(), sessao.nome, Number(m[1])).first();
+    if (!r) throw new Erro(409, "essa venda está indo para o Linx ou já saiu da lista");
     return { ok: true };
   }
   throw new Erro(404, "não encontrado");
