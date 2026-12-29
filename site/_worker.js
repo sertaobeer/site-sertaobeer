@@ -3586,10 +3586,13 @@ async function dcPorTras(env) {
     const passou = (x) => !x || !x.tentou || t - msDe(x.tentou) >= DC_CADA;
     // iFood: deixa o pedido; a extensão pega na próxima pergunta. Nunca passa na frente de quem apertou o botão.
     const ped = pedidoCru ? JSON.parse(pedidoCru.valor) : null;
+    // v2026.12.29zs: a última leitura dos pedidos falhou e, depois disso, a extensão leu os produtos: o iFood voltou, não espera os 15 min
+    const at = e.ifood && e.ifood.erro && e.ifood.tentou ? await lerMeta(db, "ifood_ativos") : null;
+    const voltou = !!at && msDe(at.recebido) > msDe(e.ifood.tentou);
     const viva = visto && t - msDe(visto.em) < 7 * 60000 && parseInt(visto.versao, 10) >= 3;
     const estIf = await lerMeta(db, "ifoodped_estado");
     const doBotao = ped && !ped.auto && !ped.cancelado && !(estIf && estIf.pedidoEm === ped.em) && t - msDe(ped.em) < 15 * 60000;
-    if (viva && !doBotao && passou(e.ifood) && !(ped && ped.auto && t - msDe(ped.em) < 5 * 60000)) {
+    if (viva && !doBotao && (voltou || passou(e.ifood)) && !(ped && ped.auto && t - msDe(ped.em) < 5 * 60000)) {
       const novo = JSON.stringify({ em: a, por: "leitura do dia", dia, auto: true });
       // só troca se ninguém pediu nada nesse meio tempo
       if (pedidoCru) await db.prepare("UPDATE meta SET valor=? WHERE chave='ifoodped_pedido' AND valor=?").bind(novo, pedidoCru.valor).run();
