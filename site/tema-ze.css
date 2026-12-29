@@ -543,6 +543,9 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 .lg-l { flex-wrap: wrap; gap: 8px; }
 .lg-n { flex: 1 1 170px; }
 @media (max-width: 600px) { .lg-n { flex-basis: 100%; } .lg-feitos .lg-n { flex-basis: 170px; } .lg-l { padding-bottom: 4px; } }
+.lg-horas .btn { flex: 1 1 96px; flex-direction: column; justify-content: center; gap: 0; min-height: 52px; line-height: 1.25; }
+.lg-horas .btn small { font-size: 12.5px; font-weight: 400; opacity: 0.8; }
+.lg-gt { margin: 18px 0 0; }
 .lg-dois { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 12px; }
 .modal .lg-dois .lg-todos { flex: 1 1 240px; width: auto; margin: 0; }
 .lg-feitos .lg-n { opacity: 0.8; }

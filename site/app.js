@@ -2484,7 +2484,7 @@
   }
   /* ---------- ligar um produto no Zé ou no iFood (v2026.12.29m), só administrador ----------
      Um por vez, com confirmação. O pedido vai para o robô do Zé e para a extensão do iFood; a tela só acompanha. */
-  const LG = { qual: "", d: null, aberto: "", marcar: "", marcado: null, erro: "", t: 0 };
+  const LG = { gelar: "", qual: "", d: null, aberto: "", marcar: "", marcado: null, erro: "", t: 0 };
   const LG_NOME = { ze: "Zé", ifood: "iFood" };
   function lgLista() {
     const est = (x) => ({ k: "e" + x.nome, nome: x.nome, qtd: x.qtd, alvos: { ze: x.ze, ifood: x.ifood }, volta: x.volta });
@@ -2598,9 +2598,54 @@
     const est = !PG_EST.r || !PG_EST.r.qtd ? "" : e.qtd ? `${e.qtd} no estoque${e.ruim ? ", ainda gelando" : ""}` : "sem estoque no Linx";
     const vend = x.vendeu ? `, vendeu ${String(x.vendeu).replace(".", ",")} em 30 dias` : "";
     const outro = (x.par && x.par[x.em][0].nome !== x.nome ? `<small>${LG_NOME[x.em]}: ${esc(x.par[x.em][0].nome)}</small>` : "") + (est ? `<small${e.ruim ? ' class="lg-ruim"' : ""}>${est}${vend}</small>` : "");
-    return `<li><div class="lg-l"><span class="lg-n">${esc(x.nome)}${outro}</span>${ocupado || LG.aberto === x.k || LG.marcar === x.k ? "" : `<button class="lg-b2" type="button" data-at-k="${esc(x.k)}" aria-label="Já ativei ${esc(x.nome)}">Já ativei</button>${lgFalta(x).map((app) => `<button class="lg-b" type="button" data-lg-k="${esc(x.k)}" data-lg-app="${app}" aria-label="Ativar no ${LG_NOME[app]} ${esc(x.nome)}">Ativar no ${LG_NOME[app]}</button>`).join("")}${x.cod ? `<button class="lg-b3" type="button" data-dce-ocultar="${esc(x.cod)}" title="Esse produto não é vendido no app: não mostrar mais">Não vende</button>` : ""}`}</div>${x.volta ? atAviso(x.volta) : ""}${sit}${LG.aberto === x.k ? lgConfirma(x) : LG.marcar === x.k ? lgOnde(x) : ""}</li>`;
+    return `<li><div class="lg-l"><span class="lg-n">${esc(x.nome)}${outro}</span>${ocupado || LG.aberto === x.k || LG.marcar === x.k || LG.gelar === x.k ? "" : `${x.cod ? `<button class="lg-b2" type="button" data-gel-k="${esc(x.k)}" aria-label="Gelando ${esc(x.nome)}">Gelando</button>` : ""}<button class="lg-b2" type="button" data-at-k="${esc(x.k)}" aria-label="Já ativei ${esc(x.nome)}">Já ativei</button>${lgFalta(x).map((app) => `<button class="lg-b" type="button" data-lg-k="${esc(x.k)}" data-lg-app="${app}" aria-label="Ativar no ${LG_NOME[app]} ${esc(x.nome)}">Ativar no ${LG_NOME[app]}</button>`).join("")}${x.cod ? `<button class="lg-b3" type="button" data-dce-ocultar="${esc(x.cod)}" title="Esse produto não é vendido no app: não mostrar mais">Não vende</button>` : ""}`}</div>${x.volta ? atAviso(x.volta) : ""}${sit}${LG.aberto === x.k ? lgConfirma(x) : LG.marcar === x.k ? lgOnde(x) : LG.gelar === x.k ? lgGelar(x) : ""}</li>`;
   }
   // "Ativar todos" (v2026.12.29r): leva só os que não têm dúvida; os outros ficam para ativar um por um
+  /* "Gelando" (v2026.12.29u): a pessoa escolhe 3, 5 ou 8 horas e o site ativa sozinho na hora, onde estiver desligado */
+  // o site só manda ativar das 9h à meia-noite
+  const gelHora = (s) => (Number(String(s).slice(11, 13)) < 9 ? String(s).slice(0, 11) + "09:00" : String(s).slice(0, 16));
+  const gelDaqui = (h) => gelHora(new Date(Date.now() + h * 3600000).toLocaleString("sv-SE", { timeZone: "America/Fortaleza" }).replace(" ", "T"));
+  const gelTexto = (s) => (s.slice(0, 10) === new Date().toLocaleDateString("sv-SE", { timeZone: "America/Fortaleza" }) ? "hoje" : `${s.slice(8, 10)}/${s.slice(5, 7)}`) + ` às ${s.slice(11, 16)}`;
+  function lgGelar(x) {
+    const falta = lgFalta(x);
+    const duvida = falta.some((app) => x.alvos[app].length > 1);
+    const ops = duvida ? falta.flatMap((app) => x.alvos[app].map((y) => `<label class="lg-op"><input type="checkbox" data-lg-op="${app}" value="${esc(y.id)}"${LG.marcado.has(app + y.id) ? " checked" : ""}><span><small>${LG_NOME[app]}</small>${esc(y.nome)}</span></label>`)).join("") : "";
+    return `<div class="lg-conf"><p><b>Ativar sozinho daqui a quanto tempo?</b> ${duvida ? "Tem mais de um cadastro no app: marque quais ativar." : `Vai ativar no ${falta.map((app) => LG_NOME[app]).join(" e no ")}.`}</p>${ops}<div class="lg-bts lg-horas">${[3, 5, 8].map((h) => `<button class="btn" type="button" data-gel-h="${h}"${LG.marcado.size ? "" : " disabled"}><b>${h} horas</b><small>${gelTexto(gelDaqui(h))}</small></button>`).join("")}<button class="btn" type="button" data-lg-nao>Cancelar</button></div>${LG.erro ? `<p class="lg-ruim" role="alert">${esc(LG.erro)}</p>` : ""}</div>`;
+  }
+  function htmlGelando(l, agoraMs) {
+    if (!l.length) return "";
+    return `<h4 class="lg-gt">Gelando <span>${l.length}</span></h4><p class="foot">Fora da lista. Cada um é ativado sozinho quando der o tempo.</p><ul class="lg-ul lg-gel">${[...l]
+      .sort((a, b) => (a.gel < b.gel ? -1 : 1))
+      .map((x) => {
+        const g = x.gelL.find((y) => y.liga_em === x.gel);
+        const s = g.mao ? gelHora(x.gel) : x.gel;
+        const min = Math.ceil((Date.parse(s.slice(0, 16) + ":00-03:00") - agoraMs) / 60000);
+        const h = Math.floor(min / 60);
+        const onde = [x.zeLig === false && !(g.mao && !g.ze) ? "Zé" : "", x.ifLig === false && !(g.mao && !g.ifood) ? "iFood" : ""].filter(Boolean).join(" e no ");
+        const tx = g.status === "sem_par" ? "Chegou na nota, mas não sei qual produto é no app. Escolha em Bebidas gelando" : min > 0 ? `Ativa no ${onde} ${gelTexto(s)}, ${min === 1 ? "falta" : "faltam"} ${h ? `${h} h${min % 60 ? ` ${min % 60} min` : ""}` : `${min} min`}` : g.ze_res || !g.ze ? "Deu o tempo. O iFood espera o Chrome do computador da loja abrir" : "Deu o tempo, ativando em instantes";
+        return `<li><div class="lg-l"><span class="lg-n">${esc(x.nome)}<small>${tx}</small></span><button class="lg-b2" type="button" data-gel-nao="${esc(x.cod)}" aria-label="Cancelar ${esc(x.nome)}">Cancelar</button></div></li>`;
+      })
+      .join("")}</ul>`;
+  }
+  async function gelMandar(bt, corpo) {
+    if (bt.disabled) return;
+    bt.disabled = true;
+    LG.erro = LG.erroAt = "";
+    try {
+      const r = await api("POST", "/api/gelar/marcar", corpo);
+      for (const D of new Set([S.dce, PG_EST.D].filter(Boolean))) Object.assign(D, { gelando: r.gelando, agora: r.agora });
+      LG.gelar = "";
+      if (PG_EST.D) pgContarEst(true);
+      pbPintar();
+      fhPintar();
+      desenhaDesligados();
+    } catch (e) {
+      LG[LG.gelar ? "erro" : "erroAt"] = "Não consegui marcar: " + (e.message || e);
+      bt.disabled = false;
+    }
+    LG.html = "";
+    lgPintar();
+  }
   function htmlLgTodos(l) {
     const fila = ((LG.d && LG.d.pedidos) || []).filter((p) => p.status === "pedido" || p.status === "ligando");
     const anda = fila.length ? `<p class="lg-fila"><span><b>Ativando ${fila.length === 1 ? "1 produto" : `${fila.length} produtos`}</b>. Cada um sai da lista quando o app confirmar. Pode sair desta tela.</span>${fila.some((p) => p.status === "pedido") ? '<button class="lg-b2" type="button" data-lg-parar>Parar</button>' : ""}</p>` : "";
@@ -2654,7 +2699,7 @@
   }
   function abrirLigar(qual) {
     fecharModal();
-    Object.assign(LG, { qual, aberto: "", marcar: "", todos: "", erro: "", erroAt: "", html: "" });
+    Object.assign(LG, { gelar: "", qual, aberto: "", marcar: "", todos: "", erro: "", erroAt: "", html: "" });
     const div = document.createElement("div");
     div.id = "modal";
     div.className = "modal";
@@ -2680,21 +2725,45 @@
       LG.app = app;
       LG.marcado = new Set(x.alvos[app].length === 1 ? [app + x.alvos[app][0].id] : []);
       LG.aberto = x.k;
-      LG.marcar = LG.erro = "";
+      LG.marcar = LG.gelar = LG.erro = "";
       lgPintar();
       const f = $("[data-lg-sim]");
       if (f) f.focus({ preventScroll: true });
       return;
     }
+    const gk = q("[data-gel-k]"), gh = q("[data-gel-h]"), gn = q("[data-gel-nao]");
+    if (gk) {
+      const x = lgLista().find((y) => y.k === gk.dataset.gelK);
+      if (!x) return;
+      LG.aberto = LG.marcar = LG.todos = LG.erro = "";
+      LG.gelar = x.k;
+      // só vem marcado o que não tem dúvida: um cadastro só naquele app
+      LG.marcado = new Set(lgFalta(x).filter((app) => x.alvos[app].length === 1).map((app) => app + x.alvos[app][0].id));
+      lgPintar();
+      const f = $("[data-gel-h]:not([disabled])");
+      if (f) f.focus({ preventScroll: true });
+      return;
+    }
+    if (gh) {
+      const x = lgLista().find((y) => y.k === LG.gelar);
+      if (!x) return;
+      const ids = (app) => (x.alvos[app] || []).filter((y) => LG.marcado.has(app + y.id)).map((y) => y.id);
+      return void gelMandar(gh, { cod: x.cod, nome: x.nome, horas: Number(gh.dataset.gelH), ze: ids("ze"), ifood: ids("ifood") });
+    }
+    if (gn) {
+      const x = S.dceR && S.dceR.gelando.find((y) => y.cod === gn.dataset.gelNao);
+      if (x) gelMandar(gn, { nome: x.nome, cancelar: x.gelL.map((g) => g.id) });
+      return;
+    }
     if (q("[data-lg-nao]")) {
-      LG.aberto = LG.marcar = "";
+      LG.aberto = LG.marcar = LG.gelar = "";
       LG.todos = "";
       return void lgPintar();
     }
     const td = q("[data-lg-todos]");
     if (td) {
       LG.todos = td.dataset.lgTodos;
-      LG.aberto = LG.marcar = "";
+      LG.aberto = LG.marcar = LG.gelar = "";
       lgPintar();
       const f = $("[data-lg-todos-sim]");
       if (f) f.focus({ preventScroll: true });
@@ -2719,7 +2788,7 @@
         const falta = Object.keys(x.alvos).filter((app) => x.alvos[app].length && !x.alvos[app].some((y) => y.ativo));
         if (jk && falta.length > 1) {
           LG.marcar = x.k;
-          LG.aberto = "";
+          LG.aberto = LG.gelar = "";
           lgPintar();
           const f = $("[data-at-em]");
           if (f) f.focus({ preventScroll: true });
@@ -5770,7 +5839,9 @@
     for (const g of D.gelando || []) {
       if (g.status !== "gelando" && g.status !== "sem_par") continue;
       const l = porEan.get(semZero(g.ean)) || (ligaPorNome(g.nome, lista) || [])[2];
-      if (l && (!l.gel || g.liga_em > l.gel)) l.gel = g.liga_em;
+      if (!l) continue;
+      (l.gelL = l.gelL || []).push(g);
+      if (!l.gel || g.liga_em > l.gel) l.gel = g.liga_em;
     }
     const oc = D.ocultos || {};
     const sim = (arr) => (arr.length ? arr.some((x) => x.ativo) : null); // null = não achei no app
@@ -5783,7 +5854,7 @@
       if (l.zeLig === null && l.ifLig === null) { out.semApp++; continue; }
       if (l.zeLig !== false && l.ifLig !== false) continue;
       if (oc[l.cod]) out.ocultos.push(l);
-      else if (l.gel && Date.parse(l.gel + "-03:00") > agoraMs) out.gelando.push(l);
+      else if (l.gel && (Date.parse(l.gel + "-03:00") > agoraMs || l.gelL.some((g) => g.mao))) out.gelando.push(l);
       else out.lista.push(l);
     }
     const ord = (a, b) => b.vendeu - a.vendeu || b.qtd - a.qtd;
@@ -5823,14 +5894,14 @@
     div.className = "modal";
     div.innerHTML = `<div class="modal-box lg" role="dialog" aria-modal="true" aria-labelledby="dce-t" style="max-width:1000px">
       <h3 id="dce-t">Desligados com estoque</h3>
-      <p class="foot">Têm estoque no Linx e estão <b>desligados no Zé ou no iFood</b>. ${S.usuario && S.usuario.admin ? "Toque em <b>Ativar no Zé</b> ou <b>Ativar no iFood</b>. Se você já ligou direto no app, toque em <b>Já ativei</b>." : "Confira e ligue no app."} Bebida que chegou há menos de 8 horas fica separada, gelando.</p>
+      <p class="foot">Têm estoque no Linx e estão <b>desligados no Zé ou no iFood</b>. ${S.usuario && S.usuario.admin ? "Toque em <b>Ativar no Zé</b> ou <b>Ativar no iFood</b>. Se você já ligou direto no app, toque em <b>Já ativei</b>. Se ainda não está gelado, toque em <b>Gelando</b>, escolha o tempo e o site ativa sozinho." : "Confira e ligue no app."}</p>
       <div id="dce-topo"></div>
       <div id="dce-msg"></div>
       <div id="dce-res"><p class="foot">Carregando…</p></div>
       <div class="actions"><button class="btn" type="button" data-dce-copiar>📋 Copiar lista</button><button class="btn" type="button" data-act="fechar-modal">Fechar</button></div>
     </div>`;
     document.body.appendChild(div);
-    Object.assign(LG, { qual: "tab", aberto: "", marcar: "", todos: "", erro: "", erroAt: "", html: "" });
+    Object.assign(LG, { gelar: "", qual: "tab", aberto: "", marcar: "", todos: "", erro: "", erroAt: "", html: "" });
     carregarDesligados();
   }
   function dceMsg(html, ok) {
@@ -5881,7 +5952,8 @@
         ? `<p><b class="d-bad">${r.lista.length === 1 ? "1 produto com estoque e desligado" : `${r.lista.length} produtos com estoque e desligados`}.</b> <span class="foot">Os que mais vendem estão em cima.</span></p>${adm ? "" : `<div class="tablewrap"><table>${cab}<tbody>${r.lista.map((l) => linha(l, "")).join("")}</tbody></table></div>`}`
         : adm ? "" : '<p class="d-ok"><b>✓ Nenhum produto com estoque desligado.</b></p>'
     }${adm ? '<div id="lg-corpo" aria-live="polite"></div>' : ""}
-      ${r.gelando.length ? `<details style="margin-top:.6rem"><summary><b>🧊 Gelando (${r.gelando.length})</b>: chegaram na nota agora, o robô liga sozinho depois de 8 h</summary><div class="tablewrap"><table><thead><tr><th>Produto</th><th class="r">Estoque</th><th>Desligado no</th><th>Liga às</th></tr></thead><tbody>${r.gelando.map((l) => `<tr><td>${esc(l.nome)}</td><td class="r num">${l.qtd}</td><td>${pills(l)}</td><td>${dceDM(l.gel)}</td></tr>`).join("")}</tbody></table></div></details>` : ""}
+      ${adm ? htmlGelando(r.gelando, agoraMs) : ""}
+      ${r.gelando.length && !adm ? `<details style="margin-top:.6rem"><summary><b>Gelando (${r.gelando.length})</b>: o robô liga sozinho quando der o tempo</summary><div class="tablewrap"><table><thead><tr><th>Produto</th><th class="r">Estoque</th><th>Desligado no</th><th>Liga às</th></tr></thead><tbody>${r.gelando.map((l) => `<tr><td>${esc(l.nome)}</td><td class="r num">${l.qtd}</td><td>${pills(l)}</td><td>${dceDM(l.gel)}</td></tr>`).join("")}</tbody></table></div></details>` : ""}
       ${r.ocultos.length ? `<details style="margin-top:.6rem"><summary>Não vendem no app (${r.ocultos.length})</summary><div class="tablewrap"><table>${cab}<tbody>${r.ocultos.map((l) => linha(l, `<button class="btn small" type="button" data-dce-voltar="${esc(l.cod)}">Voltar para a lista</button>`)).join("")}</tbody></table></div></details>` : ""}
       <p class="foot" style="margin-top:.6rem">${r.comEstoque} produtos com estoque no Linx · ${r.semApp} não achei no Zé nem no iFood (não entram na lista).</p>`;
     LG.html = "";
