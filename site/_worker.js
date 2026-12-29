@@ -3211,8 +3211,8 @@ const MB_DIAS = {
   "2026-12-20": { extra: 1, soMeta: true },
   "2026-12-24": { extra: 3, soMeta: false },
   "2026-12-25": { extra: 3, soMeta: false },
-  "2026-12-26": { extra: 1, soMeta: true },
-  "2026-12-27": { extra: 1, soMeta: true },
+  "2026-12-26": { extra: 1, soMeta: true, naSegunda: true },
+  "2026-12-27": { extra: 1, soMeta: true, naSegunda: true },
   // virada de ano (v2026.12.28g): 31/12 e 01/01 o fixo é R$ 8,50, sem extra
   "2026-12-31": { fixo: 8.5 },
   "2027-01-01": { fixo: 8.5 },
