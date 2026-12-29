@@ -527,7 +527,7 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 /* v2026.12.29m: ligar um produto por vez, no Zé ou no iFood */
 .lg h4 { margin: 18px 0 2px; font-size: 14px; font-weight: 650; }
 .lg h4 span { margin-left: 4px; opacity: 0.65; font-variant-numeric: tabular-nums; }
-.lg-ul { list-style: none; margin: 0; padding: 0; }
+.modal .modal-box .lg-ul { list-style: none; margin: 0; padding: 0; }
 .modal .lg-ul > li { margin: 0; padding: 6px 0; border-top: 1px solid var(--line); }
 .lg-l { display: flex; align-items: center; gap: 12px; min-height: 44px; }
 .lg-n { flex: 1; min-width: 0; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
