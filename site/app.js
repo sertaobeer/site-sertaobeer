@@ -2411,6 +2411,8 @@
   // produtos ligados num app e desligados no outro: contagem que o robô dos produtos manda (de 30 em 30 min, das 9h30 às 22h)
   // ligar produto é só do administrador; para a equipe o bloco abre a lista
   const pbLigar = (qual, act) => (S.usuario && S.usuario.admin ? `data-lg-abrir="${qual}"` : `data-act="${act}"`);
+  // o bloco inteiro abre a lista, mas isso não era visível: botão com nome (v2026.12.29s)
+  const pbAtivar = (qual) => (S.usuario && S.usuario.admin ? `<button class="pb-at" type="button" data-lg-abrir="${qual}" aria-label="Ativar produtos: ${qual === "est" ? "no estoque e desligado nos dois" : "divergentes"}">Ativar produtos</button>` : "");
   function pbProdVelho(q) {
     const h = new Date().getHours();
     const min = (Date.now() - q.getTime()) / 60000;
@@ -2429,7 +2431,7 @@
     const pe = !leu ? (FH.dados ? "O robô dos produtos ainda não mandou a comparação" : "Lendo a comparação") : v.velho ? `Comparação parada desde ${pbQuando(q)}. Falta ler o iFood no computador da loja.` : `Conferido ${pbQuando(q)}`;
     const volta = (ok && p.voltaram) || 0;
     const lin = (on, off, x) => `<span class="pb-m"><span>Ligado no ${on}<small>desligado no ${off}</small></span><b>${x}</b></span>`;
-    return `<div class="pb-pw s6"><button class="pb-b pb-prod" type="button" ${pbLigar("div", "produtos")}><strong>Produtos divergentes</strong><b class="pb-n">${ok ? n : "—"}</b><span class="pb-dois">${ok ? lin("Zé", "iFood", p.ligadoZe || 0) + lin("iFood", "Zé", p.ligadoIfood || 0) : ""}</span>${volta ? `<small class="r">${atVoltou(volta)}</small>` : ""}<small${v.velho ? ' class="r"' : ""}>${pe}</small></button></div>`;
+    return `<div class="pb-pw s6"><button class="pb-b pb-prod" type="button" ${pbLigar("div", "produtos")}><strong>Produtos divergentes</strong><b class="pb-n">${ok ? n : "—"}</b><span class="pb-dois">${ok ? lin("Zé", "iFood", p.ligadoZe || 0) + lin("iFood", "Zé", p.ligadoIfood || 0) : ""}</span>${volta ? `<small class="r">${atVoltou(volta)}</small>` : ""}<small${v.velho ? ' class="r"' : ""}>${pe}</small></button>${n ? pbAtivar("div") : ""}</div>`;
   }
   // v2026.12.29l: tem no estoque do Linx e está desligado nos DOIS apps (mesma conta da tela "Desligados com estoque")
   const PG_EST = { r: null, em: 0, buscando: false, D: null };
@@ -2478,7 +2480,7 @@
     const volta = ok ? r.l.filter((x) => x.volta).length : 0;
     const velhos = !ok ? [] : [["Estoque", new Date(r.est + "-03:00")], ["Zé", new Date(r.ze)], ["iFood", new Date(r.ifood)]].filter(([, q]) => isNaN(q) || Date.now() - q > 36 * 3600000);
     const pe = !r ? "Conferindo o estoque" : r.falhou ? "Não consegui ler agora" : !ok ? "O estoque do Linx ainda não chegou" : velhos.length ? velhos.map(([k, q]) => (isNaN(q) ? `${k} ainda não lido` : `${k} lido pela última vez em ${dm2(q)}`)).join(". ") : `Estoque de ${dceDM(r.est)}`;
-    return `<div class="pb-pw s6"><button class="pb-b pb-prod" type="button" ${pbLigar("est", "desligados-estoque")}><strong>No estoque e desligado nos dois</strong><b class="pb-n">${ok ? n : "—"}</b><span class="pb-dois pb-nomes">${ok && n ? r.l.slice(0, 3).map((x) => `<span>${esc(x.nome)}</span>`).join("") + (n > 3 ? `<small>e mais ${n - 3}</small>` : "") : ok ? "<span>Tudo que tem no estoque está ligado em pelo menos um app.</span>" : ""}</span>${volta ? `<small class="r">${atVoltou(volta)}</small>` : ""}<small${velhos.length || (r && r.falhou) ? ' class="r"' : ""}>${pe}</small></button></div>`;
+    return `<div class="pb-pw s6"><button class="pb-b pb-prod" type="button" ${pbLigar("est", "desligados-estoque")}><strong>No estoque e desligado nos dois</strong><b class="pb-n">${ok ? n : "—"}</b><span class="pb-dois pb-nomes">${ok && n ? r.l.slice(0, 3).map((x) => `<span>${esc(x.nome)}</span>`).join("") + (n > 3 ? `<small>e mais ${n - 3}</small>` : "") : ok ? "<span>Tudo que tem no estoque está ligado em pelo menos um app.</span>" : ""}</span>${volta ? `<small class="r">${atVoltou(volta)}</small>` : ""}<small${velhos.length || (r && r.falhou) ? ' class="r"' : ""}>${pe}</small></button>${n ? pbAtivar("est") : ""}</div>`;
   }
   /* ---------- ligar um produto no Zé ou no iFood (v2026.12.29m), só administrador ----------
      Um por vez, com confirmação. O pedido vai para o robô do Zé e para a extensão do iFood; a tela só acompanha. */

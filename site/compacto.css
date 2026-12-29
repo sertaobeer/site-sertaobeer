@@ -103,4 +103,5 @@
 @media (min-width: 1200px) {
   .pb-pw { flex-direction: row; align-items: center; }
   .pb-pw > .pb-b { align-self: stretch; }
+  .pb-pw > .pb-at { flex: none; min-height: 34px; margin: 0 13px 0 0; padding: 0 14px; font-size: 13.5px; }
 }

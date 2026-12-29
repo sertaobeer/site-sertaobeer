@@ -517,6 +517,8 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 .pb-pw { display: flex; flex-direction: column; min-width: 0; background: var(--surface); color: var(--ink); border-radius: 8px; overflow: hidden; }
 .pb-pw > .pb-b { flex: 1; background: none; color: inherit; }
 .pb-pw > .pb-b:focus-visible { outline-offset: -3px; }
+.pb-at { margin: 0 14px 14px; min-height: 44px; border: 0; border-radius: 8px; background: #ffcc00; color: #0e0e10; font: inherit; font-size: 15px; font-weight: 650; cursor: pointer; }
+.pb-at:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .pb-pw .r { color: var(--bad); opacity: 1; }
 .pb-nomes { font-size: 14px; }
 .pb-nomes > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
