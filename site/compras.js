@@ -99,10 +99,11 @@
   }
   function contaMedidor() {
     var m = d.medidor, passada = window.vendaDaLoja ? window.vendaDaLoja(m.antesDe, m.antesAte) : { total: 0, dias: 0, semBalcao: 0 };
-    var venda = m.venda == null ? passada.total : m.venda, mais = venda * m.cresc / 100;
-    var repor = m.estoque ? Math.max(0, m.reserva - m.estoque.valor) : 0;
+    var venda = m.venda == null ? passada.total : m.venda, mais = venda * (m.cresc || 0) / 100;
+    // como na planilha: o que já tem no estoque desconta. Só a reserva fica de fora do desconto
+    var repor = m.estoque ? m.reserva - m.estoque.valor : 0;
     var feito = m.pedidos.reduce(function (s, x) { return s + x.valor; }, 0);
-    return { passada: passada, venda: venda, mais: mais, repor: repor, meta: venda + mais + repor, feito: feito };
+    return { passada: passada, venda: venda, mais: mais, repor: repor, meta: Math.max(0, venda + mais + repor), feito: feito };
   }
   function htmlMedidor() {
     var m = d.medidor, c = contaMedidor(), falta = c.meta - c.feito, passou = falta < -0.5, cheio = Math.max(c.meta, c.feito) || 1;
@@ -110,21 +111,23 @@
     m.pedidos.slice().reverse().forEach(function (x) { if (!tot[x.forn]) { tot[x.forn] = 0; ordem.push(x.forn); } tot[x.forn] += x.valor; });
     var li = function (t, sub, v) { return "<li><span>" + t + (sub ? "<small>" + sub + "</small>" : "") + "</span><span>" + v + "</span></li>"; };
     var subVenda = m.venda != null ? "valor que você digitou" : "semana passada, " + diaMes(m.antesDe) + " a " + diaMes(m.antesAte) + (c.passada.dias < 7 ? " · só " + plural(c.passada.dias, "dia lançado", "dias lançados") : "") + (c.passada.semBalcao ? " · " + plural(c.passada.semBalcao, "dia", "dias") + " sem o balcão" : "");
-    var sobra = m.estoque ? m.estoque.valor - m.reserva : 0;
-    var estoque = !m.estoque ? "Ainda não há leitura do estoque do Linx." : "Estoque no Linx em " + diaMes(m.estoque.dia) + ": " + reais(m.estoque.valor) + ", " + (sobra >= 0 ? reais(sobra) + " acima da reserva. Dá para comprar menos, se quiser." : reais(-sobra) + " abaixo da reserva. Já somei o que falta.");
+    var subEst = !m.estoque ? "sem leitura do estoque do Linx" : "tinha " + reais(m.estoque.valor) + " no Linx em " + diaMes(m.estoque.dia) + ", reserva de " + reais(m.reserva);
+    var subCresc = m.crescLendo ? "lendo a planilha…" : "da planilha, lido em " + quando(m.crescEm);
     var campo = function (k, rotulo, dica) { return "<label>" + rotulo + '<input id="cp-m-' + k + '" data-cp-aj="' + k + '" inputmode="decimal" autocomplete="off" value="' + esc(mAjuste[k]) + '" placeholder="' + esc(dica || "") + '"></label>'; };
     return '<section class="cp-med"><div class="cp-g"><h4>Quanto comprar na semana</h4><small class="cp-sub">' + diaMes(m.de) + " a " + diaMes(m.ate) + "</small></div>" +
-      (c.meta > 0
-        ? '<div class="cp-falta' + (passou ? " passou" : "") + '"><b>' + (passou ? "Comprou " + reais(-falta) + " a mais" : falta < 0.5 ? "Fechou a conta da semana" : "Falta comprar " + reais(falta)) + "</b><span>" + reais(c.feito) + " já pedidos, de " + reais(c.meta) + '</span></div><div class="cp-barra" role="img" aria-label="' + Math.round(c.feito / c.meta * 100) + '% da compra da semana">' +
+      (m.cresc == null ? '<p class="cp-sub">' + (m.crescLendo ? "Lendo o crescimento na planilha. Leva menos de 1 minuto." : "Ainda não consegui ler o crescimento na planilha.") + "</p>"
+        : !c.venda ? '<p class="cp-sub">Não achei a venda da semana passada. Toque em Mudar valores e digite.</p>'
+        : c.meta > 0 || c.feito > 0
+        ? '<div class="cp-falta' + (passou ? " passou" : "") + '"><b>' + (passou ? "Comprou " + reais(-falta) + " a mais" : falta < 0.5 ? "Fechou a conta da semana" : "Falta comprar " + reais(falta)) + "</b><span>" + reais(c.feito) + " já pedidos, de " + reais(c.meta) + '</span></div><div class="cp-barra" role="img" aria-label="' + Math.round(c.feito / cheio * 100) + '% da compra da semana">' +
           ordem.map(function (f, i) { return '<i class="c' + i % 4 + '" style="width:' + tot[f] / cheio * 100 + '%"></i>'; }).join("") + (passou ? '<em style="left:' + c.meta / cheio * 100 + '%"></em>' : "") + "</div>" + (passou ? '<p class="cp-sub">O risco na barra marca os ' + reais(c.meta) + " da semana.</p>" : "")
-        : '<p class="cp-sub">Não achei a venda da semana passada. Toque em Mudar valores e digite.</p>') +
+        : '<div class="cp-falta"><b>Não precisa comprar</b><span>O estoque já cobre a venda da semana e a reserva.</span></div>') +
       (m.pedidos.length ? '<ul class="cp-lin cp-ja">' + m.pedidos.map(function (x) {
         return '<li><span><i class="cp-cor c' + ordem.indexOf(x.forn) % 4 + '"></i>' + esc(x.forn) + "<small>" + quando(x.em) + "</small></span><span>" + reais(x.valor) + ' <button class="btn small" type="button" data-cp-tirar="' + esc(x.id) + '" aria-label="Tirar o pedido de ' + esc(x.forn) + '">' + (mTirar === x.id ? "Tirar mesmo?" : "Tirar") + "</button></span></li>";
       }).join("") + "</ul>" : "") +
       '<div id="cp-m-msg" class="px-msg' + (mMsg ? " ruim" : "") + '" role="status">' + esc(mMsg) + "</div>" + '<form id="cp-ped" class="cp-ped"><label>Fornecedor<input id="cp-p-forn" data-cp-ped="forn" list="cp-forns" maxlength="40" autocomplete="off" placeholder="Ambev" value="' + esc(mPed.forn) + '"></label><label>Valor do pedido<input id="cp-p-valor" data-cp-ped="valor" inputmode="decimal" autocomplete="off" placeholder="26.000" value="' + esc(mPed.valor) + '"></label><button class="btn primary" type="submit">Somar pedido</button><datalist id="cp-forns">' + m.fornecedores.map(function (f) { return '<option value="' + esc(f) + '">'; }).join("") + "</datalist></form>" +
       (mAjuste
-        ? '<form id="cp-aj" class="cp-ped cp-aj">' + campo("venda", "Venda da semana", "vazio = semana passada") + campo("cresc", "Crescimento (%)") + campo("reserva", "Estoque reserva") + '<div class="px-bts"><button class="btn" type="button" data-cp-aj-nao>Voltar</button><button class="btn primary" type="submit">Salvar</button></div></form>'
-        : '<div><ul class="cp-lin">' + li("Venda da semana", subVenda, reais(c.venda)) + li("Crescimento de " + String(m.cresc).replace(".", ",") + "%", "", "+ " + reais(c.mais)) + li("Repor o estoque reserva", "reserva de " + reais(m.reserva), "+ " + reais(c.repor)) + li("<b>Comprar na semana</b>", "", "<b>" + reais(c.meta) + "</b>") + '</ul><p class="cp-sub">' + estoque + '</p><button class="link" type="button" data-cp-aj-abre>Mudar valores</button></div>') + "</section>";
+        ? '<form id="cp-aj" class="cp-ped cp-aj">' + campo("venda", "Venda da semana", "vazio = semana passada") + campo("reserva", "Estoque reserva") + '<div class="px-bts"><button class="btn" type="button" data-cp-aj-nao>Voltar</button><button class="btn primary" type="submit">Salvar</button></div></form>'
+        : '<div><ul class="cp-lin">' + li("Venda da semana", subVenda, reais(c.venda)) + (m.cresc == null ? "" : li("Crescimento de " + String(m.cresc).replace(".", ",") + "%", subCresc, "+ " + reais(c.mais))) + li(c.repor < 0 ? "Estoque acima da reserva" : "Repor o estoque reserva", subEst, (c.repor < 0 ? "− " : "+ ") + reais(Math.abs(c.repor))) + li("<b>Comprar na semana</b>", "", "<b>" + (m.cresc == null ? "—" : reais(c.meta)) + "</b>") + '</ul><button class="link" type="button" data-cp-aj-abre>Mudar valores</button></div>') + "</section>";
   }
   function enviarMedidor(corpo, depois) {
     mMsg = "";
@@ -139,9 +142,9 @@
       if (!v) return dizMedidor("Confira o valor do pedido. Exemplo: 26.000", "#cp-p-valor");
       return enviarMedidor({ acao: "pedido", forn: mPed.forn, valor: v }, function () { mPed = { forn: "", valor: "" }; });
     }
-    var venda = mAjuste.venda.trim() ? lerNum(mAjuste.venda) : null, cresc = lerNum(mAjuste.cresc), reserva = lerNum(mAjuste.reserva);
-    if ((mAjuste.venda.trim() && venda == null) || cresc == null || reserva == null) return dizMedidor("Confira os valores: use só números, como 50.000.");
-    enviarMedidor({ acao: "ajuste", venda: venda, cresc: cresc, reserva: reserva }, function () { mAjuste = null; });
+    var venda = mAjuste.venda.trim() ? lerNum(mAjuste.venda) : null, reserva = lerNum(mAjuste.reserva);
+    if ((mAjuste.venda.trim() && venda == null) || reserva == null) return dizMedidor("Confira os valores: use só números, como 50.000.");
+    enviarMedidor({ acao: "ajuste", venda: venda, reserva: reserva }, function () { mAjuste = null; });
   }
 
   /* ---------- aba Fornecedores ---------- */
@@ -223,7 +226,7 @@
     clearTimeout(relogio);
     if (!aberta() || !admin()) return;
     api("GET", "/api/compras").then(function (r) { if (aberta() && !ocupado) recebe(r); }).catch(function (e) { diz("Não consegui carregar: " + e.message, "ruim"); }).then(function () {
-      if (aberta() && !document.hidden) relogio = setTimeout(carregar, d && d.andando ? 6000 : 60000);
+      if (aberta() && !document.hidden) relogio = setTimeout(carregar, d && (d.andando || d.medidor.crescLendo) ? 6000 : 60000);
     });
   }
   function abrir() {
@@ -251,6 +254,8 @@
     mTirar = mMsg = "";
     pinta();
     carregar();
+    // o % pode ter mudado na planilha: pede uma leitura nova; se falhar, fica o último lido
+    api("POST", "/api/compras/crescimento").then(function (r) { if (aberta() && !ocupado) { recebe(r); carregar(); } }).catch(function () {});
   }
   function faz(promessa) {
     ocupado = true;
@@ -265,7 +270,7 @@
     if (x.cpVista) { vista = x.cpVista; pinta(); $("#modal").scrollTop = 0; return; }
     if (x.cpTipo) { escolha = padrao(Number(x.cpTipo)); diz(""); return pinta(); }
     if ("cpRotina" in x) { escolha = padrao(escolha.tipo); diz(""); return pinta(); }
-    if ("cpAjAbre" in x) { var md = d.medidor, br = function (v) { return v == null ? "" : v.toLocaleString("pt-BR"); }; mAjuste = { venda: br(md.venda), cresc: br(md.cresc), reserva: br(md.reserva) }; mMsg = ""; return pinta(); }
+    if ("cpAjAbre" in x) { var md = d.medidor, br = function (v) { return v == null ? "" : v.toLocaleString("pt-BR"); }; mAjuste = { venda: br(md.venda), reserva: br(md.reserva) }; mMsg = ""; return pinta(); }
     if ("cpAjNao" in x) { mAjuste = null; mMsg = ""; return pinta(); }
     if (x.cpTirar) {
       if (mTirar !== x.cpTirar) { mTirar = x.cpTirar; return pinta(); }
