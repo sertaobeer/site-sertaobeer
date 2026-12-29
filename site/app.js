@@ -2484,14 +2484,18 @@
     const pe = !r ? "Conferindo o estoque" : r.falhou ? "Não consegui ler agora" : !ok ? "O estoque do Linx ainda não chegou" : velhos.length ? velhos.map(([k, q]) => (isNaN(q) ? `${k} ainda não lido` : `${k} lido pela última vez em ${dm2(q)}`)).join(". ") : `Estoque de ${dceDM(r.est)}`;
     return `<div class="pb-pw s6"><button class="pb-b pb-prod" type="button" ${pbLigar("est", "desligados-estoque")}><strong>No estoque e desligado nos dois</strong><b class="pb-n">${ok ? n : "—"}</b><span class="pb-dois pb-nomes">${ok && n ? r.l.slice(0, 3).map((x) => `<span>${esc(x.nome)}</span>`).join("") + (n > 3 ? `<small>e mais ${n - 3}</small>` : "") : ok ? "<span>Tudo que tem no estoque está ligado em pelo menos um app.</span>" : ""}</span>${volta ? `<small class="r">${atVoltou(volta)}</small>` : ""}<small${velhos.length || (r && r.falhou) ? ' class="r"' : ""}>${pe}</small></button>${n ? pbAtivar("est") : ""}</div>`;
   }
+  // barra de pesquisa: digita o produto e aperta Pesquisar (ou Enter)
+  const ldBarra = (id) => `<form class="ld-barra" data-ld-barra role="search"><input id="${id}" class="ld-q" type="search" placeholder="Digite o produto" aria-label="Digite o produto" autocomplete="off" enterkeyhint="search"><button class="ld-ir" type="submit">Pesquisar</button></form>`;
   const htmlPbMudar = () => {
     const n = (FH.dados && FH.dados.mudar) || 0;
-    return `<div class="pb-pw pb-mudar"><button class="pb-b" type="button" data-act="mudar-produtos"><strong>Ativar/desativar produtos</strong>${n ? `<small class="r">${n === 1 ? "1 produto não mudou" : `${n} produtos não mudaram`} como pedido</small>` : "<small>Pesquise e mude no Zé e no iFood de uma vez</small>"}</button><button class="pb-at" type="button" data-act="mudar-produtos">Pesquisar produto</button></div>`;
+    return `<div class="pb-mudar"><div><strong>Ativar/desativar produtos</strong>${n ? `<button class="pb-ruim" type="button" data-act="mudar-produtos">${n === 1 ? "1 produto não mudou" : `${n} produtos não mudaram`} como pedido. Ver</button>` : "<small>No Zé e no iFood de uma vez</small>"}</div>${ldBarra("pb-q")}</div>`;
   };
   /* ---------- ligar um produto no Zé ou no iFood (v2026.12.29m), só administrador ----------
      Um por vez, com confirmação. O pedido vai para o robô do Zé e para a extensão do iFood; a tela só acompanha. */
   const LG = { gelar: "", qual: "", d: null, aberto: "", marcar: "", marcado: null, erro: "", t: 0 };
   const LG_NOME = { ze: "Zé", ifood: "iFood" };
+  // floco de neve do "Gelando" (v2026.12.29x): cinza para marcar, azul enquanto está gelando
+  const FLOCO = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M3.3 7l17.4 10M20.7 7 3.3 17M9 3.5l3 3 3-3M9 20.5l3-3 3 3M2.9 11l4.1-1.1L5.9 5.8M21.1 13 17 14.1l1.1 4.1M21.1 11 17 9.9l1.1-4.1M2.9 13 7 14.1l-1.1 4.1"/></svg>';
   // chavinha igual à do Seu Zé (v2026.12.29w): verde ligado, cinza desligado. "indo" = pedido em andamento, já mostra para onde vai
   const chave = (on, nome, attrs, rot, indo) => `<button class="ch${indo ? " indo" : ""}" type="button" role="switch" aria-checked="${on ? "true" : "false"}" aria-label="${esc(nome)}"${indo ? " disabled" : ` ${attrs}`}>${rot ? `<span>${rot}</span>` : ""}<i></i></button>`;
   function lgLista() {
@@ -2609,11 +2613,12 @@
     const vend = x.vendeu ? `, vendeu ${String(x.vendeu).replace(".", ",")} em 30 dias` : "";
     const outro = (x.par && x.par[x.em][0].nome !== x.nome ? `<small>${LG_NOME[x.em]}: ${esc(x.par[x.em][0].nome)}</small>` : "") + (est ? `<small${e.ruim ? ' class="lg-ruim"' : ""}>${est}${vend}</small>` : "");
     const ds = lgFalta(x).map((app) => [app, lgDesat(x, app)]).filter(([, d]) => d);
+    const floco = x.cod && !ocupado && LG.aberto !== x.k && LG.marcar !== x.k ? `<button class="floco" type="button" data-gel-k="${esc(x.k)}" aria-pressed="${LG.gelar === x.k}" aria-label="Gelando: ${esc(x.nome)}" title="Gelando: ativar sozinho daqui a algumas horas">${FLOCO}</button>` : "";
     // uma chavinha para cada app desligado; a que foi pedida fica verde, esperando o app confirmar
     const lig = lgFalta(x);
     const indo = Object.keys(x.alvos).filter((app) => !lig.includes(app) && x.alvos[app].length && !x.alvos[app].some((y) => y.ativo));
     const chs = LG.aberto === x.k || LG.marcar === x.k || LG.gelar === x.k || !(lig.length + indo.length) ? "" : `<span class="chs">${["ze", "ifood"].filter((app) => lig.includes(app) || indo.includes(app)).map((app) => chave(indo.includes(app), `${x.nome} no ${LG_NOME[app]}`, `data-lg-k="${esc(x.k)}" data-lg-app="${app}"`, LG_NOME[app], indo.includes(app))).join("")}</span>`;
-    return `<li><div class="lg-l"><span class="lg-n">${esc(x.nome)}${outro}${ds.map(([app, d]) => `<small class="lg-ruim">${esc(d.por || "")} desativou no ${LG_NOME[app]} ${atHora(d.em)}</small>`).join("")}</span>${ocupado || LG.aberto === x.k || LG.marcar === x.k || LG.gelar === x.k ? "" : `${x.cod ? `<button class="lg-b2" type="button" data-gel-k="${esc(x.k)}" aria-label="Gelando ${esc(x.nome)}">Gelando</button>` : ""}<button class="lg-b2" type="button" data-at-k="${esc(x.k)}" aria-label="Já ativei ${esc(x.nome)}">Já ativei</button>${x.cod ? `<button class="lg-b3" type="button" data-dce-ocultar="${esc(x.cod)}" title="Esse produto não é vendido no app: não mostrar mais">Não vende</button>` : ""}`}${chs}</div>${x.volta ? atAviso(x.volta) : ""}${sit}${LG.aberto === x.k ? lgConfirma(x) : LG.marcar === x.k ? lgOnde(x) : LG.gelar === x.k ? lgGelar(x) : ""}</li>`;
+    return `<li><div class="lg-l"><span class="lg-n">${esc(x.nome)}${outro}${ds.map(([app, d]) => `<small class="lg-ruim">${esc(d.por || "")} desativou no ${LG_NOME[app]} ${atHora(d.em)}</small>`).join("")}</span>${ocupado || LG.aberto === x.k || LG.marcar === x.k || LG.gelar === x.k ? floco : `${floco}<button class="lg-b2" type="button" data-at-k="${esc(x.k)}" aria-label="Já ativei ${esc(x.nome)}">Já ativei</button>${x.cod ? `<button class="lg-b3" type="button" data-dce-ocultar="${esc(x.cod)}" title="Esse produto não é vendido no app: não mostrar mais">Não vende</button>` : ""}`}${chs}</div>${x.volta ? atAviso(x.volta) : ""}${sit}${LG.aberto === x.k ? lgConfirma(x) : LG.marcar === x.k ? lgOnde(x) : LG.gelar === x.k ? lgGelar(x) : ""}</li>`;
   }
   // "Ativar todos" (v2026.12.29r): leva só os que não têm dúvida; os outros ficam para ativar um por um
   /* "Gelando" (v2026.12.29u): a pessoa escolhe 3, 5 ou 8 horas e o site ativa sozinho na hora, onde estiver desligado */
@@ -2629,7 +2634,7 @@
   }
   function htmlGelando(l, agoraMs) {
     if (!l.length) return "";
-    return `<h4 class="lg-gt">Gelando <span>${l.length}</span></h4><p class="foot">Fora da lista. Cada um é ativado sozinho quando der o tempo.</p><ul class="lg-ul lg-gel">${[...l]
+    return `<h4 class="lg-gt">Gelando agora <span>${l.length}</span></h4><p class="foot">Fora da lista. Cada um é ativado sozinho quando der o tempo.</p><ul class="lg-ul lg-gel">${[...l]
       .sort((a, b) => (a.gel < b.gel ? -1 : 1))
       .map((x) => {
         const g = x.gelL.find((y) => y.liga_em === x.gel);
@@ -2638,7 +2643,7 @@
         const h = Math.floor(min / 60);
         const onde = [x.zeLig === false && !(g.mao && !g.ze) ? "Zé" : "", x.ifLig === false && !(g.mao && !g.ifood) ? "iFood" : ""].filter(Boolean).join(" e no ");
         const tx = g.status === "sem_par" ? "Chegou na nota, mas não sei qual produto é no app. Escolha em Bebidas gelando" : min > 0 ? `Ativa no ${onde} ${gelTexto(s)}, ${min === 1 ? "falta" : "faltam"} ${h ? `${h} h${min % 60 ? ` ${min % 60} min` : ""}` : `${min} min`}` : g.ze_res || !g.ze ? "Deu o tempo. O iFood espera o Chrome do computador da loja abrir" : "Deu o tempo, ativando em instantes";
-        return `<li><div class="lg-l"><span class="lg-n">${esc(x.nome)}<small>${tx}</small></span><button class="lg-b2" type="button" data-gel-nao="${esc(x.cod)}" aria-label="Cancelar ${esc(x.nome)}">Cancelar</button></div></li>`;
+        return `<li><div class="lg-l"><span class="floco on">${FLOCO}</span><span class="lg-n">${esc(x.nome)}<small>${tx}</small></span><button class="lg-b2" type="button" data-gel-nao="${esc(x.cod)}" aria-label="Cancelar ${esc(x.nome)}">Cancelar</button></div></li>`;
       })
       .join("")}</ul>`;
   }
@@ -2751,6 +2756,8 @@
       const x = lgLista().find((y) => y.k === gk.dataset.gelK);
       if (!x) return;
       LG.aberto = LG.marcar = LG.todos = LG.erro = "";
+      // tocou de novo no floco: fecha
+      if (LG.gelar === x.k) { LG.gelar = ""; return void lgPintar(); }
       LG.gelar = x.k;
       // só vem marcado o que não tem dúvida: um cadastro só naquele app
       LG.marcado = new Set(lgFalta(x).filter((app) => x.alvos[app].length === 1).map((app) => app + x.alvos[app][0].id));
@@ -3077,17 +3084,19 @@
     if (corpo.par) { x.ze[0].ifs = corpo.par.ifood.map((i) => LD.M.ifood.get(i)); x.ze[0].como = "mao"; x.ze[0].talvez = []; }
     ldMandar(corpo);
   }
-  async function abrirMudar() {
+  async function abrirMudar(q) {
     fecharModal();
     const av = $("#ld-aviso");
     if (av) av.remove();
-    Object.assign(LD, { q: "", conf: null, busca: null, erro: "", falhou: "" });
+    Object.assign(LD, { q: q || "", conf: null, busca: null, erro: "", falhou: "" });
     const div = document.createElement("div");
     div.id = "modal";
     div.className = "modal";
-    div.innerHTML = `<div class="modal-box lg" role="dialog" aria-modal="true" aria-labelledby="ld-t" style="max-width:760px"><h3 id="ld-t">Ativar/desativar produtos</h3><div id="ld-corpo"><label class="ld-rot" for="ld-q">Pesquise o produto. A chavinha muda no Zé e no iFood de uma vez.</label><input id="ld-q" class="ld-q" type="search" placeholder="Ex.: Heineken 600" autocomplete="off" enterkeyhint="search"><div id="ld-ped" aria-live="polite"></div><div id="ld-res"></div></div></div>`;
+    div.innerHTML = `<div class="modal-box lg" role="dialog" aria-modal="true" aria-labelledby="ld-t" style="max-width:760px"><h3 id="ld-t">Ativar/desativar produtos</h3><div id="ld-corpo"><p class="ld-rot">Pesquise o produto. A chavinha muda no Zé e no iFood de uma vez.</p>${ldBarra("ld-q")}<div id="ld-ped" aria-live="polite"></div><div id="ld-res"></div></div></div>`;
     document.body.appendChild(div);
-    $("#ld-q").focus({ preventScroll: true });
+    $("#ld-q").value = LD.q;
+    // já veio pesquisado: não abre o teclado do celular por cima do resultado
+    if (!LD.q) $("#ld-q").focus({ preventScroll: true });
     if (LD.D && Date.now() - LD.em < 5 * 60000) { ldPintar(); return void ldBuscar(); }
     LD.M = null;
     ldPintar();
@@ -3116,6 +3125,18 @@
       clearTimeout(LD.tq);
       LD.tq = setTimeout(() => { if ($("#ld-r2") && LD.busca) $("#ld-r2").innerHTML = ldHtmlAchados(ldAchar(LD.busca.q, LD.busca.app)); }, 150);
     }
+  });
+  document.addEventListener("submit", (ev) => {
+    if (!ev.target.matches || !ev.target.matches("[data-ld-barra]")) return;
+    ev.preventDefault();
+    const i = ev.target.querySelector("input"), q = i.value.trim();
+    if (!q) return void i.focus();
+    if (i.id === "pb-q") { i.value = ""; return void abrirMudar(q); }
+    clearTimeout(LD.tq);
+    LD.q = q;
+    LD.conf = null;
+    ldPintar();
+    i.blur(); // fecha o teclado do celular para mostrar o resultado
   });
   document.addEventListener("change", (ev) => {
     if (!ev.target.matches || !ev.target.matches("[data-ld-op]") || !LD.conf) return;
@@ -3256,7 +3277,13 @@
     if (novo === PG_VD.topo) return;
     const f = document.activeElement;
     const i = f && el.contains(f) ? [...el.querySelectorAll("button")].indexOf(f) : -1;
+    // quem está digitando na barra de pesquisa não perde o que escreveu
+    const bq = $("#pb-q"), dig = bq && [bq.value, f === bq, bq.selectionStart, bq.selectionEnd];
     el.innerHTML = PG_VD.topo = novo;
+    if (dig && $("#pb-q")) {
+      $("#pb-q").value = dig[0];
+      if (dig[1]) { $("#pb-q").focus({ preventScroll: true }); $("#pb-q").setSelectionRange(dig[2], dig[3]); }
+    }
     const b = i >= 0 && el.querySelectorAll("button")[i];
     if (b) b.focus({ preventScroll: true });
   }
@@ -6247,7 +6274,7 @@
     div.className = "modal";
     div.innerHTML = `<div class="modal-box lg" role="dialog" aria-modal="true" aria-labelledby="dce-t" style="max-width:1000px">
       <h3 id="dce-t">Desligados com estoque</h3>
-      <p class="foot">Têm estoque no Linx e estão <b>desligados no Zé ou no iFood</b>. ${S.usuario && S.usuario.admin ? "Toque na <b>chavinha</b> do Zé ou do iFood para ativar. Se você já ligou direto no app, toque em <b>Já ativei</b>. Se ainda não está gelado, toque em <b>Gelando</b>, escolha o tempo e o site ativa sozinho." : "Para mudar, use <b>Ativar/desativar produtos</b>."}</p>
+      <p class="foot">Têm estoque no Linx e estão <b>desligados no Zé ou no iFood</b>. ${S.usuario && S.usuario.admin ? "Toque na <b>chavinha</b> do Zé ou do iFood para ativar. Se você já ligou direto no app, toque em <b>Já ativei</b>. Se ainda não está gelado, toque no <b>floco de neve</b>, escolha o tempo e o site ativa sozinho." : "Para mudar, use <b>Ativar/desativar produtos</b>."}</p>
       <div id="dce-topo"></div>
       <div id="dce-msg"></div>
       <div id="dce-res"><p class="foot">Carregando…</p></div>
