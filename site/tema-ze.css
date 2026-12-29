@@ -517,9 +517,9 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 .pb-pw { display: flex; flex-direction: column; min-width: 0; background: var(--surface); color: var(--ink); border-radius: 8px; overflow: hidden; }
 .pb-pw > .pb-b { flex: 1; background: none; color: inherit; }
 .pb-pw > .pb-b:focus-visible { outline-offset: -3px; }
+.pb-at { margin: 0 14px 14px; min-height: 44px; border: 0; border-radius: 8px; background: #ffcc00; color: #0e0e10; font: inherit; font-size: 15px; font-weight: 650; cursor: pointer; }
+.pb-at:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .pb-pw .r { color: var(--bad); opacity: 1; }
-.pb-cp { margin: 0 14px 14px; min-height: 44px; border: 0; border-radius: 8px; background: #ffcc00; color: #0e0e10; font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
-.pb-cp:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .pb-nomes { font-size: 14px; }
 .pb-nomes > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pb-nomes > span:only-child { white-space: normal; }
@@ -534,6 +534,24 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 .lg-n small, .lg-op small { display: block; font-size: 13px; opacity: 0.72; }
 .lg-b { flex: none; min-width: 68px; min-height: 44px; border: 0; border-radius: 8px; background: #0e0e10; color: #ffcc00; font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
 :root[data-theme="dark"] .lg-b { background: #ffcc00; color: #0e0e10; }
+.lg-b2 { flex: none; min-height: 44px; padding: 0 12px; border: 1px solid currentColor; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.lg-b2:disabled { opacity: 0.5; }
+.lg-b2:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.lg-b { padding: 0 12px; }
+.lg-b3 { flex: none; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--ink); opacity: 0.72; font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+.lg-b3:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.lg-l { flex-wrap: wrap; gap: 8px; }
+.lg-n { flex: 1 1 170px; }
+@media (max-width: 600px) { .lg-n { flex-basis: 100%; } .lg-feitos .lg-n { flex-basis: 170px; } .lg-l { padding-bottom: 4px; } }
+.lg-horas .btn { flex: 1 1 96px; flex-direction: column; justify-content: center; gap: 0; min-height: 52px; line-height: 1.25; }
+.lg-horas .btn small { font-size: 12.5px; font-weight: 400; opacity: 0.8; }
+.lg-gt { margin: 18px 0 0; }
+.lg-dois { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 12px; }
+.modal .lg-dois .lg-todos { flex: 1 1 240px; width: auto; margin: 0; }
+.lg-feitos .lg-n { opacity: 0.8; }
+.lg-fila { display: flex; align-items: center; gap: 12px; margin: 10px 0; padding: 10px 12px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); font-size: 14px; }
+.lg-fila span { flex: 1; }
+.modal .lg-todos { width: 100%; min-height: 48px; margin: 10px 0 12px; justify-content: center; }
 .lg-b:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .lg-s { display: block; padding-bottom: 5px; font-size: 13.5px; }
 .lg-ok { color: var(--ok); font-weight: 600; }
@@ -549,3 +567,40 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 /* v2026.12.29p: na tela da equipe, contas, sangrias e despesas dividem a linha em três */
 @media (min-width: 1001px) { .pb .s2.pb-t3 { grid-column: span 4; } }
 .pb-q b { white-space: normal; }
+/* v2026.12.29w: chavinha igual à do Seu Zé */
+.chs { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 4px 14px; margin-left: auto; }
+.ch { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; min-width: 52px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.ch i { position: relative; width: 52px; height: 30px; border-radius: 15px; background: #8a8a90; transition: background 0.15s; }
+.ch i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+.ch[aria-checked="true"] i { background: #12873d; }
+.ch[aria-checked="true"] i::after { transform: translateX(22px); }
+.ch:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; border-radius: 8px; }
+.ch.indo { cursor: default; }
+.ch.indo i { opacity: 0.55; }
+@media (prefers-reduced-motion: reduce) { .ch i, .ch i::after { transition: none; } }
+.ld-li .lg-l { flex-wrap: nowrap; gap: 12px; }
+.ld-li .lg-n { flex: 1 1 0; }
+@media (max-width: 600px) { .ld-li .chs { flex-direction: column; align-items: flex-end; gap: 0; } }
+/* v2026.12.29u: ativar/desativar produtos nos dois apps */
+.ld-rot { display: block; margin: 0 0 6px; font-size: 14px; }
+.modal .ld-q { width: 100%; min-height: 48px; padding: 0 14px; border: 2px solid var(--ink); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 17px; }
+.modal .ld-q:focus-visible { outline: 3px solid #ffcc00; outline-offset: 0; }
+.ld-sts { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 3px; font-size: 13.5px; }
+.ld-st { display: inline-flex; align-items: center; gap: 6px; }
+.ld-st i { width: 9px; height: 9px; border-radius: 50%; box-shadow: inset 0 0 0 2px currentColor; }
+.ld-st.on i { background: var(--ok); box-shadow: none; }
+.ld-st.na { color: var(--bad); }
+.ld-st.na i { border-radius: 2px; }
+@media (max-width: 600px) { .modal .modal-box .ld-ul { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+.modal .ld-ul > li { margin: 0; padding: 10px 12px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 14.5px; line-height: 1.4; }
+.modal .ld-ul > li > b, .ld-p > span, .ld-p > small { display: block; }
+.ld-p > small { margin-top: 2px; font-size: 13px; opacity: 0.72; }
+.modal .ld-ul > li.ruim { box-shadow: inset 0 0 0 2px var(--bad); }
+.ld-p.ruim .ld-f { color: var(--bad); font-weight: 650; }
+.ld-p.ok .ld-f { color: var(--ok); font-weight: 600; }
+.ld-aviso { position: fixed; z-index: 60; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); max-width: 620px; margin: 0 auto; display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-radius: 8px; background: #0e0e10; color: #fff; font-size: 14.5px; line-height: 1.35; }
+.ld-aviso.ruim { box-shadow: 0 0 0 3px #ffcc00; }
+.ld-aviso span { flex: 1; }
+.ld-aviso b { display: block; }
+.ld-aviso button { flex: none; min-width: 44px; min-height: 44px; border: 0; border-radius: 8px; background: transparent; color: #ffcc00; font: inherit; font-weight: 650; cursor: pointer; }
+.pb-mudar { grid-column: 1 / -1; }
