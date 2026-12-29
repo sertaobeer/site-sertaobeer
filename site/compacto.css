@@ -94,7 +94,13 @@
   .modal .modal-box.lg .lg-ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); column-gap: 36px; align-items: start; }
   .modal-box.lg .lg-conf { max-width: 860px; }
   .modal .lg-dois .lg-todos { flex: 0 0 auto; min-width: 260px; min-height: 40px; }
-  .modal .modal-box .ld-ul { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); align-items: start; }
+  .modal .ld-ul > li { padding: 2px 12px; font-size: 13px; }
+  .ld-pl { min-height: 30px; }
+  .ld-pt, .ld-pb { font-size: 12.5px; }
+  .ld-pb { min-height: 28px; }
+  /* título e pesquisa na mesma linha */
+  .modal-box.lg:has(#ld-corpo) > h3 { float: none; margin-bottom: -46px; min-height: 36px; display: flex; align-items: center; width: fit-content; }
+  #ld-corpo .ld-barra { margin-left: 300px; }
   .modal-box .ld-barra { max-width: 760px; }
   .modal > .modal-box.fs-box { max-width: 1180px !important; }
   .lg-l, .lg-op { min-height: 34px; }
@@ -108,6 +114,7 @@
   .ld-l .lg-n { font-size: 13px; line-height: 1.2; }
   .ld-l .lg-n small { font-size: 12px; }
   .ld-lks { gap: 0 10px; }
+  .ld-info { min-width: 20px; min-height: 20px; }
   .ld-lk { min-height: 18px; font-size: 12px; }
   .ld-cs { gap: 8px; }
   .ld-cs .ch, .ch-na { width: auto; min-height: 30px; flex-direction: row; gap: 5px; font-size: 12px; }

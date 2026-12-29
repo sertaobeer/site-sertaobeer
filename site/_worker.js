@@ -1146,6 +1146,7 @@ async function desligadosDados(db) {
     ocultos: (await lerMeta(db, "desligados_ocultos")) || {},
     ativados: await ativadoLista(db),
     pares: (await lerMeta(db, "produtos_pares")) || {},
+    nomes: (await lerMeta(db, "produtos_nomes")) || {},
     desativados: await desligadosPeloSite(db),
     ...(await mudarDados(db)),
   };
@@ -1861,6 +1862,9 @@ async function roboGelarGravar(db, env, req, dados) {
 // extensão do iFood (notebook): pergunta o que ligar e conta o resultado
 async function roboGelarIfoodPedidos(db, env, req) {
   await exigirRoboIfood(db, env, req);
+  // v2026.12.29zf: antes de clicar (e enquanto procura), a extensão 3.2 confere se ninguém apertou Parar
+  const confere = Number(new URL(req.url).searchParams.get("confere")) || 0;
+  if (confere) return { pode: confere < LIGAR_BASE || !!(await db.prepare("SELECT 1 AS s FROM ligar WHERE id=? AND app='ifood' AND status IN ('pedido','ligando')").bind(confere - LIGAR_BASE).first()) };
   const r = await db.prepare("SELECT id, nome, ifood FROM gelar WHERE ifood_res='ligar' AND status<>'nao_ligar' AND liga_em >= ? ORDER BY liga_em LIMIT 30").bind(fmtBrasilia(Date.now() - 86400000)).all(); // mais de 1 dia parado: não liga mais sozinho
   const visto = { em: agora(), versao: String(req.headers.get("x-extensao") || "").slice(0, 20) };
   const desliga = extDesliga(visto.versao);
@@ -1889,6 +1893,7 @@ async function roboGelarIfoodResultado(db, env, req, dados) {
     const p = des.has(id) ? "desligado" : "ligado";
     const res = x.ok ? (x.jaEstava ? "já estava " + p : p + " " + agora().slice(11, 16)) : "erro: " + String(x.detalhe || `não consegui ${p === "ligado" ? "ligar" : "desligar"}`).slice(0, 250);
     if (id > LIGAR_BASE) {
+      await ligarAchou(db, id - LIGAR_BASE, "ifood", x.achou);
       cmds.push(sqlLigarFim(db, id - LIGAR_BASE, "ifood", !!x.ok, res));
       if (x.ok) cmds.push(...sqlLigarDepois(db, id - LIGAR_BASE, "ifood"));
       continue;
@@ -1910,9 +1915,9 @@ const sqlLigarTabelas = (db) => [
   db.prepare("CREATE INDEX IF NOT EXISTS ligar_status ON ligar(status, app)"),
 ];
 // a extensão do iFood só sabe desligar a partir da 3.1
-const extDesliga = (v) => {
+const extDesliga = (v, min = 1) => {
   const [a, b] = String(v || "").split(".").map(Number);
-  return a > 3 || (a === 3 && b >= 1);
+  return a > 3 || (a === 3 && b >= min);
 };
 // deu certo: ligado entra nos "já ativados"; desligado sai deles
 const sqlLigarDepois = (db, id, app) => [
@@ -1946,7 +1951,29 @@ async function desligadosPeloSite(db) {
   return (r.results || []).filter((x) => !vi.has(x.app + x.id) && vi.add(x.app + x.id) && x.acao === "desligar").map((x) => ({ app: x.app, id: x.id, por: x.por, em: msDe(x.em) }));
 }
 const ligarLimite = (app) => fmtBrasilia(Date.now() - LIGAR_MIN[app] * 60000);
-const sqlLigarFim = (db, id, app, ok, res) => db.prepare("UPDATE ligar SET status=?, res=?, atualizado_em=? WHERE id=? AND app=? AND status IN ('pedido','ligando')").bind(ok ? "feito" : "erro", String(res || "").slice(0, 300), agora(), id, app);
+const sqlLigarFim = (db, id, app, ok, res) => db.prepare("UPDATE ligar SET status=?, res=?, atualizado_em=? WHERE id=? AND app=? AND (status IN ('pedido','ligando') OR (?='feito' AND status='erro' AND res LIKE '%' || ? || '%'))").bind(ok ? "feito" : "erro", String(res || "").slice(0, 300), agora(), id, app, ok ? "feito" : "erro", LIGAR_DEMOROU);
+const LIGAR_DEMOROU = "não encontrei o produto no iFood a tempo"; // se a resposta boa chegar depois, ela vale
+// a pessoa colou o nome que está no app: quem fez o pedido achou o código dele, e o site aprende para as próximas vezes
+async function ligarAchou(db, id, app, achou) {
+  const a = Array.isArray(achou) && achou[0];
+  if (!a || !a.id) return;
+  const l = await db.prepare("SELECT alvos FROM ligar WHERE id=? AND app=?").bind(id, app).first();
+  const y = l && jsonOu(l.alvos, [])[0];
+  if (!y || !y.porNome) return;
+  const novo = { id: String(a.id).slice(0, 60), nome: String(a.nome || y.nome).slice(0, 160), ...(y.cod ? { cod: y.cod } : {}) };
+  await db.batch([db.prepare("UPDATE ligar SET alvos=? WHERE id=?").bind(JSON.stringify([novo]), id)]);
+  if (y.cod) await ensinarNome(db, y.cod, app, { ids: [novo.id], nome: novo.nome });
+}
+// v2026.12.29zf: o que a loja ensinou, por código do Linx: { cod: { ze: {ids, nome} | {nao: true}, ifood: … } }
+async function ensinarNome(db, cod, app, v) {
+  const k = String(cod || "").replace(/\D/g, "").replace(/^0+/, "").slice(0, 20);
+  if (!k) return;
+  const m = (await lerMeta(db, "produtos_nomes")) || {};
+  if (!m[k] && Object.keys(m).length >= MUDAR_MAX_PARES) return;
+  m[k] = { ...m[k], [app]: v || undefined };
+  if (!m[k].ze && !m[k].ifood && !m[k].erro) delete m[k];
+  await db.batch([sqlMeta(db, "produtos_nomes", m)]);
+}
 // O prazo conta da última resposta daquele app: no "Ativar todos" a fila anda aos poucos e não pode vencer no meio.
 // De qualquer jeito, pedido com mais de 2 horas nunca é ligado.
 async function ligarVencer(db) {
@@ -1959,6 +1986,8 @@ async function ligarVencer(db) {
         .bind(app === "ze" ? "erro: o robô do Zé não respondeu a tempo" : "erro: o computador da loja não respondeu. O Chrome precisa estar aberto e logado no iFood", agora(), app, ligarLimite(app), fmtBrasilia(Date.now() - 2 * 3600000)),
     ),
   );
+  // iFood: a extensão procura cada produto por 1 minuto e meio e conta assim que termina. 4 minutos sem nenhuma notícia: avisa
+  await db.batch([db.prepare("UPDATE ligar SET status='erro', res=?1, atualizado_em=?2 WHERE app='ifood' AND status='ligando' AND MAX(atualizado_em, COALESCE((SELECT MAX(l.atualizado_em) FROM ligar l WHERE l.app='ifood' AND l.status IN ('feito','erro') AND l.res NOT LIKE '%não respondeu%' AND l.res NOT LIKE '%a tempo%'), '')) < ?3").bind("erro: " + LIGAR_DEMOROU, agora(), fmtBrasilia(Date.now() - 4 * 60000))]);
 }
 async function ligarLista(db) {
   await ligarVencer(db);
@@ -2009,23 +2038,32 @@ async function ligarCriar(db, env, sessao, d, acao) {
   }
   if (lote.some((x) => limpos(x, "ifood").length)) for (const m of ["todos", "ativos"]) for (const x of ((await lerIfood(db, m)) || { itens: [] }).itens) nomes.ifood.set(String(x.id), x.nome);
   const pedidos = [];
+  const cod = d.lote ? "" : String(d.cod || "").slice(0, 20);
+  const chaveAlvo = (app, y) => app + (y.id || "n:" + y.nome);
   let sumiram = 0;
   for (const x of lote)
     for (const app of ["ze", "ifood"]) {
       const ids = limpos(x, app);
       if (!ids.length) continue;
       if (ids.some((y) => !nomes[app].has(y))) sumiram++;
-      else pedidos.push({ app, nome: String(x.nome || nomes[app].get(ids[0])).slice(0, 160), alvos: ids.map((id) => ({ id, nome: nomes[app].get(id) })) });
+      else pedidos.push({ app, nome: String(x.nome || nomes[app].get(ids[0])).slice(0, 160), alvos: ids.map((id) => ({ id, nome: nomes[app].get(id), ...(cod ? { cod } : {}) })) });
     }
+  // nome colado que não está na última leitura: quem vai ao app procura pelo nome igualzinho
+  if (d.porNome && ["ze", "ifood"].includes(d.porNome.app)) {
+    const app = d.porNome.app, nome = String(d.porNome.nome || "").replace(/\s+/g, " ").trim().slice(0, 160);
+    if (nome.length < 3) throw new Erro(400, "cole o nome que está no " + (app === "ze" ? "Zé" : "iFood"));
+    if (app === "ifood" && !extDesliga(((await lojaVista(db)) || {}).versao, 2)) throw new Erro(409, "falta atualizar a extensão do iFood no computador da loja (versão 3.2)");
+    pedidos.push({ app, nome: String(d.nome || nome).slice(0, 160), alvos: [{ id: "", nome, porNome: 1, ...(cod ? { cod } : {}) }] });
+  }
   if (sumiram && !d.lote) throw new Erro(400, "não achei esse produto na última leitura. Atualize a página e tente de novo");
   if (!pedidos.length) throw new Erro(400, "escolha onde " + faz);
   const usados = new Set();
   const todos = await ligarLista(db);
   const abertos = todos.filter((x) => x.status === "pedido" || x.status === "ligando");
-  for (const x of abertos) for (const y of x.alvos) usados.add(x.app + y.id);
+  for (const x of abertos) for (const y of x.alvos) usados.add(chaveAlvo(x.app, y));
   const novos = pedidos.filter((p) => {
-    if (p.alvos.some((y) => usados.has(p.app + y.id))) return false;
-    p.alvos.forEach((y) => usados.add(p.app + y.id));
+    if (p.alvos.some((y) => usados.has(chaveAlvo(p.app, y)))) return false;
+    p.alvos.forEach((y) => usados.add(chaveAlvo(p.app, y)));
     return true;
   });
   if (!novos.length) throw new Erro(409, d.lote ? "esses produtos já estão sendo ligados" : "esse produto já tem um pedido em andamento. Espere terminar");
@@ -2036,8 +2074,8 @@ async function ligarCriar(db, env, sessao, d, acao) {
   if (acao === "desligar" && novos.some((p) => p.app === "ifood") && !(await lerMeta(db, "ifood_ext_desliga")))
     for (let i = novos.length - 1; i >= 0; i--) if (novos[i].app === "ifood") falta.push({ ...novos.splice(i, 1)[0], res: "erro: falta atualizar a extensão do iFood no computador da loja (versão 3.1)" });
   // pedido novo resolve o aviso antigo do mesmo produto
-  const mexe = new Set([...novos, ...falta].flatMap((p) => p.alvos.map((y) => p.app + y.id)));
-  const velhos = todos.filter((x) => (x.status === "erro" || (x.status === "feito" && x.conferido === "nao")) && (x.id === Number(d.resolve) || x.alvos.some((y) => mexe.has(x.app + y.id))));
+  const mexe = new Set([...novos, ...falta].flatMap((p) => p.alvos.map((y) => chaveAlvo(p.app, y))));
+  const velhos = todos.filter((x) => (x.status === "erro" || (x.status === "feito" && x.conferido === "nao")) && (x.id === Number(d.resolve) || x.alvos.some((y) => mexe.has(chaveAlvo(x.app, y)))));
   const hora = agora();
   await db.batch([
     ...velhos.map((x) => db.prepare("UPDATE ligar SET status='resolvido' WHERE id=?").bind(x.id)),
@@ -2085,8 +2123,10 @@ async function mudarApi(db, env, sessao, metodo, caminho, corpo) {
   const ids = (Array.isArray(d.ids) ? d.ids : []).map(Number).filter(Boolean).slice(0, 4);
   if (d.cancelar || d.resolvido) {
     if (!ids.length) throw new Erro(400, "falta o pedido");
-    const feitos = d.cancelar ? "status='pedido'" : "(status='erro' OR (status='feito' AND conferido='nao'))";
-    const muda = (await ligarLista(db)).filter((x) => ids.includes(x.id) && (d.cancelar ? x.status === "pedido" : x.status === "erro" || x.conferido === "nao"));
+    // Parar: no iFood vale também depois de começar, porque a extensão confere antes de clicar
+    const para = (x) => x.status === "pedido" || (x.app === "ifood" && x.status === "ligando");
+    const feitos = d.cancelar ? "(status='pedido' OR (app='ifood' AND status='ligando'))" : "(status='erro' OR (status='feito' AND conferido='nao'))";
+    const muda = (await ligarLista(db)).filter((x) => ids.includes(x.id) && (d.cancelar ? para(x) : x.status === "erro" || x.conferido === "nao"));
     if (!muda.length && d.cancelar) throw new Erro(409, "já começou, não dá mais para cancelar");
     await db.batch([
       ...ids.map((id) => (d.cancelar ? db.prepare(`DELETE FROM ligar WHERE id=? AND ${feitos}`) : db.prepare(`UPDATE ligar SET status='resolvido' WHERE id=? AND ${feitos}`)).bind(id)),
@@ -2094,11 +2134,32 @@ async function mudarApi(db, env, sessao, metodo, caminho, corpo) {
     ]);
     return { ok: true, ...(await mudarDados(db)) };
   }
+  // a loja ensina: "no iFood ele é este" ou "não tem no iFood"
+  const en = (Array.isArray(d.ensina) ? d.ensina : [d.ensina]).filter((x) => x && typeof x === "object").slice(0, 2);
+  for (const e of en) {
+    // "tem erro no cadastro do Linx" (ex.: refrigerante sem o sabor no nome): fica marcado até alguém desmarcar
+    if (e.erro !== undefined) {
+      if (!/\d/.test(String(e.cod || ""))) throw new Erro(400, "falta o produto");
+      const obs = String(e.obs || "").replace(/\s+/g, " ").trim().slice(0, 120);
+      await ensinarNome(db, e.cod, "erro", e.erro ? { obs, por: sessao.nome, em: agora() } : null);
+      await db.batch([sqlRegistro(db, sessao.nome, null, e.erro ? "marcou erro de cadastro no Linx" : "tirou a marca de erro de cadastro", { nome: String(d.nome || "").slice(0, 160), obs })]);
+      continue;
+    }
+    const app = e.app === "ze" ? "ze" : e.app === "ifood" ? "ifood" : "";
+    if (!app || !/\d/.test(String(e.cod || ""))) throw new Erro(400, "falta o produto");
+    const ids = (Array.isArray(e.ids) ? e.ids : [e.id]).map((x) => String(x || "").slice(0, 60)).filter(Boolean).slice(0, 8);
+    await ensinarNome(db, e.cod, app, e.nao ? { nao: true } : ids.length ? { ids, nome: String(e.nome || "").slice(0, 160) } : null);
+    await db.batch([
+      ...(Number(d.resolve) ? [db.prepare("UPDATE ligar SET status='resolvido' WHERE id=? AND status='erro'").bind(Number(d.resolve))] : []),
+      sqlRegistro(db, sessao.nome, null, e.nao ? "marcou que o produto não tem no app" : ids.length ? "ensinou o nome do produto no app" : "desfez o nome ensinado", { nome: String(d.nome || "").slice(0, 160), app, nomeApp: String(e.nome || "").slice(0, 160) }),
+    ]);
+  }
+  if (en.length && !d.acao) return { ok: true, nomes: (await lerMeta(db, "produtos_nomes")) || {}, ...(await mudarDados(db)) };
   const acao = d.acao === "desligar" ? "desligar" : d.acao === "ligar" ? "ligar" : "";
   if (!acao) throw new Erro(400, "escolha ativar ou desativar");
   // a pessoa disse que estes dois são o mesmo produto: da próxima vez o site já sabe
   const par = d.par && typeof d.par === "object" ? d.par : null;
-  await ligarCriar(db, env, sessao, { nome: d.nome, ze: d.ze, ifood: d.ifood, sem: d.sem, resolve: d.resolve }, acao);
+  await ligarCriar(db, env, sessao, { nome: d.nome, ze: d.ze, ifood: d.ifood, sem: d.sem, resolve: d.resolve, cod: d.cod, porNome: d.porNome }, acao);
   if (par && par.ze && Array.isArray(par.ifood) && par.ifood.length) {
     const pares = (await lerMeta(db, "produtos_pares")) || {};
     const k = String(par.ze).slice(0, 30);
@@ -2107,7 +2168,7 @@ async function mudarApi(db, env, sessao, metodo, caminho, corpo) {
       await db.batch([sqlMeta(db, "produtos_pares", pares)]);
     }
   }
-  return { ok: true, ...(await mudarDados(db)) };
+  return { ok: true, ...(en.length ? { nomes: (await lerMeta(db, "produtos_nomes")) || {} } : {}), ...(await mudarDados(db)) };
 }
 // quantos pedidos não deram certo e ninguém resolveu (aviso do "O que falta hoje")
 async function mudarFalhas(db) {
@@ -2128,6 +2189,7 @@ async function roboLigar(db, env, req, metodo, corpo) {
   }
   const dados = await corpo();
   const itens = (Array.isArray(dados.itens) ? dados.itens : []).slice(0, 30).filter((x) => Number(x && x.id));
+  for (const x of itens) await ligarAchou(db, Number(x.id), "ze", x.achou);
   if (itens.length) await db.batch(itens.flatMap((x) => [sqlLigarFim(db, Number(x.id), "ze", !!x.ok, x.res), ...(x.ok ? sqlLigarDepois(db, Number(x.id), "ze") : [])]));
   // chegou mais pedido enquanto o robô trabalhava (ou a lista passou de 30): chama outra rodada
   const resta = await db.prepare("SELECT id FROM ligar WHERE app='ze' AND status='pedido' LIMIT 1").first();
