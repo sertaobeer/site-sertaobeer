@@ -264,13 +264,13 @@
     };
     var comp = arqs("comprovante", "comprovante"), nota = arqs("nota", "nota fiscal") + arqs("boleto", "boleto"), h = "", pz = conta && prazo(p.vence), ab = aberta === p.id;
     var lin = '<button class="px-linha" type="button" data-px-abre aria-expanded="' + ab + '"><span class="px-nome"><b>' + esc(p.empresa) + '</b><small class="' + (!pago && pz ? pz.c : "") + '">' +
-      (pago ? (conta ? "Conta paga " : "Pix pago ") + dia(p.pago_em) : conta ? pz.t : (p.nota ? "Nota " + esc(p.nota) + " · " : "") + "por " + esc(p.por)) + '</small></span><b class="px-v">' + brl(p.centavos) + "</b></button>";
+      (pago ? (conta ? "Conta paga " : "Pix pago ") + dia(p.pago_em) : conta ? pz.t + (p.mensal ? " · mensal" : "") : (p.nota ? "Nota " + esc(p.nota) + " · " : "") + "por " + esc(p.por)) + '</small></span><b class="px-v">' + brl(p.centavos) + "</b></button>";
     if (!ab) return '<article class="px-item" data-id="' + p.id + '">' + lin + "</article>";
     var bol = p.arquivos.filter(function (a) { return a.tipo === "boleto"; })[0];
     if (bol && fotos[bol.id] !== null) h += '<button class="px-foto" type="button" data-px-ver="' + bol.id + '" aria-label="Ver boleto em tela cheia">' + (fotos[bol.id] ? '<img alt="Boleto" src="' + fotos[bol.id] + '">' : "Abrindo o boleto…") + "</button>";
     if (conta) h += pago ? '<p class="px-sub">' + pz.t.replace(/^Vence (hoje, |amanhã, |em )/, "Vencimento ").replace("Venceu em", "Vencimento") + "</p>" : "";
     if (p.alterado_em) h += '<p class="px-alerta">Alterado por ' + esc(p.alterado_por) + ", " + dia(p.alterado_em) + "</p>";
-    if (!pago && !p.chave) h += '<p class="px-sub">Sem código digitado. Use a foto do boleto.</p>';
+    if (!pago && !p.chave) h += '<p class="px-sub">' + (bol ? "Sem código digitado. Use a foto do boleto." : "O boleto deste mês ainda não foi colocado. Se tiver, toque em " + (p.mensal ? "Colocar boleto ou mudar valor." : "Corrigir.")) + "</p>";
     else if (!pago) h += '<div class="px-chave ' + (p.chave.length > 60 ? "longa" : "") + '"><small>' + t + "</small><span>" + esc(conta ? linhaBonita(p.chave) : p.chave) + "</span></div>";
     if (p.produtos) h += '<p class="px-prod"><span class="px-sub">Chegando</span>' + esc(p.produtos) + "</p>";
     if (pago) h += '<p class="px-sub">' + (conta ? "Pago" : "Pix pago") + ' por ' + esc(p.pago_por) + ", " + dia(p.pago_em) + (comp ? "" : " · sem comprovante") + "</p>";
@@ -282,8 +282,8 @@
     if (!pago && !adm) h += '<p class="px-sub">Aguardando pagamento</p>';
     var links = comp + nota;
     if (pago && adm) links += '<button class="link" type="button" data-px-comp>Anexar comprovante</button><button class="link" type="button" data-px-desfaz>Não foi pago</button>';
-    if (!pago && (adm || p.meu) && !aberto) links += '<button class="link" type="button" data-px-edita>Corrigir</button><button class="link" type="button" data-px-cancela>Cancelar</button>';
-    h += '<p class="px-sub">' + (p.nota ? "Nota " + esc(p.nota) + " · " : "") + "Cadastrado por " + esc(p.por) + ", " + dia(p.criado_em) + "</p>";
+    if (!pago && (adm || p.meu) && !aberto) links += '<button class="link" type="button" data-px-edita>' + (p.mensal && !p.chave && !bol ? "Colocar boleto ou mudar valor" : "Corrigir") + '</button><button class="link" type="button" data-px-cancela>Cancelar</button>';
+    h += '<p class="px-sub">' + (p.nota ? "Nota " + esc(p.nota) + " · " : "") + (p.origem ? "Conta mensal, criada sozinha em " + dia(p.criado_em) : "Cadastrado por " + esc(p.por) + ", " + dia(p.criado_em)) + "</p>";
     if (links) h += '<div class="px-links">' + links + "</div>";
     return '<article class="px-item aberta" data-id="' + p.id + '">' + lin + '<div class="px-det">' + h + "</div></article>";
   }
@@ -351,9 +351,9 @@
   /* ---------- cadastro ---------- */
   function abrirForm(p) {
     var conta = (p ? p.tipo : tipo) === "conta";
-    if (p && conta) form = { tipo: "conta", id: p.id, rev: p.rev, empresa: p.empresa, chave: p.chave && linhaBonita(p.chave), valor: num(p.centavos), vence: p.vence, arquivos: [], temFoto: p.arquivos.some(function (a) { return a.tipo === "boleto"; }) };
+    if (p && conta) form = { tipo: "conta", id: p.id, rev: p.rev, empresa: p.empresa, chave: p.chave && linhaBonita(p.chave), valor: num(p.centavos), vence: p.vence, mensal: !!p.mensal, arquivos: [], temFoto: p.arquivos.some(function (a) { return a.tipo === "boleto"; }) };
     else if (p) form = { tipo: "pix", id: p.id, rev: p.rev, empresa: p.empresa, chave: p.chave, valor: num(p.centavos), nota: p.nota || "", produtos: p.produtos || "", arquivos: [] };
-    else form = rascunho[tipo] = rascunho[tipo] || { tipo: tipo, empresa: "", chave: "", valor: "", vence: "", nota: "", produtos: "", arquivos: [] };
+    else form = rascunho[tipo] = rascunho[tipo] || { tipo: tipo, empresa: "", chave: "", valor: "", vence: "", mensal: false, nota: "", produtos: "", arquivos: [] };
     var f = form;
     var campo = function (k, rot, dica, extra) { return '<div class="field"><label for="px-' + k + '">' + rot + '</label><input id="px-' + k + '" name="' + k + '" value="' + esc(f[k]) + '" placeholder="' + dica + '" ' + (extra || "") + "></div>"; };
     var pe = '<div class="actions"><button class="btn" type="button" data-px-sair>Voltar</button><button class="btn primary" type="submit" id="px-salvar">' + (f.id ? "Salvar" : "Cadastrar") + "</button></div></form>";
@@ -361,9 +361,10 @@
     var div = conta ? pagina(f.id ? "Corrigir conta" : "Nova conta a pagar", ini +
       '<div class="field px-scan"><label>Foto do código de barras</label><div id="px-form-arqs">' + htmlArqs(f.arquivos, f.temFoto ? "Tirar outra foto" : "Tirar foto ou escolher") + '</div><small class="px-dica" id="px-leitura">' + LEITURA + "</small></div>" +
       campo("empresa", "Qual é a conta", "Toque abaixo ou escreva", 'maxlength="100"') +
-      '<div class="px-sug">' + ["Energia", "Internet", "Água"].map(function (x) { return '<button class="btn small" type="button" data-px-sug="' + x + '">' + x + "</button>"; }).join("") + "</div>" +
+      '<div class="px-sug">' + ["Energia", "Internet", "Água", "Aluguel"].map(function (x) { return '<button class="btn small" type="button" data-px-sug="' + x + '">' + x + "</button>"; }).join("") + "</div>" +
       '<div class="field"><label for="px-chave">Código de barras</label><div class="px-lado"><input id="px-chave" name="chave" maxlength="80" inputmode="numeric" value="' + esc(f.chave) + '" placeholder="Digite ou cole os números"><button class="btn" type="button" data-px-colar>Colar</button></div><small class="px-dica" id="px-dica">' + DICA + '</small></div>' +
-      '<div class="px-dupla">' + campo("valor", "Valor (R$)", "0,00", 'inputmode="decimal"') + campo("vence", "Vencimento", "", 'type="date"') + "</div>" + pe, false)
+      '<div class="px-dupla">' + campo("valor", "Valor (R$)", "0,00", 'inputmode="decimal"') + campo("vence", "Vencimento", "", 'type="date"') + "</div>" +
+      '<label class="px-mensal"><input type="checkbox" id="px-mensal"' + (f.mensal ? " checked" : "") + '><span><b>Conta mensal</b><small>Quando for paga, a do mês seguinte aparece sozinha.</small></span></label>' + pe, false)
       : pagina(f.id ? "Corrigir Pix" : "Novo Pix a pagar", ini +
       campo("empresa", "Empresa ou pessoa", "Quem vai receber", 'maxlength="100"') +
       '<div class="field"><label for="px-chave">Chave Pix ou copia e cola</label><div class="px-lado"><input id="px-chave" name="chave" maxlength="600" value="' + esc(f.chave) + '" placeholder="CNPJ, telefone, e-mail ou código" autocapitalize="off" spellcheck="false"><button class="btn" type="button" data-px-colar>Colar</button></div></div>' +
@@ -371,6 +372,7 @@
       '<div class="field"><label for="px-produtos">Produtos que estão chegando</label><textarea id="px-produtos" name="produtos" maxlength="1500" placeholder="Ex.: 20 caixas de Heineken 600 ml">' + esc(f.produtos) + "</textarea></div>" +
       '<div class="field"><label>Nota fiscal (foto ou PDF)</label><div id="px-form-arqs">' + htmlArqs(f.arquivos, "Anexar nota") + "</div></div>" + pe, false);
     if (conta) $("#px-chave", div).addEventListener("change", conferirCodigo);
+    if (conta) $("#px-mensal", div).addEventListener("change", function (ev) { f.mensal = ev.target.checked; });
     $("#px-form", div).addEventListener("input", function (ev) { if (ev.target.name) f[ev.target.name] = ev.target.value; });
     $("#px-valor", div).addEventListener("blur", function (ev) { var c = centavos(ev.target.value); if (c) ev.target.value = f.valor = num(c); });
     $("#px-form", div).addEventListener("submit", function (ev) { ev.preventDefault(); salvar(false); });
@@ -396,13 +398,13 @@
     if (!conta && f.chave.trim().length < 5) return foca("chave", "Preencha a chave Pix.");
     if (!centavos(f.valor)) return foca("valor", "Confira o valor. Exemplo: 1.250,00");
     if (conta && !f.vence) return foca("vence", "Preencha a data de vencimento.");
-    if (conta && !bol.linha && !f.arquivos.length && !f.temFoto) return foca("chave", "Coloque o código de barras ou a foto do boleto.");
+    if (conta && !bol.linha && !f.arquivos.length && !f.temFoto && !f.mensal) return foca("chave", "Coloque o código de barras ou a foto do boleto. Só a conta mensal pode ficar sem.");
     ocupado = true;
     var b = $("#px-salvar");
     b.disabled = true;
     b.textContent = "Salvando…";
     diz("");
-    api(f.id ? "PATCH" : "POST", "/api/pix" + (f.id ? "/" + f.id : ""), { tipo: f.tipo, vence: f.vence, empresa: f.empresa, chave: conta ? bol.linha : f.chave, valor: f.valor, nota: f.nota, produtos: f.produtos, arquivos: f.arquivos, rev: f.rev, confirmar: confirmar }).then(function (r) {
+    api(f.id ? "PATCH" : "POST", "/api/pix" + (f.id ? "/" + f.id : ""), { tipo: f.tipo, vence: f.vence, mensal: !!f.mensal, empresa: f.empresa, chave: conta ? bol.linha : f.chave, valor: f.valor, nota: f.nota, produtos: f.produtos, arquivos: f.arquivos, rev: f.rev, confirmar: confirmar }).then(function (r) {
       var a = r.aviso, saiu = a && (a.whats === "enviado" || a.aparelhos > 0);
       if (!f.id) delete rascunho[f.tipo];
       form = null;
@@ -477,7 +479,7 @@
     if (ocupado) return;
     ocupado = true;
     b.disabled = true;
-    promessa().then(function () { pagando = null; diz(texto); return carregar(); })
+    promessa().then(function (r) { pagando = null; diz(typeof texto === "function" ? texto(r) : texto); return carregar(); })
       .catch(function (e) { diz(e.message, "ruim"); if (e.status === 409) { pagando = null; return carregar(); } })
       .then(function () { ocupado = false; b.disabled = false; });
   }
@@ -523,12 +525,12 @@
     if (d.pxCopia) return copiar(b, d.pxCopia === "chave" ? p.chave : num(p.centavos).replace(/\./g, ""));
     if ("pxPagar" in d) { pagando = { id: p.id, arquivos: [] }; return pinta(); }
     if ("pxNao" in d) { pagando = null; return pinta(); }
-    if ("pxConfirma" in d) return acao(b, function () { return api("POST", "/api/pix/" + p.id + "/pagar", { rev: p.rev, arquivos: pagando.arquivos }); }, (p.tipo === "conta" ? "Conta paga" : "Pix pago") + ". Já está em Pagos, e a equipe consegue ver.");
+    if ("pxConfirma" in d) return acao(b, function () { return api("POST", "/api/pix/" + p.id + "/pagar", { rev: p.rev, arquivos: pagando.arquivos }); }, function (r) { return (p.tipo === "conta" ? "Conta paga" : "Pix pago") + ". Já está em Pagos, e a equipe consegue ver." + (r.proxima ? " A do mês seguinte já está na lista: vence em " + r.proxima.slice(8) + "/" + r.proxima.slice(5, 7) + "." : ""); });
     if ("pxComp" in d) return escolher(function (l) { acao(b, function () { return api("POST", "/api/pix/" + p.id + "/arquivos", { tipo: "comprovante", arquivos: l }); }, "Comprovante anexado."); });
     if ("pxEdita" in d) return abrirForm(p);
     if ("pxCancela" in d || "pxDesfaz" in d) {
       // segundo toque confirma
-      if (!d.certeza) { d.certeza = "1"; var rot = b.textContent; b.textContent = "Toque de novo para confirmar"; setTimeout(function () { delete d.certeza; b.textContent = rot; }, 4000); return; }
+      if (!d.certeza) { d.certeza = "1"; var rot = b.textContent; b.textContent = p.mensal && "pxCancela" in d ? "Cancela esta e as próximas. Toque de novo" : "Toque de novo para confirmar"; setTimeout(function () { delete d.certeza; b.textContent = rot; }, 4000); return; }
       if ("pxCancela" in d) return acao(b, function () { return api("DELETE", "/api/pix/" + p.id); }, p.tipo === "conta" ? "Conta cancelada." : "Pix cancelado.");
       return acao(b, function () { return api("POST", "/api/pix/" + p.id + "/desfazer", {}); }, p.tipo === "conta" ? "Voltou para Contas a pagar." : "Voltou para Pix.");
     }

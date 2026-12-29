@@ -81,7 +81,7 @@ const r2 = (v) => Math.round(Number(v) * 100) / 100;
 let iniciado = false;
 // número do "esquema" do banco: as tabelas e índices só são (re)criados quando este número muda
 // (antes eram ~30 comandos CREATE toda vez que o servidor acordava)
-const ESQUEMA = "2026.12.29b";
+const ESQUEMA = "2026.12.29h";
 async function iniciarBanco(db) {
   if (iniciado) return;
   try {
@@ -127,7 +127,7 @@ async function iniciarBanco(db) {
     db.prepare("INSERT OR IGNORE INTO meta VALUES ('versao','0')"),
   ]);
   // v2026.12.28t: contas a pagar usam a mesma tabela do Pix, com mais duas colunas
-  for (const col of ["tipo TEXT NOT NULL DEFAULT 'pix'", "vence TEXT"]) {
+  for (const col of ["tipo TEXT NOT NULL DEFAULT 'pix'", "vence TEXT", "mensal INTEGER", "origem INTEGER"]) {
     try {
       await db.prepare("ALTER TABLE pix_pagar ADD COLUMN " + col).run();
     } catch (e) {
@@ -3259,8 +3259,8 @@ const MB_DIAS = {
   "2026-12-20": { extra: 1, soMeta: true },
   "2026-12-24": { extra: 3, soMeta: false },
   "2026-12-25": { extra: 3, soMeta: false },
-  "2026-12-26": { extra: 1, soMeta: true },
-  "2026-12-27": { extra: 1, soMeta: true },
+  "2026-12-26": { extra: 1, soMeta: true, naSegunda: true },
+  "2026-12-27": { extra: 1, soMeta: true, naSegunda: true },
   // virada de ano (v2026.12.28g): 31/12 e 01/01 o fixo é R$ 8,50, sem extra
   "2026-12-31": { fixo: 8.5 },
   "2027-01-01": { fixo: 8.5 },
@@ -3795,7 +3795,7 @@ function contaCampos(d, temFoto) {
   if (!/^20\d\d-\d\d-\d\d$/.test(vence) || isNaN(dt) || dt.toISOString().slice(0, 10) !== vence) throw new Erro(400, "confira a data de vencimento");
   const chave = String(d.chave ?? "").replace(/[\s.\-]/g, "");
   if (chave && !/^(\d{47}|\d{48})$/.test(chave)) throw new Erro(400, "o código de barras tem 47 ou 48 números: confira o que foi digitado");
-  if (!chave && !temFoto) throw new Erro(400, "coloque o código de barras ou a foto do boleto");
+  if (!chave && !temFoto && d.mensal !== true) throw new Erro(400, "coloque o código de barras ou a foto do boleto");
   return { empresa, chave, centavos: pixCentavos(d.valor), nota: null, produtos: null, vence };
 }
 function pixCampos(d) {
@@ -3955,6 +3955,12 @@ async function pixResumo(db) {
     : [];
   return { n: conta.n + pix.n, centavos: conta.centavos + pix.centavos, conta, pix, hoje };
 }
+// v2026.12.29h: conta mensal. "mensal" guarda o dia do vencimento (31 continua 31 depois de passar por fevereiro)
+function mesSeguinte(vence, dia) {
+  const [a, m] = vence.split("-").map(Number);
+  const ult = new Date(Date.UTC(a, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(a, m, Math.min(dia, ult))).toISOString().slice(0, 10);
+}
 async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
   const usuario = sessao.nome;
   if (metodo === "GET" && caminho === "/api/pix/resumo") return pixResumo(db);
@@ -3994,8 +4000,8 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
         throw new Erro(409, `Parece repetido: ${igual.por} já cadastrou este pagamento em ${igual.criado_em.slice(8, 10)}/${igual.criado_em.slice(5, 7)} às ${igual.criado_em.slice(11, 16)}${igual.status === "pago" ? " e ele já foi pago" : ""}.`);
     }
     const novo = await db
-      .prepare("INSERT INTO pix_pagar (criado_em, por, empresa, chave, centavos, nota, produtos, tipo, vence) VALUES (?,?,?,?,?,?,?,?,?) RETURNING id")
-      .bind(agora(), usuario, c.empresa, c.chave, c.centavos, c.nota, c.produtos, conta ? "conta" : "pix", c.vence)
+      .prepare("INSERT INTO pix_pagar (criado_em, por, empresa, chave, centavos, nota, produtos, tipo, vence, mensal) VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING id")
+      .bind(agora(), usuario, c.empresa, c.chave, c.centavos, c.nota, c.produtos, conta ? "conta" : "pix", c.vence, conta && d.mensal === true ? Number(c.vence.slice(8)) : null)
       .first();
     try {
       await db.batch([...arqs.map((a) => sqlPixArquivo(db, novo.id, conta ? "boleto" : "nota", a, usuario)), sqlRegistro(db, usuario, null, conta ? "cadastrou conta a pagar" : "cadastrou Pix a pagar", { id: novo.id, empresa: c.empresa, chave: c.chave, valor: c.centavos / 100, nota: c.nota })]);
@@ -4065,14 +4071,27 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
     const arqs = pixArquivos(d.arquivos);
     if (atual.status === "pago") throw new Erro(409, "esse pagamento já está marcado como pago");
     // rev = a versão que estava na tela de quem pagou: se a chave ou o valor mudou no meio, não marca
-    mudou(await db.prepare("UPDATE pix_pagar SET status='pago', pago_em=?, pago_por=? WHERE id=? AND status='pendente' AND rev=?").bind(agora(), usuario, id, Number(d.rev)).run());
-    await db.batch([...arqs.map((a) => sqlPixArquivo(db, id, "comprovante", a, usuario)), sqlRegistro(db, usuario, null, conta ? "marcou conta como paga" : "marcou Pix como pago", { id, empresa: atual.empresa, chave: atual.chave, valor: atual.centavos / 100 })]);
-    return { ok: true };
+    const pagar = db.prepare("UPDATE pix_pagar SET status='pago', pago_em=?, pago_por=? WHERE id=? AND status='pendente' AND rev=?").bind(agora(), usuario, id, Number(d.rev));
+    let proxima = null;
+    if (conta && atual.mensal) {
+      // a do mês seguinte nasce junto com o pagamento (ou os dois gravam, ou nenhum); o código de barras não repete, porque muda todo mês
+      proxima = mesSeguinte(atual.vence, atual.mensal);
+      const r = await db.batch([
+        db
+          .prepare("INSERT INTO pix_pagar (criado_em, por, empresa, chave, centavos, nota, produtos, tipo, vence, mensal, origem) SELECT ?, por, empresa, '', centavos, nota, produtos, tipo, ?, mensal, id FROM pix_pagar WHERE id=? AND status='pendente' AND rev=? AND NOT EXISTS (SELECT 1 FROM pix_pagar f WHERE f.origem=? AND f.status<>'cancelado')")
+          .bind(agora(), proxima, id, Number(d.rev), id),
+        pagar,
+      ]);
+      mudou(r[1]);
+    } else mudou(await pagar.run());
+    await db.batch([...arqs.map((a) => sqlPixArquivo(db, id, "comprovante", a, usuario)), sqlRegistro(db, usuario, null, conta ? "marcou conta como paga" : "marcou Pix como pago", { id, empresa: atual.empresa, chave: atual.chave, valor: atual.centavos / 100, proxima: proxima || undefined })]);
+    return { ok: true, proxima };
   }
   if (metodo === "POST" && m[2] === "desfazer") {
     exigirAdmin(sessao);
     mudou(await db.prepare("UPDATE pix_pagar SET status='pendente', pago_em=NULL, pago_por=NULL, rev=rev+1 WHERE id=? AND status='pago'").bind(id).run());
-    await db.batch([sqlRegistro(db, usuario, null, `voltou ${oque} para pendente`, { id, empresa: atual.empresa })]);
+    // a do mês seguinte sai, se ninguém mexeu nela (volta quando pagar de novo)
+    await db.batch([db.prepare("UPDATE pix_pagar SET status='cancelado', rev=rev+1, alterado_em=?, alterado_por=? WHERE origem=? AND status='pendente' AND rev=1").bind(agora(), usuario, id), sqlRegistro(db, usuario, null, `voltou ${oque} para pendente`, { id, empresa: atual.empresa })]);
     return { ok: true };
   }
   if (metodo === "POST" && m[2] === "arquivos") {
@@ -4093,13 +4112,14 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
   if (metodo === "PATCH") {
     const d = await corpo();
     const arqs = pixArquivos(d.arquivos);
+    const mensal = conta && d.mensal === true ? (atual.mensal && d.vence === atual.vence ? atual.mensal : Number(String(d.vence || "").slice(8)) || null) : null;
     const temFoto = arqs.length > 0 || !!(conta && (await db.prepare("SELECT 1 AS s FROM pix_arquivos WHERE pix_id=? AND tipo='boleto' LIMIT 1").bind(id).first()));
     const c = conta ? contaCampos(d, temFoto) : pixCampos(d);
     const grave = c.vence !== atual.vence || c.chave !== atual.chave || c.centavos !== atual.centavos || c.empresa !== atual.empresa;
     mudou(
       await db
-        .prepare("UPDATE pix_pagar SET empresa=?, chave=?, centavos=?, nota=?, produtos=?, vence=?, rev=rev+1, alterado_em=?, alterado_por=? WHERE id=? AND status='pendente' AND rev=?")
-        .bind(c.empresa, c.chave, c.centavos, c.nota, c.produtos, c.vence, agora(), usuario, id, Number(d.rev))
+        .prepare("UPDATE pix_pagar SET empresa=?, chave=?, centavos=?, nota=?, produtos=?, vence=?, mensal=?, rev=rev+1, alterado_em=?, alterado_por=? WHERE id=? AND status='pendente' AND rev=?")
+        .bind(c.empresa, c.chave, c.centavos, c.nota, c.produtos, c.vence, mensal, agora(), usuario, id, Number(d.rev))
         .run(),
     );
     const antes = { vence: atual.vence || undefined, empresa: atual.empresa, chave: atual.chave, valor: atual.centavos / 100 };
