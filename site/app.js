@@ -709,7 +709,7 @@
     ];
     const abas = `<nav class="abas" role="tablist">${ABAS.map(([k, n]) => `<button type="button" role="tab" class="aba${k === aba ? " on" : ""}" aria-selected="${k === aba}" data-aba="${k}">${n}${k === "saidas" && c.semDestino != null && c.semDestino > (S.cfg.tol || 0) ? ' <span class="aba-alerta" title="Saída sem destino">!</span>' : ""}</button>`).join("")}</nav>`;
     const conteudo = {
-      resumo: htmlResumo(t, c) + (e.obs ? `<p class="r-obs"><b>Observação:</b> ${esc(e.obs)}</p>` : "") + htmlSangriasSemana(S.sel),
+      resumo: htmlResumo(t, c) + htmlObsAuto(t, c) + (e.obs ? `<p class="r-obs"><b>Observação:</b> ${esc(e.obs)}</p>` : "") + htmlSangriasSemana(S.sel),
       saidas: `<section class="sec" id="sec-saidas"><h3>Saídas do caixa</h3><p class="lead">Tudo que saiu da gaveta: tipo, destino e comprovante. A soma tem que dar a sangria do Linx.</p>${htmlLinxSangrias(e, c.saidas || [], !!dis)}${htmlSaidas(c, dis)}</section>`,
       lancar: `<section class="sec"><h3>Fechamento do Linx</h3><p class="lead">${e.linx ? "Os valores do Linx chegam sozinhos pelo robô. Confira e digite o total de cada maquininha Stone." : "Digite os valores do fechamento do Linx e o total de cada maquininha Stone."}</p>${htmlLinxFechamento(e)}${balcao}</section><section class="sec"><h3 class="com-selo">${selo("ifood")}iFood</h3>${e.ifood && e.ifood.recebidoEm ? `<p class="auto-tag">${selo("ifood")}Preenchido com ${e.ifood.auto || 0} pedido(s) recebidos do iFood em ${new Date(e.ifood.recebidoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}. Dá para corrigir qualquer valor à mão.</p>` : ""}${ifood}</section><section class="sec"><h3>Gaveta do caixa</h3>${gaveta}</section><section class="sec"><h3>Observações</h3><textarea id="obs" data-obs="1" rows="3" maxlength="5000" placeholder="Nenhuma observação" ${dis} style="width:100%;max-width:820px">${esc(e.obs || "")}</textarea></section><section class="sec"><h3>Alertas</h3>${alerts}</section><section class="sec"><details class="det-moto"><summary><h3 class="com-selo">${selo("ze")}Entregadores (opcional)</h3></summary>${motoboys}</details></section>`,
       pedidos: `${cards}<section class="sec"><h3 class="com-selo">${selo("ze")}Pago online · conferir com o repasse do Zé</h3><p class="lead">Esse dinheiro não passa pela loja. Ele deve aparecer no repasse do Zé; a conferência automática entra quando tivermos o relatório de repasses.</p>${online}</section><section class="sec"><h3 class="com-selo">${selo("ze")}Pedidos do turno</h3>
@@ -4826,7 +4826,15 @@
       const proxIf = [];
       for (const q of r.filter((q) => !fora.some((o) => o.q === q))) { const x = acha(prox, q.t, (x) => x.f === "ze" && ehCF(x)); if (x) { x.u = q; proxIf.push({ q, x }); } }
       if (proxIf.length) add("ifoodProx", "provavel", -somaV(proxIf.map((o) => o.q), "t"), `${proxIf.length} ${plural(proxIf.length, "venda do iFood foi lançada", "vendas do iFood foram lançadas")} no caixa do dia seguinte`, proxIf.map(({ q, x }) => linI(q, { linx: x.v, nota: x.d })), "No outro dia ela aparece como sobra.");
-      const nada = r.filter((q) => !fora.some((o) => o.q === q) && !proxIf.some((o) => o.q === q));
+      let nada = r.filter((q) => !fora.some((o) => o.q === q) && !proxIf.some((o) => o.q === q));
+      // v2026.12.29x: sobraram poucos iFood e UMA venda sem nome no Zé do Linx, com valor parecido: é ela, lançada com valor errado
+      const cfs = livre(D).filter(ehCF), somaIf = somaV(nada, "t");
+      if (nada.length && nada.length <= 3 && cfs.length === 1 && cts(cfs[0].v) !== cts(somaIf) && Math.abs(cfs[0].v - somaIf) <= Math.max(10, somaIf * 0.4)) {
+        const x = cfs[0];
+        x.u = nada[0];
+        add("ifoodValor", "provavel", r2(x.v - somaIf), nada.length === 1 ? `1 pedido do iFood de ${brl(somaIf)} foi lançado no Linx por ${brl(x.v)} (nota ${x.d})` : `${nada.length} pedidos do iFood somam ${brl(somaIf)}, mas no Linx só há uma venda de ${brl(x.v)} para eles (nota ${x.d})`, nada.map((q) => linI(q)), "A venda do iFood foi lançada no Linx com valor diferente do que o cliente pagou, ou um dos pedidos ficou sem lançar.");
+        nada = [];
+      }
       if (fora.length) add("ifoodOutra", "certo", -somaV(fora.map((o) => o.q), "t"), `${fora.length} ${plural(fora.length, "venda do iFood foi lançada", "vendas do iFood foram lançadas")} com outra forma (não como Zé)`, fora.map(({ q, x }) => linI(q, { linx: x.v, nota: x.d, formaLinx: nomeFormaLinx(x.f) })), "O site desconta do Zé todo o iFood pago no app; estas entraram no Linx em outra forma.");
       if (nada.length) add("ifoodNao", "provavel", -somaV(nada, "t"), `${nada.length} ${plural(nada.length, "venda do iFood não aparece", "vendas do iFood não aparecem")} no Linx com o valor pago`, nada.map((q) => linI(q)), "Pode ter sido lançada com outro valor (cupom) ou não lançada.");
     }
@@ -5086,6 +5094,54 @@
     });
     return ("Motivo achado pelo site: " + partes.join(" · ")).slice(0, 500);
   }
+  // turnos vizinhos (pedido lançado no caixa do dia anterior ou do dia seguinte)
+  function acharMotivo(t, c, k) {
+    if (k === "gaveta") return motivoGaveta(t, c);
+    if (k === "maq") return motivoCartao(t, c);
+    const dia = String(t.data || "").slice(0, 10);
+    const dP = new Date(dia + "T12:00:00Z");
+    dP.setUTCDate(dP.getUTCDate() + 1);
+    return motivoZe(t, c, S.turnos[idDiaAntes("t-" + dia)], S.turnos["t-" + dP.toISOString().slice(0, 10)]);
+  }
+  // v2026.12.29x: o motivo de cada diferença, em frase simples, escrito sozinho na observação do turno.
+  // Lê o que já está guardado (Linx, Zé, iFood, maquininhas): não grava nada e muda sozinho se chegar dado novo.
+  function motivosObs(t, c) {
+    const tol = S.cfg.tol || 0;
+    const lx = (t.entradas || {}).linx || {};
+    // lido antes de o caixa fechar (sem outro caixa no Linx) não é "2 dias juntos": é só a lista incompleta
+    const cedo = !!lx.semTurno && !(lx.turnosLinx || []).length && listaLinxIncompleta(t, c);
+    const junto = !cedo && !(t.entradas || {}).linxJunto && linxDiaProblemas(t, c).length > 0;
+    const CAMPOS = [["ze", "Zé no app × Linx", c.tot.n ? c.zeDifBruto : null, c.zeBaixa], ["maq", "Cartão e Pix × maquininhas", c.balMaqDifBruto, c.maqBaixa], ["gaveta", "Dinheiro da gaveta", c.gDifBruto, c.gBaixa]];
+    return CAMPOS.filter(([, , v]) => v != null && Math.abs(v) > tol).map(([k, nome, v, bx]) => {
+      const o = { k, nome, v, nivel: "nada", itens: [], falta: 0 };
+      if (bx && Math.abs(r2(v - bx.valor)) <= tol) return { ...o, nivel: "baixa", txt: bx.motivo || "sem motivo escrito" };
+      if (junto) return { ...o, txt: "O caixa do Linx está com mais de um dia junto. Separe o dia para o motivo aparecer." };
+      if (k !== "gaveta" && listaLinxIncompleta(t, c) && !(k === "maq" && Math.abs(v) < 1)) return { ...o, txt: "A lista de vendas do Linx deste dia veio incompleta. Quando ela chegar, o motivo aparece aqui." };
+      const r = acharMotivo(t, c, k);
+      if (!r || r.semDia) return { ...o, txt: "Falta o relatório de formas de pagamento do Linx deste dia para achar o motivo." };
+      o.itens = r.itens.filter((i) => i.v || !r.fecha).map((i) => ({
+        tit: i.tit, v: i.v, conf: i.conf,
+        lin: (i.lin || []).slice(0, 3).map((l) => {
+          const id = l.ped ? (String(l.ped).startsWith("iFood") ? l.ped : "pedido " + nfPed(l.ped)) : l.nota ? "nota " + l.nota : "";
+          const vl = l.linx != null && cts(l.linx) !== cts(l.v) ? `${brl(l.v)} no app, ${brl(l.linx)} no Linx` : l.v ? brl(l.v) : "";
+          return [id, l.cl && l.cl !== "iFood" ? l.cl : "", vl].filter(Boolean).join(", ");
+        }).filter(Boolean),
+        mais: Math.max(0, (i.lin || []).length - 3),
+      }));
+      o.falta = r.fecha ? 0 : r.falta;
+      // centavos nas maquininhas: sem as vendas da Stone não dá para dizer em qual venda foi
+      if (k === "maq" && r.fecha && o.itens.length === 1 && r.itens.some((i) => i.k === "centavos")) return { ...o, nivel: "provavel", itens: [], txt: `Alguma venda passou na maquininha ${brl(Math.abs(v))} ${v > 0 ? "a mais" : "a menos"} do que foi lançado no Linx. São só centavos: pode dar baixa.` };
+      o.nivel = r.fecha ? (r.certo ? "certo" : "provavel") : o.itens.length ? "parte" : "nada";
+      if (o.nivel === "nada") o.txt = k === "maq" ? "Não achei no Linx nem nos pedidos uma venda com esse valor. Confira o total digitado de cada maquininha." : "Não achei a causa nos dados do Linx e dos pedidos.";
+      return o;
+    });
+  }
+  const NIVEL_OBS = { certo: "motivo encontrado", provavel: "motivo provável", parte: "só pistas", nada: "motivo não encontrado", baixa: "baixa dada" };
+  function htmlObsAuto(t, c) {
+    const ms = motivosObs(t, c);
+    if (!ms.length) return "";
+    return `<div class="r-obs r-obs-auto"><b>Observação: por que deu diferença</b><ul>${ms.map((m) => `<li><b>${m.nome}: ${m.v > 0 ? "sobra" : "falta"} ${brl(Math.abs(m.v))}</b> <span class="roa-n ${m.nivel}">${NIVEL_OBS[m.nivel]}</span>${m.txt ? `<p>${esc(m.txt)}</p>` : ""}${m.itens.map((i) => `<p>${esc(i.tit)}${i.v && (m.itens.length > 1 || m.falta) ? ` (${i.v > 0 ? "+" : "−"}${brl(Math.abs(i.v))})` : ""}${i.lin.length ? `: ${esc(i.lin.join("; "))}${i.mais ? ` e mais ${i.mais}` : ""}` : ""}.</p>`).join("")}${m.nivel === "parte" && Math.abs(m.falta) > 0.02 ? `<p>Ainda falta explicar ${brl(Math.abs(m.falta))}.</p>` : ""}</li>`).join("")}</ul></div>`;
+  }
   // quadro "Motivo encontrado" (k = "ze" ou "maq"); onde = "painel" ou "fechar"
   function htmlMotivoAchado(t, c, k, dis) {
     const tol = S.cfg.tol || 0;
@@ -5098,11 +5154,7 @@
     const subir = dis ? "" : `<label class="ma-pdf"><input type="file" accept="application/pdf,.pdf" data-pdf-formas="1" hidden><span class="btn small">📄 Enviar o PDF "Vendas por Formas de Pagamento"</span></label>`;
     if (!pag && k !== "gaveta")
       return `<div class="ma ma-vazio"><p class="ma-tit">🔎 Achar o motivo sozinho</p><p class="foot">Falta o relatório do Linx <b>Vendas por Formas de Pagamento</b> deste turno (o robô traz ao apertar Puxar do Linx). Se preferir, envie o PDF aqui.</p>${subir}</div>`;
-    const tAnt = S.turnos[idDiaAntes("t-" + String(t.data || "").slice(0, 10))];
-    const dP = new Date(String(t.data || "").slice(0, 10) + "T12:00:00Z");
-    dP.setUTCDate(dP.getUTCDate() + 1);
-    const tProx = S.turnos["t-" + dP.toISOString().slice(0, 10)];
-    const r = k === "ze" ? motivoZe(t, c, tAnt, tProx) : k === "gaveta" ? motivoGaveta(t, c) : motivoCartao(t, c);
+    const r = acharMotivo(t, c, k);
     if (!r) return "";
     if (r.semDia) return `<div class="ma ma-vazio"><p class="ma-tit">🔎 Achar o motivo sozinho</p><p class="foot">O relatório de formas que chegou (${esc(r.pag.filtro || "")}) não tem vendas deste turno. Envie o do dia certo.</p>${subir}</div>`;
     const sinal = (v) => `<b class="${v > 0 ? "d-pos" : v < 0 ? "d-neg" : ""}">${v > 0 ? "+" : v < 0 ? "−" : ""}${brl(Math.abs(v))}</b>`;
@@ -7864,7 +7916,25 @@
     S.turnos[id] = Object.assign({}, t, patch);
     write(id, () => api("PATCH", "/api/turnos/" + id, patch));
     cxwFechouTurno(id);
+    releLinxDaDiferenca(id);
     return true;
+  }
+  // v2026.12.29x: fechou com diferença e a lista de vendas do Linx está pela metade (lida antes de o caixa fechar) ou nem veio?
+  // O site pede uma leitura nova sozinho, só nesse caso. Turno fechado não muda de valor: serve para achar o motivo.
+  function listaLinxIncompleta(t, c) {
+    const pag = pagLinx(t);
+    if (!pag || !pag.vendas.length) return true;
+    if (String(pag.origem || "").startsWith("PDF")) return false;
+    const lx = (t.entradas || {}).linx || {};
+    return !!lx.semTurno && c.linxZe != null && Math.abs(r2(c.linxZe - somaV(pag.vendas.filter((x) => x.f === "ze")))) > 0.02;
+  }
+  async function releLinxDaDiferenca(id) {
+    const t = S.turnos[id], c = calc(t);
+    // (não usa difsDoDia: com o caixa lido ainda aberto ela não devolve nada, e é justamente esse o caso)
+    if (![c.gDif, c.balMaqDif, c.tot.n ? c.zeDif : null].some((v) => v != null && Math.abs(v) > (S.cfg.tol || 0)) || !listaLinxIncompleta(t, c)) return;
+    try {
+      await api("POST", "/api/robo/disparar", { dia: id.slice(2) });
+    } catch { /* sem o robô, a observação diz que falta a lista do Linx */ }
   }
   async function cxwFechouTurno(id) {
     try {
@@ -8080,6 +8150,7 @@
     const e = t.entradas || {};
     const f = gavetaFech(id);
     const por = f ? f.por : (e.caixaFechadoPor && e.caixaFechadoPor.por) || "";
+    const achados = motivosObs(t, c);
     // v2026.12.18c: blocos fixos (GAVETA, FATURAMENTO, CONFERÊNCIA, SANGRIAS), 1 informação por linha
     const linhaDif = (nome, bruto, baixa, extra, k) => {
       if (bruto == null) return l.push(`⏳ ${nome}: não conferido`);
@@ -8096,6 +8167,14 @@
         if (curto) l.push(`   ↳ ${curto}`);
       } else {
         const inf = difInformada(t, k, bruto);
+        // v2026.12.29x: a causa achada nos dados vai no lugar do "Não sei" e do que foi só palpite
+        const ach = achados.find((m) => m.k === k && (m.nivel === "certo" || m.nivel === "provavel"));
+        if (ach) {
+          l.push(`⚠️ ${nome}: ${tx}`);
+          if (!ach.itens.length && ach.txt) l.push("   ↳ Provável: centavos passados a mais ou a menos na maquininha");
+          ach.itens.slice(0, 2).forEach((i) => l.push(`   ↳ ${ach.nivel === "provavel" ? "Provável: " : ""}${i.tit}${i.lin[0] ? ` (${i.lin[0]})` : ""}`));
+          return;
+        }
         l.push(`⚠️ ${nome}: ${tx} (${inf ? "administrador vai conferir" : "em verificação"})`);
         if (inf) l.push(inf.mot === "Não sei" ? "   ↳ Motivo ainda não identificado" : `   ↳ Informado: ${inf.mot}`);
         else if (extra) l.push(...extra.slice(0, 2).map((x) => "   ↳ " + String(x).replace(/^\s*•\s*/, "")));

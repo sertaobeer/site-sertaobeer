@@ -3140,3 +3140,10 @@ select.pill {
 @media (prefers-reduced-motion: reduce) { .pg .pg-card.pg-osso { animation: none; } }
 .pg-espera { display: grid; gap: 12px; justify-items: start; }
 .pg-semv { font-weight: 500; font-size: 14px; color: var(--muted); }
+
+/* v2026.12.29x: motivo da diferença escrito sozinho na observação do turno */
+.r-obs-auto{margin:0 0 12px}
+.r-obs-auto ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:10px}
+.r-obs-auto p{margin:3px 0 0;overflow-wrap:anywhere}
+.roa-n{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;background:rgba(0,0,0,.07)}
+.roa-n.certo,.roa-n.baixa{background:#d8f0de;color:#155c2b}
