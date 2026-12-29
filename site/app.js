@@ -2567,6 +2567,8 @@
     LD.D = D;
     if (!LD.r || String(D.agora) > String(LD.r.agora)) LD.r = { pedidos: D.pedidos || [], loja: D.loja, agora: D.agora };
     LD.M = ldMontar(D);
+    const ids = (l) => (l && l.ids && l.ids.length ? new Set(l.ids.map(String)) : null);
+    LD.port = { ze: ids(D.portfolioZe), ifood: ids(D.portfolioIfood) };
     const cz = PG_EST.cz;
     LD.S = ((cz && cz.com) || []).map((l) => {
       const pega = (app) => l[app].map((p) => LD.M[app].get(String(p.id))).filter(Boolean);
@@ -2604,8 +2606,18 @@
     const x = LD_CAT_NOME.find(([re]) => re.test(n)) || (a && LD_CAT_ARTIGO.find(([re]) => re.test(a)));
     return x ? x[1] : "Outros";
   }
-  // "Erro de cadastro" é uma marca, não uma situação: atravessa todos os grupos
-  const ldNoFiltro = (x, c) => !LD.f || (LD.f === "erro" ? !!x.erro : (c || ldClasse(x)) === LD.f);
+  // v2026.12.29zu: produto do portfólio ideal do Zé (nome em amarelo) e do portfólio do iFood (grifo vermelho)
+  const ldPort = (x, app) => { const s = LD.port && LD.port[app]; return !!s && x[app].some((p) => s.has(p.id)); };
+  const LD_PORT = { "port-ze": ["ze", "Portfólio do Zé"], "port-ifood": ["ifood", "Portfólio do iFood"] };
+  // "Erro de cadastro" e o portfólio são marcas, não uma situação: atravessam todos os grupos
+  const ldNoFiltro = (x, c) => !LD.f || (LD.f === "erro" ? !!x.erro : LD_PORT[LD.f] ? ldPort(x, LD_PORT[LD.f][0]) : (c || ldClasse(x)) === LD.f);
+  // os do portfólio que não têm estoque no Linx: não estão na lista da loja, mas contam no Seu Zé
+  function ldPortFora(app) {
+    const s = LD.port && LD.port[app];
+    if (!s) return [];
+    const daLoja = new Set(LD.S.flatMap((x) => x[app].map((p) => p.id)));
+    return [...s].filter((id) => !daLoja.has(id)).map((id) => LD.M[app].get(id)).filter(Boolean).map((p) => (app === "ze" ? ldLinhaDe(p) : { k: "i" + p.id, ze: [], ifood: [p], talvez: [], como: "" })).sort((a, b) => ldNome(a).localeCompare(ldNome(b)));
+  }
   const LD_CLASSES = [["off", "Desativados"], ["um", "Em um app só"], ["gel", "Gelando"], ["on", "Ativos"], ["na", "Fora dos apps"]];
   function ldClasse(x) {
     const a = ldSit(x.ze), b = ldSit(x.ifood);
@@ -2660,7 +2672,7 @@
       if (u && ldNaoAchou(u)) return LD.busca && LD.busca.k === x.k ? "" : `<span class="lg-s lg-ruim">Não encontrei no ${LG_NOME[app]}. <button class="ld-lk" type="button" data-ld-ens="${app}" data-ld-k="${esc(x.k)}">Colar o nome que está lá</button></span>`;
       return u && ldRuim(u) ? `<span class="lg-s lg-ruim">${LG_NOME[app]}: não consegui ${u.acao === "ligar" ? "ativar" : "desativar"}, veja o motivo no alto da tela</span>` : "";
     }).join("");
-    return `<li class="ld-li"><div class="ld-l"><span class="lg-n">${esc(nome)}${outro.map((n) => `<small>No iFood: ${esc(n)}</small>`).join("")}<span class="ld-lks"><small>${est}</small>${info}${lks}${ens}</span></span><span class="ld-cs">${juntos}${floco}${ch("ze")}${ch("ifood")}</span></div>${gel ? ldHtmlGel(x, gel) : ""}${volta ? atAviso(volta.volta) : ""}${x.erro && !(c && LD.conf.tipo === "erro") ? `<span class="lg-s ld-err">Erro de cadastro no Linx${x.erro.obs ? `: ${esc(x.erro.obs)}` : ""}. <small>${esc(x.erro.por || "")}</small></span>` : ""}${sit}${LD.busca && LD.busca.k === x.k ? ldHtmlProcurar() : ""}${c ? (LD.conf.tipo === "gel" ? ldHtmlGelar(x) : LD.conf.tipo === "erro" ? ldHtmlErro(x) : LD.conf.tipo === "at" ? ldHtmlJa() : ldHtmlConf(x)) : ""}</li>`;
+    return `<li class="ld-li"><div class="ld-l"><span class="lg-n"><span class="ld-nm${ldPort(x, "ze") ? " p-ze" : ""}${ldPort(x, "ifood") ? " p-if" : ""}">${esc(nome)}</span>${outro.map((n) => `<small>No iFood: ${esc(n)}</small>`).join("")}<span class="ld-lks"><small>${est}</small>${info}${lks}${ens}</span></span><span class="ld-cs">${juntos}${floco}${ch("ze")}${ch("ifood")}</span></div>${gel ? ldHtmlGel(x, gel) : ""}${volta ? atAviso(volta.volta) : ""}${x.erro && !(c && LD.conf.tipo === "erro") ? `<span class="lg-s ld-err">Erro de cadastro no Linx${x.erro.obs ? `: ${esc(x.erro.obs)}` : ""}. <small>${esc(x.erro.por || "")}</small></span>` : ""}${sit}${LD.busca && LD.busca.k === x.k ? ldHtmlProcurar() : ""}${c ? (LD.conf.tipo === "gel" ? ldHtmlGelar(x) : LD.conf.tipo === "erro" ? ldHtmlErro(x) : LD.conf.tipo === "at" ? ldHtmlJa() : ldHtmlConf(x)) : ""}</li>`;
   }
   function ldHtmlGel(x, g) {
     const s = g.mao ? gelHora(g.liga_em) : g.liga_em;
@@ -2705,8 +2717,9 @@
       if (x.erro && (!LD.cat || x.cat === LD.cat)) nErro++;
       if (ldNoFiltro(x, c)) { cats.set(x.cat, (cats.get(x.cat) || 0) + 1); nCat++; }
     }
-    const fs = [["", "Todo o estoque", nTodos], ...LD_CLASSES.map(([c, tx]) => [c, tx, conta.get(c)]), ["erro", "Erro de cadastro", nErro]].filter(([c, , n]) => !c || n || c === LD.f);
-    const chips = `<div class="ld-fs" role="group" aria-label="Mostrar">${fs.map(([c, tx, n]) => `<button class="ld-fi" type="button" data-ld-f="${c}" aria-pressed="${LD.f === c}">${tx} <b>${n}</b></button>`).join("")}</div><div class="ld-fs ld-cat" role="group" aria-label="Categoria">${[["", nCat], ...LD_CATS.map((c) => [c, cats.get(c) || 0])].filter(([c, n]) => !c || n || c === LD.cat).map(([c, n]) => `<button class="ld-fi" type="button" data-ld-cat="${c}" aria-pressed="${LD.cat === c}">${c || "Todas"} <b>${n}</b></button>`).join("")}</div>`;
+    const ports = Object.entries(LD_PORT).filter(([, [app]]) => LD.port && LD.port[app]).map(([c, [app, tx]]) => [c, app, tx]);
+    const fs = [["", "Todo o estoque", nTodos], ...ports.map(([c, app, tx]) => { const l = [...LD.port[app]].map((id) => LD.M[app].get(id)).filter(Boolean); return [c, tx, `${l.filter(ldAtivo).length} de ${l.length}`]; }), ...LD_CLASSES.map(([c, tx]) => [c, tx, conta.get(c)]), ["erro", "Erro de cadastro", nErro]].filter(([c, , n]) => !c || n || c === LD.f);
+    const chips = `<div class="ld-fs" role="group" aria-label="Mostrar">${fs.map(([c, tx, n]) => `<button class="ld-fi" type="button" data-ld-f="${c}" aria-pressed="${LD.f === c}">${LD_PORT[c] ? `<span class="ld-nm p-${c === "port-ze" ? "ze" : "if"}">${tx}</span>` : tx} <b>${LD_PORT[c] ? `${n} ativos` : n}</b></button>`).join("")}</div><div class="ld-fs ld-cat" role="group" aria-label="Categoria">${[["", nCat], ...LD_CATS.map((c) => [c, cats.get(c) || 0])].filter(([c, n]) => !c || n || c === LD.cat).map(([c, n]) => `<button class="ld-fi" type="button" data-ld-cat="${c}" aria-pressed="${LD.cat === c}">${c || "Todas"} <b>${n}</b></button>`).join("")}</div>`;
     let sobra = LD.max, corpo = "", total = 0;
     for (const [c, tx] of LD_CLASSES) {
       const l = g.get(c).filter((x) => (!LD.cat || x.cat === LD.cat) && ldNoFiltro(x, c));
@@ -2714,6 +2727,13 @@
       const v = l.slice(0, Math.max(0, sobra));
       sobra -= v.length;
       if (v.length) corpo += `<h4>${tx}</h4>${c === "na" ? '<p class="foot">Têm estoque na loja, mas não achei no Zé nem no iFood, ou alguém marcou que não vende lá.</p>' : ""}<ul class="lg-ul">${v.map(ldHtmlLinha).join("")}</ul>`;
+    }
+    // no filtro do portfólio aparecem também os que estão sem estoque, para a conta bater com a do app
+    if (LD_PORT[LD.f] && !LD.cat) {
+      const l = ldPortFora(LD_PORT[LD.f][0]);
+      total += l.length;
+      const v = l.slice(0, Math.max(0, sobra));
+      if (v.length) corpo += `<h4>Sem estoque na loja</h4><ul class="lg-ul">${v.map(ldHtmlLinha).join("")}</ul>`;
     }
     return chips + (LD.f === "" || LD.f === "off" || LD.f === "um" ? ldHtmlTodos() : "") + (corpo || '<p class="foot">Nenhum produto aqui.</p>') + (total > LD.max ? `<button class="btn ld-mais" type="button" data-ld-mais>Mostrar mais ${Math.min(150, total - LD.max)} de ${total - LD.max}</button>` : "");
   }
@@ -3085,7 +3105,7 @@
     }
     if (d.ldFechar !== undefined) return void $("#ld-aviso").remove();
     if (!$("#ld-corpo")) return;
-    const achaX = (k) => (LD.S || []).find((x) => x.k === k) || (ldAchar(LD.q) || []).find((x) => x.k === k);
+    const achaX = (k) => (LD.S || []).find((x) => x.k === k) || (ldAchar(LD.q) || []).find((x) => x.k === k) || (LD_PORT[LD.f] ? ldPortFora(LD_PORT[LD.f][0]).find((x) => x.k === k) : undefined);
     const conf = (c, foco) => {
       LD.conf = c;
       LD.erro = "";

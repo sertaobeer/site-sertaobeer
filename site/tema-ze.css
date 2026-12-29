@@ -615,6 +615,9 @@ button.ch-na:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
 .ld-lk { min-height: 32px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
 .ld-gl { color: #0b62bd; }
 :root[data-theme="dark"] .ld-gl { color: #7fb8f5; }
+/* v2026.12.29zu: amarelo = portfólio ideal do Zé; grifo vermelho = portfólio do iFood */
+.ld-nm.p-ze { padding: 1px 5px; border-radius: 4px; background: #ffdf4d; color: #111; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.ld-nm.p-if { text-decoration: underline 3px #e0142b; text-underline-offset: 3px; }
 .ld-fs { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 10px; }
 .ld-fi { min-height: 44px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
 .ld-fi b { margin-left: 3px; font-variant-numeric: tabular-nums; }
