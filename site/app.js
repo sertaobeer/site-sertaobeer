@@ -1832,7 +1832,7 @@
       const c = calc(t);
       const e = t.entradas || {};
       if (!c.bT.n) L.push({ nv: "pend", tit: "Puxar do Linx", sub: "Depois de fechar o caixa no PDV", bt: ["Puxar do Linx", `data-fh-act="puxar-linx" data-fh-t="${id}"`] });
-      if (c.g.contagem == null || c.bT.n) L.push({ nv: "pend", tit: "Fechar o turno", sub: c.g.contagem == null ? "Maquininhas e gaveta" : "Já contado: falta só fechar", bt: ["Fechar o turno", 'data-fh-act="fechar-caixa"'] });
+      // v2026.12.29zo: "Fechar o turno" não entra mais nas pendências (pedido do Tálisson); o botão continua no menu e na tela da equipe
       const dif = (nome, v, k) => {
         if (!fora(v)) return;
         const m = k ? fhMotivo(t, c, k) : null;
