@@ -82,3 +82,6 @@
 .cp-ped input { width: 100%; box-sizing: border-box; min-height: 46px; font-size: 16px; }
 .cp-ped > .btn, .cp-aj > .px-bts { grid-column: 1 / -1; min-height: 46px; }
 .cp-med .link { min-height: 40px; }
+.cp-sug { margin-top: 18px; padding-top: 14px; border-top: 2px solid currentColor; }
+.cp-sug h5 { margin: 0 0 4px; font-size: 16px; }
+.cp-sug .cp-sug2 { margin-top: 18px; }
