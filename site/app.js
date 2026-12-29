@@ -12125,7 +12125,7 @@
     if (!S.online || !S.sessao) return;
     try {
       const j = await api("GET", "/api/versao");
-      if (window.alertaNota) window.alertaNota(j.alerta || null, (em) => api("POST", "/api/gelar/alerta-visto", { em }).catch(() => {})); // v2026.12.29zl
+      if (window.alertaNota) window.alertaNota(j.alerta || null, (em) => api("POST", "/api/gelar/alerta-visto", { em }).catch(() => {})); // v2026.12.29zm
       if (j.versao !== S.versao) {
         const ae = document.activeElement;
         if (ae && ae.matches && ae.matches("input")) return;
