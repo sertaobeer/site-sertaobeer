@@ -3202,7 +3202,7 @@
           fora.map((x) => `<span class="pb-m"><span>${esc(x.nome)}<small>meta ${pgMetaTx(x, x.meta)}</small></span><b class="r">${pgMetaTx(x, x.valor)}</b></span>`).join("") || "<small>Ainda não consegui ler.</small>"
         }</button>`;
     // v2026.12.29zd: fica escondido até o vender.js confirmar que a pessoa pode vender
-    const vender = '<button class="pb-b pb-y s6 pb-vender" type="button" data-vender><strong>Vender</strong><small>Em teste. Balcão ou iFood</small></button>';
+    const vender = '<button class="pb-b pb-y s6 pb-vender" type="button" data-vender><strong>Vender</strong><small>Balcão ou iFood, vai montado para o Linx</small></button>';
     if (!(S.usuario && S.usuario.admin)) return `${htmlPbFalta()}${moto}${metas}${det("vivo", htmlPgVivo)}${vender}${htmlPbEquipe(id, det)}${htmlPbMudar()}`;
     // vendas
     const q = pgVendas(id);
