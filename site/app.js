@@ -9191,7 +9191,9 @@
     const t = ms(S.dc.agora);
     if ((S.turnos["t-" + S.dc.dia] || {}).status === "fechado") return "";
     if (q === "ifood") {
-      if (r && r.erro) return /entrar de novo|login/i.test(r.erro) ? "entrar" : "erro";
+      if (r && r.erro && /entrar de novo|login/i.test(r.erro)) return "entrar";
+      // v2026.12.29zq: uma falha sozinha não avisa (o site tenta de novo a cada 15 min); só com 40 min sem nenhuma leitura boa
+      if (r && r.erro) return !(r.em || r.desde) || t - ms(r.em || r.desde) > DC_PARADO ? "erro" : "";
       // já funcionou hoje e sumiu: Chrome fechado ou computador desligado
       return r && r.em && t - ms(r.em) > DC_PARADO ? "sumiu" : "";
     }
@@ -9215,7 +9217,8 @@
     let el = $("#dc-aviso");
     // o administrador já tem a faixa vermelha dos robôs para o iFood
     const k = S.usuario && S.online ? dcParou("ifood") : "";
-    const txt = k && !/ifood/i.test(($("#vigia-faixa") || {}).textContent || "") ? DC_AVISO[k] : S.usuario && dcParou("ze") ? "<b>O Zé não está chegando no site.</b> No fechamento, use Puxar do Linx normalmente. Se continuar, avise o administrador." : "";
+    const motivo = k === "erro" ? ` Motivo: ${esc(String(S.dc.ifood.erro).replace(/\.+$/, ""))}.` : "";
+    const txt = k && !/ifood/i.test(($("#vigia-faixa") || {}).textContent || "") ? DC_AVISO[k] + motivo : S.usuario && dcParou("ze") ? "<b>O Zé não está chegando no site.</b> No fechamento, use Puxar do Linx normalmente. Se continuar, avise o administrador." : "";
     if (!txt) { if (el) el.remove(); }
     else if (m) {
       if (!el) {

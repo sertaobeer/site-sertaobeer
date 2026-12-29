@@ -3383,12 +3383,14 @@ async function dcCorte(db) {
 }
 // guarda o andamento de um lado sem apagar o do outro (Zé e iFood podem terminar juntos)
 async function dcMarcar(db, dia, qual, v) {
-  const novo = JSON.stringify({ tentou: agora(), erro: null, ...v });
+  // desde = primeira falha seguida (v2026.12.29zq); a leitura que dá certo apaga
+  const novo = JSON.stringify({ tentou: agora(), erro: null, ...(v.em ? { desde: null } : {}), ...v });
+  const base = JSON.stringify(v.erro ? { desde: agora() } : {});
   await db.batch([
     db.prepare("INSERT OR IGNORE INTO meta (chave, valor) VALUES (?, ?)").bind(DC_CHAVE, JSON.stringify({ dia })),
     db.prepare("UPDATE meta SET valor=json_object('dia', ?) WHERE chave=? AND json_extract(valor,'$.dia')<>?").bind(dia, DC_CHAVE, dia),
     // com erro, continua mostrando a última leitura que deu certo
-    db.prepare(`UPDATE meta SET valor=json_set(valor,'$.${qual}',json_patch(COALESCE(json_extract(valor,'$.${qual}'),'{}'),?)) WHERE chave=?`).bind(novo, DC_CHAVE),
+    db.prepare(`UPDATE meta SET valor=json_set(valor,'$.${qual}',json_patch(json_patch(?,COALESCE(json_extract(valor,'$.${qual}'),'{}')),?)) WHERE chave=?`).bind(base, novo, DC_CHAVE),
   ]);
 }
 // junta a lista nova no turno; "juntar" devolve null quando não há nada para mudar
