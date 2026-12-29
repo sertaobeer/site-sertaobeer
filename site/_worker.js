@@ -1207,7 +1207,7 @@ async function roboFaturamento(db, env, req, dados) {
 }
 async function roboCrescimento(db, env, req, dados) {
   exigirRobo(env, req);
-  if (typeof dados.cresc !== "number" || !(dados.cresc >= 0 && dados.cresc <= 300)) throw new Erro(400, "crescimento inválido");
+  if (typeof dados.cresc !== "number" || !(dados.cresc >= -90 && dados.cresc <= 300)) throw new Erro(400, "crescimento inválido");
   await db.batch([sqlMeta(db, "compras_crescimento", { valor: r2(dados.cresc), em: agora() })]);
   return { ok: true };
 }
