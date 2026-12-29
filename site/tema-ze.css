@@ -567,6 +567,20 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 /* v2026.12.29p: na tela da equipe, contas, sangrias e despesas dividem a linha em três */
 @media (min-width: 1001px) { .pb .s2.pb-t3 { grid-column: span 4; } }
 .pb-q b { white-space: normal; }
+/* v2026.12.29w: chavinha igual à do Seu Zé */
+.chs { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 4px 14px; margin-left: auto; }
+.ch { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; min-width: 52px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.ch i { position: relative; width: 52px; height: 30px; border-radius: 15px; background: #8a8a90; transition: background 0.15s; }
+.ch i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+.ch[aria-checked="true"] i { background: #12873d; }
+.ch[aria-checked="true"] i::after { transform: translateX(22px); }
+.ch:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; border-radius: 8px; }
+.ch.indo { cursor: default; }
+.ch.indo i { opacity: 0.55; }
+@media (prefers-reduced-motion: reduce) { .ch i, .ch i::after { transition: none; } }
+.ld-li .lg-l { flex-wrap: nowrap; gap: 12px; }
+.ld-li .lg-n { flex: 1 1 0; }
+@media (max-width: 600px) { .ld-li .chs { flex-direction: column; align-items: flex-end; gap: 0; } }
 /* v2026.12.29u: ativar/desativar produtos nos dois apps */
 .ld-rot { display: block; margin: 0 0 6px; font-size: 14px; }
 .modal .ld-q { width: 100%; min-height: 48px; padding: 0 14px; border: 2px solid var(--ink); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 17px; }
@@ -577,10 +591,7 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 .ld-st.on i { background: var(--ok); box-shadow: none; }
 .ld-st.na { color: var(--bad); }
 .ld-st.na i { border-radius: 2px; }
-.ld-bts { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 46%; }
-.ld-bts .lg-b { padding: 0 12px; }
-@media (max-width: 600px) { .ld-bts { max-width: 100%; justify-content: flex-start; } }
-.modal .modal-box .ld-ul { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+@media (max-width: 600px) { .modal .modal-box .ld-ul { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
 .modal .ld-ul > li { margin: 0; padding: 10px 12px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 14.5px; line-height: 1.4; }
 .modal .ld-ul > li > b, .ld-p > span, .ld-p > small { display: block; }
 .ld-p > small { margin-top: 2px; font-size: 13px; opacity: 0.72; }

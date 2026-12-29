@@ -2492,6 +2492,8 @@
      Um por vez, com confirmação. O pedido vai para o robô do Zé e para a extensão do iFood; a tela só acompanha. */
   const LG = { gelar: "", qual: "", d: null, aberto: "", marcar: "", marcado: null, erro: "", t: 0 };
   const LG_NOME = { ze: "Zé", ifood: "iFood" };
+  // chavinha igual à do Seu Zé (v2026.12.29w): verde ligado, cinza desligado. "indo" = pedido em andamento, já mostra para onde vai
+  const chave = (on, nome, attrs, rot, indo) => `<button class="ch${indo ? " indo" : ""}" type="button" role="switch" aria-checked="${on ? "true" : "false"}" aria-label="${esc(nome)}"${indo ? " disabled" : ` ${attrs}`}>${rot ? `<span>${rot}</span>` : ""}<i></i></button>`;
   function lgLista() {
     const est = (x) => ({ k: "e" + x.nome, nome: x.nome, qtd: x.qtd, alvos: { ze: x.ze, ifood: x.ifood }, volta: x.volta });
     // os que você marcou e a leitura não confirmou vêm primeiro
@@ -2607,7 +2609,11 @@
     const vend = x.vendeu ? `, vendeu ${String(x.vendeu).replace(".", ",")} em 30 dias` : "";
     const outro = (x.par && x.par[x.em][0].nome !== x.nome ? `<small>${LG_NOME[x.em]}: ${esc(x.par[x.em][0].nome)}</small>` : "") + (est ? `<small${e.ruim ? ' class="lg-ruim"' : ""}>${est}${vend}</small>` : "");
     const ds = lgFalta(x).map((app) => [app, lgDesat(x, app)]).filter(([, d]) => d);
-    return `<li><div class="lg-l"><span class="lg-n">${esc(x.nome)}${outro}${ds.map(([app, d]) => `<small class="lg-ruim">${esc(d.por || "")} desativou no ${LG_NOME[app]} ${atHora(d.em)}</small>`).join("")}</span>${ocupado || LG.aberto === x.k || LG.marcar === x.k || LG.gelar === x.k ? "" : `${x.cod ? `<button class="lg-b2" type="button" data-gel-k="${esc(x.k)}" aria-label="Gelando ${esc(x.nome)}">Gelando</button>` : ""}<button class="lg-b2" type="button" data-at-k="${esc(x.k)}" aria-label="Já ativei ${esc(x.nome)}">Já ativei</button>${lgFalta(x).map((app) => `<button class="lg-b" type="button" data-lg-k="${esc(x.k)}" data-lg-app="${app}" aria-label="Ativar no ${LG_NOME[app]} ${esc(x.nome)}">Ativar no ${LG_NOME[app]}</button>`).join("")}${x.cod ? `<button class="lg-b3" type="button" data-dce-ocultar="${esc(x.cod)}" title="Esse produto não é vendido no app: não mostrar mais">Não vende</button>` : ""}`}</div>${x.volta ? atAviso(x.volta) : ""}${sit}${LG.aberto === x.k ? lgConfirma(x) : LG.marcar === x.k ? lgOnde(x) : LG.gelar === x.k ? lgGelar(x) : ""}</li>`;
+    // uma chavinha para cada app desligado; a que foi pedida fica verde, esperando o app confirmar
+    const lig = lgFalta(x);
+    const indo = Object.keys(x.alvos).filter((app) => !lig.includes(app) && x.alvos[app].length && !x.alvos[app].some((y) => y.ativo));
+    const chs = LG.aberto === x.k || LG.marcar === x.k || LG.gelar === x.k || !(lig.length + indo.length) ? "" : `<span class="chs">${["ze", "ifood"].filter((app) => lig.includes(app) || indo.includes(app)).map((app) => chave(indo.includes(app), `${x.nome} no ${LG_NOME[app]}`, `data-lg-k="${esc(x.k)}" data-lg-app="${app}"`, LG_NOME[app], indo.includes(app))).join("")}</span>`;
+    return `<li><div class="lg-l"><span class="lg-n">${esc(x.nome)}${outro}${ds.map(([app, d]) => `<small class="lg-ruim">${esc(d.por || "")} desativou no ${LG_NOME[app]} ${atHora(d.em)}</small>`).join("")}</span>${ocupado || LG.aberto === x.k || LG.marcar === x.k || LG.gelar === x.k ? "" : `${x.cod ? `<button class="lg-b2" type="button" data-gel-k="${esc(x.k)}" aria-label="Gelando ${esc(x.nome)}">Gelando</button>` : ""}<button class="lg-b2" type="button" data-at-k="${esc(x.k)}" aria-label="Já ativei ${esc(x.nome)}">Já ativei</button>${x.cod ? `<button class="lg-b3" type="button" data-dce-ocultar="${esc(x.cod)}" title="Esse produto não é vendido no app: não mostrar mais">Não vende</button>` : ""}`}${chs}</div>${x.volta ? atAviso(x.volta) : ""}${sit}${LG.aberto === x.k ? lgConfirma(x) : LG.marcar === x.k ? lgOnde(x) : LG.gelar === x.k ? lgGelar(x) : ""}</li>`;
   }
   // "Ativar todos" (v2026.12.29r): leva só os que não têm dúvida; os outros ficam para ativar um por um
   /* "Gelando" (v2026.12.29u): a pessoa escolhe 3, 5 ou 8 horas e o site ativa sozinho na hora, onde estiver desligado */
@@ -2712,7 +2718,7 @@
     const div = document.createElement("div");
     div.id = "modal";
     div.className = "modal";
-    div.innerHTML = `<div class="modal-box lg" role="dialog" aria-modal="true" aria-labelledby="lg-t" style="max-width:760px"><h3 id="lg-t">${qual === "est" ? "No estoque e desligado nos dois" : "Produtos divergentes"}</h3><p class="foot"><b>Já ativei</b>: você ligou direto no app, o produto sai da lista. <b>Ativar no Zé</b> ou <b>no iFood</b>: o site ativa para você, com um toque.</p><div id="lg-corpo" aria-live="polite"></div><div class="actions"><button class="btn" type="button" data-act="${qual === "est" ? "desligados-estoque" : "produtos"}">${qual === "est" ? "Ver tabela completa" : "Ver mensagem e planilha"}</button></div></div>`;
+    div.innerHTML = `<div class="modal-box lg" role="dialog" aria-modal="true" aria-labelledby="lg-t" style="max-width:760px"><h3 id="lg-t">${qual === "est" ? "No estoque e desligado nos dois" : "Produtos divergentes"}</h3><p class="foot"><b>Já ativei</b>: você ligou direto no app, o produto sai da lista. Toque na <b>chavinha</b> do Zé ou do iFood e o site ativa para você.</p><div id="lg-corpo" aria-live="polite"></div><div class="actions"><button class="btn" type="button" data-act="${qual === "est" ? "desligados-estoque" : "produtos"}">${qual === "est" ? "Ver tabela completa" : "Ver mensagem e planilha"}</button></div></div>`;
     document.body.appendChild(div);
     lgPintar();
     lgBuscar();
@@ -2917,13 +2923,18 @@
     const st = (app) => { const s = ldSit(x[app]); return `<span class="ld-st ${s ? "on" : s === false ? "off" : "na"}"><i></i>${LG_NOME[app]}: ${s ? "ativo" : s === false ? "desativado" : "não achei"}</span>`; };
     const nome = (x.ze[0] || x.ifood[0]).nome;
     const outro = x.ze.length && x.ifood.length ? x.ifood.map((f) => f.nome).filter((n) => ldNorm(n) !== ldNorm(nome)) : [];
-    const bt = (acao) => { const f = ldFalta(x, acao); return f.length ? `<button class="${acao === "desligar" ? "lg-b" : "lg-b2"}" type="button" data-ld-faz="${acao}" data-ld-k="${esc(x.k)}" aria-label="${ldVerbo(acao)} ${esc(nome)} ${ldNos(f)}">${ldVerbo(acao)}${f.length === 1 && ldFalta(x, acao === "ligar" ? "desligar" : "ligar").length ? ` ${ldNos(f)}` : ""}</button>` : ""; };
+    // situação igual nos apps: uma chavinha muda tudo. Diferente: uma para cada app
+    const apps = ["ze", "ifood"].filter((app) => x[app].length);
+    const on = (app) => (p && LD.r.pedidos.some((y) => ldAndando(y) && y.app === app && y.criadoEm === p.criadoEm && y.nome === p.nome) ? p.acao === "ligar" : ldSit(x[app]));
+    const igual = apps.every((app) => on(app) === on(apps[0]));
+    const ch = (l, rot) => chave(on(l[0]), `${nome} ${ldNos(l)}`, `data-ld-faz="${on(l[0]) ? "desligar" : "ligar"}" data-ld-k="${esc(x.k)}"${rot ? ` data-ld-so="${l[0]}"` : ""}`, rot, !!p);
+    const chs = igual ? ch(apps, "") : apps.map((app) => ch([app], LG_NOME[app])).join("");
     const c = LD.conf && LD.conf.k === x.k;
-    return `<li><div class="lg-l"><span class="lg-n">${esc(nome)}${outro.map((n) => `<small>No iFood: ${esc(n)}</small>`).join("")}<span class="ld-sts">${st("ze")}${st("ifood")}</span></span>${p || c ? "" : `<span class="ld-bts">${bt("desligar")}${bt("ligar")}</span>`}</div>${p ? `<span class="lg-s">${p.acao === "ligar" ? "Ativando" : "Desativando"}, veja o andamento acima</span>` : ""}${c ? ldHtmlConf(x) : ""}</li>`;
+    return `<li class="ld-li"><div class="lg-l"><span class="lg-n">${esc(nome)}${outro.map((n) => `<small>No iFood: ${esc(n)}</small>`).join("")}<span class="ld-sts">${st("ze")}${st("ifood")}</span></span>${c ? "" : `<span class="chs">${chs}</span>`}</div>${p ? `<span class="lg-s">${p.acao === "ligar" ? "Ativando" : "Desativando"}, veja o andamento acima</span>` : ""}${c ? ldHtmlConf(x) : ""}</li>`;
   }
   function ldHtmlConf(x) {
-    const { acao, marcado } = LD.conf;
-    const l = [...x.ze, ...x.ifood, ...x.talvez].filter((p) => ldAtivo(p) !== (acao === "ligar"));
+    const { acao, marcado, so } = LD.conf;
+    const l = [...x.ze, ...x.ifood, ...x.talvez].filter((p) => (!so || p.app === so) && ldAtivo(p) !== (acao === "ligar"));
     const onde = ["ze", "ifood"].filter((app) => l.some((p) => p.app === app && marcado.has(p.app + p.id)));
     return `<div class="lg-conf"><p>${x.como === "nome" ? "Liguei os dois só pelo nome. <b>É o mesmo produto?</b> Desmarque o que não for." : "O iFood tem outro cadastro parecido. <b>Marque só o que é o mesmo produto.</b>"}</p>${l.map((p) => `<label class="lg-op"><input type="checkbox" data-ld-op value="${esc(p.app + p.id)}"${marcado.has(p.app + p.id) ? " checked" : ""}><span><small>${LG_NOME[p.app]}</small>${esc(p.nome)}</span></label>`).join("")}<div class="lg-bts"><button class="btn primary" type="button" data-ld-sim${onde.length ? "" : " disabled"}>${onde.length ? `${ldVerbo(acao)} ${ldNos(onde)}` : "Marque pelo menos um"}</button><button class="btn" type="button" data-ld-nao>Cancelar</button></div></div>`;
   }
@@ -3056,12 +3067,12 @@
     clearTimeout(LD.t);
     LD.t = setTimeout(ldBuscar, 6000);
   }
-  function ldPedir(x, acao, marcado) {
-    const l = [...x.ze, ...x.ifood, ...(marcado ? x.talvez : [])].filter((p) => ldAtivo(p) !== (acao === "ligar") && (!marcado || marcado.has(p.app + p.id)));
+  function ldPedir(x, acao, marcado, so) {
+    const l = [...x.ze, ...x.ifood, ...(marcado ? x.talvez : [])].filter((p) => (!so || p.app === so) && ldAtivo(p) !== (acao === "ligar") && (!marcado || marcado.has(p.app + p.id)));
     const ids = (app) => l.filter((p) => p.app === app).map((p) => p.id);
     const corpo = { acao, nome: (x.ze[0] || x.ifood[0]).nome, ze: ids("ze"), ifood: ids("ifood") };
     // o app onde não achei o produto entra no aviso; se a pessoa desmarcou, foi escolha dela
-    corpo.sem = ["ze", "ifood"].filter((app) => !x[app].length);
+    corpo.sem = so ? [] : ["ze", "ifood"].filter((app) => !x[app].length);
     if (marcado && x.ze[0] && ids("ifood").length) corpo.par = { ze: x.ze[0].id, ifood: x.como === "nome" ? ids("ifood") : [...new Set([...x.ifood.map((p) => p.id), ...ids("ifood")])] };
     if (corpo.par) { x.ze[0].ifs = corpo.par.ifood.map((i) => LD.M.ifood.get(i)); x.ze[0].como = "mao"; x.ze[0].talvez = []; }
     ldMandar(corpo);
@@ -3074,7 +3085,7 @@
     const div = document.createElement("div");
     div.id = "modal";
     div.className = "modal";
-    div.innerHTML = `<div class="modal-box lg" role="dialog" aria-modal="true" aria-labelledby="ld-t" style="max-width:760px"><h3 id="ld-t">Ativar/desativar produtos</h3><div id="ld-corpo"><label class="ld-rot" for="ld-q">Pesquise o produto. O site muda no Zé e no iFood de uma vez.</label><input id="ld-q" class="ld-q" type="search" placeholder="Ex.: Heineken 600" autocomplete="off" enterkeyhint="search"><div id="ld-ped" aria-live="polite"></div><div id="ld-res"></div></div></div>`;
+    div.innerHTML = `<div class="modal-box lg" role="dialog" aria-modal="true" aria-labelledby="ld-t" style="max-width:760px"><h3 id="ld-t">Ativar/desativar produtos</h3><div id="ld-corpo"><label class="ld-rot" for="ld-q">Pesquise o produto. A chavinha muda no Zé e no iFood de uma vez.</label><input id="ld-q" class="ld-q" type="search" placeholder="Ex.: Heineken 600" autocomplete="off" enterkeyhint="search"><div id="ld-ped" aria-live="polite"></div><div id="ld-res"></div></div></div>`;
     document.body.appendChild(div);
     $("#ld-q").focus({ preventScroll: true });
     if (LD.D && Date.now() - LD.em < 5 * 60000) { ldPintar(); return void ldBuscar(); }
@@ -3129,18 +3140,18 @@
     if (d.ldFaz) {
       const x = achaX(d.ldK);
       if (!x) return;
-      const acao = d.ldFaz;
+      const acao = d.ldFaz, so = d.ldSo || "";
       // só pergunta quando há dúvida: par feito pelo nome, ou outro cadastro parecido no iFood na situação contrária
-      const duvida = (x.como === "nome" && ldFalta(x, acao).includes("ifood")) || x.talvez.some((p) => ldAtivo(p) !== (acao === "ligar"));
-      if (!duvida) return void ldPedir(x, acao);
-      LD.conf = { k: x.k, acao, marcado: new Set([...x.ze, ...x.ifood].map((p) => p.app + p.id)) };
+      const duvida = so === "ze" ? false : (x.como === "nome" && ldFalta(x, acao).includes("ifood")) || x.talvez.some((p) => ldAtivo(p) !== (acao === "ligar"));
+      if (!duvida) return void ldPedir(x, acao, null, so);
+      LD.conf = { k: x.k, acao, so, marcado: new Set([...x.ze, ...x.ifood].map((p) => p.app + p.id)) };
       LD.erro = "";
       ldPintar();
       const s = $("[data-ld-sim]");
       if (s) s.focus({ preventScroll: true });
     } else if (d.ldSim !== undefined) {
       const x = achaX(LD.conf.k);
-      if (x) ldPedir(x, LD.conf.acao, LD.conf.marcado);
+      if (x) ldPedir(x, LD.conf.acao, LD.conf.marcado, LD.conf.so);
     } else if (d.ldNao !== undefined) {
       LD.conf = LD.busca = null;
       ldPintar();
@@ -6236,7 +6247,7 @@
     div.className = "modal";
     div.innerHTML = `<div class="modal-box lg" role="dialog" aria-modal="true" aria-labelledby="dce-t" style="max-width:1000px">
       <h3 id="dce-t">Desligados com estoque</h3>
-      <p class="foot">Têm estoque no Linx e estão <b>desligados no Zé ou no iFood</b>. ${S.usuario && S.usuario.admin ? "Toque em <b>Ativar no Zé</b> ou <b>Ativar no iFood</b>. Se você já ligou direto no app, toque em <b>Já ativei</b>. Se ainda não está gelado, toque em <b>Gelando</b>, escolha o tempo e o site ativa sozinho." : "Para mudar, use <b>Ativar/desativar produtos</b>."}</p>
+      <p class="foot">Têm estoque no Linx e estão <b>desligados no Zé ou no iFood</b>. ${S.usuario && S.usuario.admin ? "Toque na <b>chavinha</b> do Zé ou do iFood para ativar. Se você já ligou direto no app, toque em <b>Já ativei</b>. Se ainda não está gelado, toque em <b>Gelando</b>, escolha o tempo e o site ativa sozinho." : "Para mudar, use <b>Ativar/desativar produtos</b>."}</p>
       <div id="dce-topo"></div>
       <div id="dce-msg"></div>
       <div id="dce-res"><p class="foot">Carregando…</p></div>
