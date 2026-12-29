@@ -78,13 +78,84 @@
     if (d.andando) {
       return "<div>" + (p.de ? "<p><b>Compra " + p.tipo + ", vendas de " + diaMes(p.de) + " a " + diaMes(p.ate) + "</b></p>" : "") + '<p class="cp-sub">Pedido por ' + esc(p.por) + ", " + quando(p.em) + ". Leva de 10 a 20 minutos, e você pode fechar esta tela.</p></div>" + htmlPassos(p) +
         (p.etapa !== "codigo" ? "" : p.codigoEm ? '<div class="cp-codigo"><p><b>Código enviado.</b> O robô está entrando no BEES.</p></div>'
-          : '<div class="cp-codigo"><p><b>O BEES pediu um código.</b> Digite aqui o que chegou para você. O robô espera 8 minutos.</p><form id="cp-codigo"><input id="cp-cod" inputmode="numeric" autocomplete="one-time-code" maxlength="12" aria-label="Código do BEES" value="' + esc(codigo) + '"><button class="btn primary" type="submit">Enviar</button></form></div>');
+          : '<div class="cp-codigo"><p><b>O BEES pediu um código.</b> Digite aqui o que chegou para você. O robô espera 8 minutos.</p><form id="cp-codigo"><input id="cp-cod" inputmode="numeric" autocomplete="one-time-code" maxlength="12" aria-label="Código do BEES" value="' + esc(codigo) + '"><button class="btn primary" type="submit">Enviar</button></form></div>') + htmlMedidor();
     }
     var parou = p && !p.fim, erro = p && p.erro;
     return (erro || parou ? '<div class="px-msg ruim"><b>A última compra não terminou.</b> ' + esc(erro ? erro.charAt(0).toUpperCase() + erro.slice(1) : "O robô não respondeu") + "." + (p.planilha ? " A planilha foi atualizada." : "") + " " + quando(p.fim || p.em) + "</div>" : "") +
       '<div class="cp-fazer">' + (certeza
         ? '<div class="cp-certeza"><p><b>Já há uma compra feita hoje.</b> Você vai fazer a Compra ' + escolha.tipo + ", vendas de " + diaMes(escolha.de) + " a " + diaMes(escolha.ate) + '. Se continuar, as quantidades da sugestão voltam para o carrinho, mesmo as que você mudou. Se já finalizou o pedido, os produtos entram de novo.</p><div class="px-bts"><button class="btn" type="button" data-cp-nao>Voltar</button><button class="btn primary" type="button" data-cp-fazer>Fazer de novo</button></div></div>'
-        : htmlEscolha() + '<button class="btn primary" type="button" data-cp-fazer>Fazer compras</button><p class="cp-sub">Lê o Linx, atualiza a planilha e põe a sugestão no carrinho do BEES. Quem finaliza o pedido é você.</p>') + "</div>" + (r ? htmlResultado(r, erro || parou) : "");
+        : htmlEscolha() + '<button class="btn primary" type="button" data-cp-fazer>Fazer compras</button><p class="cp-sub">Lê o Linx, atualiza a planilha e põe a sugestão no carrinho do BEES. Quem finaliza o pedido é você.</p><p class="cp-sub">Toda segunda, até umas 7h, a Compra 1 fica pronta sozinha. A Compra 2 espera você apertar o botão.</p>') + "</div>" + htmlMedidor() + (r ? htmlResultado(r, erro || parou) : "");
+  }
+
+  /* ---------- medidor da semana (v2026.12.29n): só referência, não mexe no pedido ---------- */
+  var mAjuste = null, mPed = { forn: "", valor: "" }, mTirar = "", mMsg = "";
+  function reais(v) { return "R$\u00a0" + Math.round(v).toLocaleString("pt-BR"); }
+  // "26.000", "26000,50" e "26 mil" → número; o que não é número vira null
+  function lerNum(t) {
+    var s = String(t).toLowerCase().replace(/r\$|%|\s/g, ""), mil = /mil$/.test(s);
+    s = s.replace(/mil$/, "");
+    s = s.indexOf(",") >= 0 ? s.replace(/\./g, "").replace(",", ".") : s.replace(/\.(?=\d{3}(\D|$))/g, "");
+    return /^\d+(\.\d+)?$/.test(s) ? Number(s) * (mil ? 1000 : 1) : null;
+  }
+  function contaMedidor() {
+    var m = d.medidor, passada = window.vendaDaLoja ? window.vendaDaLoja(m.antesDe, m.antesAte) : { total: 0, dias: 0, semBalcao: 0 };
+    var venda = m.venda == null ? passada.total : m.venda, mais = venda * (m.cresc || 0) / 100;
+    // uma conta só para a semana: reserva + venda + crescimento − estoque do começo da semana. Cada compra desconta do total
+    var tem = m.estoque ? Math.max(0, m.estoque.valor) : 0;
+    var feito = m.pedidos.reduce(function (s, x) { return s + x.valor; }, 0), precisa = m.reserva + venda + mais;
+    return { passada: passada, venda: venda, mais: mais, precisa: precisa, tem: tem, meta: Math.max(0, precisa - tem), feito: feito };
+  }
+  // só para se basear: compara com a mesma semana do ano passado no Zé. Quem manda na conta é o % da planilha
+  function htmlSugerido() {
+    var m = d.medidor, s = m.sugerido, li = function (t, sub, v) { return "<li><span>" + t + (sub ? "<small>" + sub + "</small>" : "") + "</span><span>" + v + "</span></li>"; };
+    if (!s) return m.sugLendo ? '<p class="cp-sub">Lendo no Zé quanto você vendeu no ano passado. Leva uns 2 minutos.</p>' : "";
+    var c = contaMedidor(), com = Math.max(0, m.reserva + c.venda * (1 + s.semanas[0].pct / 100) - c.tem);
+    var pct = function (n) { return (n < 0 ? "− " : "+ ") + Math.abs(n) + "%"; }, dm = function (a, b) { return diaMes(a) + " a " + diaMes(b); }, x = s.semanas[0], y = s.semanas[1];
+    var cheia = function (a, b) { return dm(a, b) + "/" + b.slice(0, 4); };
+    return '<div class="cp-sug"><h5>Crescimento sugerido: ' + (x.pct < 0 ? "− " : "") + Math.abs(x.pct) + "%</h5>" +
+      '<p class="cp-sub">' + (x.pct > 0 ? "Para esta semana, pela mesma semana do ano passado no Zé." : "Esta semana deve vender menos que a passada, pela mesma semana do ano passado no Zé. Compre menos.") + (m.cresc == null ? "" : " Na planilha está " + String(m.cresc).replace(".", ",") + "%, e é ela que vale na conta de cima. Não copie este % para lá: a planilha parte da média das últimas compras, não da semana.") + "</p>" +
+      '<ul class="cp-lin">' + li("Semana passada", dm(m.antesDe, m.antesAte), reais(s.passada)) + li("Mesma semana do ano passado", cheia(x.antesDe, x.antesAte), reais(x.vendeu)) + li("Este ano contra o ano passado", "últimas 4 semanas", pct(s.ano)) + li("<b>Esperado para esta semana</b>", dm(x.de, x.ate), "<b>" + reais(x.espera) + "</b>") + (m.estoque && c.venda ? li("Com este %, comprar na semana", "com a reserva, menos o estoque", reais(com)) : "") + "</ul>" +
+      '<h5 class="cp-sug2">Semana que vem: ' + pct(y.pct) + "</h5>" + '<p class="cp-sub">Contra o esperado para esta semana.</p>' +
+      '<ul class="cp-lin">' + li("No ano passado vendeu", cheia(y.antesDe, y.antesAte), reais(y.vendeu)) + li("<b>Esperado</b>", dm(y.de, y.ate), "<b>" + reais(y.espera) + "</b>") + "</ul></div>";
+  }
+  function htmlMedidor() {
+    var m = d.medidor, c = contaMedidor(), falta = c.meta - c.feito, passou = falta < -0.5, cheio = Math.max(c.meta, c.feito) || 1;
+    var tot = {}, ordem = [];
+    m.pedidos.slice().reverse().forEach(function (x) { if (!tot[x.forn]) { tot[x.forn] = 0; ordem.push(x.forn); } tot[x.forn] += x.valor; });
+    var li = function (t, sub, v) { return "<li><span>" + t + (sub ? "<small>" + sub + "</small>" : "") + "</span><span>" + v + "</span></li>"; };
+    var subVenda = m.venda != null ? "valor que você digitou" : "semana passada, " + diaMes(m.antesDe) + " a " + diaMes(m.antesAte) + (c.passada.dias < 7 ? " · só " + plural(c.passada.dias, "dia lançado", "dias lançados") : "") + (c.passada.semBalcao ? " · " + plural(c.passada.semBalcao, "dia", "dias") + " sem o balcão" : "");
+    var subCresc = m.crescLendo ? "lendo a planilha…" : "da planilha, lido em " + quando(m.crescEm);
+    var campo = function (k, rotulo, dica) { return "<label>" + rotulo + '<input id="cp-m-' + k + '" data-cp-aj="' + k + '" inputmode="decimal" autocomplete="off" value="' + esc(mAjuste[k]) + '" placeholder="' + esc(dica || "") + '"></label>'; };
+    return '<section class="cp-med"><div class="cp-g"><h4>Quanto comprar na semana</h4><small class="cp-sub">' + diaMes(m.de) + " a " + diaMes(m.ate) + "</small></div>" +
+      (m.cresc == null ? '<p class="cp-sub">' + (m.crescLendo ? "Lendo o crescimento na planilha. Leva menos de 1 minuto." : "Ainda não consegui ler o crescimento na planilha.") + "</p>"
+        : !c.venda ? '<p class="cp-sub">Não achei a venda da semana passada. Toque em Mudar valores e digite.</p>'
+        : !m.estoque ? '<p class="cp-sub">Ainda não há leitura do estoque do Linx.</p>'
+        : '<div class="cp-falta' + (passou ? " passou" : "") + '"><b>' + (passou ? "Comprou " + reais(-falta) + " a mais" : falta < 0.5 ? (c.feito ? "Fechou a compra da semana" : "Não precisa comprar") : "Falta comprar " + reais(falta)) + "</b><span>" + (c.meta ? reais(c.feito) + " já comprados, de " + reais(c.meta) + " na semana" : "O estoque do começo da semana já cobria a venda e a reserva.") + '</span></div><div class="cp-barra" role="img" aria-label="' + Math.round(c.feito / cheio * 100) + '% da compra da semana">' +
+          ordem.map(function (f, i) { return '<i class="c' + i % 4 + '" style="width:' + tot[f] / cheio * 100 + '%"></i>'; }).join("") + (passou ? '<em style="left:' + c.meta / cheio * 100 + '%"></em>' : "") + "</div>" + (passou ? '<p class="cp-sub">O risco na barra marca os ' + reais(c.meta) + " da semana.</p>" : "")) +
+      (m.pedidos.length ? '<ul class="cp-lin cp-ja">' + m.pedidos.map(function (x) {
+        return '<li><span><i class="cp-cor c' + ordem.indexOf(x.forn) % 4 + '"></i>' + esc(x.forn) + "<small>" + quando(x.em) + "</small></span><span>" + reais(x.valor) + ' <button class="btn small" type="button" data-cp-tirar="' + esc(x.id) + '" aria-label="Tirar o pedido de ' + esc(x.forn) + '">' + (mTirar === x.id ? "Tirar mesmo?" : "Tirar") + "</button></span></li>";
+      }).join("") + "</ul>" : "") +
+      '<div id="cp-m-msg" class="px-msg' + (mMsg ? " ruim" : "") + '" role="status">' + esc(mMsg) + "</div>" + '<form id="cp-ped" class="cp-ped"><label>Fornecedor<input id="cp-p-forn" data-cp-ped="forn" list="cp-forns" maxlength="40" autocomplete="off" placeholder="Ambev" value="' + esc(mPed.forn) + '"></label><label>Valor do pedido<input id="cp-p-valor" data-cp-ped="valor" inputmode="decimal" autocomplete="off" placeholder="26.000" value="' + esc(mPed.valor) + '"></label><button class="btn primary" type="submit">Descontar da semana</button><datalist id="cp-forns">' + m.fornecedores.map(function (f) { return '<option value="' + esc(f) + '">'; }).join("") + "</datalist></form>" +
+      (mAjuste
+        ? '<form id="cp-aj" class="cp-ped cp-aj">' + campo("venda", "Venda da semana", "semana passada") + campo("reserva", "Estoque reserva") + '<div class="px-bts"><button class="btn" type="button" data-cp-aj-nao>Voltar</button><button class="btn primary" type="submit">Salvar</button></div></form>'
+        : '<div><ul class="cp-lin">' + li("Estoque reserva", "", reais(m.reserva)) + li("Venda da semana", subVenda, "+ " + reais(c.venda)) + (m.cresc == null ? "" : li("Crescimento de " + String(m.cresc).replace(".", ",") + "%", subCresc, (c.mais < 0 ? "− " : "+ ") + reais(Math.abs(c.mais)))) + (m.cresc == null ? "" : li("<b>Precisa ter</b>", "", "<b>" + reais(c.precisa) + "</b>")) + li("Estoque no começo da semana", m.estoque ? "Linx, " + diaMes(m.estoque.dia) : "sem leitura", "− " + reais(c.tem)) + (m.cresc == null || !m.estoque ? "" : li("<b>Comprar na semana</b>", "", "<b>" + reais(c.meta) + "</b>")) + '</ul><button class="link" type="button" data-cp-aj-abre>Mudar valores</button></div>') + htmlSugerido() + "</section>";
+  }
+  function enviarMedidor(corpo, depois) {
+    mMsg = "";
+    faz(api("POST", "/api/compras/medidor", corpo).then(function (r) { depois(); recebe(r); }, function (e) { mMsg = e.message.charAt(0).toUpperCase() + e.message.slice(1) + "."; }));
+  }
+  // aviso perto dos campos: o do topo fica fora da tela no celular
+  function dizMedidor(t, campo) { mMsg = t; pinta(); if (campo) $(campo).focus(); }
+  function salvarMedidor(id) {
+    if (id === "cp-ped") {
+      var v = lerNum(mPed.valor);
+      if (!mPed.forn.trim()) return dizMedidor("Escreva o fornecedor.", "#cp-p-forn");
+      if (!v) return dizMedidor("Confira o valor do pedido. Exemplo: 26.000", "#cp-p-valor");
+      return enviarMedidor({ acao: "pedido", forn: mPed.forn, valor: v }, function () { mPed = { forn: "", valor: "" }; });
+    }
+    var venda = mAjuste.venda.trim() ? lerNum(mAjuste.venda) : null, reserva = lerNum(mAjuste.reserva);
+    if ((mAjuste.venda.trim() && venda == null) || reserva == null) return dizMedidor("Confira os valores: use só números, como 50.000.");
+    enviarMedidor({ acao: "ajuste", venda: venda, reserva: reserva }, function () { mAjuste = null; });
   }
 
   /* ---------- aba Fornecedores ---------- */
@@ -148,17 +219,17 @@
     var c = $("#cp-corpo");
     if (!c) return;
     if (!d) { c.innerHTML = '<p class="px-vazio">Carregando…</p>'; return; }
-    var foco = document.activeElement && document.activeElement.id === "cp-cod", dets = [].map.call(c.querySelectorAll("details"), function (x) { return x.open; });
+    var ae = document.activeElement, foco = ae && ae.tagName === "INPUT" && c.contains(ae) && ae.id, dets = [].map.call(c.querySelectorAll("details"), function (x) { return x.open; });
     var n = d.lista.itens.filter(function (i) { return i.estado === "aberto"; }).length;
     c.innerHTML = '<div class="px-abas" role="tablist"><button type="button" role="tab" data-cp-aba="compra" aria-selected="' + (aba === "compra") + '">Compra</button><button type="button" role="tab" data-cp-aba="lista" aria-selected="' + (aba === "lista") + '">Fornecedores' + (n ? " (" + n + ")" : "") + "</button></div>" + (aba === "compra" ? htmlCompra() : htmlLista());
     if (dets.length) c.querySelectorAll("details").forEach(function (x, i) { if (dets[i]) x.open = true; });
-    if (foco && $("#cp-cod")) { $("#cp-cod").focus(); $("#cp-cod").setSelectionRange(99, 99); }
+    if (foco && document.getElementById(foco)) { ae = document.getElementById(foco); ae.focus(); ae.setSelectionRange(99, 99); }
   }
   function recebe(r) {
     // compra nova: a seleção e as quantidades mexidas da antiga não valem mais
     var chave = r.lista.compra + "|" + (r.lista.em || "");
     if (chave !== listaDe) { sel = {}; qtd = {}; ultimo = null; listaDe = chave; }
-    var igual = d && JSON.stringify([d.pedido, d.andando, d.resultado, d.lista]) === JSON.stringify([r.pedido, r.andando, r.resultado, r.lista]);
+    var igual = d && JSON.stringify([d.pedido, d.andando, d.resultado, d.lista, d.medidor]) === JSON.stringify([r.pedido, r.andando, r.resultado, r.lista, r.medidor]);
     d = r;
     if (!igual) pinta();
   }
@@ -166,7 +237,7 @@
     clearTimeout(relogio);
     if (!aberta() || !admin()) return;
     api("GET", "/api/compras").then(function (r) { if (aberta() && !ocupado) recebe(r); }).catch(function (e) { diz("Não consegui carregar: " + e.message, "ruim"); }).then(function () {
-      if (aberta() && !document.hidden) relogio = setTimeout(carregar, d && d.andando ? 6000 : 60000);
+      if (aberta() && !document.hidden) relogio = setTimeout(carregar, d && (d.andando || d.medidor.crescLendo || d.medidor.sugLendo) ? 6000 : 60000);
     });
   }
   function abrir() {
@@ -177,10 +248,12 @@
     div.className = "modal";
     div.innerHTML = '<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="cp-t"><h3 id="cp-t">Fazer compras</h3><div id="cp-msg" class="px-msg" role="status"></div><div id="cp-corpo" class="cp"></div></div>';
     div.addEventListener("click", clique);
-    div.addEventListener("input", function (ev) { if (ev.target.id === "cp-cod") codigo = ev.target.value; });
+    div.addEventListener("input", function (ev) { var t = ev.target; if (t.id === "cp-cod") codigo = t.value; if (t.dataset.cpPed) mPed[t.dataset.cpPed] = t.value; if (t.dataset.cpAj) mAjuste[t.dataset.cpAj] = t.value; });
     div.addEventListener("change", function (ev) { var k = ev.target.dataset.cpData; if (k) { escolha[k] = ev.target.value; diz(""); pinta(); } });
     div.addEventListener("submit", function (ev) {
       ev.preventDefault();
+      if (ocupado) return;
+      if (ev.target.id !== "cp-codigo") return salvarMedidor(ev.target.id);
       if (!codigo.trim()) return $("#cp-cod").focus();
       faz(api("POST", "/api/compras/codigo", { codigo: codigo }).then(function (r) { codigo = ""; recebe(r); }));
     });
@@ -188,8 +261,12 @@
     document.body.appendChild(div);
     certeza = false;
     escolha = null;
+    mAjuste = null;
+    mTirar = mMsg = "";
     pinta();
     carregar();
+    // o % pode ter mudado na planilha: pede uma leitura nova; se falhar, fica o último lido
+    api("POST", "/api/compras/crescimento").then(function (r) { if (aberta() && !ocupado) { recebe(r); carregar(); } }).catch(function () {});
   }
   function faz(promessa) {
     ocupado = true;
@@ -204,6 +281,12 @@
     if (x.cpVista) { vista = x.cpVista; pinta(); $("#modal").scrollTop = 0; return; }
     if (x.cpTipo) { escolha = padrao(Number(x.cpTipo)); diz(""); return pinta(); }
     if ("cpRotina" in x) { escolha = padrao(escolha.tipo); diz(""); return pinta(); }
+    if ("cpAjAbre" in x) { var md = d.medidor, br = function (v) { return v == null ? "" : v.toLocaleString("pt-BR"); }; mAjuste = { venda: br(md.venda), reserva: br(md.reserva) }; mMsg = ""; return pinta(); }
+    if ("cpAjNao" in x) { mAjuste = null; mMsg = ""; return pinta(); }
+    if (x.cpTirar) {
+      if (mTirar !== x.cpTirar) { mTirar = x.cpTirar; return pinta(); }
+      return enviarMedidor({ acao: "tirar", id: x.cpTirar }, function () { mTirar = ""; });
+    }
     if ("cpNao" in x) { certeza = false; return pinta(); }
     if ("cpFazer" in x) {
       var erro = !escolha.de || !escolha.ate ? "Preencha as duas datas das vendas." : escolha.de > escolha.ate ? "A primeira data tem de vir antes da segunda."

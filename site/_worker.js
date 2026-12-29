@@ -1079,7 +1079,9 @@ async function roboEstoque(db, env, req, dados) {
   const ant = await lerMeta(db, "estoque_valor");
   const dia = quando.slice(0, 10);
   const dias = [[dia, tot.custo, tot.venda], ...((ant && ant.dias) || []).filter((d) => d[0] !== dia)].sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 90);
-  const cmds = [sqlMeta(db, "estoque_valor", { quando, em: agora(), totais: tot, dias }), sqlMeta(db, "estoque_pedido", null)];
+  // o medidor de compras usa a 1ª leitura da segunda até domingo, mesmo que o estoque seja lido de novo no mesmo dia
+  const seg = semanaDe(dia), semana = ant && ant.semana && ant.semana.de === seg ? ant.semana : dia === seg ? { de: seg, valor: tot.custo } : null;
+  const cmds = [sqlMeta(db, "estoque_valor", { quando, em: agora(), totais: tot, dias, semana }), sqlMeta(db, "estoque_pedido", null)];
   const lista = await lerMeta(db, "estoque_linx");
   if (!lista || !(lista.quando > quando)) cmds.push(sqlMeta(db, "estoque_linx", { quando, em: agora(), por: "Robô do estoque", itens }));
   await db.batch(cmds);
@@ -1134,8 +1136,98 @@ function comprasEscolha(dados) {
   return { tipo, de, ate, propria: de !== rot[tipo].de || ate !== rot[tipo].ate };
 }
 async function comprasTela(db) {
-  const [p, resultado, lista] = await Promise.all(["compras_pedido", "compras_resultado", "compras_lista"].map((k) => lerMeta(db, k)));
-  return { pedido: p, andando: comprasAndando(p), resultado, lista: lista || { compra: "", itens: [] }, rotina: comprasRotina(agora().slice(0, 10)), agora: agora() };
+  const [p, resultado, lista, medidor, estoque, cresc, fat] = await Promise.all(["compras_pedido", "compras_resultado", "compras_lista", "compras_medidor", "estoque_valor", "compras_crescimento", "compras_faturamento"].map((k) => lerMeta(db, k)));
+  return { pedido: p, andando: comprasAndando(p), resultado, lista: lista || { compra: "", itens: [] }, rotina: comprasRotina(agora().slice(0, 10)), medidor: medidorTela(medidor, estoque, cresc, fat), agora: agora() };
+}
+// v2026.12.29n medidor da semana (só referência, não mexe no pedido): quanto comprar de segunda a domingo e quanto já foi pedido de cada fornecedor.
+// O crescimento é o da aba "crescimento" da planilha: o robô crescimento.yml lê e manda (meta compras_crescimento: { valor, em, pedidoEm }).
+// meta compras_medidor: { venda (null = a venda da semana passada, que a tela soma), reserva, pedidos: [{ id, forn, valor, em, por }] }
+const MEDIDOR_PADRAO = { venda: null, reserva: 20000, pedidos: [] };
+const semanaDe = (dia) => diaMais(dia, -((new Date(dia + "T00:00:00Z").getUTCDay() + 6) % 7));
+// Crescimento sugerido (só para se basear; quem vale é o da planilha). O robô faturamento.yml manda a venda do Zé por dia.
+// Sempre semana com semana: o que se espera = a mesma semana do ano passado × quanto a loja cresceu de um ano para o outro
+// (4 últimas semanas contra as mesmas 4 do ano passado). O sugerido compara com a semana anterior, que é a base do medidor.
+function crescimentoSugerido(f, de) {
+  if (!f || f.segunda !== de || !f.dias) return null;
+  const soma = (ini, n) => { let t = 0; for (let i = 0; i < n; i++) { const v = f.dias[diaMais(ini, i)]; if (typeof v !== "number") return 0; t += v; } return t; };
+  const agora4 = soma(diaMais(de, -28), 28), antes4 = soma(diaMais(de, -392), 28), passada = soma(diaMais(de, -7), 7);
+  if (!agora4 || !antes4 || !passada) return null;
+  const ano = agora4 / antes4, semanas = [];
+  let base = passada;
+  for (const n of [0, 7]) {
+    const ini = diaMais(de, n - 364), vendeu = soma(ini, 7);
+    if (!vendeu) return null;
+    const espera = vendeu * ano;
+    semanas.push({ de: diaMais(de, n), ate: diaMais(de, n + 6), antesDe: ini, antesAte: diaMais(ini, 6), vendeu: r2(vendeu), espera: r2(espera), pct: Math.round((espera / base - 1) * 100) });
+    base = espera; // a semana que vem se compara com o esperado para esta
+  }
+  return { ano: Math.round((ano - 1) * 100), passada: r2(passada), semanas };
+}
+const faturamentoLendo = (f, de) => !!f && !!f.pedidoEm && f.segunda !== de && Date.now() - msDe(f.pedidoEm) < 5 * 60000;
+function medidorTela(m, estoque, c, f) {
+  m = { ...MEDIDOR_PADRAO, ...(m || {}) };
+  const hoje = agora().slice(0, 10), de = semanaDe(hoje);
+  // a conta é uma só para a semana toda: vale o estoque do começo dela, e cada compra só desconta.
+  // O estoque de hoje não serve, porque já teria dentro o que foi comprado e vendido na semana
+  const dias = (estoque && estoque.dias) || [], fixo = estoque && estoque.semana && estoque.semana.de === de ? [de, estoque.semana.valor] : null;
+  const lido = fixo || dias.find((x) => x[0] <= de) || dias[dias.length - 1];
+  return {
+    venda: m.venda, reserva: m.reserva, cresc: c && typeof c.valor === "number" ? c.valor : null, crescEm: (c && c.em) || "", crescLendo: crescimentoLendo(c), de, ate: diaMais(de, 6), antesDe: diaMais(de, -7), antesAte: diaMais(de, -1),
+    sugerido: crescimentoSugerido(f, de), sugLendo: faturamentoLendo(f, de),
+    estoque: lido ? { dia: lido[0], valor: lido[1] } : null,
+    pedidos: m.pedidos.filter((x) => x.em.slice(0, 10) >= de),
+    fornecedores: [...new Set(m.pedidos.map((x) => x.forn))].slice(0, 20),
+  };
+}
+const crescimentoLendo = (c) => !!c && !!c.pedidoEm && !(c.em >= c.pedidoEm) && Date.now() - msDe(c.pedidoEm) < 3 * 60000;
+// a tela pede ao abrir; se foi lido ou pedido há menos de 2 minutos, não chama o robô de novo
+async function comprasCrescimento(db, env) {
+  const c = (await lerMeta(db, "compras_crescimento")) || {}, novo = (s) => s && Date.now() - msDe(s) < 2 * 60000;
+  if (!novo(c.em) && !crescimentoLendo(c)) {
+    await chamarRobo(env, "crescimento.yml", {});
+    await db.batch([sqlMeta(db, "compras_crescimento", { ...c, pedidoEm: agora() })]);
+  }
+  await pedirFaturamento(db, env);
+  return comprasTela(db);
+}
+// uma vez por semana; se falhar, tenta de novo quando a tela abrir depois de 10 minutos. Sem ele o medidor funciona igual
+async function pedirFaturamento(db, env) {
+  const f = (await lerMeta(db, "compras_faturamento")) || {}, de = semanaDe(agora().slice(0, 10));
+  if (f.segunda !== de && !(f.pedidoEm && Date.now() - msDe(f.pedidoEm) < 10 * 60000)) {
+    await db.batch([sqlMeta(db, "compras_faturamento", { ...f, pedidoEm: agora() })]);
+    await chamarRobo(env, "faturamento.yml", {}).catch(() => {});
+  }
+}
+async function roboFaturamento(db, env, req, dados) {
+  exigirRobo(env, req);
+  const dias = dados.dias && typeof dados.dias === "object" ? Object.entries(dados.dias) : [];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dados.segunda)) || !dias.length || dias.length > 120 || dias.some(([k, v]) => !/^\d{4}-\d{2}-\d{2}$/.test(k) || typeof v !== "number" || !(v >= 0 && v < 1e6))) throw new Erro(400, "faturamento inválido");
+  await db.batch([sqlMeta(db, "compras_faturamento", { segunda: dados.segunda, dias: Object.fromEntries(dias), em: agora() })]);
+  return { ok: true };
+}
+async function roboCrescimento(db, env, req, dados) {
+  exigirRobo(env, req);
+  if (typeof dados.cresc !== "number" || !(dados.cresc >= -90 && dados.cresc <= 300)) throw new Erro(400, "crescimento inválido");
+  await db.batch([sqlMeta(db, "compras_crescimento", { valor: r2(dados.cresc), em: agora() })]);
+  return { ok: true };
+}
+async function comprasMedidor(db, nome, dados) {
+  const m = { ...MEDIDOR_PADRAO, ...((await lerMeta(db, "compras_medidor")) || {}) };
+  const num = (v, max, o) => { if (typeof v !== "number" || !(v >= 0 && v <= max)) throw new Erro(400, "confira " + o); return r2(v); };
+  if (dados.acao === "ajuste") {
+    m.venda = dados.venda === null ? null : num(dados.venda, 5e6, "a venda da semana");
+    m.reserva = num(dados.reserva, 5e6, "o estoque reserva");
+  } else if (dados.acao === "pedido") {
+    const forn = String(dados.forn || "").replace(/\s+/g, " ").trim().slice(0, 40), valor = num(dados.valor, 5e6, "o valor do pedido");
+    if (!forn) throw new Erro(400, "escreva o fornecedor");
+    if (!valor) throw new Erro(400, "o valor do pedido tem de ser maior que zero");
+    const igual = m.pedidos.find((x) => x.forn.toLowerCase() === forn.toLowerCase());
+    m.pedidos = [{ id: crypto.randomUUID().slice(0, 8), forn: igual ? igual.forn : forn, valor, em: agora(), por: nome }, ...m.pedidos].slice(0, 300);
+  } else if (dados.acao === "tirar") {
+    m.pedidos = m.pedidos.filter((x) => x.id !== dados.id);
+  } else throw new Erro(400, "pedido inválido");
+  await db.batch([sqlMeta(db, "compras_medidor", m), sqlRegistro(db, nome, null, "medidor de compras", { acao: dados.acao, forn: dados.forn, valor: dados.valor })]);
+  return comprasTela(db);
 }
 async function comprasFazer(db, env, nome, dados) {
   const c = comprasEscolha(dados);
@@ -1203,6 +1295,24 @@ async function roboCompras(db, env, req, dados) {
   return { ok: true };
 }
 // o robô busca o código que o administrador digitou; sai do banco na mesma hora
+// Compra 1 automática, toda segunda de manhã. Mais de um relógio chama o robô (o do GitHub às vezes atrasa horas), e quem decide é o site:
+// só segunda, das 5h às 10h, e só se ninguém fez compras hoje. Assim nunca enche de novo um carrinho que já foi montado ou finalizado.
+async function roboComprasAuto(db, env, req, dados) {
+  exigirRobo(env, req);
+  const rodada = Number(dados.rodada) || 0, h = agora(), dia = h.slice(0, 10), hora = Number(h.slice(11, 13));
+  if (!rodada) throw new Erro(400, "falta a rodada");
+  const p = await lerMeta(db, "compras_pedido");
+  if (p && p.rodada === rodada) return { pode: !p.fim };
+  if (semanaDe(dia) !== dia || hora < 5 || hora >= 10) return { pode: false, motivo: "fora do horário" };
+  // se a de hoje parou antes da planilha, o carrinho não foi mexido e pode tentar de novo
+  if (p && (comprasAndando(p) || (p.em.slice(0, 10) === dia && !(p.fim && p.erro && !p.planilha)))) return { pode: false, motivo: "já houve compra hoje" };
+  const rot = comprasRotina(dia)[1];
+  await db.batch([sqlMeta(db, "compras_pedido", { em: h, por: "Automática de segunda", etapa: "fila", tipo: 1, de: rot.de, ate: rot.ate, rodada, antes: (p && p.rodada) || 0 }), sqlMeta(db, "compras_codigo", null), sqlRegistro(db, "Robô", null, "fazer compras (automática)", { compra: 1, de: rot.de, ate: rot.ate })]);
+  // o que o medidor precisa: o estoque desta manhã e a venda da semana no Zé. Se falhar, a compra segue
+  await chamarRobo(env, "estoque.yml", { avisar: "nao" }).catch(() => {});
+  await pedirFaturamento(db, env);
+  return { pode: true };
+}
 async function roboComprasCodigo(db, env, req) {
   exigirRobo(env, req);
   const c = await lerMeta(db, "compras_codigo");
@@ -2798,6 +2908,9 @@ async function api(req, env, url) {
   if (metodo === "POST" && caminho === "/api/inventario/estoque") return inventarioEstoque(db, env, req, await corpo()); // v2026.12.25b app Inventário
   if (metodo === "POST" && caminho === "/api/robo/estoque") return roboEstoque(db, env, req, await corpo()); // v2026.12.23i estoque em valor
   if (metodo === "POST" && caminho === "/api/robo/compras") return roboCompras(db, env, req, await corpo()); // v2026.12.28a Fazer compras
+  if (metodo === "POST" && caminho === "/api/robo/compras/auto") return roboComprasAuto(db, env, req, await corpo());
+  if (metodo === "POST" && caminho === "/api/robo/compras/faturamento") return roboFaturamento(db, env, req, await corpo());
+  if (metodo === "POST" && caminho === "/api/robo/compras/crescimento") return roboCrescimento(db, env, req, await corpo()); // v2026.12.29n
   if (metodo === "GET" && caminho === "/api/robo/compras/codigo") return roboComprasCodigo(db, env, req);
   if (metodo === "GET" && caminho === "/api/robo/notas-fotos") return roboNotasFotos(db, env, req);
   if (metodo === "POST" && caminho === "/api/robo/notas-fotos") return roboNotasResultado(db, env, req, await corpo());
@@ -2971,6 +3084,8 @@ async function api(req, env, url) {
     if (metodo === "GET" && caminho === "/api/compras") return comprasTela(db);
     if (metodo === "POST" && caminho === "/api/compras/fazer") return comprasFazer(db, env, usuario, await corpo());
     if (metodo === "POST" && caminho === "/api/compras/codigo") return comprasCodigo(db, usuario, await corpo());
+    if (metodo === "POST" && caminho === "/api/compras/crescimento") return comprasCrescimento(db, env);
+    if (metodo === "POST" && caminho === "/api/compras/medidor") return comprasMedidor(db, usuario, await corpo());
     if (metodo === "POST" && caminho === "/api/compras/lista") return comprasLista(db, await corpo());
     throw new Erro(404, "não encontrado");
   }

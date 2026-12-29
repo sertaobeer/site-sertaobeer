@@ -1732,6 +1732,20 @@
     const balcao = c.loja ? c.loja.total : temLinx ? r2(c.bT.total - c.tot.entrega - c.ifDin - c.ifMaq) : null;
     return { temLinx, balcao, total: r2(c.tot.total + c.iT.total + (balcao || 0)) };
   }
+  // v2026.12.29n: venda da loja (Zé, iFood e balcão) num período, para o medidor de compras (compras.js)
+  window.vendaDaLoja = (de, ate) => {
+    const r = { total: 0, dias: 0, semBalcao: 0 };
+    for (const k of Object.keys(S.turnos)) {
+      const dia = k.slice(2);
+      if (dia < de || dia > ate) continue;
+      const v = vendasDia(calc(S.turnos[k]));
+      if (!v.total) continue;
+      r.total = r2(r.total + v.total);
+      r.dias++;
+      if (!v.temLinx) r.semBalcao++;
+    }
+    return r;
+  };
   const difTxt = (v) => `${v > 0 ? "sobra" : "falta"} de ${brl(Math.abs(v))}`;
   function pendencias(t, c) {
     const tol = S.cfg.tol || 0;
