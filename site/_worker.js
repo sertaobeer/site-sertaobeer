@@ -1134,8 +1134,42 @@ function comprasEscolha(dados) {
   return { tipo, de, ate, propria: de !== rot[tipo].de || ate !== rot[tipo].ate };
 }
 async function comprasTela(db) {
-  const [p, resultado, lista] = await Promise.all(["compras_pedido", "compras_resultado", "compras_lista"].map((k) => lerMeta(db, k)));
-  return { pedido: p, andando: comprasAndando(p), resultado, lista: lista || { compra: "", itens: [] }, rotina: comprasRotina(agora().slice(0, 10)), agora: agora() };
+  const [p, resultado, lista, medidor, estoque] = await Promise.all(["compras_pedido", "compras_resultado", "compras_lista", "compras_medidor", "estoque_valor"].map((k) => lerMeta(db, k)));
+  return { pedido: p, andando: comprasAndando(p), resultado, lista: lista || { compra: "", itens: [] }, rotina: comprasRotina(agora().slice(0, 10)), medidor: medidorTela(medidor, estoque), agora: agora() };
+}
+// v2026.12.29n medidor da semana (só referência, não mexe no pedido): quanto comprar de segunda a domingo e quanto já foi pedido de cada fornecedor.
+// meta compras_medidor: { venda (null = a venda da semana passada, que a tela soma), reserva, cresc, pedidos: [{ id, forn, valor, em, por }] }
+const MEDIDOR_PADRAO = { venda: null, reserva: 20000, cresc: 15, pedidos: [] };
+function medidorTela(m, estoque) {
+  m = { ...MEDIDOR_PADRAO, ...(m || {}) };
+  const hoje = agora().slice(0, 10), de = diaMais(hoje, -((new Date(hoje + "T00:00:00Z").getUTCDay() + 6) % 7));
+  // estoque do começo da semana: o de hoje já teria dentro o que foi comprado nela
+  const dias = (estoque && estoque.dias) || [], lido = dias.find((x) => x[0] <= de) || dias[dias.length - 1];
+  return {
+    venda: m.venda, reserva: m.reserva, cresc: m.cresc, de, ate: diaMais(de, 6), antesDe: diaMais(de, -7), antesAte: diaMais(de, -1),
+    estoque: lido ? { dia: lido[0], valor: lido[1] } : null,
+    pedidos: m.pedidos.filter((x) => x.em.slice(0, 10) >= de),
+    fornecedores: [...new Set(m.pedidos.map((x) => x.forn))].slice(0, 20),
+  };
+}
+async function comprasMedidor(db, nome, dados) {
+  const m = { ...MEDIDOR_PADRAO, ...((await lerMeta(db, "compras_medidor")) || {}) };
+  const num = (v, max, o) => { if (typeof v !== "number" || !(v >= 0 && v <= max)) throw new Erro(400, "confira " + o); return r2(v); };
+  if (dados.acao === "ajuste") {
+    m.venda = dados.venda === null ? null : num(dados.venda, 5e6, "a venda da semana");
+    m.reserva = num(dados.reserva, 5e6, "o estoque reserva");
+    m.cresc = num(dados.cresc, 300, "o crescimento: vai de 0 a 300%");
+  } else if (dados.acao === "pedido") {
+    const forn = String(dados.forn || "").replace(/\s+/g, " ").trim().slice(0, 40), valor = num(dados.valor, 5e6, "o valor do pedido");
+    if (!forn) throw new Erro(400, "escreva o fornecedor");
+    if (!valor) throw new Erro(400, "o valor do pedido tem de ser maior que zero");
+    const igual = m.pedidos.find((x) => x.forn.toLowerCase() === forn.toLowerCase());
+    m.pedidos = [{ id: crypto.randomUUID().slice(0, 8), forn: igual ? igual.forn : forn, valor, em: agora(), por: nome }, ...m.pedidos].slice(0, 300);
+  } else if (dados.acao === "tirar") {
+    m.pedidos = m.pedidos.filter((x) => x.id !== dados.id);
+  } else throw new Erro(400, "pedido inválido");
+  await db.batch([sqlMeta(db, "compras_medidor", m), sqlRegistro(db, nome, null, "medidor de compras", { acao: dados.acao, forn: dados.forn, valor: dados.valor })]);
+  return comprasTela(db);
 }
 async function comprasFazer(db, env, nome, dados) {
   const c = comprasEscolha(dados);
@@ -2971,6 +3005,7 @@ async function api(req, env, url) {
     if (metodo === "GET" && caminho === "/api/compras") return comprasTela(db);
     if (metodo === "POST" && caminho === "/api/compras/fazer") return comprasFazer(db, env, usuario, await corpo());
     if (metodo === "POST" && caminho === "/api/compras/codigo") return comprasCodigo(db, usuario, await corpo());
+    if (metodo === "POST" && caminho === "/api/compras/medidor") return comprasMedidor(db, usuario, await corpo());
     if (metodo === "POST" && caminho === "/api/compras/lista") return comprasLista(db, await corpo());
     throw new Erro(404, "não encontrado");
   }

@@ -62,3 +62,23 @@
 .cp-datas label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; font-size: 13.5px; font-weight: 600; }
 .cp-datas input { width: 100%; box-sizing: border-box; min-height: 46px; font-size: 16px; }
 .cp-escolha .link { min-height: 36px; }
+
+/* medidor da semana (v2026.12.29n) */
+.cp-med { border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.cp-med { max-width: 640px; box-sizing: border-box; }
+.cp-med .cp-g { padding: 0 0 6px; }
+.cp-falta { display: grid; gap: 2px; }
+.cp-falta b { font-size: 24px; line-height: 1.2; }
+.cp-falta span { color: var(--muted); font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.cp-falta.passou b { color: var(--bad); }
+.cp-barra { position: relative; display: flex; height: 16px; border-radius: 8px; background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line); }
+.cp-barra i { height: 100%; border-right: 2px solid var(--surface); box-sizing: border-box; }
+.cp-barra i:first-child { border-radius: 8px 0 0 8px; }
+.cp-barra em { position: absolute; top: -5px; bottom: -5px; width: 3px; margin-left: -1px; border-radius: 2px; background: var(--ink); }
+.cp-med .c0 { background: #f2ab1a; } .cp-med .c1 { background: #2f8f6b; } .cp-med .c2 { background: #3f74c9; } .cp-med .c3 { background: #a8568f; }
+.cp-cor { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; }
+.cp-ped { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.cp-ped label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; font-size: 13.5px; font-weight: 600; }
+.cp-ped input { width: 100%; box-sizing: border-box; min-height: 46px; font-size: 16px; }
+.cp-ped > .btn, .cp-aj > .px-bts { grid-column: 1 / -1; min-height: 46px; }
+.cp-med .link { min-height: 40px; }
