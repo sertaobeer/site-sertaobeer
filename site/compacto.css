@@ -72,7 +72,7 @@
   .modal > .modal-box.lg, .modal > form.modal-box { max-width: 860px !important; }
   .modal > .modal-box.fs-box { max-width: 1180px !important; }
   .lg-l, .lg-op { min-height: 34px; }
-  .lg-b, .lg-bts .btn { min-height: 34px; }
+  .lg-b, .lg-b2, .lg-bts .btn { min-height: 34px; }
   .modal .lg-ul > li { padding: 3px 0; }
 
   /* tela inicial em blocos */
@@ -88,7 +88,6 @@
   .pb-b b.pb-n { font-size: 34px; }
   .pb-prod { gap: 2px 16px; }
   .pb-dois { gap: 2px; }
-  .pb-cp { min-height: 34px; margin: 0 13px 10px; font-size: 13.5px; }
   .pb-tela .pg-gb { min-height: 0; flex-direction: row; align-items: center; justify-content: flex-start; gap: 9px; padding: 11px 10px; }
   .pb-tela .pg-gb i svg { display: block; width: 19px; height: 19px; }
   .pb-tela .pg-gb i .px-n { top: -9px; left: 10px; }
@@ -104,5 +103,4 @@
 @media (min-width: 1200px) {
   .pb-pw { flex-direction: row; align-items: center; }
   .pb-pw > .pb-b { align-self: stretch; }
-  .pb-pw > .pb-cp { flex: none; margin: 0 13px 0 0; padding: 0 14px; }
 }

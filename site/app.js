@@ -2409,8 +2409,6 @@
     return `<button class="pb-b pb-k pb-falta" type="button" data-act="falta-hoje"><b>${L.length || "✓"}</b><span><strong>${L.length ? (L.length === 1 ? "coisa para resolver" : "coisas para resolver") : "Nada para resolver agora"}</strong><small>${L.length ? esc(tit) : "Caixa, notas e produtos em dia"}</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>`;
   }
   // produtos ligados num app e desligados no outro: contagem que o robô dos produtos manda (de 30 em 30 min, das 9h30 às 22h)
-  // v2026.12.29l: botão de copiar a lista para o WhatsApp (o texto já está na tela, senão o iPhone não deixa copiar)
-  const pbCopia = (qual) => `<button class="pb-cp" type="button" data-pb-copiar="${qual}">${PG_ADM.copiou === qual ? "Lista copiada" : "Copiar lista para o WhatsApp"}</button>`;
   // ligar produto é só do administrador; para a equipe o bloco abre a lista
   const pbLigar = (qual, act) => (S.usuario && S.usuario.admin ? `data-lg-abrir="${qual}"` : `data-act="${act}"`);
   function pbProdVelho(q) {
@@ -2429,23 +2427,41 @@
     const ok = leu && !v.semValor; // comparação de mais de um dia não diz nada sobre hoje
     const n = ok ? p.diferencas || 0 : 0;
     const pe = !leu ? (FH.dados ? "O robô dos produtos ainda não mandou a comparação" : "Lendo a comparação") : v.velho ? `Comparação parada desde ${pbQuando(q)}. Falta ler o iFood no computador da loja.` : `Conferido ${pbQuando(q)}`;
+    const volta = (ok && p.voltaram) || 0;
     const lin = (on, off, x) => `<span class="pb-m"><span>Ligado no ${on}<small>desligado no ${off}</small></span><b>${x}</b></span>`;
-    return `<div class="pb-pw s6"><button class="pb-b pb-prod" type="button" ${pbLigar("div", "produtos")}><strong>Produtos divergentes</strong><b class="pb-n">${ok ? n : "—"}</b><span class="pb-dois">${ok ? lin("Zé", "iFood", p.ligadoZe || 0) + lin("iFood", "Zé", p.ligadoIfood || 0) : ""}</span><small${v.velho ? ' class="r"' : ""}>${pe}</small></button>${n && FH.dados.produtosMsg ? pbCopia("div") : ""}</div>`;
+    return `<div class="pb-pw s6"><button class="pb-b pb-prod" type="button" ${pbLigar("div", "produtos")}><strong>Produtos divergentes</strong><b class="pb-n">${ok ? n : "—"}</b><span class="pb-dois">${ok ? lin("Zé", "iFood", p.ligadoZe || 0) + lin("iFood", "Zé", p.ligadoIfood || 0) : ""}</span>${volta ? `<small class="r">${atVoltou(volta)}</small>` : ""}<small${v.velho ? ' class="r"' : ""}>${pe}</small></button></div>`;
   }
   // v2026.12.29l: tem no estoque do Linx e está desligado nos DOIS apps (mesma conta da tela "Desligados com estoque")
-  const PG_EST = { r: null, em: 0, buscando: false };
+  const PG_EST = { r: null, em: 0, buscando: false, D: null };
+  const atVoltou = (n) => (n === 1 ? "1 que você marcou continua desligado" : `${n} que você marcou continuam desligados`);
+  // refaz a conta com o que já está aqui (depois de um "Já ativei" não precisa baixar o catálogo de novo)
+  function pgContarEst(salvar) {
+    const D = PG_EST.D;
+    const cz = D.estoque ? dceCruzar(D, Date.parse(String(D.agora || "") + "-03:00") || Date.now()) : null;
+    const nosDois = (x) => x.zeLig === false && x.ifLig === false;
+    const enxuto = (x) => ({ nome: x.nome, qtd: x.qtd, ze: x.ze, ifood: x.ifood, volta: x.volta });
+    // quantidade e "gelando" de cada produto dos apps, para mostrar antes de ligar
+    const est = new Map();
+    for (const x of (cz && cz.com) || []) for (const [k, li] of [["ze", x.ze], ["ifood", x.ifood]]) for (const y of li) est.set(k + y.id, { qtd: x.qtd, gel: x.gel });
+    const ifq = [D.ifoodTodos && D.ifoodTodos.quando, D.ifoodAtivos && D.ifoodAtivos.quando].filter(Boolean).sort().pop();
+    PG_EST.r = {
+      qtd: est,
+      l: cz && cz.lista.filter(nosDois).map(enxuto),
+      // já ligado em um app por marca, o outro ainda não: só aparece na janela enquanto houver pedido do botão Ligar no outro
+      meio: cz ? cz.lista.filter((x) => !nosDois(x) && [...x.ze, ...x.ifood].some((y) => y.marcado)).map(enxuto) : [],
+      est: D.estoque && D.estoque.quando,
+      ze: D.ze && D.ze.quando,
+      ifood: ifq,
+    };
+    if (salvar && cz) fhDceSalvar(cz.lista.length, D.estoque.quando);
+  }
   function pgBuscarEst() {
     if (PG_EST.buscando || !S.usuario || document.hidden || Date.now() - PG_EST.em < 30 * 60000) return;
     PG_EST.buscando = true;
     api("GET", "/api/desligados")
       .then((D) => {
-        const cz = D.estoque ? dceCruzar(D, Date.parse(String(D.agora || "") + "-03:00") || Date.now()) : null;
-        const l = cz && cz.lista.filter((x) => x.zeLig === false && x.ifLig === false);
-        // quantidade e "gelando" de cada produto dos apps, para mostrar antes de ligar
-        const est = new Map();
-        for (const x of (cz && cz.com) || []) for (const [k, li] of [["ze", x.ze], ["ifood", x.ifood]]) for (const y of li) est.set(k + y.id, { qtd: x.qtd, gel: x.gel });
-        const ifq = [D.ifoodTodos && D.ifoodTodos.quando, D.ifoodAtivos && D.ifoodAtivos.quando].filter(Boolean).sort().pop();
-        PG_EST.r = { qtd: est, l: l && l.map((x) => ({ nome: x.nome, qtd: x.qtd, ze: x.ze, ifood: x.ifood })), est: D.estoque && D.estoque.quando, ze: D.ze && D.ze.quando, ifood: ifq };
+        PG_EST.D = D;
+        pgContarEst(false);
       })
       .catch(() => (PG_EST.r = PG_EST.r || { falhou: true }))
       .then(() => {
@@ -2455,50 +2471,97 @@
         lgPintar();
       });
   }
-  const pbEstTexto = () => {
-    const r = PG_EST.r;
-    return `*No estoque e desligado no Zé e no iFood* (${r.l.length})\nEstoque de ${dceDM(r.est)}\n\n${r.l.map((x, i) => `${i + 1}. ${x.nome} (${String(x.qtd).replace(".", ",")} no estoque)`).join("\n")}\n\nConferir e ligar nos dois.`;
-  };
   function htmlPbEstoque() {
     const r = PG_EST.r;
     const ok = r && r.l;
     const n = ok ? r.l.length : 0;
+    const volta = ok ? r.l.filter((x) => x.volta).length : 0;
     const velhos = !ok ? [] : [["Estoque", new Date(r.est + "-03:00")], ["Zé", new Date(r.ze)], ["iFood", new Date(r.ifood)]].filter(([, q]) => isNaN(q) || Date.now() - q > 36 * 3600000);
     const pe = !r ? "Conferindo o estoque" : r.falhou ? "Não consegui ler agora" : !ok ? "O estoque do Linx ainda não chegou" : velhos.length ? velhos.map(([k, q]) => (isNaN(q) ? `${k} ainda não lido` : `${k} lido pela última vez em ${dm2(q)}`)).join(". ") : `Estoque de ${dceDM(r.est)}`;
-    return `<div class="pb-pw s6"><button class="pb-b pb-prod" type="button" ${pbLigar("est", "desligados-estoque")}><strong>No estoque e desligado nos dois</strong><b class="pb-n">${ok ? n : "—"}</b><span class="pb-dois pb-nomes">${ok && n ? r.l.slice(0, 3).map((x) => `<span>${esc(x.nome)}</span>`).join("") + (n > 3 ? `<small>e mais ${n - 3}</small>` : "") : ok ? "<span>Tudo que tem no estoque está ligado em pelo menos um app.</span>" : ""}</span><small${velhos.length || (r && r.falhou) ? ' class="r"' : ""}>${pe}</small></button>${n ? pbCopia("est") : ""}</div>`;
+    return `<div class="pb-pw s6"><button class="pb-b pb-prod" type="button" ${pbLigar("est", "desligados-estoque")}><strong>No estoque e desligado nos dois</strong><b class="pb-n">${ok ? n : "—"}</b><span class="pb-dois pb-nomes">${ok && n ? r.l.slice(0, 3).map((x) => `<span>${esc(x.nome)}</span>`).join("") + (n > 3 ? `<small>e mais ${n - 3}</small>` : "") : ok ? "<span>Tudo que tem no estoque está ligado em pelo menos um app.</span>" : ""}</span>${volta ? `<small class="r">${atVoltou(volta)}</small>` : ""}<small${velhos.length || (r && r.falhou) ? ' class="r"' : ""}>${pe}</small></button></div>`;
   }
-  document.addEventListener("click", async (ev) => {
-    const b = ev.target.closest && ev.target.closest("[data-pb-copiar]");
-    if (b) {
-      const qual = b.dataset.pbCopiar;
-      const ok = await copiarTexto(qual === "est" ? pbEstTexto() : String((FH.dados && FH.dados.produtosMsg) || "").trim());
-      if (!ok) return void msg("Não consegui copiar. Toque no bloco para abrir a lista.", "bad");
-      PG_ADM.copiou = qual;
-      pbPintar();
-      setTimeout(() => {
-        if (PG_ADM.copiou === qual) PG_ADM.copiou = "";
-        pbPintar();
-      }, 4000);
-    }
-  });
   /* ---------- ligar um produto no Zé ou no iFood (v2026.12.29m), só administrador ----------
      Um por vez, com confirmação. O pedido vai para o robô do Zé e para a extensão do iFood; a tela só acompanha. */
-  const LG = { qual: "", d: null, aberto: "", marcado: null, erro: "", t: 0 };
+  const LG = { qual: "", d: null, aberto: "", marcar: "", marcado: null, erro: "", t: 0 };
   const LG_NOME = { ze: "Zé", ifood: "iFood" };
   function lgLista() {
-    if (LG.qual === "est") return ((PG_EST.r && PG_EST.r.l) || []).map((x) => ({ k: "e" + x.nome, nome: x.nome, qtd: x.qtd, alvos: { ze: x.ze, ifood: x.ifood } }));
-    return ((LG.d && LG.d.itens) || []).map((x) => ({ k: `d${x.ze[0].id}|${x.ifood[0].id}`, nome: x.ze[0].nome, em: x.em, alvos: { [x.em]: x[x.em] }, par: x }));
+    const est = (x) => ({ k: "e" + x.nome, nome: x.nome, qtd: x.qtd, alvos: { ze: x.ze, ifood: x.ifood }, volta: x.volta });
+    // os que você marcou e a leitura não confirmou vêm primeiro
+    const ord = (l) => [...l.filter((x) => x.volta), ...l.filter((x) => !x.volta)];
+    if (LG.qual === "est") {
+      const r = PG_EST.r || {};
+      const meio = (r.meio || []).map(est).filter((x) => ["ze", "ifood"].some((app) => { const p = !x.alvos[app].some((y) => y.ativo) && lgPedido(x, app); return p && p.status !== "feito"; }));
+      return ord([...meio, ...(r.l || []).map(est)]);
+    }
+    return ord(((LG.d && LG.d.itens) || []).map((x) => ({ k: `d${x.ze[0].id}|${x.ifood[0].id}`, nome: x.ze[0].nome, em: x.em, alvos: { [x.em]: x[x.em] }, par: x, volta: x.volta && { ...x.volta, app: x.em } })));
+  }
+  /* "Já ativei" (v2026.12.29r): a pessoa ligou direto no app e marca aqui. Sai na hora das listas e dos contadores;
+     a próxima leitura do app confirma ou devolve o produto para a lista com aviso. */
+  const atHora = (ms) => { const q = new Date(ms); return `${isoLocal(q).slice(0, 10) === isoLocal(new Date()).slice(0, 10) ? "" : `${dm2(q)} `}às ${hhmm(q.toISOString())}`; };
+  const atAviso = (v) => `<span class="lg-s lg-ruim">${v.como === "site" ? "O site ligou" : "Você marcou"} ${atHora(v.em)}, mas o ${LG_NOME[v.app]} lido ${atHora(v.leitura)} ainda mostra desligado</span>`;
+  function atEsperando(D, ativados) {
+    // marcas que ainda esperam a leitura daquele app, juntas por produto
+    const lei = atLeituras(D);
+    const g = new Map();
+    for (const m of ativados || []) {
+      if (m.visto || lei[m.app] >= m.em + AT_FOLGA) continue;
+      const k = m.nome + "|" + m.em + "|" + m.como;
+      const a = g.get(k) || { nome: m.nome, em: m.em, como: m.como, l: [] };
+      a.l.push({ app: m.app, id: m.id });
+      g.set(k, a);
+    }
+    return [...g.values()];
+  }
+  function htmlAtivados(D, ativados) {
+    const l = atEsperando(D, ativados);
+    if (!l.length) return "";
+    return `<h4>Já ativados <span>${l.length}</span></h4><p class="foot">Fora das listas. A próxima leitura do Zé e do iFood confere; se ainda estiver desligado, o produto volta com aviso.</p><ul class="lg-ul lg-feitos">${l
+      .map((x) => {
+        const onde = [...new Set(x.l.map((y) => LG_NOME[y.app]))].join(" e no ");
+        return `<li><div class="lg-l"><span class="lg-n">${esc(x.nome)}<small>${x.como === "site" ? "Ligado pelo site" : "Marcado"} no ${onde} ${atHora(x.em)}</small></span>${x.como === "site" ? "" : `<button class="lg-b2" type="button" data-at-desfazer="${esc(JSON.stringify(x.l))}" data-at-nome="${esc(x.nome)}" aria-label="Desfazer ${esc(x.nome)}">Desfazer</button>`}</div></li>`;
+      })
+      .join("")}</ul>`;
+  }
+  // resposta do site depois de marcar, desfazer ou acompanhar um pedido: atualiza painel, janela e tabela de uma vez
+  function atAplicar(r, marcou) {
+    const chave = (l) => (l || []).map((x) => x.app + x.id + x.em + (x.visto || "")).join();
+    const mudou = marcou || chave(LG.d && LG.d.ativados) !== chave(r.ativados);
+    LG.d = r;
+    LG.falhou = false;
+    if (!mudou) return;
+    if (FH.dados && r.produtos) FH.dados = Object.assign({}, FH.dados, { produtos: r.produtos });
+    if (PG_EST.D) {
+      PG_EST.D.ativados = r.ativados;
+      pgContarEst(true);
+    }
+    if (S.dce) S.dce.ativados = r.ativados;
+    pbPintar();
+    fhPintar();
+    if ($("#dce-res")) desenhaDesligados();
+  }
+  async function atMarcar(nome, itens, desfazer) {
+    atAplicar(await api("POST", "/api/ativado", { nome, itens, desfazer: !!desfazer }), true);
+  }
+  function lgOnde(x) {
+    const b = (app, tx) => `<button class="btn" type="button" data-at-em="${app}">${tx}</button>`;
+    return `<div class="lg-conf"><p>Onde você já ativou?</p><div class="lg-bts">${b("ze ifood", "Nos dois")}${b("ze", "Só no Zé")}${b("ifood", "Só no iFood")}<button class="btn" type="button" data-lg-nao>Cancelar</button></div></div>`;
   }
   const lgPedido = (x, app) => ((LG.d && LG.d.pedidos) || []).find((p) => p.app === app && p.alvos.some((y) => (x.alvos[app] || []).some((z) => String(z.id) === String(y.id))));
+  // apps onde falta ligar: ainda desligado e sem pedido em andamento
+  const lgFalta = (x) => Object.keys(x.alvos).filter((app) => x.alvos[app].length && !x.alvos[app].some((y) => y.ativo) && !((p) => p && (p.status === "pedido" || p.status === "ligando"))(lgPedido(x, app)));
+  // sem dúvida nenhuma: um cadastro só em cada app, com estoque no Linx e já gelado. Só estes ligam com um toque ou no "Ativar todos"
+  const lgClaro = (x) => lgFalta(x).length > 0 && lgFalta(x).every((app) => x.alvos[app].length === 1) && !lgEstoque(x).ruim && !!(PG_EST.r && PG_EST.r.qtd);
+  const lgCorpo = (x) => Object.assign({ nome: x.nome }, Object.fromEntries(lgFalta(x).map((app) => [app, x.alvos[app].map((y) => y.id)])));
   const lgAndando = () => ((LG.d && LG.d.pedidos) || []).some((p) => p.status === "pedido" || p.status === "ligando");
   function lgSituacao(x) {
     return Object.keys(x.alvos)
       .map((app) => {
         const p = lgPedido(x, app);
         if (!p) return "";
+        if (p.status === "feito" && x.volta) return ""; // o aviso da leitura vale mais
         if (p.status === "feito") return `<span class="lg-s lg-ok">${LG_NOME[app]}: ${esc(p.res || "ligado")}</span>`;
         if (p.status === "erro") return `<span class="lg-s lg-ruim">${LG_NOME[app]}: ${esc(String(p.res || "não consegui ligar").replace(/^erro: /, ""))}</span>`;
-        return `<span class="lg-s">${LG_NOME[app]}: ${p.status === "ligando" ? "ligando agora" : app === "ze" ? "pedido ao robô, leva uns 3 minutos" : "esperando o computador da loja, até 5 minutos"}</span>`;
+        return `<span class="lg-s">${LG_NOME[app]}: ${p.status === "ligando" ? "ligando agora" : app === "ze" ? "na fila do robô, leva alguns minutos" : "esperando o computador da loja, leva alguns minutos"}</span>`;
       })
       .join("");
   }
@@ -2509,54 +2572,85 @@
     for (const [app, l] of Object.entries(x.par ? { ze: x.par.ze, ifood: x.par.ifood } : x.alvos)) for (const y of l) e = e || q.get(app + y.id);
     if (!e) return { tx: "Não achei estoque deste produto no Linx", ruim: true };
     const gel = e.gel && Date.parse(e.gel + "-03:00") > Date.now() ? ` Chegou há pouco: gela até ${dceDM(e.gel)}.` : "";
-    return { tx: `${String(e.qtd).replace(".", ",")} no estoque (Linx, ${dceDM(PG_EST.r.est)}).${gel}`, ruim: !!gel };
+    return { qtd: String(e.qtd).replace(".", ","), tx: `${String(e.qtd).replace(".", ",")} no estoque (Linx, ${dceDM(PG_EST.r.est)}).${gel}`, ruim: !!gel };
   }
   function lgConfirma(x) {
     const e = lgEstoque(x);
     const grupo = (app) => {
-      const l = x.alvos[app] || [];
+      const l = (x.alvos[app] || []).filter((y) => !y.ativo);
       return l.map((y) => `<label class="lg-op"><input type="checkbox" data-lg-op="${app}" value="${esc(y.id)}"${LG.marcado.has(app + y.id) ? " checked" : ""}><span><small>${LG_NOME[app]}</small>${esc(y.nome)}</span></label>`).join("");
     };
     const n = LG.marcado.size;
     const onde = ["ze", "ifood"].filter((app) => (x.alvos[app] || []).some((y) => LG.marcado.has(app + y.id))).map((app) => LG_NOME[app]).join(" e no ");
-    return `<div class="lg-conf"><p class="${e.ruim ? "lg-ruim" : ""}">${esc(e.tx)}</p>${grupo("ze")}${grupo("ifood")}<div class="lg-bts"><button class="btn primary" type="button" data-lg-sim${n ? "" : " disabled"}>${n ? `Ligar no ${onde}` : "Marque onde ligar"}</button><button class="btn" type="button" data-lg-nao>Cancelar</button></div>${LG.erro ? `<p class="lg-ruim" role="alert">${esc(LG.erro)}</p>` : ""}</div>`;
+    return `<div class="lg-conf"><p class="${e.ruim ? "lg-ruim" : ""}">${esc(e.tx)}</p>${grupo("ze")}${grupo("ifood")}<div class="lg-bts"><button class="btn primary" type="button" data-lg-sim${n ? "" : " disabled"}>${n ? `Ativar no ${onde}` : "Marque onde ativar"}</button><button class="btn" type="button" data-lg-nao>Cancelar</button></div>${LG.erro ? `<p class="lg-ruim" role="alert">${esc(LG.erro)}</p>` : ""}</div>`;
   }
   function lgLinha(x) {
     const sit = lgSituacao(x);
-    const apps = Object.keys(x.alvos).filter((app) => x.alvos[app].length);
-    const ocupado = apps.every((app) => { const p = lgPedido(x, app); return p && p.status !== "erro"; });
-    const outro = x.par && x.par[x.em][0].nome !== x.nome ? `<small>${LG_NOME[x.em]}: ${esc(x.par[x.em][0].nome)}</small>` : x.qtd != null ? `<small>${String(x.qtd).replace(".", ",")} no estoque</small>` : "";
-    return `<li><div class="lg-l"><span class="lg-n">${esc(x.nome)}${outro}</span>${ocupado || LG.aberto === x.k ? "" : `<button class="lg-b" type="button" data-lg-k="${esc(x.k)}" aria-label="Ligar ${esc(x.nome)}">Ligar</button>`}</div>${sit}${LG.aberto === x.k ? lgConfirma(x) : ""}</li>`;
+    const ocupado = !lgFalta(x).length;
+    const e = lgEstoque(x);
+    const est = !PG_EST.r || !PG_EST.r.qtd ? "" : e.qtd ? `${e.qtd} no estoque${e.ruim ? ", ainda gelando" : ""}` : "sem estoque no Linx";
+    const outro = (x.par && x.par[x.em][0].nome !== x.nome ? `<small>${LG_NOME[x.em]}: ${esc(x.par[x.em][0].nome)}</small>` : "") + (est ? `<small${e.ruim ? ' class="lg-ruim"' : ""}>${est}</small>` : "");
+    return `<li><div class="lg-l"><span class="lg-n">${esc(x.nome)}${outro}</span>${ocupado || LG.aberto === x.k || LG.marcar === x.k ? "" : `<button class="lg-b2" type="button" data-at-k="${esc(x.k)}" aria-label="Já ativei ${esc(x.nome)}">Já ativei</button><button class="lg-b" type="button" data-lg-k="${esc(x.k)}" aria-label="Ativar ${esc(x.nome)}">Ativar</button>`}</div>${x.volta ? atAviso(x.volta) : ""}${sit}${LG.aberto === x.k ? lgConfirma(x) : LG.marcar === x.k ? lgOnde(x) : ""}</li>`;
+  }
+  // "Ativar todos" (v2026.12.29r): leva só os que não têm dúvida; os outros ficam para ativar um por um
+  function htmlLgTodos(l) {
+    const fila = ((LG.d && LG.d.pedidos) || []).filter((p) => p.status === "pedido" || p.status === "ligando");
+    const anda = fila.length ? `<p class="lg-fila"><span><b>Ativando ${fila.length === 1 ? "1 produto" : `${fila.length} produtos`}</b>. Cada um sai da lista quando o app confirmar. Pode fechar esta janela.</span>${fila.some((p) => p.status === "pedido") ? '<button class="lg-b2" type="button" data-lg-parar>Parar</button>' : ""}</p>` : "";
+    if (!l.length) return anda;
+    if (!PG_EST.r || !PG_EST.r.qtd) return anda + '<p class="foot">Conferindo o estoque para liberar o Ativar todos</p>';
+    const vao = l.filter(lgClaro);
+    const fora = l.filter((x) => lgFalta(x).length && !lgClaro(x));
+    if (!vao.length) return anda;
+    if (!LG.todos) return anda + `<button class="btn primary lg-todos" type="button" data-lg-todos>Ativar todos (${vao.length})</button>`;
+    const n = (app) => vao.filter((x) => lgFalta(x).includes(app)).length;
+    const onde = [["ze", "Zé"], ["ifood", "iFood"]].filter(([a]) => n(a)).map(([a, t]) => `${n(a)} no ${t}`).join(" e ");
+    return `${anda}<div class="lg-conf"><p><b>Ativar ${vao.length === 1 ? "1 produto" : `${vao.length} produtos`} de uma vez?</b> ${onde}. Todos têm estoque no Linx (${dceDM(PG_EST.r.est)}).</p>${fora.length ? `<p>${fora.length === 1 ? "1 fica de fora" : `${fora.length} ficam de fora`}, para ativar um por um: ${fora.map((x) => esc(x.nome)).join(", ")}. Sem estoque no Linx, ainda gelando ou com mais de um cadastro no app.</p>` : ""}<div class="lg-bts"><button class="btn primary" type="button" data-lg-todos-sim>Ativar ${vao.length}</button><button class="btn" type="button" data-lg-nao>Cancelar</button></div></div>`;
   }
   function lgPintar() {
     const el = $("#lg-corpo");
     if (!el) return;
     const l = lgLista();
     const ul = (t, li) => (li.length ? `${t ? `<h4>${t} <span>${li.length}</span></h4>` : ""}<ul class="lg-ul">${li.map(lgLinha).join("")}</ul>` : "");
-    const vazio = !LG.d || (LG.qual === "est" && !PG_EST.r) ? "Carregando" : LG.falhou ? "Não consegui carregar. Feche e abra de novo." : LG.qual === "est" ? "Nada para ligar: tudo que tem no estoque está ligado em pelo menos um app." : FH.dados && FH.dados.produtos && FH.dados.produtos.diferencas ? "A lista com o botão Ligar chega na próxima comparação." : "Nada para ligar: o Zé e o iFood estão iguais.";
-    const novo = l.length && LG.d ? (LG.qual === "est" ? ul("", l) : ul("Ligado no Zé, desligado no iFood", l.filter((x) => x.em === "ifood")) + ul("Ligado no iFood, desligado no Zé", l.filter((x) => x.em === "ze"))) : `<p class="foot">${vazio}</p>`;
+    const vazio = !LG.d || (LG.qual === "est" && !PG_EST.r) ? "Carregando" : LG.falhou ? "Não consegui carregar. Feche e abra de novo." : LG.qual === "est" ? "Nada para ativar: tudo que tem no estoque está ligado em pelo menos um app." : FH.dados && FH.dados.produtos && FH.dados.produtos.diferencas ? "A lista com o botão Ativar chega na próxima comparação." : "Nada para ativar: o Zé e o iFood estão iguais.";
+    const novo = (LG.d ? htmlLgTodos(l) : "") + (l.length && LG.d ? (LG.qual === "est" ? ul("", l) : ul("Ligado no Zé, desligado no iFood", l.filter((x) => x.em === "ifood")) + ul("Ligado no iFood, desligado no Zé", l.filter((x) => x.em === "ze"))) : `<p class="foot">${vazio}</p>`) + (LG.erroAt ? `<p class="lg-ruim" role="alert">${esc(LG.erroAt)}</p>` : "") + (LG.d ? htmlAtivados(PG_EST.D, LG.d.ativados) : "");
     if (LG.html !== novo || !el.innerHTML) el.innerHTML = LG.html = novo;
   }
   async function lgBuscar() {
     clearTimeout(LG.t);
-    if (!$("#lg-corpo")) return;
+    // com a janela fechada só continua se tiver produto sendo ativado, para o painel ir baixando sozinho
+    if (!$("#lg-corpo") && !lgAndando()) return;
     try {
-      LG.d = await api("GET", "/api/ligar");
-      LG.falhou = false;
+      atAplicar(await api("GET", "/api/ligar"));
     } catch (e) {
       if (!LG.d) LG.d = { itens: [], pedidos: [] };
       LG.falhou = !LG.d.itens.length;
     }
     lgPintar();
-    if ($("#lg-corpo") && lgAndando()) LG.t = setTimeout(lgBuscar, 10000);
+    if (lgAndando()) LG.t = setTimeout(lgBuscar, $("#lg-corpo") ? 10000 : 30000);
+  }
+  async function lgPedir(bt, corpo) {
+    if (bt.disabled) return;
+    bt.disabled = true;
+    LG.erro = LG.erroAt = "";
+    try {
+      atAplicar(await api("POST", "/api/ligar", corpo));
+      LG.aberto = "";
+      LG.todos = false;
+    } catch (e) {
+      LG[LG.aberto ? "erro" : "erroAt"] = "Não consegui pedir: " + (e.message || e);
+    }
+    LG.html = "";
+    lgPintar();
+    clearTimeout(LG.t);
+    LG.t = setTimeout(lgBuscar, 10000);
   }
   function abrirLigar(qual) {
     fecharModal();
-    Object.assign(LG, { qual, aberto: "", erro: "", html: "" });
+    Object.assign(LG, { qual, aberto: "", marcar: "", todos: false, erro: "", erroAt: "", html: "" });
     const div = document.createElement("div");
     div.id = "modal";
     div.className = "modal";
-    div.innerHTML = `<div class="modal-box lg" role="dialog" aria-modal="true" aria-labelledby="lg-t" style="max-width:760px"><h3 id="lg-t">${qual === "est" ? "No estoque e desligado nos dois" : "Produtos divergentes"}</h3><p class="foot">Toque em <b>Ligar</b>, confira o nome e o estoque e confirme. O site só liga, nunca desliga.</p><div id="lg-corpo" aria-live="polite"></div><div class="actions"><button class="btn" type="button" data-act="${qual === "est" ? "desligados-estoque" : "produtos"}">${qual === "est" ? "Ver tabela completa" : "Ver mensagem e planilha"}</button></div></div>`;
+    div.innerHTML = `<div class="modal-box lg" role="dialog" aria-modal="true" aria-labelledby="lg-t" style="max-width:760px"><h3 id="lg-t">${qual === "est" ? "No estoque e desligado nos dois" : "Produtos divergentes"}</h3><p class="foot"><b>Já ativei</b>: você ligou direto no app, o produto sai da lista. <b>Ativar</b>: o site ativa para você, com um toque.</p><div id="lg-corpo" aria-live="polite"></div><div class="actions"><button class="btn" type="button" data-act="${qual === "est" ? "desligados-estoque" : "produtos"}">${qual === "est" ? "Ver tabela completa" : "Ver mensagem e planilha"}</button></div></div>`;
     document.body.appendChild(div);
     lgPintar();
     lgBuscar();
@@ -2571,37 +2665,86 @@
     if (k) {
       const x = lgLista().find((y) => y.k === k.dataset.lgK);
       if (!x) return;
+      if (lgClaro(x)) return void lgPedir(k, lgCorpo(x));
+      // com dúvida (sem estoque, gelando ou mais de um cadastro) abre para conferir antes.
       // já vem marcado só quando não há dúvida: um único produto com esse nome naquele app, ainda não pedido
-      LG.marcado = new Set(Object.entries(x.alvos).filter(([app, l]) => l.length === 1 && !(lgPedido(x, app) && lgPedido(x, app).status !== "erro")).map(([app, l]) => app + l[0].id));
+      LG.marcado = new Set(Object.entries(x.alvos).filter(([app, l]) => l.length === 1 && lgFalta(x).includes(app)).map(([app, l]) => app + l[0].id));
       LG.aberto = x.k;
-      LG.erro = "";
+      LG.marcar = LG.erro = "";
       lgPintar();
       const f = $("[data-lg-sim]");
       if (f) f.focus({ preventScroll: true });
       return;
     }
     if (q("[data-lg-nao]")) {
-      LG.aberto = "";
+      LG.aberto = LG.marcar = "";
+      LG.todos = false;
       return void lgPintar();
+    }
+    if (q("[data-lg-todos]")) {
+      LG.todos = true;
+      LG.aberto = LG.marcar = "";
+      lgPintar();
+      const f = $("[data-lg-todos-sim]");
+      if (f) f.focus({ preventScroll: true });
+      return;
+    }
+    const ts = q("[data-lg-todos-sim]");
+    if (ts) return void lgPedir(ts, { lote: lgLista().filter(lgClaro).map(lgCorpo) });
+    const pr = q("[data-lg-parar]");
+    if (pr) return void lgPedir(pr, { parar: true });
+    // "Já ativei": um toque quando só falta um app; quando falta nos dois, pergunta onde
+    const jk = q("[data-at-k]"), onde = q("[data-at-em]"), desf = q("[data-at-desfazer]"), tab = q("[data-dce-ativei]");
+    const bt = jk || onde || desf || tab;
+    if (bt && !bt.disabled) {
+      let nome = "", itens = [];
+      const i = [...document.querySelectorAll("#lg-corpo [data-at-k]")].indexOf(jk);
+      if (desf) {
+        nome = desf.dataset.atNome;
+        itens = JSON.parse(desf.dataset.atDesfazer);
+      } else if (tab) {
+        const [app, cod] = tab.dataset.dceAtivei.split("|");
+        const x = S.dceR && S.dceR.lista.find((y) => y.cod === cod);
+        if (!x) return;
+        nome = x.nome;
+        itens = x[app].map((y) => ({ app, id: y.id }));
+      } else {
+        const x = lgLista().find((y) => y.k === (jk ? jk.dataset.atK : LG.marcar));
+        if (!x) return;
+        const falta = Object.keys(x.alvos).filter((app) => x.alvos[app].length && !x.alvos[app].some((y) => y.ativo));
+        if (jk && falta.length > 1) {
+          LG.marcar = x.k;
+          LG.aberto = "";
+          lgPintar();
+          const f = $("[data-at-em]");
+          if (f) f.focus({ preventScroll: true });
+          return;
+        }
+        nome = x.nome;
+        itens = (onde ? onde.dataset.atEm.split(" ") : falta).flatMap((app) => x.alvos[app].map((y) => ({ app, id: y.id })));
+      }
+      bt.disabled = true;
+      LG.erroAt = "";
+      try {
+        await atMarcar(nome, itens, !!desf);
+        LG.marcar = "";
+      } catch (e) {
+        LG.erroAt = "Não consegui marcar: " + (e.message || e);
+        if (tab) dceMsg(esc(LG.erroAt));
+        bt.disabled = false;
+      }
+      LG.html = "";
+      lgPintar();
+      const l = [...document.querySelectorAll("#lg-corpo [data-at-k]")];
+      if (jk && l.length) l[Math.min(Math.max(i, 0), l.length - 1)].focus({ preventScroll: true });
+      return;
     }
     const sim = q("[data-lg-sim]");
     if (sim && !sim.disabled) {
       const x = lgLista().find((y) => y.k === LG.aberto);
       if (!x) return;
-      sim.disabled = true;
-      sim.textContent = "Pedindo";
       const ids = (app) => (x.alvos[app] || []).filter((y) => LG.marcado.has(app + y.id)).map((y) => y.id);
-      try {
-        const r = await api("POST", "/api/ligar", { nome: x.nome, ze: ids("ze"), ifood: ids("ifood") });
-        LG.d.pedidos = r.pedidos;
-        LG.aberto = LG.erro = "";
-      } catch (e) {
-        LG.erro = "Não consegui pedir: " + (e.message || e);
-      }
-      LG.html = "";
-      lgPintar();
-      clearTimeout(LG.t);
-      LG.t = setTimeout(lgBuscar, 10000);
+      lgPedir(sim, { nome: x.nome, ze: ids("ze"), ifood: ids("ifood") });
     }
   });
   document.addEventListener("change", (ev) => {
@@ -5561,6 +5704,19 @@
       .replace(/\b\d+\s*x\s*\d+\s*(un)?\b/g, " ").replace(/\bc\/\s*\d+\b/g, " ").replace(/\b(des|desc|ret|retornavel|pbr|un|und|cx|pct|pc|pack|sleek|gf|lt|lata)\b/g, " ")
       .replace(/\s+/g, " ").trim();
   }
+  // "Já ativei": a marca vale até a próxima leitura daquele app (mesma regra do _worker.js)
+  const AT_FOLGA = 5 * 60000;
+  const atLeituras = (D) => ({ ze: Date.parse((D && D.ze && D.ze.quando) || ""), ifood: Math.max(0, ...["ifoodTodos", "ifoodAtivos"].map((k) => Date.parse((D && D[k] && D[k].quando) || "") || 0)) });
+  function atMarca(D) {
+    const mapa = new Map((D.ativados || []).map((x) => [x.app + x.id, x]));
+    const lei = atLeituras(D);
+    return (app, p) => {
+      const m = !p.ativo && mapa.get(app + p.id);
+      if (!m) return p;
+      if (!(lei[app] >= m.em + AT_FOLGA) || (m.visto && lei[app] <= m.visto)) return Object.assign(p, { ativo: true, marcado: true });
+      return m.visto ? p : Object.assign(p, { volta: { app, em: m.em, como: m.como, leitura: lei[app] } });
+    };
+  }
   // junta as leituras: estoque do Linx × Zé (do robô) × iFood (da extensão) × vendas dos últimos 30 dias × bebidas gelando
   function dceCruzar(D, agoraMs) {
     const linx = new Map(); // código → {cod, nome, qtd}
@@ -5590,15 +5746,16 @@
     const atNovo = at && (!D.ifoodTodos || String(at.quando) >= String(D.ifoodTodos.quando));
     const mapa = new Map(todos.map((x) => [x[0], { id: x[0], nome: x[1], ean: x[2], ativo: atNovo ? false : x[3] === true }]));
     if (at) for (const x of at.itens) mapa.set(x[0], { id: x[0], nome: x[1], ean: x[2] || (mapa.get(x[0]) || {}).ean, ativo: atNovo ? true : x[3] === true });
+    const marca = atMarca(D);
     for (const p of mapa.values()) {
       const l = acha(p.ean, p.nome);
-      if (l) l.ifood.push(p);
+      if (l) l.ifood.push(marca("ifood", p));
     }
     // Zé: o robô manda nome, ligado e o EAN do par no iFood (o Zé não mostra EAN)
     for (const [id, nome, ativo, ean] of (D.ze && D.ze.itens) || []) {
       if (ativo == null) continue;
       const l = acha(ean, nome);
-      if (l) l.ze.push({ id, nome, ativo: ativo === 1 });
+      if (l) l.ze.push(marca("ze", { id: String(id), nome, ativo: ativo === 1 }));
     }
     // vendas (Relatório Vendas Dinâmico, lido pelo robô do caixa): nome do Linx cortado em 40 letras
     const chave40 = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim().slice(0, 40).trim();
@@ -5617,6 +5774,7 @@
     for (const l of comEst) {
       l.zeLig = sim(l.ze);
       l.ifLig = sim(l.ifood);
+      l.volta = ((l.zeLig === false && l.ze.find((x) => x.volta)) || (l.ifLig === false && l.ifood.find((x) => x.volta)) || {}).volta;
       l.vendeu = Math.round((vend.get(chave40(l.nome)) || 0) * 100) / 100;
       if (l.zeLig === null && l.ifLig === null) { out.semApp++; continue; }
       if (l.zeLig !== false && l.ifLig !== false) continue;
@@ -5709,14 +5867,15 @@
     const dica = (l) => esc(`No Zé: ${l.ze.map((x) => x.nome + (x.ativo ? " (ligado)" : " (desligado)")).join(" · ") || "não achei"}\nNo iFood: ${l.ifood.map((x) => x.nome + (x.ativo ? " (ligado)" : " (desligado)")).join(" · ") || "não achei"}`);
     const pills = (l) => onde(l).map((o) => `<span class="pill p-dif">${o}</span>`).join(" ");
     const adm = S.usuario && S.usuario.admin;
-    const linha = (l, botao) => `<tr title="${dica(l)}"><td><b>${esc(l.nome)}</b></td><td class="r num">${String(l.qtd).replace(".", ",")}</td><td>${pills(l)}</td><td class="r num">${l.vendeu ? String(l.vendeu).replace(".", ",") : "–"}</td>${adm ? `<td class="r">${botao}</td>` : ""}</tr>`;
+    const linha = (l, botao) => `<tr title="${dica(l)}"><td><b>${esc(l.nome)}</b>${l.volta ? atAviso(l.volta) : ""}</td><td class="r num">${String(l.qtd).replace(".", ",")}</td><td>${pills(l)}</td><td class="r num">${l.vendeu ? String(l.vendeu).replace(".", ",") : "–"}</td>${adm ? `<td class="r">${botao}</td>` : ""}</tr>`;
     const cab = `<thead><tr><th>Produto (Linx)</th><th class="r">Estoque</th><th>Desligado no</th><th class="r">Vendeu (30 dias)</th>${adm ? "<th></th>" : ""}</tr></thead>`;
     el.innerHTML = `${
       r.lista.length
         ? `<p><b class="d-bad">${r.lista.length} produto(s) com estoque e desligado(s).</b> <span class="foot">Os que mais vendem estão em cima. Passe o mouse para ver o nome no app.</span></p>
-           <div class="tablewrap"><table>${cab}<tbody>${r.lista.map((l) => linha(l, `<button class="btn small" type="button" data-dce-ocultar="${esc(l.cod)}" title="Esse produto não é vendido no app: não mostrar mais">Não vende no app</button>`)).join("")}</tbody></table></div>`
+           <div class="tablewrap"><table>${cab}<tbody>${r.lista.map((l) => linha(l, `${[["ze", l.zeLig], ["ifood", l.ifLig]].filter(([, on]) => on === false).map(([app]) => `<button class="btn small" type="button" data-dce-ativei="${app}|${esc(l.cod)}">Já ativei no ${LG_NOME[app]}</button>`).join(" ")} <button class="btn small" type="button" data-dce-ocultar="${esc(l.cod)}" title="Esse produto não é vendido no app: não mostrar mais">Não vende no app</button>`)).join("")}</tbody></table></div>`
         : '<p class="d-ok"><b>✓ Nenhum produto com estoque desligado.</b></p>'
     }
+      ${adm ? `<div class="lg">${htmlAtivados(D, D.ativados)}</div>` : ""}
       ${r.gelando.length ? `<details style="margin-top:.6rem"><summary><b>🧊 Gelando (${r.gelando.length})</b>: chegaram na nota agora, o robô liga sozinho depois de 8 h</summary><div class="tablewrap"><table><thead><tr><th>Produto</th><th class="r">Estoque</th><th>Desligado no</th><th>Liga às</th></tr></thead><tbody>${r.gelando.map((l) => `<tr><td>${esc(l.nome)}</td><td class="r num">${l.qtd}</td><td>${pills(l)}</td><td>${dceDM(l.gel)}</td></tr>`).join("")}</tbody></table></div></details>` : ""}
       ${r.ocultos.length ? `<details style="margin-top:.6rem"><summary>Não vendem no app (${r.ocultos.length})</summary><div class="tablewrap"><table>${cab}<tbody>${r.ocultos.map((l) => linha(l, `<button class="btn small" type="button" data-dce-voltar="${esc(l.cod)}">Voltar para a lista</button>`)).join("")}</tbody></table></div></details>` : ""}
       <p class="foot" style="margin-top:.6rem">${r.comEstoque} produtos com estoque no Linx · ${r.semApp} não achei no Zé nem no iFood (não entram na lista).</p>`;
