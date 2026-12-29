@@ -51,3 +51,8 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .pb .pb-vender.pb-y small { color: #fff; opacity: 1; }
 .vd-troco { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-radius: 12px; background: var(--ok-bg); font-size: 15px; }
 .vd-troco b { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.modal .vd .btn.vd-lanca { background: #15803d; border-color: #15803d; color: #fff; }
+.vd details .vd-dig { margin-bottom: 12px; }
+.vd-esp .vd-ac { flex-wrap: wrap; }
+.vd-esp .vd-ac .btn { flex: 1 1 auto; width: auto; padding-inline: 10px; white-space: nowrap; }
+.vd-esp .vd-ac .vd-lanca { flex-basis: 100%; }
