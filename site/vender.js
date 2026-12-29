@@ -67,7 +67,7 @@
       (d.esperando.length ? "<h4>Esperando baixa no caixa (" + d.esperando.length + ')</h4><ul class="vd-esp">' + d.esperando.map(function (x) {
         return "<li><span><b>" + (x.tipo === "ifood" ? "iFood " + esc(x.pedido) : "Balcão, venda " + x.id) + "</b><small>" + htmlItensDe(x) + "</small><small>" + esc(x.forma) + (x.recebido ? ", troco " + brl(x.recebido - x.centavos) : "") + ", às " + esc(x.criado_em.slice(11, 16)) + "</small>" + (x.envio ? "<small" + (x.envio === "erro" ? ' class="r"' : "") + "><b>" + ENVIO[x.envio] + "</b>" + (x.envio_det ? " " + esc(x.envio_det) : "") + "</small>" : "") + "</span><b>" + brl(x.centavos) + '</b><div class="vd-ac">' +
           (certeza === x.id ? '<button class="btn" type="button" data-vd-fim="cancelada" data-id="' + x.id + '">Sim, cancelar</button><button class="btn" type="button" data-vd-certeza="0">Voltar</button>'
-            : indo(x) ? '<button class="btn" type="button" data-vd-ver="' + x.id + '">Acompanhar</button>' : (d.pc && x.envio !== "registrada" ? '<button class="btn" type="button" data-vd-enviar="' + x.id + '">' + (x.envio ? "Enviar de novo" : "Enviar para o Linx") + "</button>" : "") + (x.envio === "registrada" ? "" : '<button class="btn" type="button" data-vd-ver="' + x.id + '">Ver códigos</button>') + '<button class="btn" type="button" data-vd-fim="lancada" data-id="' + x.id + '">' + (x.envio === "registrada" ? "Já dei baixa" : "Já lancei no caixa") + '</button><button class="btn" type="button" data-vd-certeza="' + x.id + '">Cancelar</button>') + "</div></li>";
+            : indo(x) ? '<button class="btn" type="button" data-vd-ver="' + x.id + '">Acompanhar</button>' : (d.pc && x.envio !== "registrada" ? '<button class="btn vd-lanca" type="button" data-vd-enviar="' + x.id + '">' + (x.envio ? "Lançar de novo" : "Lançar no Linx") + "</button>" : "") + (x.envio === "registrada" ? "" : '<button class="btn" type="button" data-vd-ver="' + x.id + '">Ver códigos</button>') + '<button class="btn" type="button" data-vd-fim="lancada" data-id="' + x.id + '">' + (x.envio === "registrada" ? "Já dei baixa" : "Já lancei no caixa") + '</button><button class="btn" type="button" data-vd-certeza="' + x.id + '">Cancelar</button>') + "</div></li>";
       }).join("") + "</ul>" : "") +
       '<p class="vd-sub">' + (d.quando ? "Produtos e preços do Linx, lidos em " + lido() + "." : "A lista do Linx ainda não chegou.") + "</p>" + (!adm() ? "" : '<button class="btn" type="button" data-vd-ler>' + (leitura || "Ler preços do Linx") + "</button>" + htmlPc() +
         (pessoas ? '<details class="vd-quem"' + (pessoas.aberta ? " open" : "") + "><summary>Quem pode vender</summary>" + pessoas.map(function (f) { return '<label><input type="checkbox" data-vd-pode="' + f.id + '"' + (f.pode ? " checked" : "") + ">" + esc(f.nome) + "</label>"; }).join("") + '<p class="vd-sub">Administrador sempre pode.</p></details>' : ""));
@@ -92,20 +92,21 @@
         return "<li><span>" + esc(p[1]) + (p[3] ? "<small>" + brl(cent(p[3])) + "</small>" : '<small class="r">Sem preço no Linx</small>') + '</span><div class="vd-q"><button type="button" data-vd-mais="-1" data-cod="' + esc(i.cod) + '" aria-label="' + (i.q === 1 ? "Tirar " : "Um a menos de ") + esc(p[1]) + '">−</button><input inputmode="numeric" maxlength="3" data-vd-qtd="' + esc(i.cod) + '" value="' + i.q + '" aria-label="Quantidade de ' + esc(p[1]) + '"><button type="button" data-vd-mais="1" data-cod="' + esc(i.cod) + '" aria-label="Um a mais de ' + esc(p[1]) + '">+</button></div></li>';
       }).join("") + "</ul>" : "") +
       '<h4>Vai pagar com</h4><div class="vd-f">' + FORMAS[v.tipo].map(function (f) { return '<button type="button" data-vd-forma="' + f + '" aria-pressed="' + (v.forma === f) + '">' + f + "</button>"; }).join("") + "</div>" +
-      (v.forma === "Dinheiro" ? htmlDinheiro() : "") + '<div class="vd-tot"><span>Total</span><b id="vd-total">' + brl(total()) + '</b></div><button class="btn primary g" type="button" data-vd-ok>' + (d.pc ? "Enviar para o Linx" : "Confirmar venda") + '</button><button class="btn" type="button" data-vd-inicio>Voltar</button>';
+      (v.forma === "Dinheiro" ? htmlDinheiro() : "") + '<div class="vd-tot"><span>Total</span><b id="vd-total">' + brl(total()) + '</b></div><button class="btn primary g" type="button" data-vd-ok>' + "Confirmar venda" + '</button><button class="btn" type="button" data-vd-inicio>Voltar</button>';
   }
   function htmlFeita() {
     var mao = !indo(feita) && feita.envio !== "registrada";
     return (feita.envio ? htmlEnvio() : "") + '<div class="vd-tot"><span>' + (feita.forma === "Pago no app" ? "Pago no app" : "Cobrar: " + esc(feita.forma)) + "</span><b>" + brl(feita.centavos) + "</b></div>" + (feita.recebido ? '<div class="vd-troco"><span>Deu ' + brl(feita.recebido) + ", troco</span><b>" + brl(feita.recebido - feita.centavos) + "</b></div>" : "") +
-      (mao ? "<h4>Lance no Linx como " + (feita.tipo === "ifood" ? "DELIVERY" : "BALCAO") + '</h4><p class="vd-sub">Toque no código para copiar.</p><ul class="vd-dig">' + feita.itens.map(function (i) {
+      (mao && d.pc ? '<button class="btn g vd-lanca" type="button" data-vd-enviar="' + feita.id + '">' + (feita.envio ? "Lançar de novo" : "Lançar no Linx") + "</button>" : "") +
+      (mao ? (d.pc ? '<details class="vd-quem"><summary>Lançar à mão</summary>' : "") + "<h4>Lance no Linx como " + (feita.tipo === "ifood" ? "DELIVERY" : "BALCAO") + '</h4><p class="vd-sub">Toque no código para copiar.</p><ul class="vd-dig">' + feita.itens.map(function (i) {
         return '<li><button type="button" data-vd-copia="' + esc(i[0]) + '" aria-label="Copiar o código ' + esc(i[0]) + '">' + esc(i[0]) + "</button><b>" + i[2] + " un.</b><span>" + esc(i[1]) + "</span></li>";
-      }).join("") + '</ul><button class="btn primary g" type="button" data-vd-fim="lancada" data-id="' + feita.id + '">Já lancei no caixa</button><button class="btn" type="button" data-vd-inicio>' + "Lançar depois</button>"
+      }).join("") + '</ul><button class="btn primary g" type="button" data-vd-fim="lancada" data-id="' + feita.id + '">Já lancei no caixa</button>' + (d.pc ? "</details>" : "") + '<button class="btn" type="button" data-vd-inicio>Lançar depois</button>'
         : "<ul>" + feita.itens.map(function (i) { return "<li><span>" + esc(i[1]) + "</span><b>" + i[2] + "</b></li>"; }).join("") + '</ul><button class="btn primary g" type="button" data-vd-inicio>Nova venda</button>');
   }
   function indo(x) { return x.envio === "fila" || x.envio === "montando"; }
   function htmlEnvio() {
-    var e = feita.envio, t = { fila: ["Enviando para o caixa", "O computador do caixa vai pegar o pedido."], montando: ["Montando no Linx", "Não mexa no computador do caixa agora."], registrada: ["Pronto no Linx", "Está na aba Delivery. Confira e dê baixa no caixa."], erro: ["Não foi para o Linx", ""] }[e];
-    return '<div class="vd-env ' + (e || "") + '" role="status"><b>' + t[0] + "</b><span>" + esc(e === "erro" ? feita.envio_det || "" : t[1]) + "</span></div>" + (e === "erro" ? '<button class="btn" type="button" data-vd-enviar="' + feita.id + '">Enviar de novo</button>' : "");
+    var e = feita.envio, t = { fila: ["Enviando para o caixa", "O computador do caixa vai pegar o pedido."], montando: ["Montando no Linx", "Leva alguns segundos."], registrada: ["Pronto no Linx", "Está na aba Delivery. Confira e dê baixa no caixa."], erro: ["Não foi para o Linx", ""] }[e];
+    return '<div class="vd-env ' + (e || "") + '" role="status"><b>' + t[0] + "</b><span>" + esc(e === "erro" ? feita.envio_det || "" : t[1]) + "</span></div>";
   }
   // acompanha o pedido até o programinha responder
   function seguir() {
@@ -155,7 +156,7 @@
     ocupado = true;
     $("[data-vd-ok]").disabled = true;
     api("POST", "/api/vender", { chave: v.chave, tipo: v.tipo, pedido: v.pedido, forma: v.forma, centavos: total(), recebido: deu, itens: v.itens.map(function (i) { return [i.cod, i.q]; }) })
-      .then(function (r) { feita = r.venda; v = null; vista = "feita"; erro = ""; pinta(); return d.pc ? enviar(feita.id).catch(function (e) { falha(frase(e)); }) : null; },
+      .then(function (r) { feita = r.venda; v = null; vista = "feita"; erro = ""; pinta(); },
         function (e) { var t = frase(e); if (e.status === 409) return buscar().catch(function () {}).then(function () { falha(t); }); falha(t); })
       .then(function () { ocupado = false; });
   }
