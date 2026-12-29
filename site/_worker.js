@@ -4676,7 +4676,7 @@ async function venderTabela(db) {
   if (venderTabelaOk) return;
   await db.prepare("CREATE TABLE IF NOT EXISTS vendas_montadas (id INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT UNIQUE NOT NULL, criado_em TEXT, por TEXT, tipo TEXT NOT NULL, pedido TEXT, forma TEXT NOT NULL, itens TEXT NOT NULL, centavos INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'esperando', mudou_em TEXT, mudou_por TEXT)").run();
   // v2026.12.29zf: envio ao Linx. '' = não enviada, fila, montando, registrada, erro
-  for (const col of ["envio TEXT NOT NULL DEFAULT ''", "envio_ms INTEGER NOT NULL DEFAULT 0", "envio_det TEXT", "recebido INTEGER NOT NULL DEFAULT 0"]) {
+  for (const col of ["envio TEXT NOT NULL DEFAULT ''", "envio_ms INTEGER NOT NULL DEFAULT 0", "envio_det TEXT", "recebido INTEGER NOT NULL DEFAULT 0", "envio_pct INTEGER NOT NULL DEFAULT 0", "envio_passo TEXT"]) {
     try { await db.prepare("ALTER TABLE vendas_montadas ADD COLUMN " + col).run(); } catch (e) { if (!/duplicate column/i.test(String((e && e.message) || e))) throw e; }
   }
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_envio ON vendas_montadas(envio)").run();
@@ -4700,10 +4700,17 @@ async function venderPrograma(db, req, caminho, d) {
     const visto = (await lerMeta(db, "vender_visto")) || 0;
     if (Date.now() - visto > 45000) await db.batch([sqlMeta(db, "vender_visto", Date.now())]);
     await venderVencer(db);
-    const v = await db.prepare("UPDATE vendas_montadas SET envio='montando', envio_ms=?, envio_det=NULL WHERE id=(SELECT id FROM vendas_montadas WHERE envio='fila' AND status='esperando' ORDER BY envio_ms LIMIT 1) AND envio='fila' RETURNING *").bind(Date.now()).first();
+    const v = await db.prepare("UPDATE vendas_montadas SET envio='montando', envio_ms=?, envio_det=NULL, envio_pct=10, envio_passo=NULL WHERE id=(SELECT id FROM vendas_montadas WHERE envio='fila' AND status='esperando' ORDER BY envio_ms LIMIT 1) AND envio='fila' RETURNING *").bind(Date.now()).first();
     if (!v) return { venda: null };
     const puro = (s) => String(s).normalize("NFD").replace(/[^\x20-\x7e]/g, "");
     return { venda: { id: v.id, tipo: v.tipo, obs: puro(`${v.tipo === "ifood" ? "iFood " + v.pedido : "Balcao"} - ${v.forma}${v.recebido ? ` ${venderReais(v.recebido)} troco ${venderReais(v.recebido - v.centavos)}` : ""} - site ${v.id}`), nome: v.tipo === "ifood" ? "IFOOD " + v.pedido : "BALCAO", centavos: v.centavos, itens: JSON.parse(v.itens).map((x) => ({ cod: x[0], nome: puro(x[1]), q: x[2] })) } };
+  }
+  // v2026.12.29zl: barrinha do Vender. Só anda para a frente, porque os avisos podem chegar fora de ordem
+  if (caminho === "/api/robo/vender/andamento") {
+    const pct = Math.round(Number(d.pct));
+    if (!(pct >= 0 && pct <= 99)) throw new Erro(400, "andamento inválido");
+    await db.prepare("UPDATE vendas_montadas SET envio_pct=?, envio_passo=? WHERE id=? AND envio='montando' AND envio_pct<?").bind(pct, String(d.passo || "").slice(0, 60), Number(d.id), pct).run();
+    return { ok: true };
   }
   if (caminho === "/api/robo/vender/resultado") {
     const id = Number(d.id), ok = d.registrada === true;
@@ -4745,14 +4752,14 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
   const mV = /^\/api\/vender\/(\d+)$/.exec(caminho);
   if (metodo === "GET" && mV) {
     await venderVencer(db);
-    const v = await db.prepare("SELECT id, tipo, pedido, forma, itens, centavos, recebido, envio, envio_det, status FROM vendas_montadas WHERE id=?").bind(Number(mV[1])).first();
+    const v = await db.prepare("SELECT id, tipo, pedido, forma, itens, centavos, recebido, envio, envio_det, envio_pct, envio_passo, status FROM vendas_montadas WHERE id=?").bind(Number(mV[1])).first();
     if (!v) throw new Erro(404, "venda não encontrada");
     return { venda: ler(v) };
   }
   const mE = /^\/api\/vender\/(\d+)\/enviar$/.exec(caminho);
   if (metodo === "POST" && mE) {
     if (!(await pcLigado())) throw new Erro(409, "o programinha do caixa está desligado, abra ele no computador do caixa");
-    const v = await db.prepare("UPDATE vendas_montadas SET envio='fila', envio_ms=?, envio_det=NULL WHERE id=? AND status='esperando' AND envio IN ('','erro') RETURNING *").bind(Date.now(), Number(mE[1])).first();
+    const v = await db.prepare("UPDATE vendas_montadas SET envio='fila', envio_ms=?, envio_det=NULL, envio_pct=0, envio_passo=NULL WHERE id=? AND status='esperando' AND envio IN ('','erro') RETURNING *").bind(Date.now(), Number(mE[1])).first();
     if (!v) throw new Erro(409, "esse pedido já foi enviado ou saiu da lista");
     return { ok: true, venda: ler(v) };
   }

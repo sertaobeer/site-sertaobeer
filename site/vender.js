@@ -104,9 +104,18 @@
         : "<ul>" + feita.itens.map(function (i) { return "<li><span>" + esc(i[1]) + "</span><b>" + i[2] + "</b></li>"; }).join("") + '</ul><button class="btn primary g" type="button" data-vd-inicio>Nova venda</button>');
   }
   function indo(x) { return x.envio === "fila" || x.envio === "montando"; }
+  function andou() { return feita.envio === "registrada" ? 100 : feita.envio === "montando" ? Math.max(10, feita.envio_pct || 0) : 4; }
+  function passo() { return feita.envio === "fila" ? "Chamando o computador do caixa" : (feita.envio_passo || "Começando") + ". Não mexa no Linx agora."; }
   function htmlEnvio() {
-    var e = feita.envio, t = { fila: ["Enviando para o caixa", "O computador do caixa vai pegar o pedido."], montando: ["Montando no Linx", "Leva alguns segundos."], registrada: ["Pronto no Linx", "Está na aba Delivery. Confira e dê baixa no caixa."], erro: ["Não foi para o Linx", ""] }[e];
-    return '<div class="vd-env ' + (e || "") + '" role="status"><b>' + t[0] + "</b><span>" + esc(e === "erro" ? feita.envio_det || "" : t[1]) + "</span></div>";
+    var e = feita.envio, t = { fila: "Lançando no Linx", montando: "Lançando no Linx", registrada: "Concluído", erro: "Não foi para o Linx" }[e], n = andou();
+    return '<div class="vd-env ' + (e || "") + '"><div class="vd-env-t"><b role="status">' + t + "</b>" + (e === "erro" ? "" : '<b id="vd-pct">' + n + "%</b>") + "</div>" +
+      (e === "erro" ? "" : '<div class="vd-barra" role="progressbar" aria-label="Lançando no Linx" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + n + '"><i style="width:' + n + '%"></i></div>') +
+      '<span id="vd-passo">' + esc(e === "erro" ? feita.envio_det || "" : e === "registrada" ? "O pedido está na aba Delivery. Já pode mexer no computador e dar baixa." : passo()) + "</span></div>";
+  }
+  function andar() {
+    var n = andou(), b = $(".vd-barra");
+    if (!b) return;
+    b.setAttribute("aria-valuenow", n); b.firstChild.style.width = n + "%"; $("#vd-pct").textContent = n + "%"; $("#vd-passo").textContent = passo();
   }
   // acompanha o pedido até o programinha responder
   function seguir() {
@@ -115,8 +124,8 @@
     relogio = setTimeout(function () {
       if (vista !== "feita" || !feita || !$("#vd-corpo")) return;
       var id = feita.id;
-      api("GET", "/api/vender/" + id).then(function (r) { if (vista !== "feita" || !feita || feita.id !== id) return; var mudou = r.venda.envio !== feita.envio; feita = r.venda; if (mudou) pinta(); seguir(); }, seguir);
-    }, 2500);
+      api("GET", "/api/vender/" + id).then(function (r) { if (vista !== "feita" || !feita || feita.id !== id) return; var mudou = r.venda.envio !== feita.envio; feita = r.venda; if (mudou && !indo(feita)) pinta(); else andar(); seguir(); }, seguir);
+    }, 1000);
   }
   function enviar(id) {
     return api("POST", "/api/vender/" + id + "/enviar", {}).then(function (r) { feita = r.venda; vista = "feita"; v = null; erro = ""; pinta(); seguir(); });
