@@ -481,6 +481,8 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 .pb-m { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 14px; }
 .pb-m b { font-size: 19px; }
 .pb-metas { justify-content: flex-start; gap: 8px; }
+.pb-m b.am, .pg-li.perto b { padding: 1px 7px; margin-right: -7px; border-radius: 7px; background: #ffcc00; color: #0e0e10; }
+.pg-li.perto b { margin-right: 0; }
 /* v2026.12.29zt: produtos do portfólio ideal ligados agora (barra do Seu Zé) */
 .pg-port { display: flex; align-items: center; gap: 10px; width: 100%; font-size: 13px; line-height: 1.25; }
 .pg-port > span { white-space: nowrap; }
