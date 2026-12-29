@@ -63,28 +63,28 @@
       (no.length ? '<a class="btn primary cp-abre" href="' + BEES + '" target="_blank" rel="noopener">Abrir o carrinho do BEES</a>' : "") + "</div>" +
       (ruins.length
         ? '<section class="cp-aud ruim"><h4>O robô auditor achou ' + plural(ruins.length, "ponto", "pontos") + " para conferir</h4>" + '<ul class="cp-lin">' + ruins.map(function (a) { return "<li><span>" + esc(a[0]) + "<small>" + esc(a[2]) + "</small></span></li>"; }).join("") + "</ul></section>"
-        : "<p><b>Robô auditor: tudo certo.</b> Planilha, estoque, vendas e carrinho conferidos.</p>") +
+        : "<p><b>Robô auditor: tudo certo.</b> Planilha, estoque, vendas e carrinho conferidos.</p>") + '<div class="cp-blocos">' +
       bloco("Não consegui pôr", de("erro"), quer, null, "O BEES tem, mas não aceitou. Ponha à mão no carrinho.") +
       bloco("Entrou menos", de("parcial"), function (i) { return i.ficou + " de " + i.pediu; }, null, "O BEES limitou a quantidade.") +
       bloco("Entrou mais", de("minimo"), function (i) { return i.ficou + " em vez de " + i.pediu; }, null, "Só vende em múltiplos.") +
       bloco("Confira a quantidade", no.filter(function (i) { return i.negativo; }), function (i) { return i.ficou + " " + i.unid; }, null, "O estoque está negativo no Linx, e isso aumenta a compra.") +
       bloco("Em falta no BEES", de("falta"), quer) +
-      bloco("Você escolhe o tamanho", de("duvida"), quer, function (i) { return i.bees; }) +
+      bloco("Você escolhe o tamanho", de("duvida"), quer, function (i) { return i.bees; }) + "</div>" +
       (abertos ? '<p><button class="btn" type="button" data-cp-aba="lista">Pedir ' + plural(abertos, "produto", "produtos") + " a fornecedores</button></p>" : "") +
       "<details><summary>Ver tudo que está no carrinho (" + no.length + ")</summary>" + linhas(no, function (i) { return String(i.ficou); }, function (i) { return i.bees; }) + "</details>";
   }
   function htmlCompra() {
     var p = d.pedido, r = d.resultado;
     if (d.andando) {
-      return "<div>" + (p.de ? "<p><b>Compra " + p.tipo + ", vendas de " + diaMes(p.de) + " a " + diaMes(p.ate) + "</b></p>" : "") + '<p class="cp-sub">Pedido por ' + esc(p.por) + ", " + quando(p.em) + ". Leva de 10 a 20 minutos, e você pode fechar esta tela.</p></div>" + htmlPassos(p) +
+      return '<div class="cp-topo"><div class="cp-esq"><div>' + (p.de ? "<p><b>Compra " + p.tipo + ", vendas de " + diaMes(p.de) + " a " + diaMes(p.ate) + "</b></p>" : "") + '<p class="cp-sub">Pedido por ' + esc(p.por) + ", " + quando(p.em) + ". Leva de 10 a 20 minutos, e você pode fechar esta tela.</p></div>" + htmlPassos(p) +
         (p.etapa !== "codigo" ? "" : p.codigoEm ? '<div class="cp-codigo"><p><b>Código enviado.</b> O robô está entrando no BEES.</p></div>'
-          : '<div class="cp-codigo"><p><b>O BEES pediu um código.</b> Digite aqui o que chegou para você. O robô espera 8 minutos.</p><form id="cp-codigo"><input id="cp-cod" inputmode="numeric" autocomplete="one-time-code" maxlength="12" aria-label="Código do BEES" value="' + esc(codigo) + '"><button class="btn primary" type="submit">Enviar</button></form></div>') + htmlMedidor();
+          : '<div class="cp-codigo"><p><b>O BEES pediu um código.</b> Digite aqui o que chegou para você. O robô espera 8 minutos.</p><form id="cp-codigo"><input id="cp-cod" inputmode="numeric" autocomplete="one-time-code" maxlength="12" aria-label="Código do BEES" value="' + esc(codigo) + '"><button class="btn primary" type="submit">Enviar</button></form></div>') + "</div>" + htmlMedidor() + "</div>";
     }
     var parou = p && !p.fim, erro = p && p.erro;
     return (erro || parou ? '<div class="px-msg ruim"><b>A última compra não terminou.</b> ' + esc(erro ? erro.charAt(0).toUpperCase() + erro.slice(1) : "O robô não respondeu") + "." + (p.planilha ? " A planilha foi atualizada." : "") + " " + quando(p.fim || p.em) + "</div>" : "") +
-      '<div class="cp-fazer">' + (certeza
+      '<div class="cp-topo"><div class="cp-esq"><div class="cp-fazer">' + (certeza
         ? '<div class="cp-certeza"><p><b>Já há uma compra feita hoje.</b> Você vai fazer a Compra ' + escolha.tipo + ", vendas de " + diaMes(escolha.de) + " a " + diaMes(escolha.ate) + '. Se continuar, as quantidades da sugestão voltam para o carrinho, mesmo as que você mudou. Se já finalizou o pedido, os produtos entram de novo.</p><div class="px-bts"><button class="btn" type="button" data-cp-nao>Voltar</button><button class="btn primary" type="button" data-cp-fazer>Fazer de novo</button></div></div>'
-        : htmlEscolha() + '<button class="btn primary" type="button" data-cp-fazer>Fazer compras</button><p class="cp-sub">Lê o Linx, atualiza a planilha e põe a sugestão no carrinho do BEES. Quem finaliza o pedido é você.</p><p class="cp-sub">Toda segunda, até umas 7h, a Compra 1 fica pronta sozinha. A Compra 2 espera você apertar o botão.</p>') + "</div>" + htmlMedidor() + (r ? htmlResultado(r, erro || parou) : "");
+        : htmlEscolha() + '<button class="btn primary" type="button" data-cp-fazer>Fazer compras</button><p class="cp-sub">Lê o Linx, atualiza a planilha e põe a sugestão no carrinho do BEES. Quem finaliza o pedido é você.</p><p class="cp-sub">Toda segunda, até umas 7h, a Compra 1 fica pronta sozinha. A Compra 2 espera você apertar o botão.</p>') + "</div></div>" + htmlMedidor() + "</div>" + (r ? htmlResultado(r, erro || parou) : "");
   }
 
   /* ---------- medidor da semana (v2026.12.29n): só referência, não mexe no pedido ---------- */
@@ -113,9 +113,8 @@
     var pct = function (n) { return (n < 0 ? "− " : "+ ") + Math.abs(n) + "%"; }, dm = function (a, b) { return diaMes(a) + " a " + diaMes(b); }, x = s.semanas[0], y = s.semanas[1];
     var cheia = function (a, b) { return dm(a, b) + "/" + b.slice(0, 4); };
     return '<div class="cp-sug"><h5>Crescimento sugerido: ' + (x.pct < 0 ? "− " : "") + Math.abs(x.pct) + "%</h5>" +
-      '<p class="cp-sub">' + (x.pct > 0 ? "Para esta semana, pela mesma semana do ano passado no Zé." : "Esta semana deve vender menos que a passada, pela mesma semana do ano passado no Zé. Compre menos.") + (m.cresc == null ? "" : " Na planilha está " + String(m.cresc).replace(".", ",") + "%, e é ela que vale na conta de cima. Não copie este % para lá: a planilha parte da média das últimas compras, não da semana.") + "</p>" +
-      '<ul class="cp-lin">' + li("Semana passada", dm(m.antesDe, m.antesAte), reais(s.passada)) + li("Mesma semana do ano passado", cheia(x.antesDe, x.antesAte), reais(x.vendeu)) + li("Este ano contra o ano passado", "últimas 4 semanas", pct(s.ano)) + li("<b>Esperado para esta semana</b>", dm(x.de, x.ate), "<b>" + reais(x.espera) + "</b>") + (m.estoque && c.venda ? li("Com este %, comprar na semana", "com a reserva, menos o estoque", reais(com)) : "") + "</ul>" +
-      '<h5 class="cp-sug2">Semana que vem: ' + pct(y.pct) + "</h5>" + '<p class="cp-sub">Contra o esperado para esta semana.</p>' +
+      '<p class="cp-sub">' + (x.pct > 0 ? "Para esta semana, pela mesma semana do ano passado no Zé." : "Esta semana deve vender menos que a passada, pela mesma semana do ano passado no Zé. Compre menos.") + (m.cresc == null ? "" : " Na planilha está " + String(m.cresc).replace(".", ",") + "%, e é ela que vale na conta. Não copie este % para lá: a planilha parte da média das últimas compras, não da semana.") + "</p>" +
+      '<ul class="cp-lin">' + li("Semana passada", dm(m.antesDe, m.antesAte), reais(s.passada)) + li("Mesma semana do ano passado", cheia(x.antesDe, x.antesAte), reais(x.vendeu)) + li("Este ano contra o ano passado", "últimas 4 semanas", pct(s.ano)) + li("<b>Esperado para esta semana</b>", dm(x.de, x.ate), "<b>" + reais(x.espera) + "</b>") + (m.estoque && c.venda ? li("Com este %, comprar na semana", "com a reserva, menos o estoque", reais(com)) : "") + '</ul></div><div class="cp-sug cp-sug2"><h5>Semana que vem: ' + pct(y.pct) + "</h5>" + '<p class="cp-sub">Contra o esperado para esta semana.</p>' +
       '<ul class="cp-lin">' + li("No ano passado vendeu", cheia(y.antesDe, y.antesAte), reais(y.vendeu)) + li("<b>Esperado</b>", dm(y.de, y.ate), "<b>" + reais(y.espera) + "</b>") + "</ul></div>";
   }
   function htmlMedidor() {
@@ -126,7 +125,7 @@
     var subVenda = m.venda != null ? "valor que você digitou" : "semana passada, " + diaMes(m.antesDe) + " a " + diaMes(m.antesAte) + (c.passada.dias < 7 ? " · só " + plural(c.passada.dias, "dia lançado", "dias lançados") : "") + (c.passada.semBalcao ? " · " + plural(c.passada.semBalcao, "dia", "dias") + " sem o balcão" : "");
     var subCresc = m.crescLendo ? "lendo a planilha…" : "da planilha, lido em " + quando(m.crescEm);
     var campo = function (k, rotulo, dica) { return "<label>" + rotulo + '<input id="cp-m-' + k + '" data-cp-aj="' + k + '" inputmode="decimal" autocomplete="off" value="' + esc(mAjuste[k]) + '" placeholder="' + esc(dica || "") + '"></label>'; };
-    return '<section class="cp-med"><div class="cp-g"><h4>Quanto comprar na semana</h4><small class="cp-sub">' + diaMes(m.de) + " a " + diaMes(m.ate) + "</small></div>" +
+    return '<section class="cp-med"><div class="cp-g"><h4>Quanto comprar na semana</h4><small class="cp-sub">' + diaMes(m.de) + " a " + diaMes(m.ate) + '</small></div><div class="cp-mcs"><div class="cp-mc">' +
       (m.cresc == null ? '<p class="cp-sub">' + (m.crescLendo ? "Lendo o crescimento na planilha. Leva menos de 1 minuto." : "Ainda não consegui ler o crescimento na planilha.") + "</p>"
         : !c.venda ? '<p class="cp-sub">Não achei a venda da semana passada. Toque em Mudar valores e digite.</p>'
         : !m.estoque ? '<p class="cp-sub">Ainda não há leitura do estoque do Linx.</p>'
@@ -135,10 +134,10 @@
       (m.pedidos.length ? '<ul class="cp-lin cp-ja">' + m.pedidos.map(function (x) {
         return '<li><span><i class="cp-cor c' + ordem.indexOf(x.forn) % 4 + '"></i>' + esc(x.forn) + "<small>" + quando(x.em) + "</small></span><span>" + reais(x.valor) + ' <button class="btn small" type="button" data-cp-tirar="' + esc(x.id) + '" aria-label="Tirar o pedido de ' + esc(x.forn) + '">' + (mTirar === x.id ? "Tirar mesmo?" : "Tirar") + "</button></span></li>";
       }).join("") + "</ul>" : "") +
-      '<div id="cp-m-msg" class="px-msg' + (mMsg ? " ruim" : "") + '" role="status">' + esc(mMsg) + "</div>" + '<form id="cp-ped" class="cp-ped"><label>Fornecedor<input id="cp-p-forn" data-cp-ped="forn" list="cp-forns" maxlength="40" autocomplete="off" placeholder="Ambev" value="' + esc(mPed.forn) + '"></label><label>Valor do pedido<input id="cp-p-valor" data-cp-ped="valor" inputmode="decimal" autocomplete="off" placeholder="26.000" value="' + esc(mPed.valor) + '"></label><button class="btn primary" type="submit">Descontar da semana</button><datalist id="cp-forns">' + m.fornecedores.map(function (f) { return '<option value="' + esc(f) + '">'; }).join("") + "</datalist></form>" +
+      '<div id="cp-m-msg" class="px-msg' + (mMsg ? " ruim" : "") + '" role="status">' + esc(mMsg) + "</div>" + '<form id="cp-ped" class="cp-ped"><label>Fornecedor<input id="cp-p-forn" data-cp-ped="forn" list="cp-forns" maxlength="40" autocomplete="off" placeholder="Ambev" value="' + esc(mPed.forn) + '"></label><label>Valor do pedido<input id="cp-p-valor" data-cp-ped="valor" inputmode="decimal" autocomplete="off" placeholder="26.000" value="' + esc(mPed.valor) + '"></label><button class="btn primary" type="submit">Descontar da semana</button><datalist id="cp-forns">' + m.fornecedores.map(function (f) { return '<option value="' + esc(f) + '">'; }).join("") + '</datalist></form></div><div class="cp-mc">' +
       (mAjuste
         ? '<form id="cp-aj" class="cp-ped cp-aj">' + campo("venda", "Venda da semana", "semana passada") + campo("reserva", "Estoque reserva") + '<div class="px-bts"><button class="btn" type="button" data-cp-aj-nao>Voltar</button><button class="btn primary" type="submit">Salvar</button></div></form>'
-        : '<div><ul class="cp-lin">' + li("Estoque reserva", "", reais(m.reserva)) + li("Venda da semana", subVenda, "+ " + reais(c.venda)) + (m.cresc == null ? "" : li("Crescimento de " + String(m.cresc).replace(".", ",") + "%", subCresc, (c.mais < 0 ? "− " : "+ ") + reais(Math.abs(c.mais)))) + (m.cresc == null ? "" : li("<b>Precisa ter</b>", "", "<b>" + reais(c.precisa) + "</b>")) + li("Estoque no começo da semana", m.estoque ? "Linx, " + diaMes(m.estoque.dia) : "sem leitura", "− " + reais(c.tem)) + (m.cresc == null || !m.estoque ? "" : li("<b>Comprar na semana</b>", "", "<b>" + reais(c.meta) + "</b>")) + '</ul><button class="link" type="button" data-cp-aj-abre>Mudar valores</button></div>') + htmlSugerido() + "</section>";
+        : '<div><ul class="cp-lin">' + li("Estoque reserva", "", reais(m.reserva)) + li("Venda da semana", subVenda, "+ " + reais(c.venda)) + (m.cresc == null ? "" : li("Crescimento de " + String(m.cresc).replace(".", ",") + "%", subCresc, (c.mais < 0 ? "− " : "+ ") + reais(Math.abs(c.mais)))) + (m.cresc == null ? "" : li("<b>Precisa ter</b>", "", "<b>" + reais(c.precisa) + "</b>")) + li("Estoque no começo da semana", m.estoque ? "Linx, " + diaMes(m.estoque.dia) : "sem leitura", "− " + reais(c.tem)) + (m.cresc == null || !m.estoque ? "" : li("<b>Comprar na semana</b>", "", "<b>" + reais(c.meta) + "</b>")) + '</ul><button class="link" type="button" data-cp-aj-abre>Mudar valores</button></div>') + "</div>" + htmlSugerido() + "</div></section>";
   }
   function enviarMedidor(corpo, depois) {
     mMsg = "";
@@ -178,10 +177,10 @@
     return (ab.length ? '<p class="cp-sub">Toque nos produtos do mesmo fornecedor e copie. A mensagem já sai pronta, e os copiados vão para a outra lista.</p>' : '<p class="px-vazio">Tudo já foi copiado. A lista enche de novo na próxima compra.</p>') +
       "<div>" + GRUPOS.map(function (g) {
         var l = abertosDo(g);
-        return !l.length ? "" : '<div class="cp-g"><h4>' + g + '</h4><button class="link" type="button" data-cp-grupo="' + g + '">' + (l.every(function (i) { return sel[i.id]; }) ? "Limpar" : "Marcar todos") + "</button></div>" + l.map(function (i) {
+        return !l.length ? "" : '<div class="cp-g"><h4>' + g + '</h4><button class="link" type="button" data-cp-grupo="' + g + '">' + (l.every(function (i) { return sel[i.id]; }) ? "Limpar" : "Marcar todos") + '</button></div><div class="cp-is">' + l.map(function (i) {
           return '<div class="cp-i' + (sel[i.id] ? " on" : "") + '" data-id="' + esc(i.id) + '"><button class="cp-m" type="button" data-cp-sel aria-pressed="' + !!sel[i.id] + '"><i></i><span><b>' + esc(i.nome) + "</b><small>" + esc(i.motivo) + (i.negativo ? (i.motivo ? " · " : "") + "<em>estoque negativo, confira</em>" : "") + "</small></span></button>" +
             '<span class="cp-q"><button type="button" data-cp-menos aria-label="Menos ' + esc(i.nome) + '">−</button><span>' + q(i) + " " + i.unid + '</span><button type="button" data-cp-mais aria-label="Mais ' + esc(i.nome) + '">+</button></span></div>';
-        }).join("");
+        }).join("") + "</div>";
       }).join("") + "</div>" +
       (ab.length || ultimo ? '<div class="cp-pe">' + (ultimo ? '<div class="cp-copiou" role="status"><span>' + (ultimo.foi ? "Mensagem copiada. Cole no WhatsApp." : "Segure o dedo no texto para copiar.") + '</span><button class="link" type="button" data-cp-desfaz>Desfazer</button></div>' + (ultimo.foi ? "" : '<textarea readonly aria-label="Mensagem para copiar">' + esc(ultimo.texto) + "</textarea>") + '<a class="btn cp-abre" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(ultimo.texto) + '">Abrir no WhatsApp</a>' : "") +
         (ab.length ? '<button class="btn primary" type="button" data-cp-copia' + (n ? "" : " disabled") + ">" + (n ? "Copiar para fornecedor (" + n + ")" : "Toque nos produtos") + "</button>" : "") + "</div>" : "");

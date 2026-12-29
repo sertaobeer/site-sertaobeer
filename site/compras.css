@@ -84,4 +84,40 @@
 .cp-med .link { min-height: 40px; }
 .cp-sug { margin-top: 18px; padding-top: 14px; border-top: 2px solid currentColor; }
 .cp-sug h5 { margin: 0 0 4px; font-size: 16px; }
-.cp-sug .cp-sug2 { margin-top: 18px; }
+.cp-sug.cp-sug2 { margin-top: 4px; padding-top: 0; border-top: 0; }
+
+/* v2026.12.29zp: no computador as abas usam a tela toda, em colunas. No celular os embrulhos somem e nada muda. */
+/* botão preto apagado: o texto saía preto no preto */
+.cp .btn.primary:disabled { color: var(--inv-ink); }
+.cp-topo, .cp-esq, .cp-mcs, .cp-mc, .cp-blocos { display: contents; }
+@media (min-width: 1001px) {
+  .cp { gap: 16px; }
+  .cp-topo { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 3.4fr); gap: 16px; align-items: stretch; }
+  .cp-esq { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+  .cp-fazer .btn { width: 100%; }
+  .cp-med { max-width: none; align-content: start; }
+  .cp-mcs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 32px; align-items: start; }
+  .cp-mc { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .cp-sug { margin-top: 0; padding-top: 0; border-top: 0; }
+  /* a semana que vem fica embaixo da conta, para as três colunas terminarem perto */
+  .cp-mcs { grid-template-rows: auto 1fr; }
+  .cp-mcs > :first-child, .cp-mcs > .cp-sug:not(.cp-sug2) { grid-row: 1 / span 2; }
+  .cp-mcs > .cp-sug.cp-sug2 { grid-column: 2; grid-row: 2; margin-top: 18px; }
+  .cp-lin li { padding: 7px 0; }
+  .cp-pronto { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
+  .cp-pronto .cp-abre { margin-left: auto; }
+  .cp-blocos { display: block; columns: 400px; column-gap: 36px; }
+  .cp-blocos:empty { display: none; }
+  .cp-blocos section { padding-bottom: 18px; }
+  .cp-blocos h4 { break-after: avoid; }
+  .cp-lin li { break-inside: avoid; }
+  .cp details .cp-lin { columns: 400px; column-gap: 36px; }
+  .cp-is { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 0 36px; }
+  .cp-ja { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 0 36px; }
+  .cp-mc .cp-ja { display: block; }
+  .cp-i .cp-m { min-height: 48px; padding: 6px 0; }
+  .cp-pe { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: center; }
+  .cp-pe textarea { grid-column: 1 / -1; order: 9; }
+}
+/* tela de computador menor: a compra em cima e o medidor embaixo, os dois na largura toda */
+@media (min-width: 1001px) and (max-width: 1250px) { .cp-topo { grid-template-columns: minmax(0, 1fr); } .cp-escolha { max-width: none; } }
