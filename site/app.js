@@ -2194,9 +2194,12 @@
       if (z && z.em > ze.em) Object.assign(ze, { n: z.n, ret: z.ret, total: z.total, em: z.em, andamento: z.andamento });
       if (i && i.leu && i.em > ifd.em) Object.assign(ifd, { n: i.n, total: i.total, em: i.em });
     }
-    return { ze, ifd, balcao: v.balcao, temLinx: v.temLinx, total: r2(ze.total + ifd.total + (v.balcao || 0)) };
+    // v2026.12.29l: caixa ainda aberto no Linx = venda da loja pela metade (chegava a dar negativo); só vale depois do fechamento
+    const meio = (e.linx && e.linx.semTurno) || v.balcao < 0;
+    const balcao = meio ? null : v.balcao;
+    return { ze, ifd, balcao, temLinx: v.temLinx && !meio, total: r2(ze.total + ifd.total + (balcao || 0)) };
   }
-  setInterval(() => $("#pb") && S.usuario && S.usuario.admin && pgBuscarVivo(), 15000);
+  setInterval(() => $("#pb") && S.usuario && S.usuario.admin && (pgBuscarVivo(), pgBuscarEst()), 15000);
   document.addEventListener("visibilitychange", () => !document.hidden && $("#pb") && pgBuscarVivo());
   // primeiro nome de quem está cadastrado nas Entregas Motoboy; sem cadastro, o começo do login. Nome repetido ganha o segundo nome.
   const pgNomes = (v) => {
@@ -2427,23 +2430,71 @@
     return `<button class="pb-b pb-k pb-falta" type="button" data-act="falta-hoje"><b>${L.length || "✓"}</b><span><strong>${L.length ? (L.length === 1 ? "coisa para resolver" : "coisas para resolver") : "Nada para resolver agora"}</strong><small>${L.length ? esc(tit) : "Caixa, notas e produtos em dia"}</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>`;
   }
   // produtos ligados num app e desligados no outro: contagem que o robô dos produtos manda (de 30 em 30 min, das 9h30 às 22h)
+  // v2026.12.29l: botão de copiar a lista para o WhatsApp (o texto já está na tela, senão o iPhone não deixa copiar)
+  const pbCopia = (qual) => `<button class="pb-cp" type="button" data-pb-copiar="${qual}">${PG_ADM.copiou === qual ? "Lista copiada" : "Copiar lista para o WhatsApp"}</button>`;
+  function pbProdVelho(q) {
+    const h = new Date().getHours();
+    const min = (Date.now() - q.getTime()) / 60000;
+    // de noite o robô descansa: só é atraso se passou de 1h30 no horário dele, ou se perdeu a noite inteira
+    return { velho: min > 14 * 60 || (h >= 11 && h < 22 && min > 90), semValor: min > 24 * 60 };
+  }
+  const pbQuando = (q) => `${isoLocal(q).slice(0, 10) === isoLocal(new Date()).slice(0, 10) ? "" : `${dm2(q)} `}às ${hhmm(q.toISOString())}`;
+  const dm2 = (q) => `${isoLocal(q).slice(8, 10)}/${isoLocal(q).slice(5, 7)}`;
   function htmlPbProdutos() {
     const p = FH.dados && FH.dados.produtos;
     const q = p && p.quando ? new Date(p.quando) : null;
-    const ok = q && !isNaN(q);
-    let pe = "";
-    let velho = false;
-    if (ok) {
-      const dia = isoLocal(q).slice(0, 10);
-      const h = new Date().getHours();
-      const min = (Date.now() - q.getTime()) / 60000;
-      // de noite o robô descansa: só é atraso se passou de 1h30 no horário dele, ou se perdeu a noite inteira
-      velho = min > 14 * 60 || (h >= 11 && h < 22 && min > 90);
-      pe = `${velho ? "Comparação parada desde" : "Conferido"} ${dia === isoLocal(new Date()).slice(0, 10) ? "" : `${dia.slice(8, 10)}/${dia.slice(5, 7)} `}às ${hhmm(q.toISOString())}`;
-    } else pe = FH.dados ? "O robô dos produtos ainda não mandou a comparação" : "Lendo a comparação";
-    const lin = (on, off, n) => `<span class="pb-m"><span>Ligado no ${on}<small>desligado no ${off}</small></span><b>${n}</b></span>`;
-    return `<button class="pb-b pb-w s6 pb-prod" type="button" data-act="produtos"><strong>Produtos divergentes</strong><b class="pb-n">${ok ? p.diferencas || 0 : "—"}</b><span class="pb-dois">${ok ? lin("Zé", "iFood", p.ligadoZe || 0) + lin("iFood", "Zé", p.ligadoIfood || 0) : ""}</span><small${velho ? ' class="r"' : ""}>${pe}</small></button>`;
+    const leu = q && !isNaN(q);
+    const v = leu ? pbProdVelho(q) : {};
+    const ok = leu && !v.semValor; // comparação de mais de um dia não diz nada sobre hoje
+    const n = ok ? p.diferencas || 0 : 0;
+    const pe = !leu ? (FH.dados ? "O robô dos produtos ainda não mandou a comparação" : "Lendo a comparação") : v.velho ? `Comparação parada desde ${pbQuando(q)}. Falta ler o iFood no computador da loja.` : `Conferido ${pbQuando(q)}`;
+    const lin = (on, off, x) => `<span class="pb-m"><span>Ligado no ${on}<small>desligado no ${off}</small></span><b>${x}</b></span>`;
+    return `<div class="pb-pw s6"><button class="pb-b pb-prod" type="button" data-act="produtos"><strong>Produtos divergentes</strong><b class="pb-n">${ok ? n : "—"}</b><span class="pb-dois">${ok ? lin("Zé", "iFood", p.ligadoZe || 0) + lin("iFood", "Zé", p.ligadoIfood || 0) : ""}</span><small${v.velho ? ' class="r"' : ""}>${pe}</small></button>${n && FH.dados.produtosMsg ? pbCopia("div") : ""}</div>`;
   }
+  // v2026.12.29l: tem no estoque do Linx e está desligado nos DOIS apps (mesma conta da tela "Desligados com estoque")
+  const PG_EST = { r: null, em: 0, buscando: false };
+  function pgBuscarEst() {
+    if (PG_EST.buscando || !S.usuario || !S.usuario.admin || Date.now() - PG_EST.em < 30 * 60000) return;
+    PG_EST.buscando = true;
+    api("GET", "/api/desligados")
+      .then((D) => {
+        const l = D.estoque ? dceCruzar(D, Date.parse(String(D.agora || "") + "-03:00") || Date.now()).lista.filter((x) => x.zeLig === false && x.ifLig === false) : null;
+        const ifq = [D.ifoodTodos && D.ifoodTodos.quando, D.ifoodAtivos && D.ifoodAtivos.quando].filter(Boolean).sort().pop();
+        PG_EST.r = { l: l && l.map((x) => ({ nome: x.nome, qtd: x.qtd })), est: D.estoque && D.estoque.quando, ze: D.ze && D.ze.quando, ifood: ifq };
+      })
+      .catch(() => (PG_EST.r = PG_EST.r || { falhou: true }))
+      .then(() => {
+        PG_EST.em = Date.now();
+        PG_EST.buscando = false;
+        pbPintar();
+      });
+  }
+  const pbEstTexto = () => {
+    const r = PG_EST.r;
+    return `*No estoque e desligado no Zé e no iFood* (${r.l.length})\nEstoque de ${dceDM(r.est)}\n\n${r.l.map((x, i) => `${i + 1}. ${x.nome} (${String(x.qtd).replace(".", ",")} no estoque)`).join("\n")}\n\nConferir e ligar nos dois.`;
+  };
+  function htmlPbEstoque() {
+    const r = PG_EST.r;
+    const ok = r && r.l;
+    const n = ok ? r.l.length : 0;
+    const velhos = !ok ? [] : [["Estoque", new Date(r.est + "-03:00")], ["Zé", new Date(r.ze)], ["iFood", new Date(r.ifood)]].filter(([, q]) => isNaN(q) || Date.now() - q > 36 * 3600000);
+    const pe = !r ? "Conferindo o estoque" : r.falhou ? "Não consegui ler agora" : !ok ? "O estoque do Linx ainda não chegou" : velhos.length ? velhos.map(([k, q]) => (isNaN(q) ? `${k} ainda não lido` : `${k} lido pela última vez em ${dm2(q)}`)).join(". ") : `Estoque de ${dceDM(r.est)}`;
+    return `<div class="pb-pw s6"><button class="pb-b pb-prod" type="button" data-act="desligados-estoque"><strong>No estoque e desligado nos dois</strong><b class="pb-n">${ok ? n : "—"}</b><span class="pb-dois pb-nomes">${ok && n ? r.l.slice(0, 3).map((x) => `<span>${esc(x.nome)}</span>`).join("") + (n > 3 ? `<small>e mais ${n - 3}</small>` : "") : ok ? "<span>Tudo que tem no estoque está ligado em pelo menos um app.</span>" : ""}</span><small${velhos.length || (r && r.falhou) ? ' class="r"' : ""}>${pe}</small></button>${n ? pbCopia("est") : ""}</div>`;
+  }
+  document.addEventListener("click", async (ev) => {
+    const b = ev.target.closest && ev.target.closest("[data-pb-copiar]");
+    if (b) {
+      const qual = b.dataset.pbCopiar;
+      const ok = await copiarTexto(qual === "est" ? pbEstTexto() : String((FH.dados && FH.dados.produtosMsg) || "").trim());
+      if (!ok) return void msg("Não consegui copiar. Toque no bloco para abrir a lista.", "bad");
+      PG_ADM.copiou = qual;
+      pbPintar();
+      setTimeout(() => {
+        if (PG_ADM.copiou === qual) PG_ADM.copiou = "";
+        pbPintar();
+      }, 4000);
+    } else if (ev.target.closest && ev.target.closest('[data-act="desligados-estoque"]')) abrirDesligados();
+  });
   function htmlPb() {
     const id = turnoAgora();
     const det = (k, html) => (PG_ADM.ab === k ? `<div class="pb-det" id="pb-det">${html()}</div>` : "");
@@ -2490,7 +2541,7 @@
     const sang = pbBloco("pb-w s2", "saidas", "Sangrias", s.total ? brl(s.total) : "Nenhuma", s.falta ? "falta o destino" : quem(s.l), s.falta > 0);
     const desp = pbBloco("pb-w s2", "saidas", "Despesas", s.gasto ? brl(s.gasto) : "Nenhuma", quem(s.l.filter((x) => x.cat !== "recolhimento")));
     const m = pgMesD(id);
-    return `${htmlPbFalta()}${moto}${metas}${det("vivo", htmlPgVivo)}${vendas}${det("vendas", () => htmlPgHoje(id))}${fechou}${abriu}${det("caixa", () => htmlPgCaixa(id))}${contas}${sang}${desp}${det("saidas", () => `<section class="pg-card pg-caixa pg-saidas">${htmlPgSangrias(id)}</section>`)}${htmlPbProdutos()}${pbBloco("pb-w s3 pb-mes", "mes", m.nome, brl(m.total), m.curta || "até agora", m.curta.includes("abaixo"))}${pbBloco("pb-w s3 pb-mes", "mes", m.ant, m.antTotal == null ? "—" : brl(m.antTotal), m.antSub)}${det("mes", () => m.html)}`;
+    return `${htmlPbFalta()}${moto}${metas}${det("vivo", htmlPgVivo)}${vendas}${det("vendas", () => htmlPgHoje(id))}${fechou}${abriu}${det("caixa", () => htmlPgCaixa(id))}${contas}${sang}${desp}${det("saidas", () => `<section class="pg-card pg-caixa pg-saidas">${htmlPgSangrias(id)}</section>`)}${htmlPbProdutos()}${htmlPbEstoque()}${pbBloco("pb-w s3 pb-mes", "mes", m.nome, brl(m.total), m.curta || "até agora", m.curta.includes("abaixo"))}${pbBloco("pb-w s3 pb-mes", "mes", m.ant, m.antTotal == null ? "—" : brl(m.antTotal), m.antSub)}${det("mes", () => m.html)}`;
   }
   // só troca o que está na tela quando mudou, e devolve o foco ao mesmo bloco
   function pbPintar() {
@@ -2506,6 +2557,7 @@
   }
   function htmlPainelAdm(dias) {
     setTimeout(pgBuscarVivo, 0);
+    setTimeout(pgBuscarEst, 1500); // depois do resto: a conta lê o catálogo inteiro
     PG_VD.html = htmlPgGrade(dias);
     PG_VD.topo = htmlPb();
     return `<div class="pg pb-tela">

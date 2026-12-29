@@ -513,3 +513,14 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 .pb-b b.pb-n { font-size: 46px; letter-spacing: -0.06em; line-height: 0.95; }
 .pb-dois { display: grid; gap: 5px; border-left: 3px solid #ffcc00; padding-left: 14px; }
 .pb-dois:empty { display: none; }
+/* v2026.12.29l: produtos na tela inicial, com o botão de copiar a lista */
+.pb-pw { display: flex; flex-direction: column; min-width: 0; background: var(--surface); color: var(--ink); border-radius: 8px; overflow: hidden; }
+.pb-pw > .pb-b { flex: 1; background: none; color: inherit; }
+.pb-pw > .pb-b:focus-visible { outline-offset: -3px; }
+.pb-pw .r { color: var(--bad); opacity: 1; }
+.pb-cp { margin: 0 14px 14px; min-height: 44px; border: 0; border-radius: 8px; background: #ffcc00; color: #0e0e10; font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
+.pb-cp:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.pb-nomes { font-size: 14px; }
+.pb-nomes > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pb-nomes > span:only-child { white-space: normal; }
+@media (min-width: 1001px) { .pb .pb-mes { grid-column: span 6; } }

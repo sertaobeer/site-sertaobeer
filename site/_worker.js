@@ -876,7 +876,23 @@ async function roboIfoodReceber(db, env, req, dados) {
   cmds.push(db.prepare("INSERT OR REPLACE INTO meta (chave, valor) VALUES (?, ?)").bind(`ifood_${modo}`, JSON.stringify(info)));
   cmds.push(db.prepare("DELETE FROM meta WHERE chave='ifood_erro'"));
   await db.batch(cmds);
+  if (modo === "ativos") await produtosComparar(db, env).catch(() => {});
   return { ok: true, ...info };
+}
+// v2026.12.29l: a extensão manda os "Em venda" de 30 em 30 min; cada lista nova já chama a comparação Zé × iFood.
+// O horário do próprio GitHub (produtos.yml) atrasa e pula rodadas, então ele fica só de reserva.
+async function produtosComparar(db, env) {
+  const recente = (s) => !!s && Date.now() - msDe(s) < 20 * 60000;
+  const [chamou, info] = [await lerMeta(db, "produtos_chamado"), await lerMeta(db, "produtos_info")];
+  if (recente(chamou && chamou.em) || recente(info && info.recebido)) return false;
+  await db.batch([sqlMeta(db, "produtos_chamado", { em: agora() })]);
+  try {
+    await chamarRobo(env, "produtos.yml", { modo: "valer" });
+  } catch (e) {
+    await db.batch([sqlMeta(db, "produtos_chamado", { em: null, erro: String(e.message || e).slice(0, 200) })]);
+    return false;
+  }
+  return true;
 }
 async function lerIfood(db, modo) {
   const r = await db.prepare("SELECT valor FROM meta WHERE chave=?").bind(`ifood_${modo}`).first();
@@ -1354,7 +1370,8 @@ async function faltaHoje(db) {
     .prepare("SELECT id, criado_em AS criadoEm, por, status FROM notas_fotos WHERE status IN ('nova','lida','esperando','ilegivel','erro','manual') AND criado_em >= ? ORDER BY id DESC LIMIT 30")
     .bind(limite)
     .all();
-  return { notas: r.results || [], grupo: await lerMeta(db, "notas_grupo"), produtos: await lerMeta(db, "produtos_info"), desligados: await lerMeta(db, "desligados_resumo"), agora: agora() };
+  const pm = await db.prepare("SELECT valor FROM meta WHERE chave='produtos_mensagem'").first();
+  return { notas: r.results || [], grupo: await lerMeta(db, "notas_grupo"), produtos: await lerMeta(db, "produtos_info"), produtosMsg: pm ? pm.valor : "", desligados: await lerMeta(db, "desligados_resumo"), agora: agora() };
 }
 async function notasFotosLista(db) {
   const r = await db
