@@ -2721,7 +2721,7 @@
     if (!D) return "";
     const e = D.estoque, velho = !e || Date.now() - ldMs(e.quando) > 2 * 86400000;
     const q = (app) => (ldLei(app) ? `${LG_NOME[app]} lido ${atHora(ldLei(app))}` : `<b class="d-bad">${LG_NOME[app]} ainda não lido</b>`);
-    return `${velho ? `<div class="field"><p class="foot d-bad"><b>${e ? "A leitura do estoque parou." : "O estoque do Linx ainda não chegou."}</b> Enquanto isso, envie o arquivo do Linx: Relatórios → Estoque → Posição → Sintético → Download.</p><div><label class="btn" for="dce-arq" style="display:inline-flex;cursor:pointer">Escolher o Excel do estoque</label><input id="dce-arq" type="file" accept=".xlsx,.xls,.csv" hidden></div></div>` : ""}<p class="foot">Estoque do Linx de ${e ? dceDM(e.quando) : "nunca"}. ${q("ze")}. ${q("ifood")}. Atualiza sozinho a cada 30 minutos, das 9h às 22h.</p>`;
+    return `${velho ? `<div class="field"><p class="foot d-bad"><b>${e ? "A leitura do estoque parou." : "O estoque do Linx ainda não chegou."}</b> Enquanto isso, envie o arquivo do Linx: Relatórios → Estoque → Posição → Sintético → Download.</p><div><label class="btn" for="dce-arq" style="display:inline-flex;cursor:pointer">Escolher o Excel do estoque</label><input id="dce-arq" type="file" accept=".xlsx,.xls,.csv" hidden></div></div>` : ""}<p class="foot">Estoque do Linx de ${e ? dceDM(e.quando) : "nunca"}. ${q("ze")}. ${q("ifood")}. Atualiza sozinho de hora em hora, das 9h às 22h.</p>`;
   }
   // pedidos do mesmo toque ficam juntos, para dizer numa frase só o que deu certo e o que não deu
   function ldGrupos() {
@@ -2784,7 +2784,35 @@
     return l.length ? ldHtmlAchados(l) + bt : `<p class="foot">Esse nome não está na última leitura do ${LG_NOME[app]}.</p>${bt || '<p class="foot">Escreva mais do nome.</p>'}`;
   }
   const ldHtmlAchados = (l) => (!l ? '<p class="foot">Escreva o nome ou uma parte dele.</p>' : !l.length ? '<p class="foot">Nada com esse nome. Tente só uma palavra.</p>' : `<ul class="lg-ul">${l.slice(0, 12).map((p) => `<li><div class="lg-l"><span class="lg-n">${esc(p.nome)}<small>${ldAtivo(p) ? "ativo" : "desativado"}</small></span><button class="lg-b" type="button" data-ld-este="${esc(p.id)}" aria-label="É este: ${esc(p.nome)}">É este</button></div></li>`).join("")}</ul>${l.length > 12 ? `<p class="foot">Mais ${l.length - 12}. Escreva mais do nome.</p>` : ""}`);
+  // v2026.12.29zr: "Atualizar agora" lê o Linx, o Zé e o iFood na hora, sem esperar a leitura de hora em hora
+  const ldLendo = () => { const t = LD.r && LD.r.atual; return !!t && [t.linx, t.ze, t.ifood].includes("lendo"); };
+  function ldPintarAtual() {
+    const el = $("#ld-atual");
+    if (!el) return;
+    const t = LD.r && LD.r.atual, D = PG_EST.D, anda = ldLendo();
+    const lado = (nome, st, ms) => (st === "lendo" ? `<span class="indo">${nome} lendo</span>` : st && st !== "ok" ? `<span class="ruim">${nome}: ${esc(st)}</span>` : `<span>${nome} ${ms ? atHora(ms) : "ainda não lido"}</span>`);
+    const e = D && D.estoque, espera = t && !anda && Date.now() - ldMs(t.em) < 10 * 60000;
+    const h = `<button class="ld-at" type="button" data-ld-atualizar${anda || espera || LD.pedindo ? " disabled" : ""}>${anda || LD.pedindo ? "Atualizando" : "Atualizar agora"}</button><span class="ld-ats">${lado("Linx", t && t.linx, e && ldMs(e.quando))}${lado("Zé", t && t.ze, ldLei("ze"))}${lado("iFood", t && t.ifood, ldLei("ifood"))}${anda ? "<small>Leva uns 3 a 5 minutos. Pode continuar usando.</small>" : espera ? `<small>Dá para atualizar de novo ${atHora(ldMs(t.em) + 10 * 60000)}</small>` : ""}</span>`;
+    if (el._h !== h) el.innerHTML = el._h = h;
+  }
+  async function ldAtualizar() {
+    if (LD.pedindo) return;
+    LD.pedindo = true;
+    LD.erro = "";
+    ldPintarAtual();
+    try {
+      ldReceber(await api("POST", "/api/mudar-produtos/atualizar", {}));
+      window.postMessage({ sbIfoodAgora: 1 }, location.origin); // site aberto no computador da loja: a extensão já começa
+    } catch (e) {
+      LD.erro = "Não consegui atualizar: " + (e.message || e);
+    }
+    LD.pedindo = false;
+    ldPintar();
+    clearTimeout(LD.t);
+    LD.t = setTimeout(ldBuscar, 6000);
+  }
   function ldPintar() {
+    ldPintarAtual();
     const a = $("#ld-ped"), el = $("#ld-res");
     if (!a || !el) return ldAviso();
     // quem está escrevendo na busca do par não perde o que digitou
@@ -2853,6 +2881,12 @@
       LD.r = await api("GET", "/api/mudar-produtos");
     } catch (e) {} // sem internet por um instante: tenta de novo daqui a pouco
     const antes = LD.meus.size, ps = (LD.r && LD.r.pedidos) || [];
+    // um lado terminou de ler: busca a lista nova (sem trocar a ordem se a pessoa está escolhendo algo)
+    const at = LD.r && LD.r.atual, chegou = at ? ["linx", "ze", "ifood"].filter((k) => at[k] === "ok").map((k) => at.em + k).join() : "";
+    if (chegou !== (LD.chegou || "")) {
+      LD.chegou = chegou;
+      if (chegou && $("#ld-corpo")) await api("GET", "/api/desligados").then((D) => { PG_EST.D = D; PG_EST.em = Date.now(); LD.mudou = true; ldRefaz(false); }).catch(() => { LD.chegou = ""; });
+    }
     // achou pelo nome colado: o site já aprendeu, relê para a chavinha aparecer certa
     if (ps.some((p) => p.status === "feito" && LD.porNome.has(p.id))) { LD.porNome.clear(); await api("GET", "/api/desligados").then((D) => { PG_EST.D = D; PG_EST.em = Date.now(); ldRefaz(false); }).catch(() => {}); }
     for (const p of ps) if (ldAndando(p) && p.alvos.some((y) => y.porNome)) LD.porNome.add(p.id);
@@ -2865,7 +2899,7 @@
     if (nao) ldAbrirEns(nao, nao.app, null), (LD.busca.cod = (ldDono(nao) || {}).cod || "");
     ldPintar();
     if (antes && !LD.meus.size) fhBuscar(true);
-    if (LD.meus.size || ldGrupos().some((g) => g.l.some(ldAndando))) LD.t = setTimeout(ldBuscar, $("#ld-corpo") ? 8000 : 20000);
+    if (LD.meus.size || ($("#ld-corpo") && ldLendo()) || ldGrupos().some((g) => g.l.some(ldAndando))) LD.t = setTimeout(ldBuscar, $("#ld-corpo") ? 8000 : 20000);
   }
   // a loja ensinou um nome: junta de novo, sem mexer na ordem da tela
   function ldAprendeu(nomes) {
@@ -2976,7 +3010,7 @@
     const div = document.createElement("div");
     div.id = "modal";
     div.className = "modal";
-    div.innerHTML = `<div class="modal-box lg" role="dialog" aria-modal="true" aria-labelledby="ld-t" style="max-width:1000px"><h3 id="ld-t">Ativar/desativar produtos</h3><div id="ld-corpo">${ldBarra("ld-q")}<div id="ld-ped" aria-live="polite"></div><div id="dce-msg"></div><div id="ld-res"></div></div><div class="actions"><button class="btn" type="button" data-dce-copiar>Copiar desativados</button><button class="btn" type="button" data-act="produtos">Mensagem e planilha Zé × iFood</button></div></div>`;
+    div.innerHTML = `<div class="modal-box lg" role="dialog" aria-modal="true" aria-labelledby="ld-t" style="max-width:1000px"><h3 id="ld-t">Ativar/desativar produtos</h3><div id="ld-corpo">${ldBarra("ld-q")}<div id="ld-atual" class="ld-atual" aria-live="polite"></div><div id="ld-ped" aria-live="polite"></div><div id="dce-msg"></div><div id="ld-res"></div></div><div class="actions"><button class="btn" type="button" data-dce-copiar>Copiar desativados</button><button class="btn" type="button" data-act="produtos">Mensagem e planilha Zé × iFood</button></div></div>`;
     document.body.appendChild(div);
     $("#ld-q").value = LD.q;
     ldPintar(); // já mostra o que tem aqui e atualiza por trás
@@ -3123,7 +3157,8 @@
       LD.todos = "";
       LD.conf = LD.busca = null;
       ldPintar();
-    } else if (d.ldCancelar) ldMandar({ cancelar: true, ids: d.ldCancelar.split(",") });
+    } else if (d.ldAtualizar !== undefined) ldAtualizar();
+    else if (d.ldCancelar) ldMandar({ cancelar: true, ids: d.ldCancelar.split(",") });
     else if (d.ldResolvido) ldMandar({ resolvido: true, ids: d.ldResolvido.split(",") });
     else if (d.ldDenovo) {
       const l = pedidos(d.ldDenovo);
@@ -6094,7 +6129,7 @@
     div.className = "modal";
     div.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="ev-t" style="max-width:760px">
       <h3 id="ev-t">Estoque em valor</h3>
-      <p class="foot">Quanto vale o estoque que está no Linx. O robô lê sozinho a cada 30 minutos, das 9h às 22h.</p>
+      <p class="foot">Quanto vale o estoque que está no Linx. O robô lê sozinho de hora em hora, das 9h às 22h.</p>
       <div id="ev-res"><p class="foot">Carregando…</p></div>
       <div class="actions"><button class="btn primary" type="button" data-ev-ler>Ler o Linx agora</button><button class="btn" type="button" data-act="fechar-modal">Fechar</button></div>
     </div>`;
@@ -9579,7 +9614,7 @@
      O robô avisa o resultado pelo WhatsApp; esta janela só acompanha se a rodada no GitHub já terminou. */
   const NT_MAX_MS = 15 * 60 * 1000;
   // ---- Status dos produtos Zé × iFood (v2026.12.17e): janela com a mensagem pronta para copiar + baixar a planilha.
-  // A mensagem é a mesma que o robô dos produtos manda no grupo CAIXA (de 30 em 30 min, das 9h30 às 22h).
+  // A mensagem é a mesma que o robô dos produtos manda no grupo CAIXA (de hora em hora).
   async function baixarStatusProdutos() {
     const dm = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); };
     fecharModal();
@@ -9599,7 +9634,7 @@
       return;
     }
     if (!r.info) {
-      corpo.innerHTML = `<p class="foot">O robô dos produtos ainda não mandou nenhuma comparação. Ela chega de 30 em 30 min, das 9h30 às 22h.</p><div class="actions"><button class="btn" type="button" id="sp-fechar">Fechar</button></div>`;
+      corpo.innerHTML = `<p class="foot">O robô dos produtos ainda não mandou nenhuma comparação. Ela chega de hora em hora.</p><div class="actions"><button class="btn" type="button" id="sp-fechar">Fechar</button></div>`;
       $("#sp-fechar").addEventListener("click", fecharModal);
       return;
     }

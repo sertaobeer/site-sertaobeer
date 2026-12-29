@@ -862,6 +862,8 @@ async function roboIfoodReceber(db, env, req, dados) {
     // a extensão não conseguiu ler (ex.: o iFood saiu da conta no computador da loja): o robô avisa no WhatsApp
     const e = { quando: agora(), texto: String(dados.erro).slice(0, 300) };
     await db.batch([db.prepare("INSERT OR REPLACE INTO meta (chave, valor) VALUES ('ifood_erro', ?)").bind(JSON.stringify(e))]);
+    const at = await atualAberto(db); // alguém apertou "Atualizar agora": sem o iFood, o Zé é lido assim mesmo
+    if (at && at.zeEspera && /^Em venda/.test(e.texto) && (await atualPassa(db, at, { zeEspera: false }))) await produtosComparar(db, env, true).catch(() => {});
     return { ok: true, erro: e };
   }
   const modo = dados.modo === "todos" ? "todos" : dados.modo === "ativos" ? "ativos" : "";
@@ -886,15 +888,61 @@ async function roboIfoodReceber(db, env, req, dados) {
   await ativadoConferir(db, "ifood", info.quando, ligadosIf);
   // lista pela metade não prova que um produto está desligado
   await ligarConferir(db, "ifood", info.quando, new Set(ligadosIf), modo === "todos" ? new Set(itens.filter((x) => x[3] === 0).map((x) => x[0])) : info.completo ? null : new Set());
-  if (modo === "ativos") await produtosComparar(db, env).catch(() => {});
+  if (modo === "ativos") {
+    const at = await atualAberto(db);
+    await produtosComparar(db, env, !!at && at.zeEspera && (await atualPassa(db, at, { zeEspera: false }))).catch(() => {});
+  }
   return { ok: true, ...info };
 }
-// v2026.12.29l: a extensão manda os "Em venda" de 30 em 30 min; cada lista nova já chama a comparação Zé × iFood.
+// ------------------------------------------------------------ botão "Atualizar agora" da tela Ativar/desativar produtos (v2026.12.29zr)
+// Lê na hora o estoque do Linx, o iFood (extensão 3.3 do computador da loja) e, com a lista nova do iFood, o Zé.
+// Um toque serve para todo mundo: quem aperta de novo em menos de 10 min acompanha a mesma leitura, para não abrir o iFood à toa.
+const ATUAL = "produtos_atualizar";
+const ATUAL_MIN = 10;
+async function atualAberto(db) {
+  const a = await lerMeta(db, ATUAL);
+  return a && Date.now() - msDe(a.em) < ATUAL_MIN * 60000 ? a : null;
+}
+// muda o pedido só se ninguém mudou antes (a extensão pergunta por duas janelas, e duas pessoas podem apertar juntas)
+async function atualPassa(db, a, v) {
+  const r = await db.prepare("UPDATE meta SET valor=? WHERE chave=? AND valor=?").bind(JSON.stringify({ ...a, ...v }), ATUAL, JSON.stringify(a)).run();
+  return !!(r && r.meta && r.meta.changes);
+}
+async function atualPedir(db, env, sessao) {
+  const velho = await lerMeta(db, ATUAL);
+  if (velho && Date.now() - msDe(velho.em) < ATUAL_MIN * 60000) return;
+  const loja = await lojaVista(db);
+  const viva = !!loja && Date.now() - msDe(loja.em) < 7 * 60000 && extDesliga(loja.versao, 3);
+  const a = { em: agora(), por: sessao.nome, ifood: viva ? "pedido" : "", zeEspera: viva };
+  if (!viva) a.ifoodErro = loja && Date.now() - msDe(loja.em) < 7 * 60000 ? "falta instalar a extensão 3.3 no computador da loja" : "o Chrome do computador da loja não está respondendo";
+  if (velho ? !(await atualPassa(db, velho, { ifoodErro: null, linxErro: null, zeErro: null, ...a })) : !(await db.prepare("INSERT OR IGNORE INTO meta (chave, valor) VALUES (?, ?)").bind(ATUAL, JSON.stringify(a)).run()).meta.changes) return;
+  const guardado = await lerMeta(db, ATUAL);
+  const falhas = {};
+  // o Linx pode derrubar quem já está dentro: não entra junto com o robô do caixa nem com o das notas
+  const [p, caixa, notas] = await Promise.all(["estoque_pedido", "robo_disparo", "notas_disparo"].map((k) => lerMeta(db, k)));
+  const novo = (x, min) => !!(x && x.em) && Date.now() - msDe(x.em) < min * 60000;
+  if (novo(caixa, 6) || novo(notas, 6)) falhas.linxErro = "outro robô está usando o Linx agora";
+  else if (!novo(p, 6)) await dispararEstoque(db, env, sessao.nome).catch((e) => (falhas.linxErro = String(e.texto || "não consegui chamar o robô").slice(0, 150)));
+  // sem o computador da loja, o Zé é lido assim mesmo
+  if (!viva && !(await produtosComparar(db, env, true))) falhas.zeErro = "não consegui chamar o robô";
+  if (Object.keys(falhas).length) await atualPassa(db, guardado, falhas);
+}
+// como está a leitura pedida: cada lado é "lendo", "ok" ou o motivo de não ter dado
+async function atualVer(db) {
+  const a = await lerMeta(db, ATUAL);
+  if (!a || Date.now() - msDe(a.em) > 30 * 60000) return null;
+  const q = {};
+  for (const x of (await db.prepare("SELECT chave, COALESCE(json_extract(valor,'$.recebido'), json_extract(valor,'$.em'), json_extract(valor,'$.quando')) AS em FROM meta WHERE chave IN ('estoque_linx','ze_status','ifood_ativos','ifood_erro')").all()).results || []) q[x.chave] = /Z$/.test(x.em || "") ? Date.parse(x.em) : msDe(x.em);
+  const t = msDe(a.em), passou = Date.now() - t > ATUAL_MIN * 60000;
+  const lado = (k, erro) => (q[k] >= t ? "ok" : erro || (passou ? "não respondeu a tempo" : "lendo"));
+  return { em: a.em, por: a.por, linx: lado("estoque_linx", a.linxErro), ze: lado("ze_status", a.zeErro), ifood: lado("ifood_ativos", a.ifoodErro || (q.ifood_erro >= t ? "o iFood não abriu no computador da loja" : "")) };
+}
+// v2026.12.29l: a extensão manda os "Em venda" de hora em hora (3.3); cada lista nova já chama a comparação Zé × iFood.
 // O horário do próprio GitHub (produtos.yml) atrasa e pula rodadas, então ele fica só de reserva.
-async function produtosComparar(db, env) {
+async function produtosComparar(db, env, agoraMesmo = false) {
   const recente = (s) => !!s && Date.now() - msDe(s) < 20 * 60000;
   const [chamou, info] = [await lerMeta(db, "produtos_chamado"), await lerMeta(db, "produtos_info")];
-  if (recente(chamou && chamou.em) || recente(info && info.recebido)) return false;
+  if (!agoraMesmo && (recente(chamou && chamou.em) || recente(info && info.recebido))) return false;
   await db.batch([sqlMeta(db, "produtos_chamado", { em: agora() })]);
   try {
     await chamarRobo(env, "produtos.yml", { modo: "valer" });
@@ -2110,7 +2158,8 @@ async function ligarCriar(db, env, sessao, d, acao) {
   const hora = agora();
   await db.batch([
     ...velhos.map((x) => db.prepare("UPDATE ligar SET status='resolvido' WHERE id=?").bind(x.id)),
-    ...[...novos, ...falta].map((p) => db.prepare("INSERT INTO ligar (criado_em, por, nome, app, alvos, status, res, atualizado_em, acao) VALUES (?,?,?,?,?,?,?,?,?)").bind(hora, sessao.nome, p.nome, p.app, JSON.stringify(p.alvos), p.res ? "erro" : "pedido", p.res || null, hora, acao)),
+    ...[...novos, ...falta].map((p) => // duas pessoas tocando no mesmo produto ao mesmo tempo: só o primeiro pedido entra (v2026.12.29zr)
+      db.prepare("INSERT INTO ligar (criado_em, por, nome, app, alvos, status, res, atualizado_em, acao) SELECT ?1,?2,?3,?4,?5,?6,?7,?1,?8 WHERE ?6='erro' OR NOT EXISTS (SELECT 1 FROM ligar l, json_each(l.alvos) a, json_each(?5) n WHERE l.app=?4 AND l.status IN ('pedido','ligando') AND COALESCE(NULLIF(json_extract(a.value,'$.id'),''),json_extract(a.value,'$.nome'))=COALESCE(NULLIF(json_extract(n.value,'$.id'),''),json_extract(n.value,'$.nome')))").bind(hora, sessao.nome, p.nome, p.app, JSON.stringify(p.alvos), p.res ? "erro" : "pedido", p.res || null, acao)),
     d.lote
       ? sqlRegistro(db, sessao.nome, null, "mandou ligar todos os produtos", { ze: nZe, ifood: novos.length - nZe })
       : sqlRegistro(db, sessao.nome, null, acao === "ligar" ? "mandou ligar produto" : "mandou desativar produto", { nome: (novos[0] || falta[0]).nome, onde: [...novos, ...falta.filter((p) => p.alvos.length)].map((p) => (p.app === "ze" ? "Zé" : "iFood")).join(" e ") }),
@@ -2130,7 +2179,7 @@ async function ligarCriar(db, env, sessao, d, acao) {
 // /lista = os dois catálogos (a busca e o par Zé × iFood são feitos no navegador) · sem /lista = só o andamento.
 const MUDAR_MAX_PARES = 3000;
 async function mudarDados(db) {
-  return { pedidos: await ligarLista(db), loja: await lojaVista(db), extDesliga: !!(await lerMeta(db, "ifood_ext_desliga")), agora: agora() };
+  return { pedidos: await ligarLista(db), atual: await atualVer(db), loja: await lojaVista(db), extDesliga: !!(await lerMeta(db, "ifood_ext_desliga")), agora: agora() };
 }
 async function mudarApi(db, env, sessao, metodo, caminho, corpo) {
   if (metodo === "GET" && caminho === "/api/mudar-produtos/lista") {
@@ -2146,6 +2195,10 @@ async function mudarApi(db, env, sessao, metodo, caminho, corpo) {
       ativados: await ativadoLista(db),
       ...(await mudarDados(db)),
     };
+  }
+  if (metodo === "POST" && caminho === "/api/mudar-produtos/atualizar") {
+    await atualPedir(db, env, sessao);
+    return { ok: true, ...(await mudarDados(db)) };
   }
   if (caminho !== "/api/mudar-produtos") throw new Erro(404, "rota não encontrada");
   if (metodo === "GET") return mudarDados(db);
@@ -2608,10 +2661,10 @@ const VIGIA_ROBOS = [
   { id: "grupo", nome: "Fotos do grupo ESTOQUE", onde: "WhatsApp da loja (Green API)", fazer: "O robô não está recebendo as fotos do grupo. Mande as notas pelo botão Lançar notas fiscais do site e avise o Tálisson." },
   { id: "notas", nome: "Robô das notas fiscais", onde: "GitHub · roda 10h30, 14h30 e 18h30 (seg a sáb)", agenda: { hm: ["10:30", "14:30", "18:30"], dias: [1, 2, 3, 4, 5, 6], tol: 90 }, fazer: "No site, aperte Lançar notas (robô). Se não andar, o GitHub pode ter desligado o agendamento: avise o Tálisson." },
   { id: "produtos", nome: "Robô dos produtos Zé × iFood", onde: "GitHub · de hora em hora, 9h40 às 23h40", agenda: { hm: HORAS(9, 23, "40"), tol: 90 }, fazer: "O GitHub pode ter parado o agendamento. Avise o Tálisson." },
-  { id: "ifood", nome: "Extensão do iFood", onde: "Computador do caixa · lê o iFood a cada 30 min, 8h às 23h", agenda: { hm: HORAS(8, 23, "00"), tol: 60 }, fazer: "Veja se o computador do caixa está ligado, com o Chrome aberto e o iFood logado." },
+  { id: "ifood", nome: "Extensão do iFood", onde: "Computador do caixa · lê o iFood de hora em hora, 8h às 23h", agenda: { hm: HORAS(8, 23, "00"), tol: 60 }, fazer: "Veja se o computador do caixa está ligado, com o Chrome aberto e o iFood logado." },
   { id: "stone", nome: "Extensão da Stone", onde: "Notebook · lê as maquininhas 1 vez por dia, 7h às 13h", agenda: { hm: ["13:00"], tol: 60 }, fazer: "Veja se o notebook está ligado e o Brave aberto. Se a Stone pediu login, entre de novo e aprove no celular." },
   { id: "caixa", nome: "Robô do caixa (Linx e Zé)", onde: "GitHub · quando apertam Puxar do Linx", fazer: "Aperte Puxar do Linx de novo. Se der erro outra vez, avise o Tálisson com a mensagem." },
-  { id: "estoque", nome: "Estoque do Linx em valor", onde: "GitHub · de 30 em 30 min, das 9h às 22h", agenda: { hm: ["11:00"], tol: 60 }, fazer: "Abra Estoque em valor no menu e aperte Ler o Linx agora. Se não chegar, avise o Tálisson.", soSeJaAvisou: true },
+  { id: "estoque", nome: "Estoque do Linx em valor", onde: "GitHub · de hora em hora, das 9h às 22h", agenda: { hm: ["11:00"], tol: 60 }, fazer: "Abra Estoque em valor no menu e aperte Ler o Linx agora. Se não chegar, avise o Tálisson.", soSeJaAvisou: true },
   { id: "stoneconc", nome: "Conciliação da Stone", onde: "GitHub · 6h30 todo dia", agenda: { hm: ["06:30"], tol: 120 }, fazer: "Avise o Tálisson.", silenciadoPadrao: true },
   { id: "pedidos", nome: "Robô de pedidos (PC da loja)", onde: "PC da loja · aceita e imprime pedidos", agenda: { hm: HORAS(11, 23, "00"), tol: 20 }, fazer: "Veja se o PC da loja está ligado, com o Chrome aberto no Seu Zé e a janela preta da impressora aberta.", soSeJaAvisou: true },
   { id: "motoboys", nome: "Entregas Motoboy", onde: "Notebook · quando rodam o programa", fazer: "" },
@@ -3301,7 +3354,9 @@ async function roboIfoodPedidosVer(db, env, req) {
   if (!visto || Date.now() - msDe(visto.em) > 5 * 60000) await db.batch([sqlMeta(db, "ifoodped_visto", { em: agora(), versao: String(req.headers.get("x-extensao") || "").slice(0, 20) })]);
   // v2026.12.29u: extensão 3.1 pergunta aqui a cada 30 s; assim o ligar/desligar começa logo, sem esperar os 5 min
   const lg = extDesliga(req.headers.get("x-extensao")) && (await db.prepare("SELECT id FROM ligar WHERE status='pedido' AND app='ifood' LIMIT 1").first());
-  return { ok: true, ligar: !!lg, pedido: pedido && !pedido.atendidoEm && (Date.now() - msDe(pedido.em)) / 60000 < 10 ? pedido : null };
+  const at = extDesliga(req.headers.get("x-extensao"), 3) ? await atualAberto(db) : null;
+  const produtos = !!at && at.ifood === "pedido" && (await atualPassa(db, at, { ifood: "lendo" }));
+  return { ok: true, ligar: !!lg, produtos, pedido: pedido && !pedido.atendidoEm && (Date.now() - msDe(pedido.em)) / 60000 < 10 ? pedido : null };
 }
 async function roboIfoodPedidosReceber(db, env, req, dados) {
   await exigirRoboIfood(db, env, req);
@@ -3351,9 +3406,9 @@ const DC_CHAVE = "dia_caixa";
 const DC_CADA = 15 * 60000;
 let dcChecado = 0;
 let estChecado = 0;
-// v2026.12.29t: estoque do Linx de 30 em 30 min, sozinho, das 9h às 22h (pedido do Tálisson). O horário do GitHub atrasa horas,
+// v2026.12.29t: estoque do Linx sozinho, das 9h às 22h (pedido do Tálisson). O horário do GitHub atrasa horas,
 // então quem chama é o próprio site (as extensões da loja falam com ele a cada minuto). Só quantidade: não manda WhatsApp.
-const EST_CADA = 30 * 60000;
+const EST_CADA = 60 * 60000; // v2026.12.29zr: de hora em hora (era 30 min), e o botão "Atualizar agora" quando alguém quer na hora
 async function estPorTras(env) {
   try {
     estChecado = Date.now();
@@ -3765,7 +3820,7 @@ async function api(req, env, url) {
   }
 
   if (caminho === "/api/ativado") return ativadoApi(db, sessao, metodo, corpo); // v2026.12.29r
-  if (caminho === "/api/mudar-produtos" || caminho === "/api/mudar-produtos/lista") return mudarApi(db, env, sessao, metodo, caminho, corpo); // v2026.12.29t
+  if (caminho === "/api/mudar-produtos" || caminho === "/api/mudar-produtos/lista" || caminho === "/api/mudar-produtos/atualizar") return mudarApi(db, env, sessao, metodo, caminho, corpo); // v2026.12.29t
   if (caminho === "/api/ligar") return ligarApi(db, env, sessao, metodo, corpo); // v2026.12.29m
   if (caminho === "/api/gelar" || caminho.startsWith("/api/gelar/")) return gelar(db, sessao, metodo, caminho, corpo);
   if (caminho === "/api/estoque-valor" || caminho.startsWith("/api/estoque-valor/")) return estoqueValor(db, env, sessao, metodo, caminho); // v2026.12.23i
@@ -5271,7 +5326,7 @@ export default {
       if (ctx && ctx.waitUntil && Date.now() - cxAbChecado >= 5 * 60000) ctx.waitUntil(cxAberturaAuto(env)); // v2026.12.17f abertura sozinha
       if (ctx && ctx.waitUntil && Date.now() - cxLxChecado >= 3 * 60000) ctx.waitUntil(cxAberturaLinx(env)); // v2026.12.29g com quanto o caixa abriu
       if (ctx && ctx.waitUntil && Date.now() - dcChecado >= 60000) ctx.waitUntil(dcPorTras(env)); // v2026.12.29o o turno se enche durante o dia
-      if (ctx && ctx.waitUntil && Date.now() - estChecado >= 2 * 60000) ctx.waitUntil(estPorTras(env)); // v2026.12.29t estoque de 30 em 30 min
+      if (ctx && ctx.waitUntil && Date.now() - estChecado >= 2 * 60000) ctx.waitUntil(estPorTras(env)); // v2026.12.29t estoque sozinho
       if (ctx && ctx.waitUntil && Date.now() - gelChecado >= 60000) ctx.waitUntil(gelarNaHora(env)); // v2026.12.29u "Gelando" marcado à mão
       if (ctx && ctx.waitUntil && url.pathname !== "/api/ze/vivo" && Date.now() - zvFundo >= 3 * 60000) ctx.waitUntil(zvPorTras(env)); // v2026.12.24c
       return new Response(JSON.stringify(r), {
