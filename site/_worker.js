@@ -1154,7 +1154,7 @@ async function desligados(db, sessao, metodo, caminho, corpo) {
   if (metodo === "GET" && caminho === "/api/desligados") return desligadosDados(db);
   if (metodo === "POST" && caminho === "/api/desligados/estoque") {
     const dados = await corpo();
-    const itens = (Array.isArray(dados.itens) ? dados.itens : []).slice(0, 5000).map((x) => [String((x && x[0]) || "").slice(0, 20), String((x && x[1]) || "").slice(0, 80), Number(x && x[2]) || 0, String((x && x[3]) || "").trim().slice(0, 40)]).filter((x) => x[0] && x[1]);
+    const itens = (Array.isArray(dados.itens) ? dados.itens : []).slice(0, 5000).map((x) => [String((x && x[0]) || "").slice(0, 20), String((x && x[1]) || "").slice(0, 80), Number(x && x[2]) || 0, Number(x && x[3]) > 0 ? r2(Number(x[3])) : 0, String((x && x[4]) || "").trim().slice(0, 40)]).filter((x) => x[0] && x[1]);
     if (!itens.length) throw new Erro(400, "a planilha não tem produtos");
     const v = { quando: String(dados.quando || "").slice(0, 19) || agora(), em: agora(), por: sessao.nome, itens };
     await db.batch([sqlMeta(db, "estoque_linx", v), sqlRegistro(db, sessao.nome, null, "estoque do Linx", { produtos: itens.length })]);
@@ -1195,7 +1195,7 @@ async function roboEstoque(db, env, req, dados) {
     if (typeof t[k] !== "number" || !Number.isFinite(t[k])) throw new Erro(400, "totais do estoque inválidos");
     tot[k] = r2(t[k]);
   }
-  const itens = (Array.isArray(dados.itens) ? dados.itens : []).slice(0, 5000).map((x) => [String((x && x[0]) || "").slice(0, 20), String((x && x[1]) || "").slice(0, 80), Number(x && x[2]) || 0, String((x && x[3]) || "").trim().slice(0, 40)]).filter((x) => x[0] && x[1]);
+  const itens = (Array.isArray(dados.itens) ? dados.itens : []).slice(0, 5000).map((x) => [String((x && x[0]) || "").slice(0, 20), String((x && x[1]) || "").slice(0, 80), Number(x && x[2]) || 0, Number(x && x[3]) > 0 ? r2(Number(x[3])) : 0, String((x && x[4]) || "").trim().slice(0, 40)]).filter((x) => x[0] && x[1]); // 4º = preço de venda (tela Vender), 5º = Artigo do Linx (categoria)
   if (!itens.length) throw new Erro(400, "a lista do estoque veio vazia");
   const ant = await lerMeta(db, "estoque_valor");
   const dia = quando.slice(0, 10);
@@ -3684,6 +3684,7 @@ async function api(req, env, url) {
     if (metodo === "POST" && caminho === "/api/compras/lista") return comprasLista(db, await corpo());
     throw new Erro(404, "não encontrado");
   }
+  if (caminho === "/api/vender" || caminho.startsWith("/api/vender/")) return venderApi(db, sessao, metodo, caminho, corpo); // v2026.12.29zd
   if (caminho === "/api/pix" || caminho.startsWith("/api/pix/")) return pixApi(db, env, sessao, metodo, caminho, url, corpo); // v2026.12.24a
   if (caminho === "/api/devolucoes" || caminho.startsWith("/api/devolucoes/")) return devolucoes(db, sessao, metodo, caminho, url, corpo);
   if (caminho === "/api/vasilhames" || caminho.startsWith("/api/vasilhames/")) return vasilhames(db, sessao, metodo, caminho, url, corpo);
@@ -4597,6 +4598,80 @@ async function zvPorTras(env) {
     if (!env.DB || !zvLigado(env) || (h >= 3 && h < 9)) return;
     await zvUmaVez(env.DB, env, 3 * 60000 - 5000);
   } catch (_) {}
+}
+
+// ------------------------------------------------------------ Vender (v2026.12.29zd), EM TESTE
+// Usam: administrador e os caixas marcados em "Quem pode vender" (meta vender_quem, lista de ids). Sem lista salva, valem os nomes que o Tálisson deu.
+// Monta a venda (balcão ou iFood) com os produtos e preços lidos do Linx. Não manda nada ao Linx e nunca finaliza venda:
+// a venda fica esperando alguém lançar no caixa. O preço é sempre o do servidor; "chave" evita gravar a mesma venda 2 vezes.
+const VENDER_FORMAS = { balcao: ["Dinheiro", "Débito", "Crédito", "Pix"], ifood: ["Pago no app", "Dinheiro", "Débito", "Crédito", "Pix"] };
+const VENDER_CAIXAS = /^(th?all?es|juliana|moacir)\b/;
+const venderPode = (quem, f) => !!f.admin || (Array.isArray(quem) ? quem.includes(f.id) : VENDER_CAIXAS.test(String(f.nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase()));
+async function venderApi(db, sessao, metodo, caminho, corpo) {
+  const quem = await lerMeta(db, "vender_quem");
+  const pode = venderPode(quem, sessao);
+  if (metodo === "GET" && caminho === "/api/vender/posso") return { pode };
+  if (caminho === "/api/vender/quem") {
+    exigirAdmin(sessao);
+    const l = (await db.prepare("SELECT id, nome, admin FROM funcionarios WHERE ativo=1 ORDER BY nome COLLATE NOCASE").all()).results || [];
+    if (metodo === "GET") return { pessoas: l.filter((f) => !f.admin).map((f) => ({ id: f.id, nome: f.nome, pode: venderPode(quem, f) })) };
+    if (metodo === "POST") {
+      const ids = (await corpo()).ids;
+      if (!Array.isArray(ids)) throw new Erro(400, "lista inválida");
+      const v = l.filter((f) => ids.includes(f.id));
+      await db.batch([sqlMeta(db, "vender_quem", v.map((f) => f.id)), sqlRegistro(db, sessao.nome, null, "quem pode vender", { nomes: v.map((f) => f.nome).join(", ") })]);
+      return { ok: true };
+    }
+  }
+  if (!pode) throw new Erro(403, "peça ao administrador para liberar a tela Vender");
+  await db.batch([
+    db.prepare("CREATE TABLE IF NOT EXISTS vendas_montadas (id INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT UNIQUE NOT NULL, criado_em TEXT, por TEXT, tipo TEXT NOT NULL, pedido TEXT, forma TEXT NOT NULL, itens TEXT NOT NULL, centavos INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'esperando', mudou_em TEXT, mudou_por TEXT)"),
+  ]);
+  const ler = (v) => ({ ...v, itens: JSON.parse(v.itens) });
+  if (metodo === "GET" && caminho === "/api/vender") {
+    const e = (await lerMeta(db, "estoque_linx")) || {};
+    const l = await db.prepare("SELECT id, criado_em, por, tipo, pedido, forma, itens, centavos FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 50").all();
+    return { quando: e.quando || null, produtos: (e.itens || []).map((x) => [x[0], x[1], x[2], x[3] || null]), esperando: (l.results || []).map(ler) };
+  }
+  if (metodo === "POST" && caminho === "/api/vender") {
+    const d = await corpo();
+    const chave = String(d.chave || "");
+    if (!/^[\w-]{16,60}$/.test(chave)) throw new Erro(400, "venda inválida, abra a tela de novo");
+    const ja = await db.prepare("SELECT * FROM vendas_montadas WHERE chave=?").bind(chave).first();
+    if (ja) return { ok: true, venda: ler(ja) };
+    const formas = Object.hasOwn(VENDER_FORMAS, d.tipo) ? VENDER_FORMAS[d.tipo] : null;
+    if (!formas) throw new Erro(400, "escolha balcão ou iFood");
+    if (!formas.includes(d.forma)) throw new Erro(400, "escolha a forma de pagamento");
+    const pedido = d.tipo === "ifood" ? String(d.pedido || "").replace(/\D/g, "").slice(0, 20) : "";
+    if (d.tipo === "ifood" && !pedido) throw new Erro(400, "digite o número do pedido do iFood");
+    const pede = Array.isArray(d.itens) ? d.itens : [];
+    if (!pede.length || pede.length > 100) throw new Erro(400, "coloque pelo menos um produto");
+    const lista = new Map((((await lerMeta(db, "estoque_linx")) || {}).itens || []).map((x) => [x[0], x]));
+    const itens = [], vistos = new Set();
+    let centavos = 0;
+    for (const i of pede) {
+      const cod = String((i && i[0]) || ""), q = Number(i && i[1]), x = lista.get(cod);
+      if (!x || vistos.has(cod)) throw new Erro(400, "um produto não está mais na lista do Linx, abra a tela de novo");
+      if (!Number.isInteger(q) || q < 1 || q > 999) throw new Erro(400, `quantidade inválida: ${x[1]}`);
+      if (!(x[3] > 0)) throw new Erro(400, `sem preço no Linx: ${x[1]}`);
+      vistos.add(cod);
+      centavos += Math.round(x[3] * 100) * q;
+      itens.push([cod, x[1], q, x[3]]);
+    }
+    if (centavos !== Number(d.centavos)) throw new Erro(409, "o preço mudou no Linx, confira o total de novo");
+    const v = await db
+      .prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, pedido, forma, itens, centavos) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(chave) DO UPDATE SET chave=excluded.chave RETURNING *")
+      .bind(chave, agora(), sessao.nome, d.tipo, pedido || null, d.forma, JSON.stringify(itens), centavos)
+      .first();
+    return { ok: true, venda: ler(v) };
+  }
+  const m = /^\/api\/vender\/(\d+)\/(lancada|cancelada)$/.exec(caminho);
+  if (metodo === "POST" && m) {
+    const r = await db.prepare("UPDATE vendas_montadas SET status=?, mudou_em=?, mudou_por=? WHERE id=? AND status='esperando' RETURNING id").bind(m[2], agora(), sessao.nome, Number(m[1])).first();
+    if (!r) throw new Erro(409, "essa venda já saiu da lista");
+    return { ok: true };
+  }
+  throw new Erro(404, "não encontrado");
 }
 
 // ------------------------------------------------------------ Contas a pagar (Pix v2026.12.24a, contas v2026.12.28t)
