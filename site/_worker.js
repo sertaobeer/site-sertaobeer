@@ -557,9 +557,22 @@ async function roboLinx(db, env, req, dados) {
         }
       : null,
   };
+  // v2026.12.29g: leitura com o caixa ainda aberto serve só para saber com quanto ele abriu
+  const abriu = cxAbriuLinx(linx, dia);
+  const cedo = cxLeituraCedo(linx.lidoEm, dia);
+  if (cedo) {
+    const dp = await lerDisparo(db);
+    if (dp && dp.abertura && dp.dia === dia && !dp.fim) {
+      // pedida pelo próprio site: guarda só a abertura, sem encostar nos campos do fechamento
+      if (abriu) await cxGuardarAbriu(db, dia, abriu);
+      return { ok: true, turno: tid, preenchidos: [], fechado: false, abertura: abriu ? abriu.contado : null };
+    }
+    linx.semTurno = true; // o caixa ainda vai vender: não vale como leitura do fechamento
+  }
   const linha = await db.prepare("SELECT doc FROM turnos WHERE id=?").bind(tid).first();
   const doc = linha ? JSON.parse(linha.doc) : { data: dia, pedidos: [], arquivo: null, importadoEm: null, status: "aberto", entradas: { entregadores: {}, gaveta: {} } };
   const e = (doc.entradas = doc.entradas || {});
+  if (abriu && (!e.abertura || e.abertura.fonte === "linx")) e.abertura = abriu;
   const bal = (e.balcao = e.balcao || {});
   const vendas = (bal.vendas = bal.vendas || {});
   const g = (e.gaveta = e.gaveta || {});
@@ -605,7 +618,7 @@ async function lerDisparo(db) {
 const sqlSalvarDisparo = (db, d) => db.prepare("INSERT OR REPLACE INTO meta (chave, valor) VALUES ('robo_disparo', ?)").bind(JSON.stringify(d));
 const LIMITE_MIN = 20; // depois disso o pedido é considerado perdido e dá para pedir de novo
 
-async function roboDisparar(db, env, usuario, dados) {
+async function roboDisparar(db, env, usuario, dados, abertura) {
   const token = String(env.GITHUB_TOKEN_DISPARO || "").trim();
   const repo = String(env.GITHUB_REPO || "").trim();
   if (!token || !/^[\w.-]+\/[\w.-]+$/.test(repo))
@@ -617,7 +630,8 @@ async function roboDisparar(db, env, usuario, dados) {
   if (!(dif >= 0 && dif <= 30)) throw new Erro(400, "só dá para puxar o Linx de hoje ou dos últimos 30 dias");
 
   const atual = await lerDisparo(db);
-  if (atual && !atual.fim && (Date.now() - msDe(atual.em)) / 60000 < LIMITE_MIN)
+  // (se o que está rodando é só a leitura da abertura, o botão pede outra: ela entra na fila do GitHub)
+  if (atual && !atual.fim && (abertura || !atual.abertura) && (Date.now() - msDe(atual.em)) / 60000 < LIMITE_MIN)
     return { ok: true, jaRodando: true, disparo: atual }; // já tem um robô a caminho: a tela só acompanha
 
   const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/caixa.yml/dispatches`, {
@@ -639,6 +653,7 @@ async function roboDisparar(db, env, usuario, dados) {
     throw new Erro(502, `o GitHub não aceitou o pedido (${r.status}): ${t}`);
   }
   const d = { dia, em: agora(), por: usuario, linx: null, ze: null, fim: null };
+  if (abertura) d.abertura = true;
   await db.batch([sqlSalvarDisparo(db, d), sqlRegistro(db, usuario, "t-" + dia, "puxar do Linx", { dia })]);
   return { ok: true, jaRodando: false, disparo: d };
 }
@@ -2115,6 +2130,55 @@ function cxTextoAbertura(id, f, ontem) {
     l.push("⚠️ O último fechamento não está registrado no site.", "👉 Conte a gaveta e lance o valor como troco inicial (suprimento) no Linx.");
   }
   return l.join("\n");
+}
+// v2026.12.29g: COM QUANTO O CAIXA ABRIU, lido no Linx com o caixa ainda aberto (o suprimento da abertura já aparece no relatório).
+// O site chama o mesmo robô do botão "Puxar do Linx" depois da hora de abrir, até achar o valor. O robô não mudou.
+const cxHoraAbre = (dia) => CX_ABRE[new Date(dia + "T12:00:00Z").getUTCDay()];
+// leitura do próprio dia até 4 h depois de abrir: o caixa ainda está aberto
+const cxLeituraCedo = (lidoEm, dia) => String(lidoEm || "").slice(0, 10) === dia && Number(String(lidoEm).slice(11, 13)) < cxHoraAbre(dia) + 4;
+function cxAbriuLinx(lx, dia) {
+  const br = dia.split("-").reverse().join("/");
+  const l = (lx.suprimentos || []).filter((x) => x.valor != null && x.quando.startsWith(br)).sort((a, b) => (a.quando < b.quando ? -1 : 1));
+  const s = l[0];
+  if (!s && (lx.suprimento == null || lx.semTurno)) return null;
+  return { contado: s ? s.valor : lx.suprimento, por: s ? s.operador : "", hora: s ? s.quando.slice(11, 16) : "", em: new Date(msDe(lx.lidoEm)).toISOString(), fonte: "linx" };
+}
+// mexe só neste campo, e nunca troca o valor que uma pessoa digitou
+async function cxGuardarAbriu(db, dia, v, extra) {
+  const id = "t-" + dia;
+  await gravar(db, [
+    db.prepare("INSERT OR IGNORE INTO turnos VALUES (?,?,?)").bind(id, JSON.stringify({ data: dia, pedidos: [], arquivo: null, importadoEm: null, status: "aberto", entradas: { entregadores: {}, gaveta: {} } }), agora()),
+    db.prepare("UPDATE turnos SET doc=json_set(doc,'$.entradas.abertura',json(?)), atualizado_em=? WHERE id=? AND COALESCE(json_extract(doc,'$.entradas.abertura.fonte'), CASE WHEN json_extract(doc,'$.entradas.abertura') IS NULL THEN 'linx' END)='linx'").bind(JSON.stringify(v), agora(), id),
+    ...(extra || []),
+    sqlRegistro(db, "Robô do Linx", id, "abertura do caixa lida no Linx", { valor: v.contado }),
+  ]);
+}
+let cxLxChecado = 0;
+async function cxAberturaLinx(env) {
+  if (Date.now() - cxLxChecado < 3 * 60000) return;
+  cxLxChecado = Date.now();
+  try {
+    const db = env.DB;
+    if (!db) return;
+    const a = agora(), dia = a.slice(0, 10), id = "t-" + dia;
+    const min = Number(a.slice(11, 13)) * 60 + Number(a.slice(14, 16)) - cxHoraAbre(dia) * 60;
+    if (min < 20) return;
+    const li = await db.prepare("SELECT json_extract(doc,'$.status') AS st, json_extract(doc,'$.entradas.abertura') AS ab, json_extract(doc,'$.entradas.linx') AS lx FROM turnos WHERE id=?").bind(id).first();
+    if (li && (li.ab || li.st === "fechado")) return;
+    const lx = li && li.lx ? JSON.parse(li.lx) : null;
+    const ja = lx ? cxAbriuLinx(lx, dia) : null;
+    if (ja) {
+      // alguém já puxou o Linx hoje: aproveita, e se foi com o caixa aberto não deixa valer como fechamento
+      const cedo = cxLeituraCedo(lx.lidoEm, dia);
+      return await cxGuardarAbriu(db, dia, ja, cedo ? [db.prepare("UPDATE turnos SET doc=json_set(doc,'$.entradas.linx.semTurno',json('true')) WHERE id=? AND json_extract(doc,'$.entradas.linx.lidoEm')=?").bind(id, lx.lidoEm)] : []);
+    }
+    if (min >= 210) return; // passou de 3h30 da abertura: fica para a leitura do fechamento
+    const m = (await lerMeta(db, "caixa_ab_linx")) || {};
+    const n = m.dia === dia ? m.n : 0;
+    if (n >= 5 || (n && Date.now() - msDe(m.em) < 30 * 60000)) return;
+    await db.batch([sqlMeta(db, "caixa_ab_linx", { dia, n: n + 1, em: a })]);
+    await roboDisparar(db, env, "abertura automática", { dia }, true);
+  } catch (e) {}
 }
 async function cxAberturaAuto(env) {
   try {
@@ -4020,6 +4084,7 @@ export default {
       // v2026.12.14v vigia: robô falou com o site e deu certo → marca a hora (sem atrasar a resposta)
       if (url.pathname.startsWith("/api/robo/") && ctx && ctx.waitUntil && env.DB) ctx.waitUntil(vigiaDepoisRobo(env, req.method.toUpperCase(), url.pathname));
       if (ctx && ctx.waitUntil && Date.now() - cxAbChecado >= 5 * 60000) ctx.waitUntil(cxAberturaAuto(env)); // v2026.12.17f abertura sozinha
+      if (ctx && ctx.waitUntil && Date.now() - cxLxChecado >= 3 * 60000) ctx.waitUntil(cxAberturaLinx(env)); // v2026.12.29g com quanto o caixa abriu
       if (ctx && ctx.waitUntil && url.pathname !== "/api/ze/vivo" && Date.now() - zvFundo >= 3 * 60000) ctx.waitUntil(zvPorTras(env)); // v2026.12.24c
       return new Response(JSON.stringify(r), {
         headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...SEGURANCA },

@@ -390,7 +390,7 @@ button.pg-card:focus-visible, .pg-dia:focus-visible { outline: 3px solid var(--i
 .pg-topo .pg-nota.pg-sep { margin-top: 0; padding: 7px 0 0; }
 .pg-topo .pg-nota.pg-sep + .pg-li { border-top: 0; padding-top: 4px; }
 .pg-topo .pg-caixa .pg-sep { margin-top: 0; }
-.pg-gs { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px 6px; padding: 6px 0; }
+.pg-gs { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 10px 6px; padding: 6px 0; }
 .pg-gb { flex-direction: column; gap: 5px; min-height: 0; padding: 2px 0; border: 0; border-radius: 14px; background: none; font-size: 12.5px; text-align: center; }
 .pg-gb i { position: relative; display: grid; place-items: center; width: 50px; height: 50px; border-radius: 50%; background: var(--ink); color: var(--bg); transition: transform 0.15s var(--ease); }
 .pg-gb:hover i { transform: translateY(-2px); }
@@ -401,7 +401,7 @@ button.pg-card:focus-visible, .pg-dia:focus-visible { outline: 3px solid var(--i
 .pg-res[hidden] { display: none; }
 .pg-res { scroll-margin-top: 90px; }
 @media (max-width: 1000px) { .pg-topo { grid-template-columns: 1fr; } }
-@media (max-width: 700px) { .pg-gs { grid-template-columns: repeat(4, minmax(0, 1fr)); } .pg-topo .pg-card { padding: 6px 14px; } .pg-topo .pg-li, .pg-topo .pg-leg li { padding: 6px 0; } .pg-gb { min-height: 0; } }
+@media (max-width: 700px) { .pg-gs { grid-template-columns: repeat(3, minmax(0, 1fr)); } .pg-topo .pg-card { padding: 6px 14px; } .pg-topo .pg-li, .pg-topo .pg-leg li { padding: 6px 0; } .pg-gb { min-height: 0; } }
 @media (prefers-reduced-motion: reduce) { .pg-gb i { transition: none; } }
 /* Registrar sangria da equipe: o campo da foto alargava a janela além da tela do celular */
 #f-sr { grid-template-columns: minmax(0, 1fr); }
@@ -440,10 +440,3 @@ button.pg-card:focus-visible, .pg-dia:focus-visible { outline: 3px solid var(--i
 .pg-topo .pg-contas > .pg-li:first-child { border-top: 0; }
 .pg-sg small.pg-venc { color: var(--bad); font-weight: 600; }
 @media (max-width: 700px) { .pg-topo .pg-card { padding-left: 20px; } }
-/* v2026.12.29f: confirmar a abertura do caixa em dinheiro */
-.cx-abriu { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0 10px; }
-.cx-abriu .btn { flex: 1 1 auto; min-height: 42px; padding: 8px 14px; font-size: 14px; }
-.cx-abriu-eq { position: relative; margin: 0; padding: 14px 16px 6px 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); overflow: hidden; }
-.cx-abriu-eq::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 5px; border-radius: 0 5px 5px 0; background: #ffcc00; }
-.cx-abriu-eq h3 { margin: 0; font-size: 16px; }
-.cx-abriu-eq p { margin: 4px 0 0; font-size: 13.5px; color: var(--muted); }

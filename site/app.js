@@ -604,7 +604,7 @@
         .join("");
     const bT = c.bT,
       iT = c.iT;
-    const balcao = `<div class="gaveta"><div class="subt subt-acao"><span>Total de cada forma no fechamento do Linx</span>${dis ? "" : `<span class="acao-dir">${e && e.linx && e.linx.lidoEm ? `<span class="selo-lido">✓ Lido às ${horaLinx(e.linx.lidoEm)}</span>` : ""}<button class="btn small" type="button" data-act="puxar-linx" data-t="${S.sel}" title="Use depois de fechar o caixa no PDV: o robô lê o fechamento e as sangrias">Puxar do Linx</button></span>`}</div>${camposForma(c.bal.vendas, "bal", (f) => f.tipo !== "online")}<div class="field"><label for="bal-ze">Zé Delivery</label><input class="money" inputmode="decimal" id="bal-ze" data-balze="1" value="${fmtIn(c.bal.ze)}" placeholder="R$" ${dis}></div><p class="subt">Vendas do balcão · só o que foi vendido na loja, sem os pedidos do Zé</p>${LOJA.map(([k, n]) => `<div class="field"><label for="loja-${k}">${n}</label><input class="money" inputmode="decimal" id="loja-${k}" data-loja="${k}" value="${fmtIn(c.loja ? c.loja.total : null)}" placeholder="R$" ${dis}></div>`).join("")}
+    const balcao = `<div class="gaveta"><div class="subt subt-acao"><span>Total de cada forma no fechamento do Linx</span>${dis ? "" : `<span class="acao-dir">${e && e.linx && e.linx.lidoEm && !e.linx.semTurno ? `<span class="selo-lido">✓ Lido às ${horaLinx(e.linx.lidoEm)}</span>` : ""}<button class="btn small" type="button" data-act="puxar-linx" data-t="${S.sel}" title="Use depois de fechar o caixa no PDV: o robô lê o fechamento e as sangrias">Puxar do Linx</button></span>`}</div>${camposForma(c.bal.vendas, "bal", (f) => f.tipo !== "online")}<div class="field"><label for="bal-ze">Zé Delivery</label><input class="money" inputmode="decimal" id="bal-ze" data-balze="1" value="${fmtIn(c.bal.ze)}" placeholder="R$" ${dis}></div><p class="subt">Vendas do balcão · só o que foi vendido na loja, sem os pedidos do Zé</p>${LOJA.map(([k, n]) => `<div class="field"><label for="loja-${k}">${n}</label><input class="money" inputmode="decimal" id="loja-${k}" data-loja="${k}" value="${fmtIn(c.loja ? c.loja.total : null)}" placeholder="R$" ${dis}></div>`).join("")}
     <div class="subt subt-acao"><span>Maquininhas Stone · total do relatório de cada uma</span>${dis || !STONE_LIGADA ? "" : '<span class="acao-dir"><button class="btn small" type="button" data-act="puxar-stone" title="O notebook com a extensão da Stone lê o total de cada maquininha">Puxar da Stone</button></span>'}</div>${c.stoneImp ? `<p class="auto-tag linha-inteira">Vendas da Stone importadas: <b>${brl(c.stoneImp.total)}</b> em ${c.stoneImp.n} vendas${c.stoneImp.arquivo ? " (" + esc(c.stoneImp.arquivo) + ")" : ""}. Esse total substitui os campos das maquininhas.${dis ? "" : ' <button class="link" type="button" data-act="stone-remover">Remover importação</button>'}</p>` : ""}${dis ? "" : '<p class="linha-inteira foot stone-status"></p>'}${htmlStoneRobo(e)}${maqs()
       .filter((m) => m.ativo !== false || (c.bal.maqs || {})[m.id] != null)
       .map(
@@ -2068,7 +2068,7 @@
     const difAgora = difsAg.some((d) => !d.inf);
     const subRec = nZe || nIf ? `Zé: ${nZe} · iFood: ${nIf}${ult ? ` · último às ${hhmm(ult)}` : ""}` : "Nenhum pedido recebido hoje";
     const subFc = fechado ? "Turno fechado ✓" : feito ? (difAgora ? `⚠️ Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)}, falta dizer o motivo da diferença` : `Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)}${difsAg.length ? ", com diferença" : ""} ✓`) : noite ? "Hora de fechar: primeiro o caixa no PDV" : "Só as maquininhas e a gaveta";
-    const lido = e.linx && e.linx.lidoEm;
+    const lido = e.linx && e.linx.lidoEm && !e.linx.semTurno;
     const faltaSg = !fechado && !!(c && c.semDestino != null && c.semDestino > (S.cfg.tol || 0) && e.linx && (e.linx.sangrias || []).length);
     const subLx = lido ? `Linx lido às ${horaLinx(e.linx.lidoEm)} ✓` : "Depois de fechar o caixa no PDV";
     // v2026.12.17b: abertura do caixa e envio da mensagem do fechamento no grupo
@@ -2238,21 +2238,20 @@
     if (el) el.outerHTML = htmlPgContas();
   });
   // caixa: com quanto fechou o último turno contado e com quanto o de agora abriu
-  // v2026.12.29f: a abertura em dinheiro é confirmada num toque (equipe ou administrador), sem esperar o Linx
-  function htmlAbriuBts(ant) {
-    return `<div class="cx-abriu">${ant ? `<button class="btn primary" type="button" data-act="cx-abriu-igual">Abriu com ${brl(ant.contado)}</button>` : ""}<button class="btn" type="button" data-act="cx-abriu-outro">${ant ? "Foi outro valor" : "Informar o valor"}</button></div>`;
-  }
-  function htmlAbriuEquipe() {
-    const id = turnoHojeCal();
-    const e = (S.turnos[id] || {}).entradas || {};
-    if (id !== turnoAgora() || (e.abertura && e.abertura.contado != null) || (e.linx && e.linx.suprimento != null) || new Date().getHours() < CX_ABRE_H[new Date().getDay()] - 1) return "";
-    const ant = ultimoFech(id);
-    return `<section class="cx-abriu-eq"><h3>Com quanto dinheiro o caixa abriu?</h3><p>${ant ? `Fechou ${dLabel(ant.id).wd} ${dLabel(ant.id).curto} com ${brl(ant.contado)}. ` : ""}Conte a gaveta e confirme.</p>${htmlAbriuBts(ant)}</section>`;
+  // v2026.12.29g: a abertura vem sozinha do Linx (o servidor chama o robô depois da hora de abrir); digitar à mão fica de reserva
+  function htmlAbriuPe(e, abriu, id) {
+    const a = e.abertura && e.abertura.contado != null ? e.abertura : null;
+    const bt = (t) => `<button class="link" type="button" data-act="cx-abriu-outro">${t}</button>`;
+    if (abriu == null) return `<p class="pg-aviso">O site lê no Linx sozinho, a partir de 20 minutos depois das ${CX_ABRE_H[new Date(id.slice(2) + "T12:00:00").getDay()]}h. ${bt("Informar o valor")}</p>`;
+    if (!a) return "";
+    const nome = String(a.por || "").toLowerCase().replace(/(^|\s)(?!d[aeo]s?\s)\S/g, (x) => x.toUpperCase());
+    if (a.fonte === "linx") return `<p class="pg-aviso">Lido no Linx${a.hora ? `: aberto às ${esc(a.hora)}` : ""}${nome ? ` por ${esc(nome)}` : ""}. ${bt("Corrigir")}</p>`;
+    return `<p class="pg-aviso">Informado${a.por ? " por " + esc(a.por) : ""}${a.em ? ` às ${hhmm(a.em)}` : ""}. ${bt("Corrigir")}</p>`;
   }
   async function guardarAbriu(id, v) {
     const f = ultimoFech(id);
     await garantirTurno(id);
-    setEntradas(id, [[["abertura"], { contado: v, por: (S.usuario && S.usuario.nome) || "", em: new Date().toISOString(), fechou: f ? { id: f.id, contado: f.contado, por: f.por } : null }]]);
+    setEntradas(id, [[["abertura"], { contado: v, fonte: "pessoa", hora: "", por: (S.usuario && S.usuario.nome) || "", em: new Date().toISOString(), fechou: f ? { id: f.id, contado: f.contado, por: f.por } : null }]]);
     render();
   }
   function abrirAbriuOutro() {
@@ -2292,8 +2291,8 @@
     }
     const dia = (k) => `${dLabel(k).wd} ${dLabel(k).curto} · dinheiro`;
     const lin = (nome, sub, val) => `<div class="pg-li"><span>${nome} <small>${sub}</small></span><b>${val}</b></div>`;
-    return `<section class="pg-card pg-caixa">${lin("Caixa fechou", ant ? dia(ant.id) : "sem registro", ant ? brl(ant.contado) : "—")}${lin("Caixa abriu", dia(id), abriu == null ? '<span class="pg-semv">falta confirmar</span>' : brl(abriu))}
-      ${abriu == null ? htmlAbriuBts(ant) : ""}${av[1] ? `<p class="pg-aviso ${av[0]}">${av[1]}</p>` : ""}${e.abertura && e.abertura.contado != null ? `<p class="pg-aviso">Confirmado${e.abertura.por ? " por " + esc(e.abertura.por) : ""}${e.abertura.em ? ` às ${hhmm(e.abertura.em)}` : ""}. <button class="link" type="button" data-act="cx-abriu-outro">Corrigir</button></p>` : ""}</section>
+    return `<section class="pg-card pg-caixa">${lin("Caixa fechou", ant ? dia(ant.id) : "sem registro", ant ? brl(ant.contado) : "—")}${lin("Caixa abriu", dia(id), abriu == null ? '<span class="pg-semv">ainda sem valor</span>' : brl(abriu))}
+      ${av[1] ? `<p class="pg-aviso ${av[0]}">${av[1]}</p>` : ""}${htmlAbriuPe(e, abriu, id)}</section>
       <section class="pg-card pg-caixa pg-saidas">${htmlPgSangrias(id)}</section>`;
   }
   // despesas de hoje = sangrias do dia menos o depósito no cofre
@@ -2452,10 +2451,12 @@
     const svg = (el) => (el.querySelector("svg") || {}).outerHTML || "";
     const nome = (el) => esc((el.querySelector("b") || el).firstChild.textContent.trim());
     const ab = G.find((g) => g.nome === PG_ADM.grupo);
-    const lista = ab ? `<div class="pg-gl" role="group" aria-label="${esc(ab.nome)}">${ab.itens.map((el) => `<button class="pg-gi" type="button" data-pg-mi="${el.id}">${svg(el)}<span>${nome(el)}</span></button>`).join("")}${pgExtras(ab.nome)}</div>` : "";
+    const lista = ab ? `<div class="pg-gl" role="group" aria-label="${esc(ab.nome)}">${ab.itens.filter((el) => el.id !== "btn-pix").map((el) => `<button class="pg-gi" type="button" data-pg-mi="${el.id}">${svg(el)}<span>${nome(el)}</span></button>`).join("")}${pgExtras(ab.nome)}</div>` : "";
+    // v2026.12.29g: Contas a pagar tem botão próprio (pedido do Tálisson), com o número de contas em aberto
+    const bp = $("#btn-pix");
+    const contas = !bp || bp.hidden ? "" : `<button class="pg-gb" type="button" data-pg-mi="btn-pix" aria-label="Contas a pagar"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9.5 8h5M9.5 12h5" /></svg><span class="px-n"${pix && !pix.hidden ? "" : " hidden"}>${pix ? esc(pix.textContent) : ""}</span></i><span>Contas a pagar</span></button>`;
     return `<div class="pg-gs">${G.map((g) => {
-      const n = g.nome === "Financeiro" ? `<span class="px-n"${pix && !pix.hidden ? "" : " hidden"}>${pix ? esc(pix.textContent) : ""}</span>` : "";
-      return `<button class="pg-gb" type="button" data-pg-g="${esc(g.nome)}"${pgDireto(g) ? "" : ` aria-expanded="${g === ab}"`} aria-label="${esc(g.nome)}"><i>${svg(g.itens[g.nome === "Ajustes" ? g.itens.length - 1 : 0])}${n}</i><span>${esc(PG_CURTO[g.nome] || g.nome)}</span></button>${g === ab ? lista : ""}`;
+      return `${g.nome === "Financeiro" ? contas : ""}<button class="pg-gb" type="button" data-pg-g="${esc(g.nome)}"${pgDireto(g) ? "" : ` aria-expanded="${g === ab}"`} aria-label="${esc(g.nome)}"><i>${svg(g.itens[g.nome === "Ajustes" ? g.itens.length - 1 : 0])}</i><span>${esc(PG_CURTO[g.nome] || g.nome)}</span></button>${g === ab ? lista : ""}`;
     }).join("")}<button class="pg-gb" type="button" data-pg-hist aria-expanded="${!!PG_ADM.hist}"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4M12 8v4.5l3 1.8" /></svg></i><span>Histórico</span></button></div>`;
   }
   document.addEventListener("click", (ev) => {
@@ -2509,7 +2510,6 @@
     return `<div class="sx-topo ini-topo"><h2>Olá, ${esc((S.usuario && S.usuario.nome) || "")}</h2><p class="lead">Caixa de ${L.wd} ${L.curto}</p></div>
       ${htmlFaltaFaixa()}
       ${htmlCxwFaixa()}
-      ${htmlAbriuEquipe()}
       ${htmlAtalhosEquipe()}
       ${htmlEquipeResumo()}`;
   }
@@ -2588,7 +2588,7 @@
         ${tile("receber", ic.rec, "Receber pedidos", `Zé: ${nZe} · iFood: ${nIf}${ult ? ` · último às ${hhmm(ult)}` : ""}`)}
         ${tile("sangria-rapida", ic.sg, "Registrar sangria", saidas.length ? `Hoje: ${brl(somaS)} em ${saidas.length} ${saidas.length === 1 ? "saída" : "saídas"}` : "Cada dinheiro que sai da gaveta")}
         ${tile("fechar-caixa", ic.fc, "Fechar o turno", `<span class="r-st ${estado[0]}">${estado[1]}</span>`, noite && !fechado ? "destaque" : "")}
-        ${tile("puxar-linx", ic.lx, "Puxar do Linx", e.linx && e.linx.lidoEm ? `Lido às ${horaLinx(e.linx.lidoEm)} ✓` : "Depois de fechar o caixa no PDV", "", id)}
+        ${tile("puxar-linx", ic.lx, "Puxar do Linx", e.linx && e.linx.lidoEm && !e.linx.semTurno ? `Lido às ${horaLinx(e.linx.lidoEm)} ✓` : "Depois de fechar o caixa no PDV", "", id)}
       </div>
       ${htmlCaixaDados(id, t, c)}
       <div class="cx-grid">
@@ -3037,7 +3037,7 @@
       fc: '<rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h5M9 16.5l2 2 4-4" />',
       lx: '<path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3" /><path d="M18 3v4h-4M6 21v-4h4" />',
     };
-    const subLx = e.linx && e.linx.lidoEm ? `Linx lido às ${horaLinx(e.linx.lidoEm)} ✓ · aperte de novo se mudou algo` : "Depois de fechar o caixa no PDV, aperte aqui";
+    const subLx = e.linx && e.linx.lidoEm && !e.linx.semTurno ? `Linx lido às ${horaLinx(e.linx.lidoEm)} ✓ · aperte de novo se mudou algo` : "Depois de fechar o caixa no PDV, aperte aqui";
     const card = (attr, n, ic, tit, sub, cls) =>
       `<button class="sx-card ${cls || ""}" type="button" ${attr}><span class="sx-n">${n}</span><span class="sx-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg></span><b>${tit}</b><small>${sub}</small></button>`;
     const subRec = nZe || nIf ? `Zé: ${nZe} · iFood: ${nIf}${ult ? ` · último às ${hhmm(ult)}` : ""}` : "Nenhum pedido recebido hoje";
@@ -3060,8 +3060,8 @@
       <div class="sx-grade">
         ${card('data-act="abrir-caixa"', 1, IC_ABR, "Abertura do caixa", subAbr, abCx ? "feito" : "")}
         ${card('data-act="receber"', 2, IC.rec, "Receber pedidos", subRec, !nZe ? "chama" : "")}
-        ${card(`data-act="puxar-linx" data-t="${id}"`, 3, IC.lx, "Puxar do Linx", faltaSg ? "Agora lance as sangrias aqui embaixo ↓" : e.linx && e.linx.lidoEm ? subLx : "Depois de fechar o caixa no PDV", e.linx && e.linx.lidoEm && !faltaSg ? "feito" : noite || faltaSg ? "destaque" : "")}
-        ${card('data-act="fechar-caixa"', 4, IC.fc, "Fechar o turno", fechado || feito ? subFc : "Só as maquininhas e a gaveta", feito && !fechado && difAgora ? "destaque" : fechado || feito ? "feito" : noite && e.linx && e.linx.lidoEm && !faltaSg ? "destaque" : "")}
+        ${card(`data-act="puxar-linx" data-t="${id}"`, 3, IC.lx, "Puxar do Linx", faltaSg ? "Agora lance as sangrias aqui embaixo ↓" : e.linx && e.linx.lidoEm && !e.linx.semTurno ? subLx : "Depois de fechar o caixa no PDV", e.linx && e.linx.lidoEm && !e.linx.semTurno && !faltaSg ? "feito" : noite || faltaSg ? "destaque" : "")}
+        ${card('data-act="fechar-caixa"', 4, IC.fc, "Fechar o turno", fechado || feito ? subFc : "Só as maquininhas e a gaveta", feito && !fechado && difAgora ? "destaque" : fechado || feito ? "feito" : noite && e.linx && e.linx.lidoEm && !e.linx.semTurno && !faltaSg ? "destaque" : "")}
         ${card(`data-act="copiar-resumo" data-t="${id}"`, 5, IC_INI.wpp, "Mensagem do fechamento", subMsgCx, feito && !fechado && !faltaSg ? "destaque" : "")}
         ${card('data-act="desativado"', 6, IC_DES, "Avisar produto desativado", "Mensagem pronta para o grupo DESATIVADOS", "meio")}
         ${card('data-act="nota-foto"', 7, IC_INI.nf, "Notas fiscais", "Ver se as notas do grupo já foram lançadas", "meio")}
@@ -7079,7 +7079,7 @@
         $("#ab-obs").focus();
         return;
       }
-      const ab = { contado: v, por: (S.usuario && S.usuario.nome) || "", em: new Date().toISOString(), fechou: f ? { id: f.id, contado: f.contado, por: f.por } : null };
+      const ab = { contado: v, fonte: "pessoa", hora: "", por: (S.usuario && S.usuario.nome) || "", em: new Date().toISOString(), fechou: f ? { id: f.id, contado: f.contado, por: f.por } : null };
       if (obs) ab.obs = obs.slice(0, 200);
       const mud = [[["abertura"], ab]];
       const g = (S.turnos[id].entradas || {}).gaveta || {};
@@ -10161,12 +10161,6 @@
     }
     if (b && (b.dataset.difmot || b.dataset.difok)) {
       cliqueDif(b);
-      return;
-    }
-    if (b && b.dataset.act === "cx-abriu-igual") {
-      const id = turnoAgora(), f = ultimoFech(id);
-      b.disabled = true;
-      if (f) guardarAbriu(id, f.contado);
       return;
     }
     if (b && b.dataset.act === "cx-abriu-outro") return void abrirAbriuOutro();
