@@ -2286,7 +2286,7 @@ const VIGIA_ROBOS = [
   { id: "ifood", nome: "Extensão do iFood", onde: "Computador do caixa · lê o iFood a cada 30 min, 8h às 23h", agenda: { hm: HORAS(8, 23, "00"), tol: 60 }, fazer: "Veja se o computador do caixa está ligado, com o Chrome aberto e o iFood logado." },
   { id: "stone", nome: "Extensão da Stone", onde: "Notebook · lê as maquininhas 1 vez por dia, 7h às 13h", agenda: { hm: ["13:00"], tol: 60 }, fazer: "Veja se o notebook está ligado e o Brave aberto. Se a Stone pediu login, entre de novo e aprove no celular." },
   { id: "caixa", nome: "Robô do caixa (Linx e Zé)", onde: "GitHub · quando apertam Puxar do Linx", fazer: "Aperte Puxar do Linx de novo. Se der erro outra vez, avise o Tálisson com a mensagem." },
-  { id: "estoque", nome: "Estoque do Linx em valor", onde: "GitHub · 11h todo dia", agenda: { hm: ["11:00"], tol: 60 }, fazer: "Abra Estoque em valor no menu e aperte Ler o Linx agora. Se não chegar, avise o Tálisson.", soSeJaAvisou: true },
+  { id: "estoque", nome: "Estoque do Linx em valor", onde: "GitHub · de 30 em 30 min, das 9h às 22h", agenda: { hm: ["11:00"], tol: 60 }, fazer: "Abra Estoque em valor no menu e aperte Ler o Linx agora. Se não chegar, avise o Tálisson.", soSeJaAvisou: true },
   { id: "stoneconc", nome: "Conciliação da Stone", onde: "GitHub · 6h30 todo dia", agenda: { hm: ["06:30"], tol: 120 }, fazer: "Avise o Tálisson.", silenciadoPadrao: true },
   { id: "pedidos", nome: "Robô de pedidos (PC da loja)", onde: "PC da loja · aceita e imprime pedidos", agenda: { hm: HORAS(11, 23, "00"), tol: 20 }, fazer: "Veja se o PC da loja está ligado, com o Chrome aberto no Seu Zé e a janela preta da impressora aberta.", soSeJaAvisou: true },
   { id: "motoboys", nome: "Entregas Motoboy", onde: "Notebook · quando rodam o programa", fazer: "" },
@@ -3023,6 +3023,32 @@ async function roboIfoodPedidosReceber(db, env, req, dados) {
 const DC_CHAVE = "dia_caixa";
 const DC_CADA = 15 * 60000;
 let dcChecado = 0;
+let estChecado = 0;
+// v2026.12.29t: estoque do Linx de 30 em 30 min, sozinho, das 9h às 22h (pedido do Tálisson). O horário do GitHub atrasa horas,
+// então quem chama é o próprio site (as extensões da loja falam com ele a cada minuto). Só quantidade: não manda WhatsApp.
+const EST_CADA = 30 * 60000;
+async function estPorTras(env) {
+  try {
+    estChecado = Date.now();
+    const db = env.DB;
+    const h = Number(agora().slice(11, 13));
+    if (!db || h < 9 || h >= 22) return;
+    const [e, p, auto, caixa, notas] = await Promise.all(["estoque_valor", "estoque_pedido", "estoque_auto", "robo_disparo", "notas_disparo"].map((k) => lerMeta(db, k)));
+    const t = Date.now();
+    const novo = (s, ms) => !!s && t - msDe(s) < ms;
+    if (novo(e && e.em, EST_CADA) || novo(p && p.em, EST_CADA) || (auto && t - auto.t < EST_CADA)) return;
+    // o Linx pode derrubar quem já está dentro: não entra junto com o robô do caixa nem com o das notas
+    if ([caixa, notas].some((x) => novo(x && x.em, 6 * 60000))) return;
+    // reserva a vez: outra cópia do site não chama junto
+    const vez = JSON.stringify({ t });
+    const r = auto
+      ? await db.prepare("UPDATE meta SET valor=? WHERE chave='estoque_auto' AND valor=?").bind(vez, JSON.stringify(auto)).run()
+      : await db.prepare("INSERT OR IGNORE INTO meta (chave, valor) VALUES ('estoque_auto', ?)").bind(vez).run();
+    if (!(r && r.meta && r.meta.changes)) return;
+    await chamarRobo(env, "estoque.yml", { avisar: "nao" });
+    await db.batch([sqlMeta(db, "estoque_pedido", { em: agora(), por: "Automático" })]);
+  } catch (_) {}
+}
 const dcErro = (e) => String((e && (e.texto || e.message)) || e).slice(0, 200);
 async function dcCorte(db) {
   const c = await db.prepare("SELECT valor FROM config WHERE chave='corte'").first();
@@ -4746,6 +4772,7 @@ export default {
       if (ctx && ctx.waitUntil && Date.now() - cxAbChecado >= 5 * 60000) ctx.waitUntil(cxAberturaAuto(env)); // v2026.12.17f abertura sozinha
       if (ctx && ctx.waitUntil && Date.now() - cxLxChecado >= 3 * 60000) ctx.waitUntil(cxAberturaLinx(env)); // v2026.12.29g com quanto o caixa abriu
       if (ctx && ctx.waitUntil && Date.now() - dcChecado >= 60000) ctx.waitUntil(dcPorTras(env)); // v2026.12.29o o turno se enche durante o dia
+      if (ctx && ctx.waitUntil && Date.now() - estChecado >= 2 * 60000) ctx.waitUntil(estPorTras(env)); // v2026.12.29t estoque de 30 em 30 min
       if (ctx && ctx.waitUntil && url.pathname !== "/api/ze/vivo" && Date.now() - zvFundo >= 3 * 60000) ctx.waitUntil(zvPorTras(env)); // v2026.12.24c
       return new Response(JSON.stringify(r), {
         headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...SEGURANCA },

@@ -72,7 +72,7 @@
   .modal > .modal-box.lg, .modal > form.modal-box { max-width: 860px !important; }
   .modal > .modal-box.fs-box { max-width: 1180px !important; }
   .lg-l, .lg-op { min-height: 34px; }
-  .lg-b, .lg-b2, .lg-bts .btn { min-height: 34px; }
+  .lg-b, .lg-b2, .lg-b3, .lg-bts .btn { min-height: 34px; }
   .modal .lg-ul > li { padding: 3px 0; }
 
   /* tela inicial em blocos */
