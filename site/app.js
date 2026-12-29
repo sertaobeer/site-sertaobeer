@@ -8607,7 +8607,65 @@
     div.innerHTML = `<div class="modal-box fc pl-box" role="dialog" aria-modal="true" aria-labelledby="pl-t"><div id="pl-corpo"></div></div>`;
     document.body.appendChild(div);
     pintaPuxar();
+    dcBuscar();
   }
+  /* ---------- v2026.12.29o: pedidos guardados durante o dia ----------
+     O servidor enche o turno aberto a cada 15 min. Aqui só mostra até que horas já está guardado e avisa a equipe,
+     ainda de dia, se o iFood ou o Zé pararam de chegar. */
+  const DC_PARADO = 40 * 60000;
+  function dcParou(q) {
+    const r = S.dc && S.dc[q];
+    if (!S.dc || S.dc.dia !== turnoAgora().slice(2)) return "";
+    const ms = (x) => Date.parse(String(x) + "-03:00");
+    const t = ms(S.dc.agora);
+    if ((S.turnos["t-" + S.dc.dia] || {}).status === "fechado") return "";
+    if (q === "ifood") {
+      if (r && r.erro) return /entrar de novo|login/i.test(r.erro) ? "entrar" : "erro";
+      // já funcionou hoje e sumiu: Chrome fechado ou computador desligado
+      return r && r.em && t - ms(r.em) > DC_PARADO ? "sumiu" : "";
+    }
+    return r && r.erro && (!r.em || t - ms(r.em) > DC_PARADO) ? "erro" : "";
+  }
+  const DC_AVISO = {
+    entrar: "<b>O iFood saiu da conta.</b> No Chrome do computador do caixa, abra portal.ifood.com.br, clique em Entrar e digite o código.",
+    sumiu: "<b>O iFood parou de chegar.</b> Deixe o Chrome aberto no computador do caixa.",
+    erro: "<b>O iFood não está sendo lido.</b> No Chrome do computador do caixa, veja se a página de pedidos do iFood abre.",
+  };
+  function htmlDiaCaixa() {
+    if (!S.dc || (!S.dc.ze && !S.dc.ifood)) return "";
+    const l = (nome, q) => {
+      const r = S.dc[q];
+      return r && r.em ? `<b>${nome}</b> ${r.n} pedido${r.n === 1 ? "" : "s"} até ${String(r.em).slice(11, 16)}` : `<b>${nome}</b> ainda não`;
+    };
+    return `<p class="foot dc-linha">Já guardado: ${l("Zé", "ze")} · ${l("iFood", "ifood")}. No fechamento o site confere tudo de novo.</p>`;
+  }
+  function dcPintar() {
+    const m = $("#msg");
+    let el = $("#dc-aviso");
+    // o administrador já tem a faixa vermelha dos robôs para o iFood
+    const k = S.usuario && S.online ? dcParou("ifood") : "";
+    const txt = k && !/ifood/i.test(($("#vigia-faixa") || {}).textContent || "") ? DC_AVISO[k] : S.usuario && dcParou("ze") ? "<b>O Zé não está chegando no site.</b> No fechamento, use Puxar do Linx normalmente. Se continuar, avise o administrador." : "";
+    if (!txt) { if (el) el.remove(); }
+    else if (m) {
+      if (!el) {
+        el = document.createElement("div");
+        el.id = "dc-aviso";
+        m.parentNode.insertBefore(el, m);
+      }
+      const h = `<p class="fc-pista" role="status" style="margin:0 0 12px">${txt}</p>`;
+      if (el.innerHTML !== h) el.innerHTML = h;
+    }
+    if ($("#pl-corpo") && S.pl && S.pl.fase === "confirma") pintaPuxar();
+  }
+  async function dcBuscar() {
+    if (document.hidden || !S.online || !S.sessao) return dcPintar();
+    try {
+      S.dc = await api("GET", "/api/dia-caixa");
+    } catch (_) {}
+    dcPintar();
+  }
+  setInterval(dcBuscar, 2 * 60000);
+  setTimeout(dcBuscar, 3000);
   function plEtapa(rotulo, e, rodando) {
     const ic = e ? (e.ok ? "✓" : "!") : rodando ? "…" : "";
     return `<li class="pl-et ${e ? (e.ok ? "ok" : "bad") : rodando ? "andando" : ""}"><span class="pl-ic">${ic}</span><span><b>${rotulo}</b>${e && e.msg ? `<small>${esc(e.msg)}</small>` : ""}</span></li>`;
@@ -8650,6 +8708,7 @@
       el.innerHTML = `${tit}${escolha}
         <p class="fs-txt">O robô vai entrar no Linx, ler o <b>fechamento do caixa</b> e as <b>sangrias</b>. Ao mesmo tempo, busca os <b>pedidos do Zé</b> e do <b>iFood</b> e no fim confere se veio tudo.</p>
         <p class="fc-pista"><b>Só aperte depois de fechar o caixa no PDV.</b> Antes disso o Linx ainda não tem o fechamento do turno e o robô volta de mãos vazias.</p>
+        ${S.dc && S.dc.dia === p.dia ? htmlDiaCaixa() : ""}
         <p class="foot">O que você já digitou aqui não é trocado. Para o iFood, o Chrome da loja precisa estar aberto.</p>
         <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Cancelar</button><button class="btn primary" type="button" data-pl="iniciar">Puxar agora</button></div>`;
       return;
