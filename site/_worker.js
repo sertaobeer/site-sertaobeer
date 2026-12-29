@@ -81,7 +81,7 @@ const r2 = (v) => Math.round(Number(v) * 100) / 100;
 let iniciado = false;
 // número do "esquema" do banco: as tabelas e índices só são (re)criados quando este número muda
 // (antes eram ~30 comandos CREATE toda vez que o servidor acordava)
-const ESQUEMA = "2026.12.29h";
+const ESQUEMA = "2026.12.29m";
 async function iniciarBanco(db) {
   if (iniciado) return;
   try {
@@ -115,6 +115,7 @@ async function iniciarBanco(db) {
     db.prepare("CREATE INDEX IF NOT EXISTS vas_status ON vasilhames(status)"),
     ...sqlGelarTabelas(db),
     ...sqlPixTabelas(db),
+    ...sqlLigarTabelas(db),
     db.prepare("CREATE INDEX IF NOT EXISTS hist_turno ON historico(turno)"),
     db.prepare("CREATE INDEX IF NOT EXISTS hist_usuario ON historico(usuario)"),
     // índices para não ler a tabela inteira (só aceleram: o resultado das consultas é o mesmo)
@@ -125,6 +126,9 @@ async function iniciarBanco(db) {
     db.prepare("CREATE INDEX IF NOT EXISTS gelar_ifood ON gelar(ifood_res)"),
     db.prepare("CREATE INDEX IF NOT EXISTS dev_status ON devolucoes(status)"),
     db.prepare("INSERT OR IGNORE INTO meta VALUES ('versao','0')"),
+    // v2026.12.29m: Bebidas gelando sai do teste (pedido do Tálisson em 28/12). Uma vez só: depois vale o botão da tela.
+    db.prepare("INSERT OR REPLACE INTO meta (chave, valor) SELECT 'gelar_modo', '\"ligar\"' WHERE NOT EXISTS (SELECT 1 FROM meta WHERE chave='gelar_saiu_teste')"),
+    db.prepare("INSERT OR IGNORE INTO meta (chave, valor) VALUES ('gelar_saiu_teste', '\"2026-12-29\"')"),
   ]);
   // v2026.12.28t: contas a pagar usam a mesma tabela do Pix, com mais duas colunas
   for (const col of ["tipo TEXT NOT NULL DEFAULT 'pix'", "vence TEXT", "mensal INTEGER", "origem INTEGER"]) {
@@ -928,10 +932,15 @@ async function roboProdutosReceber(db, env, req, dados) {
   };
   // v2026.12.17e: o robô também manda a mensagem pronta (a mesma do grupo CAIXA) para copiar no site
   const mensagem = String(dados.mensagem || "").slice(0, 20000);
+  const itensDif = (Array.isArray(dados.itens) ? dados.itens : [])
+    .slice(0, 400)
+    .map((x) => ({ em: x && x.em === "ifood" ? "ifood" : "ze", ze: listaAlvos(x && x.ze), ifood: listaAlvos(x && x.ifood) }))
+    .filter((x) => x.ze.length && x.ifood.length);
   await db.batch([
     db.prepare("INSERT OR REPLACE INTO meta (chave, valor) VALUES ('produtos_info', ?)").bind(JSON.stringify(info)),
     db.prepare("INSERT OR REPLACE INTO meta (chave, valor) VALUES ('produtos_planilha', ?)").bind(b64),
     db.prepare("INSERT OR REPLACE INTO meta (chave, valor) VALUES ('produtos_mensagem', ?)").bind(mensagem),
+    sqlMeta(db, "produtos_itens", itensDif), // v2026.12.29m: lista com os códigos, para o botão Ligar
   ]);
   return { ok: true, ...info };
 }
@@ -1621,9 +1630,17 @@ async function roboGelarGravar(db, env, req, dados) {
 // extensão do iFood (notebook): pergunta o que ligar e conta o resultado
 async function roboGelarIfoodPedidos(db, env, req) {
   await exigirRoboIfood(db, env, req);
-  const r = await db.prepare("SELECT id, nome, ifood FROM gelar WHERE ifood_res='ligar' AND status<>'nao_ligar' ORDER BY liga_em LIMIT 30").all();
+  const r = await db.prepare("SELECT id, nome, ifood FROM gelar WHERE ifood_res='ligar' AND status<>'nao_ligar' AND liga_em >= ? ORDER BY liga_em LIMIT 30").bind(fmtBrasilia(Date.now() - 86400000)).all(); // mais de 1 dia parado: não liga mais sozinho
   await db.batch([sqlMeta(db, "gelar_ifood_visto", { em: agora(), versao: String(req.headers.get("x-extensao") || "").slice(0, 20) })]);
-  return { ok: true, pedidos: (r.results || []).map((x) => ({ id: x.id, nome: x.nome, alvos: jsonOu(x.ifood, []) })) };
+  const lg = await db.prepare("SELECT id, nome, alvos FROM ligar WHERE app='ifood' AND status IN ('pedido','ligando') AND criado_em >= ? ORDER BY id LIMIT 10").bind(ligarLimite("ifood")).all();
+  if ((lg.results || []).length) await db.batch(lg.results.map((x) => db.prepare("UPDATE ligar SET status='ligando', atualizado_em=? WHERE id=?").bind(agora(), x.id)));
+  return {
+    ok: true,
+    pedidos: [
+      ...(lg.results || []).map((x) => ({ id: LIGAR_BASE + x.id, nome: x.nome, alvos: jsonOu(x.alvos, []) })),
+      ...(r.results || []).map((x) => ({ id: x.id, nome: x.nome, alvos: jsonOu(x.ifood, []) })),
+    ],
+  };
 }
 async function roboGelarIfoodResultado(db, env, req, dados) {
   await exigirRoboIfood(db, env, req);
@@ -1632,9 +1649,86 @@ async function roboGelarIfoodResultado(db, env, req, dados) {
     const id = Number(x.id) || 0;
     if (!id) continue;
     const res = x.ok ? (x.jaEstava ? "já estava ligado" : "ligado " + agora().slice(11, 16)) : "erro: " + String(x.detalhe || "não consegui ligar").slice(0, 250);
+    if (id > LIGAR_BASE) {
+      cmds.push(sqlLigarFim(db, id - LIGAR_BASE, "ifood", !!x.ok, res));
+      continue;
+    }
     cmds.push(db.prepare("UPDATE gelar SET ifood_res=?, atualizado_em=? WHERE id=? AND ifood_res='ligar'").bind(res, agora(), id));
   }
   if (cmds.length) await db.batch(cmds);
+  return { ok: true };
+}
+// ------------------------------------------------------------ ligar um produto pelo site (v2026.12.29m), só administrador
+// Cada pedido é de UM app. iFood: a extensão do computador da loja pega junto com as bebidas gelando (de 5 em 5 min).
+// Zé: o robô dos produtos (ligar.yml) entra no Seu Zé e liga. Nada aqui DESLIGA produto. Pedido velho perde a validade:
+// se o computador da loja só abrir amanhã, ele não liga nada sozinho.
+const LIGAR_BASE = 900000000; // separa os números daqui dos números das bebidas gelando na resposta da extensão
+const LIGAR_MIN = { ze: 20, ifood: 40 };
+const sqlLigarTabelas = (db) => [
+  db.prepare("CREATE TABLE IF NOT EXISTS ligar (id INTEGER PRIMARY KEY AUTOINCREMENT, criado_em TEXT, por TEXT, nome TEXT, app TEXT, alvos TEXT, status TEXT, res TEXT, atualizado_em TEXT)"),
+  db.prepare("CREATE INDEX IF NOT EXISTS ligar_status ON ligar(status, app)"),
+];
+const ligarLimite = (app) => fmtBrasilia(Date.now() - LIGAR_MIN[app] * 60000);
+const sqlLigarFim = (db, id, app, ok, res) => db.prepare("UPDATE ligar SET status=?, res=?, atualizado_em=? WHERE id=? AND app=? AND status IN ('pedido','ligando')").bind(ok ? "feito" : "erro", String(res || "").slice(0, 300), agora(), id, app);
+async function ligarLista(db) {
+  await db.batch(
+    ["ze", "ifood"].map((app) =>
+      db
+        .prepare("UPDATE ligar SET status='erro', res=?, atualizado_em=? WHERE app=? AND status IN ('pedido','ligando') AND criado_em < ?")
+        .bind(app === "ze" ? "erro: o robô do Zé não respondeu a tempo" : "erro: o computador da loja não respondeu. O Chrome precisa estar aberto e logado no iFood", agora(), app, ligarLimite(app)),
+    ),
+  );
+  const r = await db.prepare("SELECT id, criado_em AS criadoEm, por, nome, app, alvos, status, res, atualizado_em AS atualizadoEm FROM ligar WHERE criado_em >= ? ORDER BY id DESC LIMIT 200").bind(fmtBrasilia(Date.now() - 86400000)).all();
+  return (r.results || []).map((x) => ({ ...x, alvos: jsonOu(x.alvos, []) }));
+}
+async function ligarApi(db, env, sessao, metodo, corpo) {
+  exigirAdmin(sessao);
+  if (metodo === "GET") return { itens: (await lerMeta(db, "produtos_itens")) || [], pedidos: await ligarLista(db), agora: agora() };
+  if (metodo !== "POST") throw new Erro(404, "rota não encontrada");
+  const d = await corpo();
+  // o nome vem da última leitura de cada app, pelo código: o que está escrito na tela não é usado para ligar
+  const pedidos = [];
+  for (const app of ["ze", "ifood"]) {
+    const ids = [...new Set((Array.isArray(d[app]) ? d[app] : []).map((x) => String(x).slice(0, 60)))].slice(0, 8);
+    if (!ids.length) continue;
+    const nomes = new Map();
+    if (app === "ze") {
+      const z = await lerMeta(db, "ze_status");
+      for (let i = 0; z && i < z.pedacos; i++) for (const x of (await lerMeta(db, `ze_status_${i}`)) || []) nomes.set(String(x[0]), x[1]);
+    } else for (const m of ["todos", "ativos"]) for (const x of ((await lerIfood(db, m)) || { itens: [] }).itens) nomes.set(String(x.id), x.nome);
+    if (ids.some((x) => !nomes.has(x))) throw new Erro(400, "não achei esse produto na última leitura. Atualize a página e tente de novo");
+    pedidos.push({ app, alvos: ids.map((id) => ({ id, nome: nomes.get(id) })) });
+  }
+  if (!pedidos.length) throw new Erro(400, "escolha onde ligar");
+  const abertos = (await ligarLista(db)).filter((x) => x.status === "pedido" || x.status === "ligando");
+  const novos = pedidos.filter((p) => !abertos.some((x) => x.app === p.app && x.alvos.some((y) => p.alvos.some((q) => q.id === y.id))));
+  if (!novos.length) throw new Erro(409, "esse produto já está sendo ligado");
+  const nome = String(d.nome || novos[0].alvos[0].nome).slice(0, 160);
+  await db.batch([
+    ...novos.map((p) => db.prepare("INSERT INTO ligar (criado_em, por, nome, app, alvos, status, atualizado_em) VALUES (?,?,?,?,?,'pedido',?)").bind(agora(), sessao.nome, nome, p.app, JSON.stringify(p.alvos), agora())),
+    sqlRegistro(db, sessao.nome, null, "mandou ligar produto", { nome, onde: novos.map((p) => (p.app === "ze" ? "Zé" : "iFood")).join(" e ") }),
+  ]);
+  if (novos.some((p) => p.app === "ze")) {
+    try {
+      await chamarRobo(env, "ligar.yml", {});
+    } catch (e) {
+      await db.batch([db.prepare("UPDATE ligar SET status='erro', res=?, atualizado_em=? WHERE app='ze' AND status='pedido'").bind("erro: " + String(e.texto || e.message || "não consegui chamar o robô").slice(0, 200), agora())]);
+    }
+  }
+  return { ok: true, pedidos: await ligarLista(db) };
+}
+// robô dos produtos (MODO=ligar): pega o que é para ligar no Zé e devolve o que fez
+async function roboLigar(db, env, req, metodo, corpo) {
+  exigirRobo(env, req);
+  if (metodo === "GET") {
+    const r = await db.prepare("SELECT id, nome, alvos FROM ligar WHERE app='ze' AND status IN ('pedido','ligando') AND criado_em >= ? ORDER BY id LIMIT 30").bind(ligarLimite("ze")).all();
+    const l = r.results || [];
+    if (l.length) await db.batch(l.map((x) => db.prepare("UPDATE ligar SET status='ligando', atualizado_em=? WHERE id=?").bind(agora(), x.id)));
+    return { ok: true, pedidos: l.map((x) => ({ id: x.id, nome: x.nome, alvos: jsonOu(x.alvos, []) })) };
+  }
+  const dados = await corpo();
+  const itens = (Array.isArray(dados.itens) ? dados.itens : []).slice(0, 30).filter((x) => Number(x && x.id));
+  if (itens.length) await db.batch(itens.map((x) => sqlLigarFim(db, Number(x.id), "ze", !!x.ok, x.res)));
   return { ok: true };
 }
 // tela "Bebidas gelando" (qualquer pessoa logada vê e pode apertar "Não ligar"; par e modo só administrador)
@@ -2720,6 +2814,7 @@ async function api(req, env, url) {
   if (metodo === "GET" && caminho === "/api/robo/linx-produtos") { exigirRobo(env, req); const e = (await lerMeta(db, "estoque_linx")) || {}; return { quando: e.quando || null, itens: (e.itens || []).map((x) => [x[0], x[1]]) }; } // v2026.12.18a: robô de notas associa pelo nome
   if (metodo === "POST" && caminho === "/api/robo/gelar/chegadas") return roboGelarChegadas(db, env, req, await corpo());
   if (metodo === "GET" && caminho === "/api/robo/gelar") return roboGelarLer(db, env, req);
+  if (caminho === "/api/robo/ligar" && (metodo === "GET" || metodo === "POST")) return roboLigar(db, env, req, metodo, corpo); // v2026.12.29m
   if (metodo === "POST" && caminho === "/api/robo/gelar") return roboGelarGravar(db, env, req, await corpo());
   if (metodo === "GET" && caminho === "/api/robo/gelar/ifood") return roboGelarIfoodPedidos(db, env, req);
   if (metodo === "POST" && caminho === "/api/robo/gelar/ifood") return roboGelarIfoodResultado(db, env, req, await corpo());
@@ -2867,6 +2962,7 @@ async function api(req, env, url) {
     return { ok: true };
   }
 
+  if (caminho === "/api/ligar") return ligarApi(db, env, sessao, metodo, corpo); // v2026.12.29m
   if (caminho === "/api/gelar" || caminho.startsWith("/api/gelar/")) return gelar(db, sessao, metodo, caminho, corpo);
   if (caminho === "/api/estoque-valor" || caminho.startsWith("/api/estoque-valor/")) return estoqueValor(db, env, sessao, metodo, caminho); // v2026.12.23i
   if (caminho === "/api/desligados" || caminho.startsWith("/api/desligados/")) return desligados(db, sessao, metodo, caminho, corpo); // v2026.12.14g
