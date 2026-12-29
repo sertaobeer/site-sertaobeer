@@ -2574,6 +2574,14 @@
   const lgClaro = (x, app) => lgFalta(x).includes(app) && !lgDesat(x, app) && x.alvos[app].length === 1 && !lgEstoque(x).ruim && !!(PG_EST.r && PG_EST.r.qtd);
   const lgCorpo = (x, app) => ({ nome: x.nome, [app]: x.alvos[app].map((y) => y.id) });
   const lgAndando = () => ((LG.d && LG.d.pedidos) || []).some((p) => p.status === "pedido" || p.status === "ligando");
+  // a extensão dá sinal a cada 5 min no máximo: mais de 7 sem nada é computador ou Chrome fechado
+  function lojaTexto(D) {
+    const v = D && D.loja, agoraMs = Date.parse(String((D && D.agora) || "") + "-03:00") || Date.now();
+    const ms = v ? Date.parse(v.em + "-03:00") : 0;
+    if (!v) return { ruim: true, tx: "O computador da loja ainda não respondeu. O Chrome precisa estar aberto lá, com a extensão do iFood" };
+    if (agoraMs - ms > 7 * 60000) return { ruim: true, tx: `O computador da loja não responde desde ${atHora(ms).replace(/^às |às /, "")}. Confira se o Chrome está aberto lá` };
+    return { ruim: !v.desliga, tx: `O computador da loja está respondendo (extensão ${v.versao || "antiga"}${v.desliga ? "" : ", falta atualizar para a 3.1"})` };
+  }
   function lgSituacao(x) {
     return Object.keys(x.alvos)
       .map((app) => {
@@ -2581,7 +2589,16 @@
         if (!p) return "";
         if (p.status === "feito" && x.volta) return ""; // o aviso da leitura vale mais
         if (p.status === "feito") return `<span class="lg-s lg-ok">${LG_NOME[app]}: ${esc(p.res || "ligado")}</span>`;
-        if (p.status === "erro") return `<span class="lg-s lg-ruim">${LG_NOME[app]}: ${esc(String(p.res || "não consegui ligar").replace(/^erro: /, ""))}</span>`;
+        if (p.status === "erro") {
+          // aviso velho só confunde: depois de 3 horas some, e sempre diz de que hora é o pedido
+          const em = Date.parse(p.criadoEm + "-03:00");
+          if (Date.now() - em > 3 * 3600000) return "";
+          return `<span class="lg-s lg-ruim">${LG_NOME[app]}: ${esc(String(p.res || "não consegui ligar").replace(/^erro: /, ""))} (pedido feito ${atHora(em)})</span>`;
+        }
+        if (app === "ifood") {
+          const v = lojaTexto(LG.d);
+          return `<span class="lg-s">iFood: ${p.status === "ligando" ? "ligando agora, numa aba própria do computador da loja" : v.ruim ? "esperando o computador da loja" : "vai começar em menos de 1 minuto"}</span><span class="lg-s${v.ruim ? " lg-ruim" : ""}">${esc(v.tx)}.</span>`;
+        }
         return `<span class="lg-s">${LG_NOME[app]}: ${p.status === "ligando" ? "ligando agora" : app === "ze" ? "na fila do robô, leva alguns minutos" : "esperando o computador da loja, leva alguns minutos"}</span>`;
       })
       .join("");
@@ -2979,8 +2996,7 @@
     const semPar = ruins.find((p) => !p.alvos.length);
     const denovo = ruins.filter((p) => p.alvos.length);
     const cancela = g.l.filter((p) => p.status === "pedido");
-    const v = LD.r && LD.r.loja && LD.r.loja.em;
-    const parada = g.l.some((p) => ldAndando(p) && p.app === "ifood") && (!v || ldMs(LD.r.agora) - ldMs(v) > 12 * 60000);
+    const v = g.l.some((p) => ldAndando(p) && p.app === "ifood") ? lojaTexto(LD.r) : null;
     const ids = (l) => l.map((p) => p.id).join(",");
     const b = (attr, tx) => `<button class="lg-b2" type="button" ${attr}>${tx}</button>`;
     const bts = [
@@ -2989,7 +3005,7 @@
       denovo.length ? b(`data-ld-denovo="${ids(denovo)}"`, "Tentar de novo") : "",
       ruins.length ? b(`data-ld-resolvido="${ids(ruins)}"`, "Já resolvi") : "",
     ].join("");
-    return `<li class="ld-p${f.ruim ? " ruim" : f.fim ? " ok" : ""}"><b>${esc(g.nome)}</b>${f.ok ? `<span class="ld-f">${esc(f.ok)}.</span>` : ""}${f.motivos.map((m) => `<span>${esc(ldMai(m))}.</span>`).join("")}${f.espera.map((m) => `<span>${esc(m)}.</span>`).join("")}${parada ? `<span class="lg-ruim">O computador da loja não responde ${v ? `desde ${hhmm(v)}` : "ainda"}. O Chrome precisa estar aberto e logado no iFood.</span>` : ""}<small>${esc(g.por || "")}, ${hhmm(g.em)}</small>${bts ? `<div class="lg-bts">${bts}</div>` : ""}${LD.busca && semPar && LD.busca.id === semPar.id ? ldHtmlProcurar() : ""}</li>`;
+    return `<li class="ld-p${f.ruim ? " ruim" : f.fim ? " ok" : ""}"><b>${esc(g.nome)}</b>${f.ok ? `<span class="ld-f">${esc(f.ok)}.</span>` : ""}${f.motivos.map((m) => `<span>${esc(ldMai(m))}.</span>`).join("")}${f.espera.map((m) => `<span>${esc(m)}.</span>`).join("")}${v ? `<span${v.ruim ? ' class="lg-ruim"' : ""}>${esc(v.tx)}.</span>` : ""}<small>${esc(g.por || "")}, ${atHora(ldMs(g.em)).replace(/^às /, "")}</small>${bts ? `<div class="lg-bts">${bts}</div>` : ""}${LD.busca && semPar && LD.busca.id === semPar.id ? ldHtmlProcurar() : ""}</li>`;
   }
   // não achei o par: a pessoa mostra qual é, e da próxima vez o site já sabe
   function ldHtmlProcurar() {

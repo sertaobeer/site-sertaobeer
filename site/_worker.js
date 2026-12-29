@@ -1963,6 +1963,11 @@ async function ligarLista(db) {
   const r = await db.prepare("SELECT id, criado_em AS criadoEm, por, nome, app, alvos, status, res, atualizado_em AS atualizadoEm, acao, conferido FROM ligar WHERE criado_em >= ? ORDER BY id DESC LIMIT 400").bind(fmtBrasilia(Date.now() - 86400000)).all();
   return (r.results || []).map((x) => ({ ...x, alvos: jsonOu(x.alvos, []) }));
 }
+// último sinal de vida da extensão do iFood no computador da loja, com a versão (as duas perguntas dela contam)
+async function lojaVista(db) {
+  const l = (await Promise.all(["gelar_ifood_visto", "ifoodped_visto"].map((k) => lerMeta(db, k)))).filter((x) => x && x.em).sort((a, b) => (a.em < b.em ? 1 : -1));
+  return l.length ? { em: l[0].em, versao: l[0].versao || "", desliga: extDesliga(l[0].versao) } : null;
+}
 async function ligarDados(db) {
   // a janela do Ativar só mostra o ligar; se depois alguém desativou o produto, o "ligado" antigo não vale mais
   const depois = new Set();
@@ -1972,7 +1977,7 @@ async function ligarDados(db) {
     return false;
   });
   const { info, itens, ativados } = await produtosAgora(db);
-  return { itens, pedidos, ativados, desativados: await desligadosPeloSite(db), produtos: info, agora: agora() };
+  return { itens, pedidos, ativados, desativados: await desligadosPeloSite(db), loja: await lojaVista(db), produtos: info, agora: agora() };
 }
 async function ligarApi(db, env, sessao, metodo, corpo) {
   // v2026.12.29x: a equipe também ativa, um produto por vez (igual à tela "Ativar/desativar produtos"); lote e Parar são do administrador
@@ -2054,7 +2059,7 @@ async function ligarCriar(db, env, sessao, d, acao) {
 // /lista = os dois catálogos (a busca e o par Zé × iFood são feitos no navegador) · sem /lista = só o andamento.
 const MUDAR_MAX_PARES = 3000;
 async function mudarDados(db) {
-  return { pedidos: await ligarLista(db), loja: await lerMeta(db, "gelar_ifood_visto"), extDesliga: !!(await lerMeta(db, "ifood_ext_desliga")), agora: agora() };
+  return { pedidos: await ligarLista(db), loja: await lojaVista(db), extDesliga: !!(await lerMeta(db, "ifood_ext_desliga")), agora: agora() };
 }
 async function mudarApi(db, env, sessao, metodo, caminho, corpo) {
   if (metodo === "GET" && caminho === "/api/mudar-produtos/lista") {
