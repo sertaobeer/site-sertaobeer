@@ -4671,12 +4671,15 @@ const VENDER_FORMAS = { balcao: ["Dinheiro", "Débito", "Crédito", "Pix"], ifoo
 const VENDER_CAIXAS = /^(th?all?es|juliana|moacir)\b/;
 const venderPode = (quem, f) => !!f.admin || (Array.isArray(quem) ? quem.includes(f.id) : VENDER_CAIXAS.test(String(f.nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase()));
 const venderReais = (c) => (c / 100).toFixed(2).replace(".", ",");
+// v2026.12.29zl: quem vende pode mudar o preço de cada unidade em até 70 centavos (Tálisson, 29/12). Item = [código, nome, quantidade, preço do Linx, ajuste em centavos]
+const VENDER_AJUSTE = 70;
+const venderAjustes = (itens) => itens.reduce((s, x) => { const a = (x[4] || 0) * x[2]; if (a < 0) s.desconto -= a; else s.acrescimo += a; return s; }, { desconto: 0, acrescimo: 0 });
 let venderTabelaOk = false;
 async function venderTabela(db) {
   if (venderTabelaOk) return;
   await db.prepare("CREATE TABLE IF NOT EXISTS vendas_montadas (id INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT UNIQUE NOT NULL, criado_em TEXT, por TEXT, tipo TEXT NOT NULL, pedido TEXT, forma TEXT NOT NULL, itens TEXT NOT NULL, centavos INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'esperando', mudou_em TEXT, mudou_por TEXT)").run();
   // v2026.12.29zf: envio ao Linx. '' = não enviada, fila, montando, registrada, erro
-  for (const col of ["envio TEXT NOT NULL DEFAULT ''", "envio_ms INTEGER NOT NULL DEFAULT 0", "envio_det TEXT", "recebido INTEGER NOT NULL DEFAULT 0"]) {
+  for (const col of ["envio TEXT NOT NULL DEFAULT ''", "envio_ms INTEGER NOT NULL DEFAULT 0", "envio_det TEXT", "recebido INTEGER NOT NULL DEFAULT 0", "envio_pct INTEGER NOT NULL DEFAULT 0", "envio_passo TEXT"]) {
     try { await db.prepare("ALTER TABLE vendas_montadas ADD COLUMN " + col).run(); } catch (e) { if (!/duplicate column/i.test(String((e && e.message) || e))) throw e; }
   }
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_envio ON vendas_montadas(envio)").run();
@@ -4699,11 +4702,22 @@ async function venderPrograma(db, req, caminho, d) {
   if (caminho === "/api/robo/vender/pegar") {
     const visto = (await lerMeta(db, "vender_visto")) || 0;
     if (Date.now() - visto > 45000) await db.batch([sqlMeta(db, "vender_visto", Date.now())]);
+    const versao = Math.round(Number(d.versao) * 10) / 10 || 0;
+    if (versao !== (await lerMeta(db, "vender_versao"))) await db.batch([sqlMeta(db, "vender_versao", versao)]);
     await venderVencer(db);
-    const v = await db.prepare("UPDATE vendas_montadas SET envio='montando', envio_ms=?, envio_det=NULL WHERE id=(SELECT id FROM vendas_montadas WHERE envio='fila' AND status='esperando' ORDER BY envio_ms LIMIT 1) AND envio='fila' RETURNING *").bind(Date.now()).first();
+    const v = await db.prepare("UPDATE vendas_montadas SET envio='montando', envio_ms=?, envio_det=NULL, envio_pct=10, envio_passo=NULL WHERE id=(SELECT id FROM vendas_montadas WHERE envio='fila' AND status='esperando' ORDER BY envio_ms LIMIT 1) AND envio='fila' RETURNING *").bind(Date.now()).first();
     if (!v) return { venda: null };
     const puro = (s) => String(s).normalize("NFD").replace(/[^\x20-\x7e]/g, "");
-    return { venda: { id: v.id, tipo: v.tipo, obs: puro(`${v.tipo === "ifood" ? "iFood " + v.pedido : "Balcao"} - ${v.forma}${v.recebido ? ` ${venderReais(v.recebido)} troco ${venderReais(v.recebido - v.centavos)}` : ""} - site ${v.id}`), nome: v.tipo === "ifood" ? "IFOOD " + v.pedido : "BALCAO", centavos: v.centavos, itens: JSON.parse(v.itens).map((x) => ({ cod: x[0], nome: puro(x[1]), q: x[2] })) } };
+    // o desconto vai no campo Desconto $ do Linx; acréscimo não tem campo nessa janela, vai como recado para a hora da baixa
+    const itens = JSON.parse(v.itens), aj = venderAjustes(itens);
+    return { venda: { id: v.id, tipo: v.tipo, obs: puro(`${aj.acrescimo ? "ACRESCIMO " + venderReais(aj.acrescimo) + " NA BAIXA - " : ""}${v.tipo === "ifood" ? "iFood " + v.pedido : "Balcao"} - ${v.forma}${v.recebido ? ` ${venderReais(v.recebido)} troco ${venderReais(v.recebido - v.centavos)}` : ""} - site ${v.id}`), nome: v.tipo === "ifood" ? "IFOOD " + v.pedido : "BALCAO", centavos: v.centavos - aj.acrescimo, itens: itens.map((x) => ({ cod: x[0], nome: puro(x[1]), q: x[2], desc: Math.max(0, -(x[4] || 0)) })) } };
+  }
+  // v2026.12.29zl: barrinha do Vender. Só anda para a frente, porque os avisos podem chegar fora de ordem
+  if (caminho === "/api/robo/vender/andamento") {
+    const pct = Math.round(Number(d.pct));
+    if (!(pct >= 0 && pct <= 99)) throw new Erro(400, "andamento inválido");
+    await db.prepare("UPDATE vendas_montadas SET envio_pct=?, envio_passo=? WHERE id=? AND envio='montando' AND envio_pct<?").bind(pct, String(d.passo || "").slice(0, 60), Number(d.id), pct).run();
+    return { ok: true };
   }
   if (caminho === "/api/robo/vender/resultado") {
     const id = Number(d.id), ok = d.registrada === true;
@@ -4745,14 +4759,16 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
   const mV = /^\/api\/vender\/(\d+)$/.exec(caminho);
   if (metodo === "GET" && mV) {
     await venderVencer(db);
-    const v = await db.prepare("SELECT id, tipo, pedido, forma, itens, centavos, recebido, envio, envio_det, status FROM vendas_montadas WHERE id=?").bind(Number(mV[1])).first();
+    const v = await db.prepare("SELECT id, tipo, pedido, forma, itens, centavos, recebido, envio, envio_det, envio_pct, envio_passo, status FROM vendas_montadas WHERE id=?").bind(Number(mV[1])).first();
     if (!v) throw new Erro(404, "venda não encontrada");
     return { venda: ler(v) };
   }
   const mE = /^\/api\/vender\/(\d+)\/enviar$/.exec(caminho);
   if (metodo === "POST" && mE) {
     if (!(await pcLigado())) throw new Erro(409, "o programinha do caixa está desligado, abra ele no computador do caixa");
-    const v = await db.prepare("UPDATE vendas_montadas SET envio='fila', envio_ms=?, envio_det=NULL WHERE id=? AND status='esperando' AND envio IN ('','erro') RETURNING *").bind(Date.now(), Number(mE[1])).first();
+    const antes = await db.prepare("SELECT itens FROM vendas_montadas WHERE id=?").bind(Number(mE[1])).first();
+    if (antes && venderAjustes(JSON.parse(antes.itens)).desconto && ((await lerMeta(db, "vender_versao")) || 0) < 7) throw new Erro(409, "para lançar com desconto, abra a versão 7.0 do programinha no computador do caixa");
+    const v = await db.prepare("UPDATE vendas_montadas SET envio='fila', envio_ms=?, envio_det=NULL, envio_pct=0, envio_passo=NULL WHERE id=? AND status='esperando' AND envio IN ('','erro') RETURNING *").bind(Date.now(), Number(mE[1])).first();
     if (!v) throw new Erro(409, "esse pedido já foi enviado ou saiu da lista");
     return { ok: true, venda: ler(v) };
   }
@@ -4760,7 +4776,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
     const e = (await lerMeta(db, "estoque_linx")) || {};
     await venderVencer(db);
     const l = await db.prepare("SELECT id, criado_em, por, tipo, pedido, forma, itens, centavos, recebido, envio, envio_det FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 50").all();
-    return { pc: await pcLigado(), temPc: !!(await lerMeta(db, "vender_pc")), quando: e.quando || null, produtos: (e.itens || []).map((x) => [x[0], x[1], x[2], x[3] || null]), esperando: (l.results || []).map(ler) };
+    return { pc: await pcLigado(), temPc: !!(await lerMeta(db, "vender_pc")), versaoPc: (await lerMeta(db, "vender_versao")) || 0, quando: e.quando || null, produtos: (e.itens || []).map((x) => [x[0], x[1], x[2], x[3] || null]), esperando: (l.results || []).map(ler) };
   }
   if (metodo === "POST" && caminho === "/api/vender") {
     const d = await corpo();
@@ -4779,13 +4795,14 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
     const itens = [], vistos = new Set();
     let centavos = 0;
     for (const i of pede) {
-      const cod = String((i && i[0]) || ""), q = Number(i && i[1]), x = lista.get(cod);
+      const cod = String((i && i[0]) || ""), q = Number(i && i[1]), aj = Number((i && i[2]) || 0), x = lista.get(cod);
       if (!x || vistos.has(cod)) throw new Erro(400, "um produto não está mais na lista do Linx, abra a tela de novo");
       if (!Number.isInteger(q) || q < 1 || q > 999) throw new Erro(400, `quantidade inválida: ${x[1]}`);
       if (!(x[3] > 0)) throw new Erro(400, `sem preço no Linx: ${x[1]}`);
+      if (!Number.isInteger(aj) || Math.abs(aj) > VENDER_AJUSTE || Math.round(x[3] * 100) + aj < 1) throw new Erro(400, `o preço só pode mudar até 70 centavos: ${x[1]}`);
       vistos.add(cod);
-      centavos += Math.round(x[3] * 100) * q;
-      itens.push([cod, x[1], q, x[3]]);
+      centavos += (Math.round(x[3] * 100) + aj) * q;
+      itens.push([cod, x[1], q, x[3], aj]);
     }
     if (centavos !== Number(d.centavos)) throw new Erro(409, "o preço mudou no Linx, confira o total de novo");
     // v2026.12.29zj: quanto o cliente deu em dinheiro (0 = não informado)
