@@ -536,7 +536,7 @@
     if (!ids.length && S.usuario && !S.carregado) {
       m.innerHTML = S.falhou
         ? `<div class="pg"><section class="pg-card pg-espera"><p>Não consegui carregar o painel. Confira a internet.</p><button class="btn primary" type="button" data-pg-denovo>Tentar de novo</button></section></div>`
-        : `<div class="pg" aria-busy="true"><div class="ini-topo pg-tit"><h2>${adm ? "Painel" : "Início"}</h2><p class="lead">Olá, ${esc(S.usuario.nome || "")}</p></div><p class="pg-nota" role="status">Carregando…</p>${'<div class="pg-card pg-osso"></div>'.repeat(3)}</div>`;
+        : `<div class="pg${adm ? " pb-tela" : ""}" aria-busy="true"><div class="ini-topo pg-tit"><h2>${adm ? "Painel" : "Início"}</h2><p class="lead">Olá, ${esc(S.usuario.nome || "")}</p></div><p class="pg-nota" role="status">Carregando…</p>${'<div class="pg-card pg-osso"></div>'.repeat(3)}</div>`;
       return;
     }
     if (!ids.length) {
@@ -2142,8 +2142,7 @@
       })
       .finally(() => {
         PG_ADM.buscando = false;
-        const el = $("#pg-vivo");
-        if (el) el.outerHTML = htmlPgVivo();
+        pbPintar();
       });
   }
   function pgBuscarVendas(quem) {
@@ -2167,8 +2166,7 @@
         if (!el || S.sessao !== quem) return;
         const novo = htmlPgGrade(pgDias());
         if (novo !== PG_VD.html) el.innerHTML = PG_VD.html = novo;
-        const topo = htmlPgTopo();
-        if ($("#pg-vd") && topo !== PG_VD.topo) $("#pg-vd").innerHTML = PG_VD.topo = topo;
+        pbPintar();
       });
   }
   // lista do iFood lida pela extensão: soma só os pedidos do turno, sem os cancelados (o mesmo valor líquido da conferência)
@@ -2197,8 +2195,15 @@
     }
     return { ze, ifd, balcao: v.balcao, temLinx: v.temLinx, total: r2(ze.total + ifd.total + (v.balcao || 0)) };
   }
-  setInterval(() => $("#pg-vivo") && S.usuario && S.usuario.admin && pgBuscarVivo(), 15000);
-  document.addEventListener("visibilitychange", () => !document.hidden && $("#pg-vivo") && pgBuscarVivo());
+  setInterval(() => $("#pb") && S.usuario && S.usuario.admin && pgBuscarVivo(), 15000);
+  document.addEventListener("visibilitychange", () => !document.hidden && $("#pb") && pgBuscarVivo());
+  // primeiro nome de quem está cadastrado nas Entregas Motoboy; sem cadastro, o começo do login. Nome repetido ganha o segundo nome.
+  const pgNomes = (v) => {
+    const curto = (x, p) => (x.nome ? x.nome.split(/\s+/).slice(0, p).join(" ") : nomeEnt(x.q));
+    return ((v && v.loja) || []).map((x, _, l) => esc(curto(x, l.filter((y) => curto(y, 1) === curto(x, 1)).length > 1 ? 2 : 1))).sort();
+  };
+  const pgFora = (v) => ((v && v.metas) || []).filter((x) => x.valor != null && x.meta != null && x.valor < x.meta);
+  const pgMetaTx = (x, val) => (x.pct ? mbPctTx(Math.round(val * 10) / 10) : String(val).replace(".", ","));
   function htmlPgVivo() {
     const v = PG_ADM.vivo;
     const caixa = (x) => `<section class="pg-card pg-agora" id="pg-vivo">${x}</section>`;
@@ -2207,15 +2212,13 @@
     if (!v.ligado) return caixa(moto("—", "Falta guardar o login do Seu Zé no Cloudflare."));
     const n = v.loja ? v.loja.length : 0;
     const emRota = v.agora ? v.agora.length : 0;
-    // primeiro nome de quem está cadastrado nas Entregas Motoboy; sem cadastro, o começo do login. Nome repetido ganha o segundo nome.
-    const curto = (x, p) => (x.nome ? x.nome.split(/\s+/).slice(0, p).join(" ") : nomeEnt(x.q));
-    const nomes = (v.loja || []).map((x, _, l) => esc(curto(x, l.filter((y) => curto(y, 1) === curto(x, 1)).length > 1 ? 2 : 1))).sort();
+    const nomes = pgNomes(v);
     let h = v.velho
       ? moto("—", `Não consegui ler o Zé agora${v.em ? `. Última leitura às ${hhmm(new Date(v.em).toISOString())}` : ""}.`)
       : moto(n, `Últimos 30 minutos · ${emRota} em rota agora${nomes.length ? ` · ${nomes.join(", ")}` : ""}${v.incompleto ? "<br>Não consegui ler as entregas concluídas agora; pode ter mais gente." : ""}`);
     // metas: só aparece a que NÃO está batendo. Se não deu para ler, avisa, para o vazio não parecer que está tudo certo.
-    const fmt = (x, val) => (x.pct ? mbPctTx(Math.round(val * 10) / 10) : String(val).replace(".", ","));
-    const fora = (v.metas || []).filter((x) => x.valor != null && x.meta != null && x.valor < x.meta);
+    const fmt = pgMetaTx;
+    const fora = pgFora(v);
     if (fora.length)
       h += `<p class="pg-nota pg-sep">${fora.length === 1 ? "Meta que não está batendo" : "Metas que não estão batendo"} na semana</p>${fora
         .map((x) => `<div class="pg-li bad"><span>${esc(x.nome)}</span><span><b>${fmt(x, x.valor)}</b> <small>meta ${fmt(x, x.meta)}</small></span></div>`)
@@ -2225,19 +2228,8 @@
     else if (semLer.length) h += `<p class="pg-nota pg-semler">O Zé ainda não informou nesta semana: ${semLer.map((x) => esc(x.nome)).join(" e ")}.</p>`;
     return caixa(h);
   }
-  // v2026.12.29d: contas cadastradas em Contas a pagar que vencem hoje (ou já venceram). Tocar abre a tela. Dados do pix.js.
-  function htmlPgContas() {
-    const r = window.pixResumo && window.pixResumo();
-    const l = (r && r.hoje) || [];
-    const hoje = turnoHojeCal().slice(2);
-    const total = l.reduce((s, x) => s + x.centavos, 0) / 100;
-    return `<button class="pg-card pg-contas" id="pg-contas" type="button" data-act="pix"><span class="pg-li pg-li-g"><span class="pg-h">Contas a pagar hoje</span><b>${!r ? "—" : l.length ? brl(total) : "Nenhuma"}</b></span>${l
-      .map((x) => `<span class="pg-li pg-sg"><span>${esc(x.empresa)}<small${x.vence < hoje ? ' class="pg-venc"' : ""}>${x.vence < hoje ? `venceu em ${x.vence.slice(8, 10)}/${x.vence.slice(5, 7)}` : "vence hoje"}</small></span><b>${brl(x.centavos / 100)}</b></span>`)
-      .join("")}</button>`;
-  }
   document.addEventListener("pix-resumo", () => {
-    const el = $("#pg-contas");
-    if (el) el.outerHTML = htmlPgContas();
+    pbPintar();
   });
   // caixa: com quanto fechou o último turno contado e com quanto o de agora abriu
   // v2026.12.29g: a abertura vem sozinha do Linx (o servidor chama o robô depois da hora de abrir); digitar à mão fica de reserva
@@ -2277,7 +2269,7 @@
       guardarAbriu(id, v);
     });
   }
-  function htmlPgCaixa(id) {
+  function pgCaixaD(id) {
     const e = (S.turnos[id] || {}).entradas || {};
     const ant = ultimoFech(id);
     const abriu = e.abertura && e.abertura.contado != null ? e.abertura.contado : e.linx && e.linx.suprimento != null ? e.linx.suprimento : e.gaveta && e.gaveta.saldoInicial != null ? e.gaveta.saldoInicial : null;
@@ -2285,26 +2277,34 @@
     // dia sem a gaveta contada entre o último fechamento e hoje: diz qual é, para não parecer que o painel pulou o dia
     const sem = Object.keys(S.turnos).filter((k) => ant && k > ant.id && k < id).sort();
     const curto = (k) => `${dLabel(k).wd} ${dLabel(k).curto}`;
+    let dif = null;
     if (sem.length) av = ["bad", `Falta contar a gaveta de ${sem.length > 3 ? `${sem.length} dias` : sem.map(curto).join(" e ")}. Por isso o último fechamento é o de ${curto(ant.id)}.`];
     else if (!ant) av = ["", "Nenhum fechamento anterior com a gaveta contada."];
     else if (abriu != null) {
-      const d = r2(abriu - ant.contado);
+      const d = (dif = r2(abriu - ant.contado));
       av = Math.abs(d) <= (S.cfg.tol || 0) ? ["ok", "Abriu com o mesmo valor que fechou."] : ["bad", `Abriu com ${brl(Math.abs(d))} a ${d > 0 ? "mais" : "menos"} do que fechou.`];
     }
+    return { e, ant, abriu, sem, dif, av };
+  }
+  function htmlPgCaixa(id) {
+    const { e, ant, abriu, av } = pgCaixaD(id);
     const dia = (k) => `${dLabel(k).wd} ${dLabel(k).curto} · dinheiro`;
     const lin = (nome, sub, val) => `<div class="pg-li"><span>${nome} <small>${sub}</small></span><b>${val}</b></div>`;
     return `<section class="pg-card pg-caixa">${lin("Caixa fechou", ant ? dia(ant.id) : "sem registro", ant ? brl(ant.contado) : "—")}${lin("Caixa abriu", dia(id), abriu == null ? '<span class="pg-semv">ainda sem valor</span>' : brl(abriu))}
-      ${av[1] ? `<p class="pg-aviso ${av[0]}">${av[1]}</p>` : ""}${htmlAbriuPe(e, abriu, id)}</section>
-      <section class="pg-card pg-caixa pg-saidas">${htmlPgSangrias(id)}</section>`;
+      ${av[1] ? `<p class="pg-aviso ${av[0]}">${av[1]}</p>` : ""}${htmlAbriuPe(e, abriu, id)}</section>`;
   }
   // despesas de hoje = sangrias do dia menos o depósito no cofre
   // sangrias do turno de agora: valor e quem pegou (nas antigas, sem esse campo, quem lançou)
-  function htmlPgSangrias(id) {
+  function pgSaidasD(id) {
     const t = S.turnos[id];
     const c = t ? calc(t) : null;
     const l = c ? c.saidas || [] : [];
     const falta = c && c.semDestino != null && c.semDestino > (S.cfg.tol || 0) ? c.semDestino : 0;
     const total = r2(l.reduce((s, x) => s + (x.valor || 0), 0) + falta);
+    return { l, falta, total, gasto: c ? saidasPorTipo(c).gasto : 0 };
+  }
+  function htmlPgSangrias(id) {
+    const { l, falta, total, gasto } = pgSaidasD(id);
     // cada saída aparece uma vez: o depósito embaixo das sangrias, o resto embaixo das despesas (com o motivo)
     const linha = (x) => {
       const quem = x.recebeu ? `pegou: ${esc(x.recebeu)}` : x.por ? `lançou: ${esc(x.por)}` : "";
@@ -2312,13 +2312,12 @@
       return `<div class="pg-li pg-sg"><span>${esc(curtoCat(x.cat))}<small>${sub}</small></span><b>${brl(x.valor)}</b></div>`;
     };
     const lista = (f) => l.filter(f).reverse().map(linha).join("");
-    const gasto = c ? saidasPorTipo(c).gasto : 0;
     return `<div class="pg-li pg-li-g"><h3>Sangrias de hoje</h3><b>${total ? brl(total) : "Nenhuma"}</b></div>${lista((x) => x.cat === "recolhimento")}${
       falta ? `<div class="pg-li bad"><span>Falta dizer para onde foi</span><b>${brl(falta)}</b></div>` : ""
     }<div class="pg-li pg-li-g"><h3>Despesas de hoje</h3><b>${gasto ? brl(gasto) : "Nenhuma"}</b></div>${lista((x) => x.cat !== "recolhimento")}`;
   }
   // faturamento do mês; a comparação usa os mesmos dias do mês passado, até ontem (hoje ainda está vendendo)
-  function htmlPgMes(id) {
+  function pgMesD(id) {
     const [y, m, d] = id.slice(2).split("-").map(Number);
     const pre = (a, b) => `t-${a}-${String(b).padStart(2, "0")}-`;
     const atual = pre(y, m);
@@ -2342,7 +2341,8 @@
     const b = soma(antes, d - 1);
     const nomes = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
     const nAnt = nomes[(m + 10) % 12];
-    let comp = "";
+    let comp = "",
+      curta = "";
     // só compara se os dois meses têm praticamente os mesmos dias lançados; sem o balcão completo, compara só os apps
     if (a.dias && b.dias && Math.abs(a.dias - b.dias) <= 1) {
       const soApps = a.semLinx > 0 || b.semLinx > 0;
@@ -2350,6 +2350,7 @@
       const vb = soApps ? b.apps : b.total;
       if (vb > 0) {
         const pc = Math.round((va / vb - 1) * 100);
+        curta = pc === 0 ? `igual a ${nAnt}` : `${Math.abs(pc)}% ${pc > 0 ? "acima" : "abaixo"} de ${nAnt}`;
         comp = `<p class="pg-aviso ${pc >= 0 ? "ok" : "bad"}">${pc === 0 ? "Igual a" : `${Math.abs(pc)}% ${pc > 0 ? "acima de" : "abaixo de"}`} ${nAnt}${soApps ? ", só Zé e iFood" : ""} (dias 1 a ${d - 1}).</p>`;
       }
     }
@@ -2358,7 +2359,8 @@
     const noMes = new Date(m === 1 ? y - 1 : y, m === 1 ? 12 : m - 1, 0).getDate();
     const cap = (s) => s[0].toUpperCase() + s.slice(1);
     const lin = (nome, sub, val) => `<div class="pg-li"><span>${nome} <small>${sub}</small></span><b>${val}</b></div>`;
-    return `<section class="pg-card pg-mes">${lin(cap(nomes[m - 1]), "até agora", brl(r2(mes.total)))}${lin(cap(nAnt), !bt.dias ? "sem registro" : bt.dias < noMes ? `${bt.dias} de ${noMes} dias` : "mês inteiro", bt.dias ? brl(r2(bt.total)) : "—")}${comp}${mes.semLinx || bt.semLinx ? `<p class="pg-nota">Dias sem as vendas do balcão: ${[mes.semLinx ? `${mes.semLinx} em ${nomes[m - 1]}` : "", bt.semLinx ? `${bt.semLinx} em ${nAnt}` : ""].filter(Boolean).join(", ")}.</p>` : ""}</section>`;
+    const html = `<section class="pg-card pg-mes">${lin(cap(nomes[m - 1]), "até agora", brl(r2(mes.total)))}${lin(cap(nAnt), !bt.dias ? "sem registro" : bt.dias < noMes ? `${bt.dias} de ${noMes} dias` : "mês inteiro", bt.dias ? brl(r2(bt.total)) : "—")}${comp}${mes.semLinx || bt.semLinx ? `<p class="pg-nota">Dias sem as vendas do balcão: ${[mes.semLinx ? `${mes.semLinx} em ${nomes[m - 1]}` : "", bt.semLinx ? `${bt.semLinx} em ${nAnt}` : ""].filter(Boolean).join(", ")}.</p>` : ""}</section>`;
+    return { html, nome: cap(nomes[m - 1]), total: r2(mes.total), curta, ant: cap(nAnt), antSub: !bt.dias ? "sem registro" : bt.dias < noMes ? `${bt.dias} de ${noMes} dias` : "mês inteiro", antTotal: bt.dias ? r2(bt.total) : null };
   }
   function htmlPgHoje(id) {
     const v = pgVendas(id);
@@ -2410,16 +2412,87 @@
   }
   // v2026.12.28n: em cima só o que importa agora (motoqueiros, metas que não batem, vendas do dia e caixa),
   // embaixo os botões dos grupos do menu; os últimos dias e as sangrias da semana abrem no botão Histórico
-  const htmlPgTopo = () => htmlPgHoje(turnoAgora()) + htmlPgMes(turnoAgora());
+  // v2026.12.29k: a tela inicial em blocos (o Tálisson escolheu o desenho 2B). Cada bloco mostra o número;
+  // tocar abre embaixo o detalhe de sempre (nomes, quem pegou, entregues e retirados, corrigir a abertura)
+  const pbTam = (tx) => (tx.length > 12 ? " p2" : tx.length > 9 ? " p1" : "");
+  function pbBloco(cls, det, tit, val, sub, ruim) {
+    const s = `<strong>${tit}</strong><span class="pb-v"><b class="${pbTam(val).trim()}">${val}</b>${sub ? `<small${ruim ? ' class="r"' : ""}>${sub}</small>` : ""}</span>`;
+    return `<button class="pb-b ${cls}" type="button" data-pb="${det}" aria-expanded="${PG_ADM.ab === det}">${s}</button>`;
+  }
+  function htmlPbFalta() {
+    fhBuscar(false);
+    const L = fhItens().filter((x) => x.nv !== "info");
+    const tit = [...new Set(L.map((x) => x.tit.split(":")[0]))].slice(0, 2).join(", ");
+    return `<button class="pb-b pb-k pb-falta" type="button" data-act="falta-hoje"><b>${L.length || "✓"}</b><span><strong>${L.length ? (L.length === 1 ? "coisa para resolver" : "coisas para resolver") : "Nada para resolver agora"}</strong><small>${L.length ? esc(tit) : "Caixa, notas e produtos em dia"}</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>`;
+  }
+  function htmlPb() {
+    const id = turnoAgora();
+    const det = (k, html) => (PG_ADM.ab === k ? `<div class="pb-det" id="pb-det">${html()}</div>` : "");
+    // motoqueiros e metas
+    const v = PG_ADM.vivo;
+    const leu = v && v.ligado && !v.velho;
+    const nomes = pgNomes(v);
+    const rota = leu && v.agora ? v.agora.length : 0;
+    const fora = pgFora(v);
+    const semMetas = v && v.ligado && (!v.metas || Date.now() - v.metasEm > 2 * 3600000);
+    const temMetas = fora.length > 0 || semMetas;
+    const moto = `<button class="pb-b pb-y pb-moto ${temMetas ? "s2" : "s6 pb-larga"}" type="button" data-pb="vivo" aria-expanded="${PG_ADM.ab === "vivo"}"><strong>Motoqueiros</strong><b>${leu ? (v.loja || []).length : "—"}</b><small>${leu ? `${rota} em rota${!temMetas && nomes.length ? `. ${nomes.join(", ")}` : ""}` : !v ? "Lendo o Zé" : v.ligado ? "Zé não respondeu" : "Falta o login"}</small></button>`;
+    const metas = !temMetas
+      ? ""
+      : `<button class="pb-b pb-w s4 pb-metas" type="button" data-pb="vivo" aria-expanded="${PG_ADM.ab === "vivo"}"><strong>${fora.length ? (fora.length === 1 ? "Meta que não bate" : "Metas que não batem") : "Metas do Zé"}</strong>${
+          fora.map((x) => `<span class="pb-m"><span>${esc(x.nome)}<small>meta ${pgMetaTx(x, x.meta)}</small></span><b class="r">${pgMetaTx(x, x.valor)}</b></span>`).join("") || "<small>Ainda não consegui ler.</small>"
+        }</button>`;
+    // vendas
+    const q = pgVendas(id);
+    const chegou = q.ze.em || q.ifd.em || q.temLinx;
+    const L = dLabel(id);
+    const canal = (nome, x) => `<span>${nome} <b>${x.em ? brl(x.total) : "—"}</b></span>`;
+    const ent = q.ze.em && q.ze.ret != null ? `<small>No Zé: ${q.ze.n - q.ze.ret} ${q.ze.n - q.ze.ret === 1 ? "entregue" : "entregues"} e ${q.ze.ret} ${q.ze.ret === 1 ? "retirado" : "retirados"} na loja</small>` : "";
+    const vendas = `<button class="pb-b pb-k s6 pb-vendas" type="button" data-pb="vendas" aria-expanded="${PG_ADM.ab === "vendas"}"><strong>Vendas de ${id === turnoHojeCal() ? "hoje" : `${L.wd} ${L.curto}`}</strong><b class="pb-t">${chegou ? brl(q.total) : "—"}</b><span class="pb-duo">${canal("Zé", q.ze)}${canal("iFood", q.ifd)}${q.temLinx ? `<span>Loja <b>${brl(q.balcao)}</b></span>` : ""}</span>${ent}</button>`;
+    // caixa
+    const c = pgCaixaD(id);
+    const dia = (k) => `${dLabel(k).wd} ${dLabel(k).curto}`;
+    const n = c.sem.length;
+    const fechou = pbBloco("pb-w s3", "caixa", "Caixa fechou", c.ant ? brl(c.ant.contado) : "—", c.ant ? `${dia(c.ant.id)}${n ? `, ${n === 1 ? "falta 1 dia" : `faltam ${n} dias`}` : ""}` : "sem registro", n > 0);
+    const hora = c.e.abertura && c.e.abertura.hora;
+    const ruimDif = c.dif != null && Math.abs(c.dif) > (S.cfg.tol || 0);
+    const abriu = pbBloco("pb-y s3", "caixa", "Caixa abriu", c.abriu == null ? "—" : brl(c.abriu), c.abriu == null ? "ainda sem valor" : ruimDif ? `${brl(Math.abs(c.dif))} a ${c.dif > 0 ? "mais" : "menos"}` : c.dif != null ? "igual ao que fechou" : hora ? `${id === turnoHojeCal() ? "hoje" : dia(id)} às ${esc(hora)}` : dia(id), ruimDif);
+    // contas do dia (Contas a pagar), sangrias e despesas
+    const r = window.pixResumo && window.pixResumo();
+    const lc = (r && r.hoje) || [];
+    const hoje = turnoHojeCal().slice(2);
+    const venc = lc.filter((x) => x.vence < hoje);
+    const dm = (x) => `${x.vence.slice(8, 10)}/${x.vence.slice(5, 7)}`;
+    const vc = !r ? "—" : lc.length ? brl(lc.reduce((s, x) => s + x.centavos, 0) / 100) : "Nenhuma";
+    const sc = lc.length === 1 ? `${esc(lc[0].empresa)}${venc.length ? `, venceu ${dm(lc[0])}` : ""}` : lc.length ? `${lc.length} contas${venc.length ? `, ${venc.length} ${venc.length === 1 ? "vencida" : "vencidas"}` : ""}` : "";
+    const contas = `<button class="pb-b pb-w s2" id="pg-contas" type="button" data-act="pix"><strong>Contas hoje</strong><span class="pb-v"><b class="${pbTam(vc).trim()}">${vc}</b>${sc ? `<small${venc.length ? ' class="r"' : ""}>${sc}</small>` : ""}</span></button>`;
+    const s = pgSaidasD(id);
+    const quem = (l) => [...new Set(l.map((x) => x.recebeu || x.por).filter(Boolean))].map(esc).join(", ");
+    const sang = pbBloco("pb-w s2", "saidas", "Sangrias", s.total ? brl(s.total) : "Nenhuma", s.falta ? "falta o destino" : quem(s.l), s.falta > 0);
+    const desp = pbBloco("pb-w s2", "saidas", "Despesas", s.gasto ? brl(s.gasto) : "Nenhuma", quem(s.l.filter((x) => x.cat !== "recolhimento")));
+    const m = pgMesD(id);
+    return `${htmlPbFalta()}${moto}${metas}${det("vivo", htmlPgVivo)}${vendas}${det("vendas", () => htmlPgHoje(id))}${fechou}${abriu}${det("caixa", () => htmlPgCaixa(id))}${contas}${sang}${desp}${det("saidas", () => `<section class="pg-card pg-caixa pg-saidas">${htmlPgSangrias(id)}</section>`)}${pbBloco("pb-w s3 pb-mes", "mes", m.nome, brl(m.total), m.curta || "até agora", m.curta.includes("abaixo"))}${pbBloco("pb-w s3 pb-mes", "mes", m.ant, m.antTotal == null ? "—" : brl(m.antTotal), m.antSub)}${det("mes", () => m.html)}`;
+  }
+  // só troca o que está na tela quando mudou, e devolve o foco ao mesmo bloco
+  function pbPintar() {
+    const el = $("#pb");
+    if (!el) return;
+    const novo = htmlPb();
+    if (novo === PG_VD.topo) return;
+    const f = document.activeElement;
+    const i = f && el.contains(f) ? [...el.querySelectorAll("button")].indexOf(f) : -1;
+    el.innerHTML = PG_VD.topo = novo;
+    const b = i >= 0 && el.querySelectorAll("button")[i];
+    if (b) b.focus({ preventScroll: true });
+  }
   function htmlPainelAdm(dias) {
     setTimeout(pgBuscarVivo, 0);
     PG_VD.html = htmlPgGrade(dias);
-    PG_VD.topo = htmlPgTopo();
-    return `<div class="pg">
-      <div class="ini-topo pg-tit"><h2>Painel</h2><p class="lead">Olá, ${esc((S.usuario && S.usuario.nome) || "")}</p></div>
-      ${htmlFaltaFaixa()}
+    PG_VD.topo = htmlPb();
+    return `<div class="pg pb-tela">
+      <h2 class="pb-h">Painel</h2>
       ${htmlCxwFaixa()}
-      <div class="pg-topo">${htmlPgVivo()}${htmlPgContas()}${htmlPgCaixa(turnoAgora())}<div id="pg-vd">${PG_VD.topo}</div></div>
+      <div class="pb" id="pb">${PG_VD.topo}</div>
       <div id="pg-grupos">${htmlPgGrupos()}</div>
       <section class="pg-res" id="pg-res"${PG_ADM.hist ? "" : " hidden"}>
         <div class="pg-grade" id="pg-grade">${PG_VD.html}</div>
@@ -2469,6 +2542,14 @@
       $("#pg-res").hidden = !PG_ADM.hist;
       $("[data-pg-hist]").focus({ preventScroll: true });
       if (PG_ADM.hist) $("#pg-res").scrollIntoView({ block: "start", behavior: "smooth" });
+      return;
+    }
+    const bl = ev.target.closest && ev.target.closest("[data-pb]");
+    if (bl) {
+      PG_ADM.ab = PG_ADM.ab === bl.dataset.pb ? "" : bl.dataset.pb;
+      pbPintar();
+      const d = $("#pb-det");
+      if (d) d.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
       return;
     }
     const g = ev.target.closest && ev.target.closest("[data-pg-g]");
