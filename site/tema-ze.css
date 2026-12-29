@@ -537,7 +537,14 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 .lg-b2 { flex: none; min-height: 44px; padding: 0 12px; border: 1px solid currentColor; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .lg-b2:disabled { opacity: 0.5; }
 .lg-b2:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
-.lg-l .lg-b2 + .lg-b { margin-left: -4px; }
+.lg-b { padding: 0 12px; }
+.lg-b3 { flex: none; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--ink); opacity: 0.72; font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+.lg-b3:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.lg-l { flex-wrap: wrap; gap: 8px; }
+.lg-n { flex: 1 1 170px; }
+@media (max-width: 600px) { .lg-n { flex-basis: 100%; } .lg-feitos .lg-n { flex-basis: 170px; } .lg-l { padding-bottom: 4px; } }
+.lg-dois { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 12px; }
+.modal .lg-dois .lg-todos { flex: 1 1 240px; width: auto; margin: 0; }
 .lg-feitos .lg-n { opacity: 0.8; }
 .lg-fila { display: flex; align-items: center; gap: 12px; margin: 10px 0; padding: 10px 12px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); font-size: 14px; }
 .lg-fila span { flex: 1; }
@@ -557,7 +564,7 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 /* v2026.12.29p: na tela da equipe, contas, sangrias e despesas dividem a linha em três */
 @media (min-width: 1001px) { .pb .s2.pb-t3 { grid-column: span 4; } }
 .pb-q b { white-space: normal; }
-/* v2026.12.29t: ativar/desativar produtos nos dois apps */
+/* v2026.12.29u: ativar/desativar produtos nos dois apps */
 .ld-rot { display: block; margin: 0 0 6px; font-size: 14px; }
 .modal .ld-q { width: 100%; min-height: 48px; padding: 0 14px; border: 2px solid var(--ink); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 17px; }
 .modal .ld-q:focus-visible { outline: 3px solid #ffcc00; outline-offset: 0; }
