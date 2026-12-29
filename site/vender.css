@@ -60,3 +60,10 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-barra { height: 14px; margin: 6px 0; border-radius: 7px; background: var(--line, #d9d9de); overflow: hidden; }
 .vd-barra i { display: block; height: 100%; border-radius: 7px; background: #15803d; transition: width .6s ease-out; }
 @media (prefers-reduced-motion: reduce) { .vd-barra i { transition: none; } }
+/* mudar o preço da unidade em até 70 centavos */
+.vd-mp { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
+.vd-mp u { font-weight: 400; font-size: 14px; color: var(--muted); }
+.modal .vd ul li:has(.vd-pr) { flex-wrap: wrap; }
+.vd-pr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; width: 100%; padding: 10px 12px; border-radius: 12px; background: var(--sunk); box-sizing: border-box; }
+.vd-pr small { grid-column: 1 / -1; }
+.modal .vd .vd-pr .vd-q input { width: 76px; }
