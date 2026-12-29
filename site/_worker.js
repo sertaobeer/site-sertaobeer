@@ -1792,19 +1792,11 @@ function gelarEhGelada(nome, artigo) {
 // alerta grande no computador: 4 vezes, de 10 em 10 min, depois que a nota entra no Linx. As notas da mesma hora viram um só
 const GELAR_ALERTA_MIN = 40;
 function gelarAlertaVivo(l) {
-  const v = (Array.isArray(l) ? l : []).filter((x) => !x.visto && Date.now() - msDe(x.em) < GELAR_ALERTA_MIN * 60000);
+  const v = (Array.isArray(l) ? l : []).filter((x) => Date.now() - msDe(x.em) < GELAR_ALERTA_MIN * 60000);
   if (!v.length) return null;
   const em = v.map((x) => x.em).sort().pop();
   const liga = v.map((x) => x.liga).sort()[0];
   return { em, passou: Math.max(0, Math.round((Date.now() - msDe(em)) / 1000)), quando: msDe(liga) > Date.now() ? gelarHoraTxt(liga) : "", cerveja: v.some((x) => x.cerveja), n: v.reduce((a, x) => a + x.n, 0), notas: v.map((x) => ({ nf: x.nf, fornecedor: x.fornecedor })) };
-}
-async function gelarAlertaVisto(db, sessao, d) {
-  const em = String(d.em || "");
-  const l = (await lerMeta(db, "gelar_alerta")) || [];
-  const muda = l.filter((x) => !x.visto && x.em <= em);
-  for (const x of muda) x.visto = sessao.nome;
-  if (muda.length) await db.batch([sqlMeta(db, "gelar_alerta", l), sqlRegistro(db, sessao.nome, null, "marcou que já abasteceu os freezers", { notas: muda.map((x) => x.nf).join(", ") })]);
-  return { ok: true };
 }
 function gelarHoraTxt(liga) {
   const hoje = agora().slice(0, 10);
@@ -2327,7 +2319,6 @@ async function gelar(db, sessao, metodo, caminho, corpo) {
     return { agora: agora(), modo: await gelarModo(db), robo: await lerMeta(db, "gelar_robo"), ifoodVisto: await lerMeta(db, "gelar_ifood_visto"), itens: (r.results || []).map(linhaGelar) };
   }
   if (metodo === "POST" && caminho === "/api/gelar/marcar") return gelarMarcar(db, sessao, await corpo());
-  if (metodo === "POST" && caminho === "/api/gelar/alerta-visto") return gelarAlertaVisto(db, sessao, await corpo());
   if (metodo === "POST" && caminho === "/api/gelar/modo") {
     exigirAdmin(sessao);
     const d = await corpo();

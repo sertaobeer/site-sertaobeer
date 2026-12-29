@@ -19,18 +19,18 @@
   if (!temMouse && screen.width < 1001) return; // só no computador
   var caixa = null, naTela = "", vistas = {}, antes = null, feitos = {};
   /* Nota lançada no Linx com bebida gelada (pedido do Tálisson, 29/12): 4 avisos, de 10 em 10 minutos, para abastecer os
-     freezers antes de o robô ativar. Vem do servidor (app.js chama window.alertaNota a cada 10 s) e o "Já abasteci"
-     vale para todos os computadores. */
+     freezers antes de o robô ativar. Vem do servidor (app.js chama window.alertaNota a cada 10 s). Só tem um X: fechar não cala,
+     ele volta até completar as 4 vezes, mesmo que já tenham abastecido (pedido dele). */
   var nota = null, NOTA_CADA = 10, NOTA_VEZES = 4;
   function esc(t) { return String(t || "").replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
-  window.alertaNota = function (d, avisa) {
+  window.alertaNota = function (d) {
     var tinha = !!nota;
     if (!d) nota = null;
     else if (!nota || nota.dia !== d.em) {
       var bebida = d.cerveja ? "As cervejas" : "As bebidas geladas";
       var nfs = d.notas.map(function (n) { return Number(n.nf).toLocaleString("pt-BR"); });
       var forn = d.notas.map(function (n) { return n.fornecedor; }).filter(function (f, i, l) { return f && l.indexOf(f) === i; });
-      nota = { dia: d.em, base: Date.now() - d.passou * 1000, a: { id: "nota", cada: NOTA_CADA, ok: "Já abasteci", avisa: avisa, itens: [
+      nota = { dia: d.em, base: Date.now() - d.passou * 1000, a: { id: "nota", cada: NOTA_CADA, soX: true, itens: [
         [bebida + (d.quando ? " serão ativadas sozinhas " + esc(d.quando.replace(/(\d\d):(\d\d)/, "$1h$2")) : " vão ser ativadas agora"), (nfs.length > 1 ? "Notas " : "Nota ") + nfs.join(", ") + (forn.length ? ", " + esc(forn.join(", ")) : "")],
         ["Abasteça os freezers agora", "Pelo menos uma quantidade pequena de cada, para não dar problema"],
       ] } };
@@ -41,8 +41,7 @@
     if (!nota) return null;
     var v = Math.floor((Date.now() - nota.base) / (NOTA_CADA * 60000));
     if (v >= NOTA_VEZES) return null;
-    var x = { a: nota.a, dia: nota.dia, qual: "nota/" + nota.dia, vez: "nota/" + nota.dia + "/" + v, ultima: v === NOTA_VEZES - 1 };
-    return feito(x) ? null : x;
+    return { a: nota.a, dia: nota.dia, qual: "nota/" + nota.dia, vez: "nota/" + nota.dia + "/" + v };
   }
 
   // Alerta que vale agora, com o dia em que começou e o número da repetição; null se nenhum.
@@ -92,15 +91,16 @@
       '<ol id="af-l"' + (x.a.itens.length === 1 ? ' class="so1"' : "") + ">" + x.a.itens.map(function (t) {
         return "<li><span>" + t[0] + (t[1] ? "<small>" + t[1] + "</small>" : "") + "</span></li>";
       }).join("") + "</ol>" +
+      (x.a.soX ? '<button type="button" class="af-x" aria-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>' :
       '<div class="af-b"><button type="button" class="af-ok">' + x.a.ok + "</button>" +
-      '<button type="button" class="af-dep">' + (x.ultima ? "Fechar" : "Lembrar em " + x.a.cada + " minutos") + "</button></div></div>";
-    caixa.querySelector(".af-ok").addEventListener("click", function () {
+      '<button type="button" class="af-dep">' + "Lembrar em " + x.a.cada + " minutos</button></div></div>");
+    if (x.a.soX) caixa.querySelector(".af-x").addEventListener("click", fecha);
+    else caixa.querySelector(".af-ok").addEventListener("click", function () {
       feitos[x.a.id] = x.dia;
       try { localStorage.setItem(chave(x), x.dia); } catch (e) {}
-      if (x.a.avisa) x.a.avisa(x.dia);
       fecha();
     });
-    caixa.querySelector(".af-dep").addEventListener("click", fecha);
+    if (!x.a.soX) caixa.querySelector(".af-dep").addEventListener("click", fecha);
     caixa.addEventListener("cancel", function (e) { e.preventDefault(); fecha(); }); // Esc = lembrar depois
     document.documentElement.appendChild(caixa); // fora do body: não encolhe com o zoom do compacto.css
     caixa.showModal();
@@ -126,6 +126,8 @@
     ".af li::before{content:counter(af);color:#ffd52e}" +
     ".af li small{display:block;margin-top:.3em;font-size:.62em;line-height:1.25;font-weight:600;letter-spacing:0}" +
     ".af ol.so1 li{font-size:clamp(38px,min(6.4vw,12vh),124px)}.af ol.so1 li::before{content:none}" +
+    ".af-x{position:fixed;top:3vh;right:3vw;width:clamp(64px,7vw,110px);aspect-ratio:1;padding:0;border:3px solid #fff;border-radius:50%;background:transparent;color:#fff;cursor:pointer}" +
+    ".af-x svg{display:block;width:56%;margin:auto;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round}.af-x:hover{background:#ffd52e;border-color:#ffd52e;color:#3c0d0a}.af-x:focus-visible{outline:4px solid #ffd52e;outline-offset:4px}" +
     ".af-b{display:flex;flex-wrap:wrap;gap:16px}" +
     ".af-b button{font-family:inherit;font-weight:700;font-size:clamp(18px,1.7vw,30px);line-height:1.2;padding:.8em 1.4em;border-radius:14px;cursor:pointer;border:3px solid #fff}" +
     ".af-ok{background:#fff;color:#a30f07}.af-dep{background:transparent;color:#fff}" +
