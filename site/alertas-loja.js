@@ -1,0 +1,108 @@
+/* Alertas da loja (pedido do Tálisson, 29/12): quadro vermelho em tela cheia, só no computador,
+   repetido de tempos em tempos até alguém marcar "Já fiz". Horários de Fortaleza.
+   Vale por computador e por dia (localStorage); não usa o banco. Aparece até na tela de entrada.
+   Para criar outro alerta, basta acrescentar uma linha em ALERTAS. */
+(function () {
+  "use strict";
+  // inicio e dura em minutos; cada = de quantos em quantos minutos; dia = 0 domingo … 6 sábado (sem dia = todos)
+  var ALERTAS = [
+    { id: "freezers-noite", inicio: 23 * 60 + 30, dura: 60, cada: 5, ok: "Já fiz tudo", itens: [
+      ["Confira os freezers secos e desligue"],
+      ["Abasteça todos os produtos"],
+      ["Freezers em pé: não precisam ficar ligados", "Ligue só amanhã, quando a mercadoria chegar na loja e for abastecer"],
+    ] },
+    { id: "freezers-quarta", dia: 3, inicio: 18 * 60, dura: 330, cada: 20, ok: "Já fiz", itens: [
+      ["Abasteça os freezers para o fim de semana"],
+    ] },
+  ];
+  var temMouse = window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches;
+  if (!temMouse && screen.width < 1001) return; // só no computador
+  var caixa = null, naTela = "", vezVista = "", antes = null, feitos = {};
+
+  // Alerta que vale agora, com o dia em que começou e o número da repetição; null se nenhum.
+  function agora() {
+    var f = new Date(Date.now() - 3 * 3600000); // Fortaleza = UTC-3, sem horário de verão
+    for (var i = 0; i < ALERTAS.length; i++) {
+      var a = ALERTAS[i];
+      var passou = (f.getUTCHours() * 60 + f.getUTCMinutes() - a.inicio + 1440) % 1440;
+      if (passou >= a.dura) continue;
+      var comeco = new Date(f.getTime() - passou * 60000);
+      if (a.dia !== undefined && comeco.getUTCDay() !== a.dia) continue;
+      var dia = comeco.toISOString().slice(0, 10);
+      return { a: a, dia: dia, qual: a.id + "/" + dia, vez: a.id + "/" + dia + "/" + Math.floor(passou / a.cada) };
+    }
+    return null;
+  }
+  function chave(x) { return "alerta-" + x.a.id; }
+  function feito(x) {
+    if (feitos[x.a.id] === x.dia) return true;
+    try { return localStorage.getItem(chave(x)) === x.dia; } catch (e) { return false; }
+  }
+  function fecha() {
+    if (!caixa) return;
+    caixa.close();
+    caixa.remove();
+    caixa = null;
+    naTela = "";
+    if (antes && antes.isConnected) antes.focus();
+    antes = null;
+  }
+  function mostra(x) {
+    naTela = x.qual;
+    antes = document.activeElement;
+    caixa = document.createElement("dialog");
+    caixa.className = "af";
+    caixa.setAttribute("role", "alertdialog");
+    caixa.setAttribute("aria-labelledby", "af-t");
+    caixa.setAttribute("aria-describedby", "af-l");
+    caixa.tabIndex = -1;
+    caixa.innerHTML =
+      '<div class="af-in"><h2 id="af-t">Atenção</h2>' +
+      '<ol id="af-l"' + (x.a.itens.length === 1 ? ' class="so1"' : "") + ">" + x.a.itens.map(function (t) {
+        return "<li><span>" + t[0] + (t[1] ? "<small>" + t[1] + "</small>" : "") + "</span></li>";
+      }).join("") + "</ol>" +
+      '<div class="af-b"><button type="button" class="af-ok">' + x.a.ok + "</button>" +
+      '<button type="button" class="af-dep">Lembrar em ' + x.a.cada + " minutos</button></div></div>";
+    caixa.querySelector(".af-ok").addEventListener("click", function () {
+      feitos[x.a.id] = x.dia;
+      try { localStorage.setItem(chave(x), x.dia); } catch (e) {}
+      fecha();
+    });
+    caixa.querySelector(".af-dep").addEventListener("click", fecha);
+    caixa.addEventListener("cancel", function (e) { e.preventDefault(); fecha(); }); // Esc = lembrar depois
+    document.documentElement.appendChild(caixa); // fora do body: não encolhe com o zoom do compacto.css
+    caixa.showModal();
+    caixa.focus(); // foco no quadro, não no botão: quem estava digitando não marca "feito" com Enter
+  }
+  function confere() {
+    var x = agora();
+    if (!x || feito(x)) { fecha(); return; }
+    if (caixa && naTela !== x.qual) fecha(); // ficou aberto um alerta de outro horário
+    if (x.vez === vezVista) return;
+    vezVista = x.vez;
+    if (!caixa) mostra(x);
+  }
+
+  var css = document.createElement("style");
+  css.textContent =
+    ".af{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#c5160c;color:#fff;font-family:Inter,system-ui,sans-serif;outline:none;overflow:auto}" +
+    ".af::backdrop{background:#c5160c}" +
+    ".af-in{box-sizing:border-box;min-height:100%;display:flex;flex-direction:column;justify-content:center;gap:clamp(16px,3.5vh,44px);padding:4vh 7vw}" +
+    ".af h2{margin:0;font-size:clamp(52px,min(9vw,15vh),170px);line-height:1;font-weight:800;letter-spacing:-.03em;color:#ffd52e}" +
+    ".af ol{margin:0;padding:0;list-style:none;counter-reset:af}" +
+    ".af li{counter-increment:af;display:flex;gap:.5em;align-items:baseline;padding:.4em 0;border-top:3px solid rgba(255,255,255,.35);font-size:clamp(28px,min(4vw,7vh),76px);line-height:1.1;font-weight:700;letter-spacing:-.02em}" +
+    ".af li::before{content:counter(af);color:#ffd52e}" +
+    ".af li small{display:block;margin-top:.3em;font-size:.62em;line-height:1.25;font-weight:600;letter-spacing:0}" +
+    ".af ol.so1 li{font-size:clamp(38px,min(6.4vw,12vh),124px)}.af ol.so1 li::before{content:none}" +
+    ".af-b{display:flex;flex-wrap:wrap;gap:16px}" +
+    ".af-b button{font-family:inherit;font-weight:700;font-size:clamp(18px,1.7vw,30px);line-height:1.2;padding:.8em 1.4em;border-radius:14px;cursor:pointer;border:3px solid #fff}" +
+    ".af-ok{background:#fff;color:#a30f07}.af-dep{background:transparent;color:#fff}" +
+    ".af-b button:hover{background:#ffd52e;border-color:#ffd52e;color:#3c0d0a}" +
+    ".af-b button:focus-visible{outline:4px solid #ffd52e;outline-offset:4px}";
+  document.head.appendChild(css);
+
+  confere();
+  setInterval(confere, 10000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) confere(); });
+  window.addEventListener("storage", function (e) { if (/^alerta-/.test(e.key || "")) confere(); }); // marcou em outra aba
+})();
