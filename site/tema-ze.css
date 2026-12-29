@@ -505,7 +505,11 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 .pb-tela .pg-gl { border: 0; border-radius: 8px; }
 .pb-tela .pg-osso { border: 0; border-radius: 8px; }
 .pb-tela .pg-res .pg-card { border: 0; border-radius: 8px; }
-.pb .pb-mes { grid-column: span 6; }
 .pb-tela .pg-gb .px-n { background: #c0362c; }
-@media (max-width: 1000px) { .pb { grid-template-columns: repeat(6, minmax(0, 1fr)); } .pb .pb-mes { grid-column: span 3; } }
+@media (max-width: 1000px) { .pb { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 @media (max-width: 375px) { .pb .s2.pb-b { padding: 12px 10px; } .pb .s2 .pb-v b { font-size: 17px; } .pb .s2 .pb-v b.p1 { font-size: 15px; } .pb .s2 .pb-v b.p2 { font-size: 13px; } .pb-moto strong { font-size: 14px; } }
+.pb-prod { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 18px; align-items: center; justify-content: stretch; }
+.pb-prod > strong, .pb-prod > small { grid-column: 1 / -1; }
+.pb-b b.pb-n { font-size: 46px; letter-spacing: -0.06em; line-height: 0.95; }
+.pb-dois { display: grid; gap: 5px; border-left: 3px solid #ffcc00; padding-left: 14px; }
+.pb-dois:empty { display: none; }

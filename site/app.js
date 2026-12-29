@@ -1950,6 +1950,7 @@
   // redesenha a faixa e a tela aberta quando chegam as notas/produtos
   function fhPintar() {
     document.querySelectorAll(".fh-faixa").forEach((el) => (el.outerHTML = htmlFaltaFaixa()));
+    pbPintar();
     const corpo = $("#fh-corpo");
     if (corpo && !(document.activeElement && document.activeElement.id === "fh-tx")) corpo.innerHTML = htmlFaltaCorpo();
   }
@@ -2425,6 +2426,24 @@
     const tit = [...new Set(L.map((x) => x.tit.split(":")[0]))].slice(0, 2).join(", ");
     return `<button class="pb-b pb-k pb-falta" type="button" data-act="falta-hoje"><b>${L.length || "✓"}</b><span><strong>${L.length ? (L.length === 1 ? "coisa para resolver" : "coisas para resolver") : "Nada para resolver agora"}</strong><small>${L.length ? esc(tit) : "Caixa, notas e produtos em dia"}</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>`;
   }
+  // produtos ligados num app e desligados no outro: contagem que o robô dos produtos manda (de 30 em 30 min, das 9h30 às 22h)
+  function htmlPbProdutos() {
+    const p = FH.dados && FH.dados.produtos;
+    const q = p && p.quando ? new Date(p.quando) : null;
+    const ok = q && !isNaN(q);
+    let pe = "";
+    let velho = false;
+    if (ok) {
+      const dia = isoLocal(q).slice(0, 10);
+      const h = new Date().getHours();
+      const min = (Date.now() - q.getTime()) / 60000;
+      // de noite o robô descansa: só é atraso se passou de 1h30 no horário dele, ou se perdeu a noite inteira
+      velho = min > 14 * 60 || (h >= 11 && h < 22 && min > 90);
+      pe = `${velho ? "Comparação parada desde" : "Conferido"} ${dia === isoLocal(new Date()).slice(0, 10) ? "" : `${dia.slice(8, 10)}/${dia.slice(5, 7)} `}às ${hhmm(q.toISOString())}`;
+    } else pe = FH.dados ? "O robô dos produtos ainda não mandou a comparação" : "Lendo a comparação";
+    const lin = (on, off, n) => `<span class="pb-m"><span>Ligado no ${on}<small>desligado no ${off}</small></span><b>${n}</b></span>`;
+    return `<button class="pb-b pb-w s6 pb-prod" type="button" data-act="produtos"><strong>Produtos divergentes</strong><b class="pb-n">${ok ? p.diferencas || 0 : "—"}</b><span class="pb-dois">${ok ? lin("Zé", "iFood", p.ligadoZe || 0) + lin("iFood", "Zé", p.ligadoIfood || 0) : ""}</span><small${velho ? ' class="r"' : ""}>${pe}</small></button>`;
+  }
   function htmlPb() {
     const id = turnoAgora();
     const det = (k, html) => (PG_ADM.ab === k ? `<div class="pb-det" id="pb-det">${html()}</div>` : "");
@@ -2471,7 +2490,7 @@
     const sang = pbBloco("pb-w s2", "saidas", "Sangrias", s.total ? brl(s.total) : "Nenhuma", s.falta ? "falta o destino" : quem(s.l), s.falta > 0);
     const desp = pbBloco("pb-w s2", "saidas", "Despesas", s.gasto ? brl(s.gasto) : "Nenhuma", quem(s.l.filter((x) => x.cat !== "recolhimento")));
     const m = pgMesD(id);
-    return `${htmlPbFalta()}${moto}${metas}${det("vivo", htmlPgVivo)}${vendas}${det("vendas", () => htmlPgHoje(id))}${fechou}${abriu}${det("caixa", () => htmlPgCaixa(id))}${contas}${sang}${desp}${det("saidas", () => `<section class="pg-card pg-caixa pg-saidas">${htmlPgSangrias(id)}</section>`)}${pbBloco("pb-w s3 pb-mes", "mes", m.nome, brl(m.total), m.curta || "até agora", m.curta.includes("abaixo"))}${pbBloco("pb-w s3 pb-mes", "mes", m.ant, m.antTotal == null ? "—" : brl(m.antTotal), m.antSub)}${det("mes", () => m.html)}`;
+    return `${htmlPbFalta()}${moto}${metas}${det("vivo", htmlPgVivo)}${vendas}${det("vendas", () => htmlPgHoje(id))}${fechou}${abriu}${det("caixa", () => htmlPgCaixa(id))}${contas}${sang}${desp}${det("saidas", () => `<section class="pg-card pg-caixa pg-saidas">${htmlPgSangrias(id)}</section>`)}${htmlPbProdutos()}${pbBloco("pb-w s3 pb-mes", "mes", m.nome, brl(m.total), m.curta || "até agora", m.curta.includes("abaixo"))}${pbBloco("pb-w s3 pb-mes", "mes", m.ant, m.antTotal == null ? "—" : brl(m.antTotal), m.antSub)}${det("mes", () => m.html)}`;
   }
   // só troca o que está na tela quando mudou, e devolve o foco ao mesmo bloco
   function pbPintar() {
