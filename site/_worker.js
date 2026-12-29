@@ -1144,13 +1144,13 @@ const MEDIDOR_PADRAO = { venda: null, reserva: 20000, pedidos: [] };
 function medidorTela(m, estoque, c) {
   m = { ...MEDIDOR_PADRAO, ...(m || {}) };
   const hoje = agora().slice(0, 10), de = diaMais(hoje, -((new Date(hoje + "T00:00:00Z").getUTCDay() + 6) % 7));
-  // pedido "a caminho" desconta do que falta comprar. Depois que chega, ele passa a estar dentro do estoque do Linx,
-  // mas só quando houver uma leitura do estoque mais nova que a chegada
-  const lido = estoque && estoque.totais ? { quando: estoque.quando, valor: estoque.totais.custo } : null;
+  // a conta é uma só para a semana toda: vale o estoque do começo dela, e cada compra só desconta.
+  // O estoque de hoje não serve, porque já teria dentro o que foi comprado e vendido na semana
+  const dias = (estoque && estoque.dias) || [], lido = dias.find((x) => x[0] <= de) || dias[dias.length - 1];
   return {
     venda: m.venda, reserva: m.reserva, cresc: c && typeof c.valor === "number" ? c.valor : null, crescEm: (c && c.em) || "", crescLendo: crescimentoLendo(c), de, ate: diaMais(de, 6), antesDe: diaMais(de, -7), antesAte: diaMais(de, -1),
-    estoque: lido,
-    pedidos: m.pedidos.map((x) => ({ ...x, conta: !x.chegou || !lido || x.chegou > lido.quando })).filter((x) => x.conta || x.em.slice(0, 10) >= de),
+    estoque: lido ? { dia: lido[0], valor: lido[1] } : null,
+    pedidos: m.pedidos.filter((x) => x.em.slice(0, 10) >= de),
     fornecedores: [...new Set(m.pedidos.map((x) => x.forn))].slice(0, 20),
   };
 }
@@ -1182,10 +1182,6 @@ async function comprasMedidor(db, nome, dados) {
     if (!valor) throw new Erro(400, "o valor do pedido tem de ser maior que zero");
     const igual = m.pedidos.find((x) => x.forn.toLowerCase() === forn.toLowerCase());
     m.pedidos = [{ id: crypto.randomUUID().slice(0, 8), forn: igual ? igual.forn : forn, valor, em: agora(), por: nome }, ...m.pedidos].slice(0, 300);
-  } else if (dados.acao === "chegou") {
-    const x = m.pedidos.find((y) => y.id === dados.id);
-    if (!x) throw new Erro(404, "esse pedido não está mais na lista");
-    if (x.chegou) delete x.chegou; else x.chegou = agora();
   } else if (dados.acao === "tirar") {
     m.pedidos = m.pedidos.filter((x) => x.id !== dados.id);
   } else throw new Erro(400, "pedido inválido");

@@ -82,6 +82,3 @@
 .cp-ped input { width: 100%; box-sizing: border-box; min-height: 46px; font-size: 16px; }
 .cp-ped > .btn, .cp-aj > .px-bts { grid-column: 1 / -1; min-height: 46px; }
 .cp-med .link { min-height: 40px; }
-.cp-med .est { background: var(--muted); }
-.cp-lin li.cp-pd { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; }
-.cp-pd > span:nth-child(2) { text-align: right; font-variant-numeric: tabular-nums; }
