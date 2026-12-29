@@ -446,7 +446,7 @@
     const lojaDif = loja && lojaLinx != null ? r2(loja.total - lojaLinx) : null;
     return { ifL, ifDin, ifMaq, loja, lojaLinx, lojaDif, stoneImp, linxDesc, linxZeQtd, maqBaixa, balMaqDifBruto, gBaixa, gDifBruto, tot, pg, linhas, retir, g, gEsp, gDif, status, alerts, bal, ifd, bT, iT, balDin, balStone, balMaqEsp, balMaqDif, dinMot: r2(dinEntregueTot), motoStone, totStone, linxZe, ifNoLinx, ifLinx, ifLinxSemPg, zeDif, zeDifBruto, zeBaixa, linxDin, saidas, somaSaidas, semDestino };
   }
-  // v2026.12.29o: turno que ninguém fechou é sempre "Em aberto"; "Com diferença" só para o que foi FECHADO e não bateu
+  // v2026.12.29p: turno que ninguém fechou é sempre "Em aberto"; "Com diferença" só para o que foi FECHADO e não bateu
   const PILL = {
     aberto: ["p-pend", "Em aberto"],
     dif: ["p-dif", "Com diferença"],
@@ -1844,7 +1844,7 @@
       if (c.semDestino != null && c.semDestino > tol) L.push({ nv: "bad", tit: `Sangria sem destino: ${brl(c.semDestino)}`, sub: "Saiu da gaveta no Linx e não foi dito para onde foi", bt: abrir(id) });
       if (c.semDestino != null && c.semDestino < -tol) L.push({ nv: "bad", tit: `Saídas lançadas a mais: ${brl(-c.semDestino)}`, sub: "O site tem mais saídas que a sangria do Linx", bt: abrir(id) });
     }
-    // v2026.12.29o: só o turno de ontem que ficou sem fechar. Os mais antigos ficam "Em aberto" na lista, sem cobrar (pedido do Tálisson)
+    // v2026.12.29p: só o turno de ontem que ficou sem fechar. Os mais antigos ficam "Em aberto" na lista, sem cobrar (pedido do Tálisson)
     const ontem = idDiaAntes(id);
     if (S.turnos[ontem] && S.turnos[ontem].status !== "fechado") {
       const D = dLabel(ontem);
