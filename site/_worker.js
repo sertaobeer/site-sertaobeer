@@ -1576,11 +1576,14 @@ function chaveValida(c) {
 }
 const STATUS_NOTA = ["nova", "lida", "ilegivel", "esperando", "lancada", "ensaio", "erro", "descartada", "manual"];
 async function notaFotoEnviar(db, env, sessao, dados) {
-  const img = String(dados.dados || "");
-  if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img) || img.length < 2000 || img.length > 1600000)
+  // v2026.12.29zl: nota bipada (leitor do caixa ou câmera) vem só com a chave, sem foto
+  const bipada = !dados.dados && !!dados.chave;
+  const img = bipada ? null : String(dados.dados || "");
+  if (!bipada && (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img) || img.length < 2000 || img.length > 1600000))
     throw new Erro(400, "foto inválida: tire a foto de novo");
   let chave = String(dados.chave || "").replace(/\D/g, "");
   if (chave && !chaveValida(chave)) throw new Erro(400, "a chave de acesso digitada não confere (são 44 números): confira ou deixe em branco");
+  if (bipada && chave.slice(20, 22) !== "55") throw new Erro(400, "esse código não é de nota fiscal de fornecedor: lance à mão no Linx");
   if (chave) {
     const ja = await db.prepare("SELECT id, status FROM notas_fotos WHERE chave=? AND status NOT IN ('erro','ilegivel','descartada') LIMIT 1").bind(chave).first();
     if (ja) throw new Erro(400, ja.status === "lancada" ? "essa nota já foi lançada pelo robô" : "essa nota já foi enviada e está com o robô");
@@ -1588,7 +1591,7 @@ async function notaFotoEnviar(db, env, sessao, dados) {
   const em = agora();
   await db.batch([
     db.prepare("INSERT INTO notas_fotos (criado_em, por, dados, chave, status, detalhe, atualizado_em) VALUES (?,?,?,?,?,?,?)").bind(em, sessao.nome, img, chave || null, "nova", null, em),
-    sqlRegistro(db, sessao.nome, null, "foto de nota fiscal", chave ? { chave } : null),
+    sqlRegistro(db, sessao.nome, null, bipada ? "bipou nota fiscal" : "foto de nota fiscal", chave ? { chave } : null),
   ]);
   const novo = await db.prepare("SELECT id FROM notas_fotos WHERE criado_em=? AND por=? ORDER BY id DESC LIMIT 1").bind(em, sessao.nome).first();
   // aciona o robô agora; se já houver uma rodada a caminho, ela ou a próxima pegam esta foto
@@ -1599,7 +1602,7 @@ async function notaFotoEnviar(db, env, sessao, dados) {
     disparo = r.disparo;
     if (r.jaRodando) await db.batch([sqlMeta(db, "notas_redisparar", { em })]);
   } catch (e) {
-    aviso = "A foto ficou guardada, mas não consegui acionar o robô agora (" + (e.message || e) + "). Ele pega a foto no próximo horário automático.";
+    aviso = (bipada ? "A nota" : "A foto") + " ficou guardada, mas não consegui acionar o robô agora (" + (e.message || e) + "). Ele pega a nota no próximo horário automático.";
   }
   return { ok: true, id: novo ? novo.id : null, disparo, aviso };
 }
@@ -1721,6 +1724,9 @@ async function roboGelarChegadas(db, env, req, dados) {
   const cmds = [];
   const resumo = [];
   const avisos = [];
+  const alertas = [];
+  let jaPode = false; // tem produto que não precisa gelar (ou nota que já passou das 8 h): chama o robô agora
+  const artigos = new Map((((await lerMeta(db, "estoque_linx")) || {}).itens || []).map((x) => [String(x[0]).replace(/^0+/, ""), x[4]]));
   for (const n of notas) {
     const ch = String(n.chave || "").replace(/\D/g, "");
     if (!chaveValida(ch)) continue;
@@ -1737,35 +1743,68 @@ async function roboGelarChegadas(db, env, req, dados) {
     }
     const liga = somaHoras(chegou, GELAR_HORAS);
     const itens = (Array.isArray(n.itens) ? n.itens : []).slice(0, 200);
+    const frias = [];
     itens.forEach((it, i) => {
       const nome = String(it.nome || "").slice(0, 160).trim();
       if (!nome) return;
       const ean = String(it.ean || "").replace(/\D/g, "").replace(/^0+/, "").slice(0, 14);
       const vkey = ean.length >= 8 ? "ean:" + ean : "nome:" + nome.toLowerCase().replace(/\s+/g, " ");
+      // v2026.12.29zl: destilado, chocolate, salgadinho… não espera gelar: a hora de ligar é a da chegada
+      it.gelada = gelarEhGelada(nome, artigos.get(ean));
+      if (it.gelada) frias.push(nome);
+      const hora = it.gelada ? liga : chegou;
+      if (msDe(hora) <= Date.now()) jaPode = true;
       cmds.push(
         db
           .prepare("INSERT OR IGNORE INTO gelar (chave, nitem, fornecedor, nome, ean, qtd, vkey, chegou_em, liga_em, status, atualizado_em) VALUES (?,?,?,?,?,?,?,?,?, 'gelando', ?)")
-          .bind(ch, Number(it.n) || i + 1, String(n.fornecedor || "").slice(0, 80) || null, nome, ean || null, String(it.qtd ?? "").slice(0, 20), vkey, chegou, liga, agora()),
+          .bind(ch, Number(it.n) || i + 1, String(n.fornecedor || "").slice(0, 80) || null, nome, ean || null, String(it.qtd ?? "").slice(0, 20), vkey, chegou, hora, agora()),
       );
     });
     resumo.push({ chave: ch, itens: itens.length, ligaEm: liga });
     avisos.push({ chave: ch, fornecedor: String(n.fornecedor || "").slice(0, 80), chegou, liga, itens });
+    if (frias.length) alertas.push({ em: agora(), chave: ch, nf: Number(ch.slice(25, 34)), fornecedor: String(n.fornecedor || "").slice(0, 80), liga, n: frias.length, cerveja: frias.some((x) => GELAR_CERVEJA.test(x)) });
+  }
+  if (alertas.length) {
+    const antes = ((await lerMeta(db, "gelar_alerta")) || []).filter((x) => Date.now() - msDe(x.em) < 2 * 3600000);
+    cmds.push(sqlMeta(db, "gelar_alerta", [...antes, ...alertas].slice(-30)));
   }
   if (cmds.length) await db.batch(cmds);
+  // se não der para chamar, a rodada de 30 em 30 min faz
+  if (jaPode) await chamarRobo(env, "produtos.yml", { modo: "gelar" }).catch(() => {});
   let caixa = null;
   if (avisos.length) caixa = await gelarAvisarCaixa(db, env, avisos);
   return { ok: true, notas: resumo, caixa };
 }
 // v2026.12.17h: quando a nota é lançada (o robô de notas manda os itens), avisa no grupo CAIXA quais bebidas GELADAS
 // têm que ser ativadas no Zé e no iFood daqui a 8 h. Bebida quente (destilado) e o que não é bebida ficam fora.
-const GELAR_FORA = [
-  /\b(whisk[e]?y|uisque|vodka|vodca|cacha[cç]a|pinga|aguardente|\bgin\b|\brum\b|conhaque|cognac|licor|tequila|steinhaeger|campari|aperol|martini|vermute|velho barreiro|ypioca|sao joao da barra|jagermeister|absolut|smirnoff (?!ice)|johnnie|jack daniel|ballantine|chivas|red label|black label|white horse|old parr|tanqueray|bacardi|montilla|dreher)\b/i,
-  /\b(carv[aã]o|cigarr|isqueiro|seda|copo|canudo|guardanapo|chocolate|lacta|bombom|bala|chiclete|amendoim|batata|salgadinho|doritos|ruffles|pringles|biscoito|bolacha|sacola|tampa|caixa de papel|vasilhame|engradado|garrafeira|pallet)/i,
-];
-function gelarEhGelada(nome) {
+const GELAR_DOCE = /\b(carv[aã]o|cigarr\w*|charuto|palheiro|tabaco|essencia|isqueiro\w*|isq|seda|copos?|canudos?|guardanapo\w*|choc|chocolates?|lacta|bis|kit ?kat|bombom|bombons|balas?|halls|mentos|chicletes?|trident|amendoi[mn]|pacoca|batata|salgadinho\w*|doritos|ruffles|pringles|cheetos|cebolitos|fandangos|torcida|lays|elma|oreo|pipoca|biscoitos?|bolachas?|sacolas?|tampas?|caixa de papel|preservativos?|sal grosso|vasilhames?|engradados?|garrafeiras?|pallets?)\b/i;
+const GELAR_QUENTE = /\b(whisk[e]?y|uisque|bourbon|vodka|vodca|vdk|cachaca|cach|pinga|caninha|pitu|aguardente|gin|rum|conhaque|cognac|licor|tequila|aperitivo|steinhaeger|campari|aperol|martini|verm[ou]+te?h?|velho barreiro|ypioca|sao joao da barra|jagermeister|absolut|smirnoff|johnnie|jack daniel\w*|jim beam|ballantine\w*|chivas|red label|black label|white horse|old parr|buchanan\w*|passport|tanqueray|gordons?|bacardi|montilla|dreher)\b|^51\b/i;
+const GELAR_ARTIGO_FORA = /destilad|brancas|licor|entrada|snack|doce|chocolate|charuto|fumador/i; // categoria do cadastro do Linx
+const GELAR_CERVEJA = /\b(cerv\w*|heineken|brahma|budweiser|skol(?! beats)|antarctica (?:pilsen|sub ?zero|original)|stella|corona|spaten|amstel|itaipava|bohemia|eisenbahn|original (?:gfa|ln|lt|600|300)|becks|michelob|petra|devassa|colorado)\b/i;
+// vinho, espumante, gelo, refrigerante e água contam como gelados; na dúvida, gelado (espera as 8 h)
+function gelarEhGelada(nome, artigo) {
   const t = String(nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  if (/\bice\b|beats|skol beats|sub ?zero/i.test(t)) return true; // vodka ice / Beats: vai gelado
-  return !GELAR_FORA.some((re) => re.test(t));
+  if (GELAR_DOCE.test(t)) return false;
+  if (/\bice\b|beats|sub ?zero/i.test(t)) return true; // vodka ice / Beats: vai gelado
+  if (GELAR_QUENTE.test(t)) return false;
+  return !GELAR_ARTIGO_FORA.test(String(artigo || "").normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+}
+// alerta grande no computador: 4 vezes, de 10 em 10 min, depois que a nota entra no Linx. As notas da mesma hora viram um só
+const GELAR_ALERTA_MIN = 40;
+function gelarAlertaVivo(l) {
+  const v = (Array.isArray(l) ? l : []).filter((x) => !x.visto && Date.now() - msDe(x.em) < GELAR_ALERTA_MIN * 60000);
+  if (!v.length) return null;
+  const em = v.map((x) => x.em).sort().pop();
+  const liga = v.map((x) => x.liga).sort()[0];
+  return { em, passou: Math.max(0, Math.round((Date.now() - msDe(em)) / 1000)), quando: msDe(liga) > Date.now() ? gelarHoraTxt(liga) : "", cerveja: v.some((x) => x.cerveja), n: v.reduce((a, x) => a + x.n, 0), notas: v.map((x) => ({ nf: x.nf, fornecedor: x.fornecedor })) };
+}
+async function gelarAlertaVisto(db, sessao, d) {
+  const em = String(d.em || "");
+  const l = (await lerMeta(db, "gelar_alerta")) || [];
+  const muda = l.filter((x) => !x.visto && x.em <= em);
+  for (const x of muda) x.visto = sessao.nome;
+  if (muda.length) await db.batch([sqlMeta(db, "gelar_alerta", l), sqlRegistro(db, sessao.nome, null, "marcou que já abasteceu os freezers", { notas: muda.map((x) => x.nf).join(", ") })]);
+  return { ok: true };
 }
 function gelarHoraTxt(liga) {
   const hoje = agora().slice(0, 10);
@@ -1779,21 +1818,21 @@ function gelarHoraTxt(liga) {
 }
 function gelarTextoCaixa(a) {
   const nf = String(Number(a.chave.slice(25, 34)) || "");
-  const geladas = a.itens.filter((it) => String(it.nome || "").trim() && gelarEhGelada(it.nome));
+  const geladas = a.itens.filter((it) => String(it.nome || "").trim() && it.gelada);
   if (!geladas.length) return null;
   const l = [`🧊 *Mercadoria chegou: colocar para GELAR*`];
   l.push(`Nota ${nf ? "nº " + nf + " " : ""}${a.fornecedor ? "· " + a.fornecedor : ""}`.trim());
   l.push(`Chegou ${gelarHoraTxt(a.chegou)}.`);
   l.push("");
-  if (msDe(a.liga) <= Date.now()) l.push(`⏰ *Já passou de 8 h da chegada: pode ativar AGORA* no Zé e no iFood:`);
-  else l.push(`⏰ *${gelarHoraTxt(a.liga).replace(/^./, (c) => c.toUpperCase())}* ativar no Zé e no iFood:`);
+  if (msDe(a.liga) <= Date.now()) l.push(`⏰ *Já passou de 8 h da chegada: vão ser ativadas AGORA* no Zé e no iFood:`);
+  else l.push(`⏰ *${gelarHoraTxt(a.liga).replace(/^./, (c) => c.toUpperCase())}* vão ser ativadas no Zé e no iFood:`);
   for (const it of geladas.slice(0, 60)) {
     const q = String(it.qtd ?? "").trim();
     l.push(`• ${String(it.nome).trim()}${q ? " (" + q.replace(/\.0+$/, "") + ")" : ""}`);
   }
   if (geladas.length > 60) l.push(`… e mais ${geladas.length - 60} itens (ver no site, Bebidas gelando)`);
   l.push("");
-  l.push("Só ativar o que estiver DESATIVADO. Bebida quente não precisa esperar.");
+  l.push("O robô ativa sozinho nessa hora. Abasteça pelo menos uma quantidade pequena de cada.");
   return l.join("\n");
 }
 async function gelarAvisarCaixa(db, env, avisos) {
@@ -1825,7 +1864,7 @@ async function roboGelarLer(db, env, req) {
   const v = await db.prepare("SELECT * FROM gelar_vinculos").all();
   const vinculos = {};
   for (const x of v.results || []) vinculos[x.vkey] = { ze: jsonOu(x.ze, []), ifood: jsonOu(x.ifood, []) };
-  return { agora: agora(), modo: await gelarModo(db), itens: (r.results || []).map(linhaGelar), vinculos };
+  return { agora: agora(), modo: await gelarModo(db), itens: (r.results || []).map(linhaGelar), vinculos, nomes: (await lerMeta(db, "produtos_nomes")) || {} };
 }
 // robô dos produtos: devolve o par achado e o que fez
 // cada item: {id, ze, ifood, cand, status, zeRes, ifoodRes, detalhe}
@@ -2288,6 +2327,7 @@ async function gelar(db, sessao, metodo, caminho, corpo) {
     return { agora: agora(), modo: await gelarModo(db), robo: await lerMeta(db, "gelar_robo"), ifoodVisto: await lerMeta(db, "gelar_ifood_visto"), itens: (r.results || []).map(linhaGelar) };
   }
   if (metodo === "POST" && caminho === "/api/gelar/marcar") return gelarMarcar(db, sessao, await corpo());
+  if (metodo === "POST" && caminho === "/api/gelar/alerta-visto") return gelarAlertaVisto(db, sessao, await corpo());
   if (metodo === "POST" && caminho === "/api/gelar/modo") {
     exigirAdmin(sessao);
     const d = await corpo();
@@ -3842,7 +3882,13 @@ async function api(req, env, url) {
       if (sessao.admin) e.senhaPedidos = Object.values((await lerMeta(db, "senha_pedidos")) || {}).map((p) => p.nome);
       return e;
     }
-    if (caminho === "/api/versao") return { versao: await versaoAtual(db) };
+    if (caminho === "/api/versao") {
+      // v2026.12.29zl: o alerta de abastecer os freezers vem junto com a pergunta que o site já faz de 10 em 10 segundos
+      const r = await db.prepare("SELECT chave, valor FROM meta WHERE chave IN ('versao','gelar_alerta')").all();
+      const m = Object.fromEntries((r.results || []).map((x) => [x.chave, x.valor]));
+      const alerta = gelarAlertaVivo(jsonOu(m.gelar_alerta, []));
+      return { versao: Number(m.versao || 0), ...(alerta ? { alerta } : {}) };
+    }
     if (caminho === "/api/dia-caixa") return dcVer(db); // v2026.12.29o
     if (caminho === "/api/historico") {
       const turno = url.searchParams.get("turno"),

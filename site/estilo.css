@@ -3147,3 +3147,19 @@ select.pill {
 .r-obs-auto p{margin:3px 0 0;overflow-wrap:anywhere}
 .roa-n{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;background:rgba(0,0,0,.07)}
 .roa-n.certo,.roa-n.baixa{background:#d8f0de;color:#155c2b}
+
+/* v2026.12.29zl: bipar a nota */
+#nf-bip { margin: 4px 0 14px; }
+.bn-t { display: block; font-weight: 700; font-size: 17px; margin: 0 0 6px; }
+.bn-l { display: flex; gap: 8px; flex-wrap: wrap; }
+.bn-l input { flex: 1 1 240px; min-width: 0; font: inherit; font-size: 17px; padding: 14px; border-radius: var(--r-sm); border: 2px solid var(--line-strong, #ccc); background: var(--surface, #fff); color: inherit; box-sizing: border-box; }
+.bn-l input:focus { outline: none; border-color: #f2b800; box-shadow: 0 0 0 3px rgba(242, 184, 0, 0.35); }
+.bn-l .btn { flex: 0 1 auto; }
+#bn-video { position: relative; margin-top: 10px; }
+#bn-video video { display: block; width: 100%; max-height: 46vh; object-fit: cover; border-radius: var(--r-sm); background: #000; }
+#bn-video i { position: absolute; left: 6%; right: 6%; top: calc(50% - 30px); height: 3px; background: #e02a1f; }
+#bn-video .btn { width: 100%; margin-top: 8px; }
+.bn-st { margin: 8px 0 0; font-weight: 600; }
+.bn-st:empty { display: none; }
+.bn-st.ok { color: var(--ok); }
+.bn-st.ruim { color: var(--bad); }

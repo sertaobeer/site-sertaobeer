@@ -6349,7 +6349,7 @@
     div.className = "modal";
     div.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="gl-t" style="max-width:1080px">
       <h3 id="gl-t">Bebidas gelando</h3>
-      <p class="foot">Quando a nota fiscal chega, cada produto fica aqui por 8 horas (tempo de gelar no freezer). Depois disso o robô <b>liga no Zé e no iFood o que estiver desligado</b>. O que já estava ligado não é mexido. Chegou quebrado ou errado? Aperte <b>Não ligar</b>.</p>
+      <p class="foot">Quando a nota fiscal chega, cada bebida fica aqui por 8 horas (tempo de gelar no freezer). Destilado, chocolate e salgadinho não esperam. Na hora, o robô <b>liga no Zé e no iFood o que estiver desligado</b>. O que já estava ligado não é mexido. Chegou quebrado ou errado? Aperte <b>Não ligar</b>.</p>
       <div id="gl-topo"></div>
       <div id="gl-msg"></div>
       <div id="gl-res"><p class="foot">Carregando…</p></div>
@@ -9378,8 +9378,9 @@
     const div = document.createElement("div");
     div.id = "modal";
     div.className = "modal";
-    div.innerHTML = `<div class="modal-box fc pl-box nf-box" role="dialog" aria-modal="true" aria-labelledby="nf-t"><div id="nf-corpo"></div></div>`;
+    div.innerHTML = `<div class="modal-box fc pl-box nf-box" role="dialog" aria-modal="true" aria-labelledby="nf-t"><h3 id="nf-t">Lançar notas fiscais</h3><div id="nf-bip"></div><div id="nf-corpo"></div></div>`;
     document.body.appendChild(div);
+    if (window.biparNota) window.biparNota($("#nf-bip"), { chaveOk: nfChaveOk, descreve: nfDescreve, enviar: (chave) => api("POST", "/api/notas/foto", { chave }).then((r) => (nfCarregar(), r)) });
     pintaNotaFoto();
     nfCarregar();
     S.nf.timer = setInterval(nfCarregar, 10000);
@@ -9404,7 +9405,7 @@
         <p class="foot">A nota inteira, em pé, com o <b>código de barras nítido</b> e sem reflexo.</p>`;
       const quando = ult ? ult.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
       // as duas formas ficam sempre à vista: enviar/colar a foto aqui OU mandar no grupo e apertar "Lançar agora"
-      topo = `<p class="fs-txt">Chegou mercadoria? <b>Envie a foto da nota</b>: tire a foto, escolha o arquivo ou cole a foto copiada do grupo. O robô lê o código de barras e lança no Linx.</p>
+      topo = `<p class="fs-txt bn-ou">Não leu? <b>Envie a foto da nota</b>: tire a foto, escolha o arquivo ou cole a foto copiada do grupo.</p>
         ${parado ? `<div class="fc-pista"><b>⚠️ O robô não está recebendo as fotos do grupo${quando ? " desde " + quando : ""}.</b> Envie a foto por aqui.</div>` : ""}
         ${area}
         <div class="nf-regra"><b>Mandou a foto só no grupo ESTOQUE?</b> O robô lança sozinho às 10h30, 14h30 e 18h30. Com pressa, aperte:</div>
@@ -9427,12 +9428,12 @@
         const quem = `${esc(x.por || "")} · ${x.criadoEm ? new Date(x.criadoEm).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}`;
         const podeTirar = ["ilegivel", "erro", "nova", "esperando"].includes(x.status) && (meu.admin || meu.nome === x.por);
         const podeMarcar = ["ilegivel", "erro", "esperando", "lida", "manual"].includes(x.status);
-        return `<li class="pl-et ${cls}"><span class="pl-ic">${ic}</span><span><b>${rot}</b>${x.chave ? `<small>${esc(nfDescreve(x.chave))}</small>` : ""}${x.detalhe && x.status !== "lancada" ? `<small>${esc(x.detalhe)}</small>` : ""}<small class="foot">Foto de ${quem}</small>${(podeMarcar || podeTirar) ? `<span class="nf-acoes" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px">${podeMarcar ? `<button type="button" data-nf="ja" data-id="${x.id}" style="display:inline-flex;align-items:center;gap:5px;padding:6px 13px;border:1.5px solid #1f9d55;border-radius:999px;background:transparent;color:#1f9d55;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap">✓ Já foi lançada</button>` : ""}${podeTirar ? `<button type="button" data-nf="descartar" data-id="${x.id}" style="display:inline-flex;align-items:center;gap:5px;padding:6px 13px;border:1.5px solid #d14343;border-radius:999px;background:transparent;color:#d14343;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap">🗑 Tirar da lista</button>` : ""}</span>` : ""}</span></li>`;
+        return `<li class="pl-et ${cls}"><span class="pl-ic">${ic}</span><span><b>${rot}</b>${x.chave ? `<small>${esc(nfDescreve(x.chave))}</small>` : ""}${x.detalhe && x.status !== "lancada" ? `<small>${esc(x.detalhe)}</small>` : ""}<small class="foot">${quem}</small>${(podeMarcar || podeTirar) ? `<span class="nf-acoes" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px">${podeMarcar ? `<button type="button" data-nf="ja" data-id="${x.id}" style="display:inline-flex;align-items:center;gap:5px;padding:6px 13px;border:1.5px solid #1f9d55;border-radius:999px;background:transparent;color:#1f9d55;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap">✓ Já foi lançada</button>` : ""}${podeTirar ? `<button type="button" data-nf="descartar" data-id="${x.id}" style="display:inline-flex;align-items:center;gap:5px;padding:6px 13px;border:1.5px solid #d14343;border-radius:999px;background:transparent;color:#d14343;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap">🗑 Tirar da lista</button>` : ""}</span>` : ""}</span></li>`;
       })
       .join("");
     const d = lista && p.disparo;
     const robo = d && !d.fim ? `<p class="foot">🤖 Robô ${d.status === "in_progress" ? "trabalhando no Linx agora" : "na fila do GitHub, começa já já"} (leva uns 10 a 15 minutos).</p>` : "";
-    el.innerHTML = `<h3 id="nf-t">Lançar notas fiscais</h3>${topo}${aviso}
+    el.innerHTML = `${topo}${aviso}
       <h4 class="nf-sub">Notas que chegaram</h4>${robo}
       ${lista === null ? '<p class="foot">Carregando…</p>' : lista.length ? `<ul class="pl-lista">${linhas}</ul>` : '<p class="foot">Nenhuma nota na fila. Elas aparecem aqui depois que o robô lê o grupo.</p>'}
       <div class="actions"><button class="btn" type="button" data-act="fechar-modal">Fechar</button></div>`;
@@ -12124,6 +12125,7 @@
     if (!S.online || !S.sessao) return;
     try {
       const j = await api("GET", "/api/versao");
+      if (window.alertaNota) window.alertaNota(j.alerta || null, (em) => api("POST", "/api/gelar/alerta-visto", { em }).catch(() => {})); // v2026.12.29zl
       if (j.versao !== S.versao) {
         const ae = document.activeElement;
         if (ae && ae.matches && ae.matches("input")) return;

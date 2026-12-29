@@ -17,7 +17,33 @@
   ];
   var temMouse = window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches;
   if (!temMouse && screen.width < 1001) return; // só no computador
-  var caixa = null, naTela = "", vezVista = "", antes = null, feitos = {};
+  var caixa = null, naTela = "", vistas = {}, antes = null, feitos = {};
+  /* Nota lançada no Linx com bebida gelada (pedido do Tálisson, 29/12): 4 avisos, de 10 em 10 minutos, para abastecer os
+     freezers antes de o robô ativar. Vem do servidor (app.js chama window.alertaNota a cada 10 s) e o "Já abasteci"
+     vale para todos os computadores. */
+  var nota = null, NOTA_CADA = 10, NOTA_VEZES = 4;
+  function esc(t) { return String(t || "").replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
+  window.alertaNota = function (d, avisa) {
+    var tinha = !!nota;
+    if (!d) nota = null;
+    else if (!nota || nota.dia !== d.em) {
+      var bebida = d.cerveja ? "As cervejas" : "As bebidas geladas";
+      var nfs = d.notas.map(function (n) { return Number(n.nf).toLocaleString("pt-BR"); });
+      var forn = d.notas.map(function (n) { return n.fornecedor; }).filter(function (f, i, l) { return f && l.indexOf(f) === i; });
+      nota = { dia: d.em, base: Date.now() - d.passou * 1000, a: { id: "nota", cada: NOTA_CADA, ok: "Já abasteci", avisa: avisa, itens: [
+        [bebida + (d.quando ? " serão ativadas sozinhas " + esc(d.quando.replace(/(\d\d):(\d\d)/, "$1h$2")) : " vão ser ativadas agora"), (nfs.length > 1 ? "Notas " : "Nota ") + nfs.join(", ") + (forn.length ? ", " + esc(forn.join(", ")) : "")],
+        ["Abasteça os freezers agora", "Pelo menos uma quantidade pequena de cada, para não dar problema"],
+      ] } };
+    }
+    if (nota || tinha) confere();
+  };
+  function daNota() {
+    if (!nota) return null;
+    var v = Math.floor((Date.now() - nota.base) / (NOTA_CADA * 60000));
+    if (v >= NOTA_VEZES) return null;
+    var x = { a: nota.a, dia: nota.dia, qual: "nota/" + nota.dia, vez: "nota/" + nota.dia + "/" + v, ultima: v === NOTA_VEZES - 1 };
+    return feito(x) ? null : x;
+  }
 
   // Alerta que vale agora, com o dia em que começou e o número da repetição; null se nenhum.
   function agora() {
@@ -32,6 +58,11 @@
       return { a: a, dia: dia, qual: a.id + "/" + dia, vez: a.id + "/" + dia + "/" + Math.floor(passou / a.cada) };
     }
     return null;
+  }
+  // o da nota passa na frente; já mostrado e fechado nesta vez, deixa aparecer o do horário
+  function qualVale() {
+    var n = daNota(), h = agora();
+    return n && ((caixa && naTela === n.qual) || vistas.nota !== n.vez || !h || feito(h)) ? n : h;
   }
   function chave(x) { return "alerta-" + x.a.id; }
   function feito(x) {
@@ -62,10 +93,11 @@
         return "<li><span>" + t[0] + (t[1] ? "<small>" + t[1] + "</small>" : "") + "</span></li>";
       }).join("") + "</ol>" +
       '<div class="af-b"><button type="button" class="af-ok">' + x.a.ok + "</button>" +
-      '<button type="button" class="af-dep">Lembrar em ' + x.a.cada + " minutos</button></div></div>";
+      '<button type="button" class="af-dep">' + (x.ultima ? "Fechar" : "Lembrar em " + x.a.cada + " minutos") + "</button></div></div>";
     caixa.querySelector(".af-ok").addEventListener("click", function () {
       feitos[x.a.id] = x.dia;
       try { localStorage.setItem(chave(x), x.dia); } catch (e) {}
+      if (x.a.avisa) x.a.avisa(x.dia);
       fecha();
     });
     caixa.querySelector(".af-dep").addEventListener("click", fecha);
@@ -75,11 +107,11 @@
     caixa.focus(); // foco no quadro, não no botão: quem estava digitando não marca "feito" com Enter
   }
   function confere() {
-    var x = agora();
+    var x = qualVale();
     if (!x || feito(x)) { fecha(); return; }
     if (caixa && naTela !== x.qual) fecha(); // ficou aberto um alerta de outro horário
-    if (x.vez === vezVista) return;
-    vezVista = x.vez;
+    if (vistas[x.a.id] === x.vez) return;
+    vistas[x.a.id] = x.vez;
     if (!caixa) mostra(x);
   }
 
