@@ -73,7 +73,7 @@
         (pessoas ? '<details class="vd-quem"' + (pessoas.aberta ? " open" : "") + "><summary>Quem pode vender</summary>" + pessoas.map(function (f) { return '<label><input type="checkbox" data-vd-pode="' + f.id + '"' + (f.pode ? " checked" : "") + ">" + esc(f.nome) + "</label>"; }).join("") + '<p class="vd-sub">Administrador sempre pode.</p></details>' : ""));
   }
   function htmlPc() {
-    return '<details class="vd-quem"' + (codigo || d.pc ? " open" : "") + "><summary>Montar sozinho no Linx: " + (d.pc ? "ligado" : "desligado") + "</summary>" + (codigo ? '<p class="vd-teste">Digite este código no programinha do caixa:<br><b class="vd-cod">' + codigo.replace(/(.{4})(?=.)/g, "$1 ") + "</b><br>Ele só aparece agora.</p>" : "") +
+    return '<details class="vd-quem"' + (codigo || d.pc ? " open" : "") + "><summary>Montar sozinho no Linx: " + (d.pc ? "ligado" + (d.versaoPc ? ", versão " + Number(d.versaoPc) : "") : "desligado") + "</summary>" + (codigo ? '<p class="vd-teste">Digite este código no programinha do caixa:<br><b class="vd-cod">' + codigo.replace(/(.{4})(?=.)/g, "$1 ") + "</b><br>Ele só aparece agora.</p>" : "") +
       '<button class="btn" type="button" data-vd-pc>' + (d.temPc ? "Gerar outro código" : "Gerar código do computador") + '</button><button class="btn" type="button" data-vd-rel>Copiar relatório do programinha</button></details>';
   }
   function htmlAchados() {

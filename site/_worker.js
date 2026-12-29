@@ -4699,6 +4699,8 @@ async function venderPrograma(db, req, caminho, d) {
   if (caminho === "/api/robo/vender/pegar") {
     const visto = (await lerMeta(db, "vender_visto")) || 0;
     if (Date.now() - visto > 45000) await db.batch([sqlMeta(db, "vender_visto", Date.now())]);
+    const versao = Math.trunc(Number(d.versao)) || 0;
+    if (versao !== (await lerMeta(db, "vender_versao"))) await db.batch([sqlMeta(db, "vender_versao", versao)]);
     await venderVencer(db);
     const v = await db.prepare("UPDATE vendas_montadas SET envio='montando', envio_ms=?, envio_det=NULL, envio_pct=10, envio_passo=NULL WHERE id=(SELECT id FROM vendas_montadas WHERE envio='fila' AND status='esperando' ORDER BY envio_ms LIMIT 1) AND envio='fila' RETURNING *").bind(Date.now()).first();
     if (!v) return { venda: null };
@@ -4767,7 +4769,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
     const e = (await lerMeta(db, "estoque_linx")) || {};
     await venderVencer(db);
     const l = await db.prepare("SELECT id, criado_em, por, tipo, pedido, forma, itens, centavos, recebido, envio, envio_det FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 50").all();
-    return { pc: await pcLigado(), temPc: !!(await lerMeta(db, "vender_pc")), quando: e.quando || null, produtos: (e.itens || []).map((x) => [x[0], x[1], x[2], x[3] || null]), esperando: (l.results || []).map(ler) };
+    return { pc: await pcLigado(), temPc: !!(await lerMeta(db, "vender_pc")), versaoPc: (await lerMeta(db, "vender_versao")) || 0, quando: e.quando || null, produtos: (e.itens || []).map((x) => [x[0], x[1], x[2], x[3] || null]), esperando: (l.results || []).map(ler) };
   }
   if (metodo === "POST" && caminho === "/api/vender") {
     const d = await corpo();
