@@ -546,3 +546,6 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 .lg-bts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .lg-bts .btn { min-height: 44px; }
 .lg-conf .lg-bts + p { margin: 8px 0 0; }
+/* v2026.12.29p: na tela da equipe, contas, sangrias e despesas dividem a linha em três */
+@media (min-width: 1001px) { .pb .s2.pb-t3 { grid-column: span 4; } }
+.pb-q b { white-space: normal; }

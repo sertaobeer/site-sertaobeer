@@ -3024,7 +3024,7 @@ async function api(req, env, url) {
     return stoneConciliacao(db, env, url);
   }
   // v2026.12.14p: botão "Buscar pedidos agora" (qualquer pessoa logada; só lê)
-  if (metodo === "GET" && caminho === "/api/ze/vivo") { exigirAdmin(sessao); return zeVivo(db, env); } // v2026.12.24c
+  if (metodo === "GET" && caminho === "/api/ze/vivo") return zeVivo(db, env); // v2026.12.24c; v2026.12.29p: a equipe também vê (só motoqueiros e metas, sem vendas)
   if (metodo === "GET" && caminho === "/api/vendas/vivo") { exigirAdmin(sessao); return vendasVivo(db, env, url); } // v2026.12.24e
   if (metodo === "POST" && caminho === "/api/ze/buscar") return zeBuscarPedidos(env, (await corpo()).dia);
   if (metodo === "POST" && caminho === "/api/ifood/buscar") return ifoodPedidosPedir(db, usuario, await corpo());
@@ -3907,7 +3907,7 @@ function zvUmaVez(db, env, idadeMs) {
   if (!zvRodando) zvRodando = zvAtualizar(db, env, idadeMs).finally(() => (zvRodando = null));
   return zvRodando;
 }
-// GET /api/ze/vivo (só administrador)
+// GET /api/ze/vivo (qualquer pessoa logada: não tem valor de venda)
 async function zeVivo(db, env) {
   if (!zvLigado(env)) return { ligado: false };
   const d = await zvUmaVez(db, env, 55000);

@@ -513,7 +513,7 @@
     document.body.classList.toggle("modo-caixa", false);
     document.body.classList.toggle("em-painel", painel && adm); // v2026.12.24b: no celular o painel não mostra a tira de turnos
     $("#turnos").innerHTML = ids.length
-      ? `<button class="tbtn tpainel" type="button" data-painel="1" aria-current="${painel}"><span class="d">${adm ? "Painel" : "Início"}</span><span class="s">${adm ? "Informações principais" : "Atalhos e resumo de hoje"}</span></button>` +
+      ? `<button class="tbtn tpainel" type="button" data-painel="1" aria-current="${painel}"><span class="d">${adm ? "Painel" : "Início"}</span><span class="s">${adm ? "Informações principais" : "Caixa, motoqueiros e produtos"}</span></button>` +
         '<div class="lbl">Turnos</div>' +
         ids
           .map((id) => {
@@ -523,7 +523,7 @@
             const [pc, pl] = PILL[c.status];
             const vd = vendasDia(c);
             const nApps = c.tot.n + ((S.turnos[id].ifoodPedidos || []).filter((p) => !p.cancel).length);
-            return `<button class="tbtn${id === S.sel && trocou ? " agora" : ""}" type="button" data-t="${id}" aria-current="${!painel && id === S.sel}"><span class="d">${L.wd} ${L.curto}</span><span class="pill ${pc}">${pl}</span><span class="s" title="${vd.temLinx ? "Vendas do dia: Zé + iFood + balcão" : "Zé + iFood. O balcão entra quando o fechamento do Linx for lançado."}">${nApps} pedidos · ${brl(vd.total)}${vd.temLinx ? "" : " · sem balcão"}</span></button>`;
+            return `<button class="tbtn${id === S.sel && trocou ? " agora" : ""}" type="button" data-t="${id}" aria-current="${!painel && id === S.sel}"><span class="d">${L.wd} ${L.curto}</span><span class="pill ${pc}">${pl}</span><span class="s"${adm ? ` title="${vd.temLinx ? "Vendas do dia: Zé + iFood + balcão" : "Zé + iFood. O balcão entra quando o fechamento do Linx for lançado."}"` : ""}>${nApps} pedidos ${adm ? ` · ${brl(vd.total)}${vd.temLinx ? "" : " · sem balcão"}` : ""}</span></button>`;
           })
           .join("")
       : "";
@@ -536,7 +536,7 @@
     if (!ids.length && S.usuario && !S.carregado) {
       m.innerHTML = S.falhou
         ? `<div class="pg"><section class="pg-card pg-espera"><p>Não consegui carregar o painel. Confira a internet.</p><button class="btn primary" type="button" data-pg-denovo>Tentar de novo</button></section></div>`
-        : `<div class="pg${adm ? " pb-tela" : ""}" aria-busy="true"><div class="ini-topo pg-tit"><h2>${adm ? "Painel" : "Início"}</h2><p class="lead">Olá, ${esc(S.usuario.nome || "")}</p></div><p class="pg-nota" role="status">Carregando…</p>${'<div class="pg-card pg-osso"></div>'.repeat(3)}</div>`;
+        : `<div class="pg pb-tela" aria-busy="true"><div class="ini-topo pg-tit"><h2>${adm ? "Painel" : "Início"}</h2><p class="lead">Olá, ${esc(S.usuario.nome || "")}</p></div><p class="pg-nota" role="status">Carregando…</p>${'<div class="pg-card pg-osso"></div>'.repeat(3)}</div>`;
       return;
     }
     if (!ids.length) {
@@ -2067,70 +2067,44 @@
   // v2026.12.24a: cartão do Pix a pagar (a tela e a contagem ficam no pix.js)
   const IC_PIX = '<path d="M12 3l9 9-9 9-9-9z" /><path d="M8.5 12h7M12 8.5v7" />';
   const pixCartao = () => (window.pixCartao ? window.pixCartao() : { sub: "Cadastrar e ver comprovantes", cls: "" });
-  // atalhos do funcionário, no mesmo formato grande dos atalhos do administrador
+  // v2026.12.29p: situação dos passos do dia, para os blocos da tela inicial da equipe
   const IC_ABR = '<rect x="3" y="7" width="18" height="13" rx="2" /><path d="M7 7V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2M12 11v5M9.5 13.5h5" />'; // v2026.12.17b
-  function htmlAtalhosEquipe() {
-    const id = turnoAgora();
+  function passosEquipe(id) {
     const t = S.turnos[id];
     const c = t ? calc(t) : null;
     const e = (t && t.entradas) || {};
     const nZe = c ? c.tot.n : 0;
     const nIf = t ? (t.ifoodPedidos || []).filter((p) => !p.cancel).length : 0;
     const ult = [t && t.importadoEm, e.ifood && e.ifood.recebidoEm].filter(Boolean).sort().pop();
-    const saidas = c ? c.saidas || [] : [];
-    const fechado = t && t.status === "fechado";
-    const feito = t && t.status === "fechado" ? e.caixaFechadoPor : null;
+    const fechado = !!(t && t.status === "fechado");
+    const feito = fechado ? e.caixaFechadoPor : null;
     const noite = new Date().getHours() >= 20 || new Date().getHours() < (S.cfg.corte || 0);
-    const difsAg = c ? difsDoDia(t, c, false) : [];
-    const difAgora = difsAg.some((d) => !d.inf);
-    const subRec = nZe || nIf ? `Zé: ${nZe} · iFood: ${nIf}${ult ? ` · último às ${hhmm(ult)}` : ""}` : "Nenhum pedido recebido hoje";
-    const subFc = fechado ? "Turno fechado ✓" : feito ? (difAgora ? `⚠️ Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)}, falta dizer o motivo da diferença` : `Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)}${difsAg.length ? ", com diferença" : ""} ✓`) : noite ? "Hora de fechar: primeiro o caixa no PDV" : "Só as maquininhas e a gaveta";
-    const lido = e.linx && e.linx.lidoEm && !e.linx.semTurno;
-    const faltaSg = !fechado && !!(c && c.semDestino != null && c.semDestino > (S.cfg.tol || 0) && e.linx && (e.linx.sangrias || []).length);
-    const subLx = lido ? `Linx lido às ${horaLinx(e.linx.lidoEm)} ✓` : "Depois de fechar o caixa no PDV";
-    // v2026.12.17b: abertura do caixa e envio da mensagem do fechamento no grupo
-    const idAb = turnoHojeCal();
-    const abEnv = S.cxw && S.cxw.envios && S.cxw.envios[idAb + "|abertura"];
-    const abCx = abEnv || ((S.turnos[idAb] || {}).entradas || {}).abertura;
+    const difs = c ? difsDoDia(t, c, false) : [];
+    const subFc = feito
+      ? `Feito por ${esc(feito.por || "")} às ${hhmm(feito.em)}${difs.some((d) => !d.inf) ? ", falta dizer o motivo da diferença" : difs.length ? ", com diferença" : ""}`
+      : fechado ? "Tudo certo por aqui" : noite ? "Hora de fechar: primeiro o caixa no PDV" : "Só as maquininhas e a gaveta";
+    const lido = e.linx && e.linx.lidoEm && !e.linx.semTurno ? horaLinx(e.linx.lidoEm) : "";
+    const envios = (S.cxw && S.cxw.envios) || {};
+    const abEnv = envios[turnoHojeCal() + "|abertura"];
+    const fcEnv = envios[id + "|fechamento"];
     const hAbre = CX_ABRE_H[new Date().getDay()];
-    const subAbr = abEnv ? `Enviada no grupo às ${hhmm(abEnv.em)} ✓` : new Date().getHours() < hAbre ? `Sai sozinha às ${hAbre}h no grupo CAIXA` : "Vai sozinha para o grupo CAIXA";
-    const envFech = S.cxw && S.cxw.envios && S.cxw.envios[id + "|fechamento"];
-    const subMsgCx = envFech ? `Enviada no grupo às ${hhmm(envFech.em)} ✓` : "Sai sozinha ao fechar o turno";
-    return `<div class="sx-grade ini-grade">
-        ${cardIni('data-act="abrir-caixa"', 1, IC_ABR, "Abertura do caixa", subAbr, abCx ? "feito" : "")}
-        ${cardIni('data-act="receber"', 2, IC_INI.rec, "Receber pedidos", subRec, !nZe ? "chama" : "")}
-        ${cardIni(`data-act="puxar-linx" data-t="${id}"`, 3, IC_INI.lx, "Puxar do Linx", faltaSg ? "Agora lance as sangrias aqui embaixo ↓" : subLx, lido && !faltaSg ? "feito" : noite || faltaSg ? "destaque" : "")}
-        ${cardIni('data-act="fechar-caixa"', 4, IC_INI.fc, "Fechar o turno", subFc, feito && !fechado && difAgora ? "destaque" : fechado || feito ? "feito" : noite && lido && !faltaSg ? "destaque" : "")}
-        ${cardIni(`data-act="copiar-resumo" data-t="${id}"`, 5, IC_INI.wpp, "Mensagem do fechamento", subMsgCx, feito && !fechado && !faltaSg ? "destaque" : "")}
-        ${cardIni('data-act="desativado"', 6, IC_DES, "Avisar produto desativado", "Mensagem pronta para o grupo DESATIVADOS")}
-        ${cardIni('data-act="nota-foto"', 7, IC_INI.nf, "Notas fiscais", "Ver se as notas do grupo já foram lançadas")}
-        ${cardIni('data-act="vasilhames"', 8, IC_VAS, "Vasilhames", "Caixas e cascos devendo")}
-        ${cardIni('data-act="pix"', "R$", IC_PIX, "Contas a pagar", pixCartao().sub, pixCartao().cls)}
-        ${cardIni('data-ver="pedidos"', 9, IC_INI.ped, "Ver pedidos", nZe || nIf ? `${nZe + nIf} pedidos hoje` : "Aparecem depois de receber")}
-        ${cardIni('data-act="produtos"', 10, IC_INI.prod, "Status dos produtos", "Zé × iFood: mensagem e planilha")}
-      </div>`;
+    return {
+      nZe, nIf, fechado, subFc, lido,
+      subRec: `Zé: ${nZe} · iFood: ${nIf}${ult ? ` · último às ${hhmm(ult)}` : ""}`,
+      faltaSg: faltaSangria(t, c),
+      semWpp: !!(S.cxw && (!S.cxw.ligado || !S.cxw.grupo)),
+      abEnv: abEnv ? hhmm(abEnv.em) : "",
+      subAbr: new Date().getHours() < hAbre ? `sai às ${hAbre}h no grupo CAIXA` : "vai sozinha para o grupo CAIXA",
+      envFech: fcEnv ? hhmm(fcEnv.em) : "",
+    };
   }
-  // resumo de hoje para o funcionário (abaixo dos cards, no lugar da Visão geral do admin)
-  function htmlEquipeResumo() {
+  const faltaSangria = (t, c) => !!(t && t.status !== "fechado" && c && c.semDestino != null && c.semDestino > (S.cfg.tol || 0) && t.entradas && t.entradas.linx && (t.entradas.linx.sangrias || []).length);
+  // sangrias lidas no Linx que a equipe ainda precisa lançar: só aparece quando falta
+  function htmlEquipeSangrias() {
     const id = turnoAgora();
     const t = S.turnos[id];
     const c = t ? calc(t) : null;
-    const e = (t && t.entradas) || {};
-    const saidas = c ? c.saidas || [] : [];
-    const somaS = r2(saidas.reduce((a, x) => a + x.valor, 0));
-    const faltaSg = !!(t && t.status !== "fechado" && c && c.semDestino != null && c.semDestino > (S.cfg.tol || 0) && e.linx && (e.linx.sangrias || []).length);
-    return `${faltaSg ? `<section class="cx-card"><h3>Sangrias do Linx: confira e aperte Lançar</h3>${htmlLinxSangrias(e, saidas, false, id)}</section>` : ""}
-      <h3 class="sx-sec">Resumo de hoje</h3>
-      ${htmlCaixaDados(id, t, c, false)}
-      <section class="cx-card"><h3>Sangrias de hoje</h3>${
-        saidas.length
-          ? `<ul class="cx-saidas">${saidas
-              .slice()
-              .reverse()
-              .map((x) => `<li><span><b>${esc(nomeCat(x.cat))}</b><small>${x.em ? hhmm(x.em) : ""}${x.por ? " · " + esc(x.por) : ""}${x.desc ? " · " + esc(x.desc) : ""}</small></span><span class="cx-v">${brl(x.valor)}</span></li>`)
-              .join("")}</ul><p class="foot">Total: <b>${brl(somaS)}</b></p>`
-          : '<p class="foot">Nenhuma sangria registrada hoje.</p>'
-      }</section>`;
+    return faltaSangria(t, c) ? `<section class="cx-card"><h3>Sangrias do Linx: confira e aperte Lançar</h3>${htmlLinxSangrias(t.entradas, c.saidas || [], false, id)}</section>` : "";
   }
   /* ---------- v2026.12.24b: painel gerencial (primeira tela do administrador) ----------
      Só leitura: usa os turnos que já estão na tela. Motoqueiros em rota e metas do Zé vêm de /api/ze/vivo;
@@ -2144,7 +2118,7 @@
   function pgBuscarVivo() {
     const quem = S.sessao;
     if (PG_ADM.quem !== quem) Object.assign(PG_ADM, { vivo: null, em: 0, quem });
-    pgBuscarVendas(quem);
+    if (S.usuario && S.usuario.admin) pgBuscarVendas(quem);
     if (PG_ADM.buscando || document.hidden || !S.online || Date.now() - PG_ADM.em < 58000) return;
     PG_ADM.buscando = true;
     PG_ADM.em = Date.now();
@@ -2213,7 +2187,7 @@
     const balcao = meio ? null : v.balcao;
     return { ze, ifd, balcao, temLinx: v.temLinx && !meio, total: r2(ze.total + ifd.total + (balcao || 0)) };
   }
-  setInterval(() => $("#pb") && S.usuario && S.usuario.admin && (pgBuscarVivo(), pgBuscarEst()), 15000);
+  setInterval(() => $("#pb") && S.usuario && (pgBuscarVivo(), pgBuscarEst()), 15000);
   document.addEventListener("visibilitychange", () => !document.hidden && $("#pb") && pgBuscarVivo());
   // primeiro nome de quem está cadastrado nas Entregas Motoboy; sem cadastro, o começo do login. Nome repetido ganha o segundo nome.
   const pgNomes = (v) => {
@@ -2446,6 +2420,8 @@
   // produtos ligados num app e desligados no outro: contagem que o robô dos produtos manda (de 30 em 30 min, das 9h30 às 22h)
   // v2026.12.29l: botão de copiar a lista para o WhatsApp (o texto já está na tela, senão o iPhone não deixa copiar)
   const pbCopia = (qual) => `<button class="pb-cp" type="button" data-pb-copiar="${qual}">${PG_ADM.copiou === qual ? "Lista copiada" : "Copiar lista para o WhatsApp"}</button>`;
+  // ligar produto é só do administrador; para a equipe o bloco abre a lista
+  const pbLigar = (qual, act) => (S.usuario && S.usuario.admin ? `data-lg-abrir="${qual}"` : `data-act="${act}"`);
   function pbProdVelho(q) {
     const h = new Date().getHours();
     const min = (Date.now() - q.getTime()) / 60000;
@@ -2463,12 +2439,12 @@
     const n = ok ? p.diferencas || 0 : 0;
     const pe = !leu ? (FH.dados ? "O robô dos produtos ainda não mandou a comparação" : "Lendo a comparação") : v.velho ? `Comparação parada desde ${pbQuando(q)}. Falta ler o iFood no computador da loja.` : `Conferido ${pbQuando(q)}`;
     const lin = (on, off, x) => `<span class="pb-m"><span>Ligado no ${on}<small>desligado no ${off}</small></span><b>${x}</b></span>`;
-    return `<div class="pb-pw s6"><button class="pb-b pb-prod" type="button" data-lg-abrir="div"><strong>Produtos divergentes</strong><b class="pb-n">${ok ? n : "—"}</b><span class="pb-dois">${ok ? lin("Zé", "iFood", p.ligadoZe || 0) + lin("iFood", "Zé", p.ligadoIfood || 0) : ""}</span><small${v.velho ? ' class="r"' : ""}>${pe}</small></button>${n && FH.dados.produtosMsg ? pbCopia("div") : ""}</div>`;
+    return `<div class="pb-pw s6"><button class="pb-b pb-prod" type="button" ${pbLigar("div", "produtos")}><strong>Produtos divergentes</strong><b class="pb-n">${ok ? n : "—"}</b><span class="pb-dois">${ok ? lin("Zé", "iFood", p.ligadoZe || 0) + lin("iFood", "Zé", p.ligadoIfood || 0) : ""}</span><small${v.velho ? ' class="r"' : ""}>${pe}</small></button>${n && FH.dados.produtosMsg ? pbCopia("div") : ""}</div>`;
   }
   // v2026.12.29l: tem no estoque do Linx e está desligado nos DOIS apps (mesma conta da tela "Desligados com estoque")
   const PG_EST = { r: null, em: 0, buscando: false };
   function pgBuscarEst() {
-    if (PG_EST.buscando || !S.usuario || !S.usuario.admin || Date.now() - PG_EST.em < 30 * 60000) return;
+    if (PG_EST.buscando || !S.usuario || document.hidden || Date.now() - PG_EST.em < 30 * 60000) return;
     PG_EST.buscando = true;
     api("GET", "/api/desligados")
       .then((D) => {
@@ -2498,7 +2474,7 @@
     const n = ok ? r.l.length : 0;
     const velhos = !ok ? [] : [["Estoque", new Date(r.est + "-03:00")], ["Zé", new Date(r.ze)], ["iFood", new Date(r.ifood)]].filter(([, q]) => isNaN(q) || Date.now() - q > 36 * 3600000);
     const pe = !r ? "Conferindo o estoque" : r.falhou ? "Não consegui ler agora" : !ok ? "O estoque do Linx ainda não chegou" : velhos.length ? velhos.map(([k, q]) => (isNaN(q) ? `${k} ainda não lido` : `${k} lido pela última vez em ${dm2(q)}`)).join(". ") : `Estoque de ${dceDM(r.est)}`;
-    return `<div class="pb-pw s6"><button class="pb-b pb-prod" type="button" data-lg-abrir="est"><strong>No estoque e desligado nos dois</strong><b class="pb-n">${ok ? n : "—"}</b><span class="pb-dois pb-nomes">${ok && n ? r.l.slice(0, 3).map((x) => `<span>${esc(x.nome)}</span>`).join("") + (n > 3 ? `<small>e mais ${n - 3}</small>` : "") : ok ? "<span>Tudo que tem no estoque está ligado em pelo menos um app.</span>" : ""}</span><small${velhos.length || (r && r.falhou) ? ' class="r"' : ""}>${pe}</small></button>${n ? pbCopia("est") : ""}</div>`;
+    return `<div class="pb-pw s6"><button class="pb-b pb-prod" type="button" ${pbLigar("est", "desligados-estoque")}><strong>No estoque e desligado nos dois</strong><b class="pb-n">${ok ? n : "—"}</b><span class="pb-dois pb-nomes">${ok && n ? r.l.slice(0, 3).map((x) => `<span>${esc(x.nome)}</span>`).join("") + (n > 3 ? `<small>e mais ${n - 3}</small>` : "") : ok ? "<span>Tudo que tem no estoque está ligado em pelo menos um app.</span>" : ""}</span><small${velhos.length || (r && r.falhou) ? ' class="r"' : ""}>${pe}</small></button>${n ? pbCopia("est") : ""}</div>`;
   }
   document.addEventListener("click", async (ev) => {
     const b = ev.target.closest && ev.target.closest("[data-pb-copiar]");
@@ -2645,6 +2621,36 @@
     const n = document.querySelector(`[data-lg-op="${o.dataset.lgOp}"][value="${CSS.escape(o.value)}"]`);
     if (n) n.focus({ preventScroll: true });
   });
+  function pbContas(id, det, cls = "s2") {
+    // contas do dia (Contas a pagar), sangrias e despesas
+    const r = window.pixResumo && window.pixResumo();
+    const lc = (r && r.hoje) || [];
+    const hoje = turnoHojeCal().slice(2);
+    const venc = lc.filter((x) => x.vence < hoje);
+    const dm = (x) => `${x.vence.slice(8, 10)}/${x.vence.slice(5, 7)}`;
+    const vc = !r ? "—" : lc.length ? brl(lc.reduce((s, x) => s + x.centavos, 0) / 100) : "Nenhuma";
+    const sc = lc.length === 1 ? `${esc(lc[0].empresa)}${venc.length ? `, venceu ${dm(lc[0])}` : ""}` : lc.length ? `${lc.length} contas${venc.length ? `, ${venc.length} ${venc.length === 1 ? "vencida" : "vencidas"}` : ""}` : "";
+    const contas = `<button class="pb-b pb-w ${cls}" id="pg-contas" type="button" data-act="pix"><strong>Contas hoje</strong><span class="pb-v"><b class="${pbTam(vc).trim()}">${vc}</b>${sc ? `<small${venc.length ? ' class="r"' : ""}>${sc}</small>` : ""}</span></button>`;
+    const s = pgSaidasD(id);
+    const quem = (l) => [...new Set(l.map((x) => x.recebeu || x.por).filter(Boolean))].map(esc).join(", ");
+    const sang = pbBloco(`pb-w ${cls}`, "saidas", "Sangrias", s.total ? brl(s.total) : "Nenhuma", s.falta ? "falta o destino" : quem(s.l), s.falta > 0);
+    const desp = pbBloco(`pb-w ${cls}`, "saidas", "Despesas", s.gasto ? brl(s.gasto) : "Nenhuma", quem(s.l.filter((x) => x.cat !== "recolhimento")));
+    return { contas, sang, desp, saidas: det("saidas", () => `<section class="pg-card pg-caixa pg-saidas">${htmlPgSangrias(id)}</section>`) };
+  }
+  // v2026.12.29p: tela inicial da equipe com os mesmos blocos do administrador, sem nenhum valor de venda (pedido do Tálisson).
+  // No lugar das vendas entram os passos do dia: fechar o turno, receber pedidos, puxar do Linx, abertura e mensagem.
+  function htmlPbEquipe(id, det) {
+    const x = passosEquipe(id);
+    const bl = (cls, attr, tit, val, sub, ruim) => `<button class="pb-b pb-q ${cls}" type="button" ${attr}><strong>${tit}</strong><span class="pb-v"><b>${val}</b>${sub ? `<small${ruim ? ' class="r"' : ""}>${sub}</small>` : ""}</span></button>`;
+    const L = dLabel(id);
+    const { contas, sang, desp, saidas } = pbContas(id, det, "s2 pb-t3");
+    return `<button class="pb-b pb-k s6 pb-vendas" type="button" data-act="fechar-caixa"><strong>Caixa de ${L.wd} ${L.curto}</strong><b class="pb-t">${x.fechado ? "Turno fechado" : "Fechar o turno"}</b><small>${x.subFc}</small></button>
+      ${bl(`${x.nZe ? "pb-w" : "pb-y"} s3`, 'data-act="receber"', "Receber pedidos", x.nZe || x.nIf ? `${x.nZe + x.nIf} pedidos` : "Nenhum hoje", x.nZe || x.nIf ? x.subRec : "Toque para receber do Zé e do iFood")}
+      ${bl(`${x.faltaSg ? "pb-y" : "pb-w"} s3`, `data-act="puxar-linx" data-t="${id}"`, "Puxar do Linx", x.faltaSg ? "Falta lançar" : x.lido ? `Lido às ${x.lido}` : "Ainda não lido", x.faltaSg ? "as sangrias, logo abaixo dos blocos" : x.lido ? "" : "depois de fechar o caixa no PDV")}
+      ${bl("pb-w s3", 'data-act="abrir-caixa"', "Abertura do caixa", x.abEnv ? `Enviada às ${x.abEnv}` : x.semWpp ? "Copiar" : "Automática", x.abEnv ? "no grupo CAIXA" : x.semWpp ? "e colar no grupo CAIXA" : x.subAbr)}
+      ${bl("pb-w s3", `data-act="copiar-resumo" data-t="${id}"`, "Mensagem do fechamento", x.envFech ? `Enviada às ${x.envFech}` : x.semWpp ? "Copiar" : "Automática", x.envFech ? "no grupo CAIXA" : x.semWpp ? "e colar no grupo CAIXA" : "sai ao fechar o turno")}
+      ${contas}${sang}${desp}${saidas}`;
+  }
   function htmlPb() {
     const id = turnoAgora();
     const det = (k, html) => (PG_ADM.ab === k ? `<div class="pb-det" id="pb-det">${html()}</div>` : "");
@@ -2662,6 +2668,7 @@
       : `<button class="pb-b pb-w s4 pb-metas" type="button" data-pb="vivo" aria-expanded="${PG_ADM.ab === "vivo"}"><strong>${fora.length ? (fora.length === 1 ? "Meta que não bate" : "Metas que não batem") : "Metas do Zé"}</strong>${
           fora.map((x) => `<span class="pb-m"><span>${esc(x.nome)}<small>meta ${pgMetaTx(x, x.meta)}</small></span><b class="r">${pgMetaTx(x, x.valor)}</b></span>`).join("") || "<small>Ainda não consegui ler.</small>"
         }</button>`;
+    if (!(S.usuario && S.usuario.admin)) return `${htmlPbFalta()}${moto}${metas}${det("vivo", htmlPgVivo)}${htmlPbEquipe(id, det)}${htmlPbProdutos()}${htmlPbEstoque()}`;
     // vendas
     const q = pgVendas(id);
     const chegou = q.ze.em || q.ifd.em || q.temLinx;
@@ -2677,21 +2684,9 @@
     const hora = c.e.abertura && c.e.abertura.hora;
     const ruimDif = c.dif != null && Math.abs(c.dif) > (S.cfg.tol || 0);
     const abriu = pbBloco("pb-y s3", "caixa", "Caixa abriu", c.abriu == null ? "—" : brl(c.abriu), c.abriu == null ? "ainda sem valor" : ruimDif ? `${brl(Math.abs(c.dif))} a ${c.dif > 0 ? "mais" : "menos"}` : c.dif != null ? "igual ao que fechou" : hora ? `${id === turnoHojeCal() ? "hoje" : dia(id)} às ${esc(hora)}` : dia(id), ruimDif);
-    // contas do dia (Contas a pagar), sangrias e despesas
-    const r = window.pixResumo && window.pixResumo();
-    const lc = (r && r.hoje) || [];
-    const hoje = turnoHojeCal().slice(2);
-    const venc = lc.filter((x) => x.vence < hoje);
-    const dm = (x) => `${x.vence.slice(8, 10)}/${x.vence.slice(5, 7)}`;
-    const vc = !r ? "—" : lc.length ? brl(lc.reduce((s, x) => s + x.centavos, 0) / 100) : "Nenhuma";
-    const sc = lc.length === 1 ? `${esc(lc[0].empresa)}${venc.length ? `, venceu ${dm(lc[0])}` : ""}` : lc.length ? `${lc.length} contas${venc.length ? `, ${venc.length} ${venc.length === 1 ? "vencida" : "vencidas"}` : ""}` : "";
-    const contas = `<button class="pb-b pb-w s2" id="pg-contas" type="button" data-act="pix"><strong>Contas hoje</strong><span class="pb-v"><b class="${pbTam(vc).trim()}">${vc}</b>${sc ? `<small${venc.length ? ' class="r"' : ""}>${sc}</small>` : ""}</span></button>`;
-    const s = pgSaidasD(id);
-    const quem = (l) => [...new Set(l.map((x) => x.recebeu || x.por).filter(Boolean))].map(esc).join(", ");
-    const sang = pbBloco("pb-w s2", "saidas", "Sangrias", s.total ? brl(s.total) : "Nenhuma", s.falta ? "falta o destino" : quem(s.l), s.falta > 0);
-    const desp = pbBloco("pb-w s2", "saidas", "Despesas", s.gasto ? brl(s.gasto) : "Nenhuma", quem(s.l.filter((x) => x.cat !== "recolhimento")));
+    const { contas, sang, desp, saidas } = pbContas(id, det);
     const m = pgMesD(id);
-    return `${htmlPbFalta()}${moto}${metas}${det("vivo", htmlPgVivo)}${vendas}${det("vendas", () => htmlPgHoje(id))}${fechou}${abriu}${det("caixa", () => htmlPgCaixa(id))}${contas}${sang}${desp}${det("saidas", () => `<section class="pg-card pg-caixa pg-saidas">${htmlPgSangrias(id)}</section>`)}${htmlPbProdutos()}${htmlPbEstoque()}${pbBloco("pb-w s3 pb-mes", "mes", m.nome, brl(m.total), m.curta || "até agora", m.curta.includes("abaixo"))}${pbBloco("pb-w s3 pb-mes", "mes", m.ant, m.antTotal == null ? "—" : brl(m.antTotal), m.antSub)}${det("mes", () => m.html)}`;
+    return `${htmlPbFalta()}${moto}${metas}${det("vivo", htmlPgVivo)}${vendas}${det("vendas", () => htmlPgHoje(id))}${fechou}${abriu}${det("caixa", () => htmlPgCaixa(id))}${contas}${sang}${desp}${saidas}${htmlPbProdutos()}${htmlPbEstoque()}${pbBloco("pb-w s3 pb-mes", "mes", m.nome, brl(m.total), m.curta || "até agora", m.curta.includes("abaixo"))}${pbBloco("pb-w s3 pb-mes", "mes", m.ant, m.antTotal == null ? "—" : brl(m.antTotal), m.antSub)}${det("mes", () => m.html)}`;
   }
   // só troca o que está na tela quando mudou, e devolve o foco ao mesmo bloco
   function pbPintar() {
@@ -2708,33 +2703,38 @@
   function htmlPainelAdm(dias) {
     setTimeout(pgBuscarVivo, 0);
     setTimeout(pgBuscarEst, 1500); // depois do resto: a conta lê o catálogo inteiro
-    PG_VD.html = htmlPgGrade(dias);
+    const adm = !!(S.usuario && S.usuario.admin);
+    PG_VD.html = adm ? htmlPgGrade(dias) : "";
     PG_VD.topo = htmlPb();
     return `<div class="pg pb-tela">
-      <h2 class="pb-h">Painel</h2>
+      <h2 class="pb-h">${adm ? "Painel" : "Início"}</h2>
       ${htmlCxwFaixa()}
       <div class="pb" id="pb">${PG_VD.topo}</div>
+      ${adm ? "" : htmlEquipeSangrias()}
       <div id="pg-grupos">${htmlPgGrupos()}</div>
-      <section class="pg-res" id="pg-res"${PG_ADM.hist ? "" : " hidden"}>
+      ${adm ? `<section class="pg-res" id="pg-res"${PG_ADM.hist ? "" : " hidden"}>
         <div class="pg-grade" id="pg-grade">${PG_VD.html}</div>
         <details class="pg-card pg-mais"${PG_ADM.sg ? " open" : ""}><summary>Sangrias do dia e da semana, com resumo para o WhatsApp</summary>${htmlSangriasSemana(dias.length ? dias[0].id : null)}</details>
-      </section>
+      </section>` : ""}
     </div>`;
   }
   // botões dos grupos: saem do próprio menu, então respeitam o que cada pessoa pode ver
   const pgGrupos = () =>
     [...document.querySelectorAll("#menu .menu-g")]
       .map((g) => ({ nome: g.getAttribute("aria-label"), itens: [...g.querySelectorAll(".mi:not([hidden])")] }))
-      .filter((g) => g.itens.length);
+      .filter((g) => g.itens.some((el) => el.id !== "btn-pix")); // Contas a pagar tem botão próprio
   // telas que não estão no menu e continuam à mão aqui
   const pgExtras = (nome) => {
     const id = turnoAgora();
     const ult = Object.keys(S.turnos).sort().pop();
     const x = (attr, ic, tit) => `<button class="pg-gi" type="button" ${attr}><svg viewBox="0 0 24 24" aria-hidden="true">${ic}</svg><span>${tit}</span></button>`;
+    const adm = !!(S.usuario && S.usuario.admin);
+    if (nome === "Caixa" && !adm) return x(`data-act="puxar-linx" data-t="${id}"`, IC_INI.lx, "Puxar do Linx") + x('data-act="abrir-caixa"', IC_ABR, "Abertura do caixa") + x(`data-act="copiar-resumo" data-t="${id}"`, IC_INI.wpp, "Mensagem do fechamento");
+    if (nome === "Produtos no Zé e iFood") return x('data-act="desativado"', IC_DES, "Avisar produto desativado");
     if (nome === "Caixa") return x(`data-act="puxar-linx" data-t="${id}"`, IC_INI.lx, "Puxar do Linx") + x('data-ver="resumo"', IC_INI.res, "Resumo de hoje");
     if (nome === "Pedidos") return x('data-ver="pedidos"', IC_INI.ped, "Ver pedidos");
     if (nome === "Financeiro") return ult ? x(`data-act="copiar-resumo" data-semana="1" data-t="${ult}"`, IC_INI.wpp, "Resumo da semana") : "";
-    if (nome === "Compras e estoque")
+    if (nome === "Compras e estoque" && adm)
       return `<a class="pg-gi" href="https://inventario-sertao.nobrelar.workers.dev" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true">${IC_INI.inv}</svg><span>Inventário</span></a>`;
     return "";
   };
@@ -2751,9 +2751,10 @@
     // v2026.12.29g: Contas a pagar tem botão próprio (pedido do Tálisson), com o número de contas em aberto
     const bp = $("#btn-pix");
     const contas = !bp || bp.hidden ? "" : `<button class="pg-gb" type="button" data-pg-mi="btn-pix" aria-label="Contas a pagar"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9.5 8h5M9.5 12h5" /></svg><span class="px-n"${pix && !pix.hidden ? "" : " hidden"}>${pix ? esc(pix.textContent) : ""}</span></i><span>Contas a pagar</span></button>`;
+    const antes = (G.find((g) => g.nome === "Financeiro") || G.find((g) => g.nome === "Compras e estoque") || {}).nome;
     return `<div class="pg-gs">${G.map((g) => {
-      return `${g.nome === "Financeiro" ? contas : ""}<button class="pg-gb" type="button" data-pg-g="${esc(g.nome)}"${pgDireto(g) ? "" : ` aria-expanded="${g === ab}"`} aria-label="${esc(g.nome)}"><i>${svg(g.itens[g.nome === "Ajustes" ? g.itens.length - 1 : 0])}</i><span>${esc(PG_CURTO[g.nome] || g.nome)}</span></button>${g === ab ? lista : ""}`;
-    }).join("")}<button class="pg-gb" type="button" data-pg-hist aria-expanded="${!!PG_ADM.hist}"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4M12 8v4.5l3 1.8" /></svg></i><span>Histórico</span></button></div>`;
+      return `${g.nome === antes ? contas : ""}<button class="pg-gb" type="button" data-pg-g="${esc(g.nome)}"${pgDireto(g) ? "" : ` aria-expanded="${g === ab}"`} aria-label="${esc(g.nome)}"><i>${svg(g.itens[g.nome === "Ajustes" ? g.itens.length - 1 : 0])}</i><span>${esc(PG_CURTO[g.nome] || g.nome)}</span></button>${g === ab ? lista : ""}`;
+    }).join("")}${!(S.usuario && S.usuario.admin) ? "" : `<button class="pg-gb" type="button" data-pg-hist aria-expanded="${!!PG_ADM.hist}"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4M12 8v4.5l3 1.8" /></svg></i><span>Histórico</span></button>`}</div>`;
   }
   document.addEventListener("click", (ev) => {
     if (ev.target.closest && ev.target.closest("[data-pg-hist]")) {
@@ -2809,13 +2810,7 @@
     });
   function htmlPainel(ids) {
     const dias = pgDias(ids);
-    if (S.usuario && S.usuario.admin) return htmlPainelAdm(dias);
-    const L = dLabel(turnoAgora());
-    return `<div class="sx-topo ini-topo"><h2>Olá, ${esc((S.usuario && S.usuario.nome) || "")}</h2><p class="lead">Caixa de ${L.wd} ${L.curto}</p></div>
-      ${htmlFaltaFaixa()}
-      ${htmlCxwFaixa()}
-      ${htmlAtalhosEquipe()}
-      ${htmlEquipeResumo()}`;
+    return htmlPainelAdm(dias);
   }
   // dados do dia e da semana para a equipe: só vendas e formas de pagamento, sem as diferenças da conferência
   function htmlCaixaDados(id, t, c, soDia) {

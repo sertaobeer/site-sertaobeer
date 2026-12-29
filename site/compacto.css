@@ -1,0 +1,108 @@
+/* =====================================================================
+   v2026.12.29p: site mais compacto SÓ no computador (tela a partir de 1001px).
+   Tudo fica 10% menor (--z) e com menos espaço em volta; celular e tablet não mudam.
+   A tela de entrada (login) também não muda.
+   Dentro do zoom, 100vw e 100vh precisam ser divididos por --z para dar a tela inteira.
+   ===================================================================== */
+@media (min-width: 1001px) {
+  body:not(:has(.entrada)) {
+    --z: 0.9;
+    --lado: max(20px, calc(50vw / var(--z) - 860px)); /* conteúdo até 1720px, com margem pequena nos lados */
+    --topo-h: 54px;
+    zoom: var(--z);
+  }
+  body:not(:has(.entrada)) .wrap { max-width: none; padding: 0 var(--lado) 10px; }
+  body:not(:has(.entrada)) .top {
+    width: auto; margin: 0 calc(-1 * var(--lado)) 12px !important;
+    padding: 7px var(--lado) !important; flex-wrap: nowrap;
+  }
+  .top-esq { gap: 22px; }
+  .marca h1, .marca .loja { font-size: 23px; }
+  .menu-btn { height: 36px; font-size: 13.5px; }
+  .top .fontes { padding-top: 3px; padding-bottom: 3px; }
+  .menu { left: var(--lado, 12px); max-height: calc(100vh / var(--z, 1) - var(--topo-h) - 12px); }
+  .mi { padding: 4px 8px; }
+  .menu-g + .menu-g { margin-top: 4px; padding-top: 4px; }
+
+  /* lista de turnos */
+  .layout { grid-template-columns: 236px minmax(0, 1fr); gap: 18px; }
+  .turnos { top: calc(var(--topo-h) + 8px); height: calc(100vh / var(--z, 1) - var(--topo-h) - 24px); gap: 1px; padding-bottom: 4px; }
+  .turnos .lbl { font-size: 15px; padding: 8px 4px 4px; }
+  .tbtn { padding: 6px 12px; border-radius: 12px; gap: 0 8px; }
+  .tbtn .d { white-space: nowrap; font-size: 14.5px; }
+  .tbtn .s { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tbtn .pill { padding: 1px 8px; font-size: 11.5px; }
+
+  /* telas do turno e dos ajustes */
+  .main { gap: 14px; }
+  .head { margin-bottom: 0; gap: 8px 16px; align-items: center; }
+  .head > div:first-child { display: flex; align-items: center; gap: 12px; }
+  .head h2, .cfg-topo h2, .cx-topo h2, .sx-topo h2 { font-size: 26px; }
+  .head .sub { margin-top: 0; }
+  .abas { margin: 0; padding: 3px; }
+  .aba { padding-top: 6px; padding-bottom: 6px; }
+  .banner { padding-top: 8px; padding-bottom: 8px; }
+  h2 { font-size: 24px; }
+  h3 { font-size: 18px; }
+  .sec { gap: 9px; }
+  .sec .lead { margin-top: -4px; }
+  .stats { gap: 8px; }
+  .stat { min-height: 88px; padding: 12px 16px; border-radius: 16px; }
+  .stat .k { top: 11px; left: 16px; }
+  .stat.r-hero { min-height: 0; padding: 12px 18px; flex-direction: row; justify-content: flex-start; align-items: baseline; gap: 14px; }
+  .stat.r-hero .k { position: static; }
+  .stat.r-hero .v { font-size: 30px; }
+  .stat.r-hero .x { margin: 0; }
+  .resumo { gap: 10px; }
+  .r-card { padding: 12px 16px; border-radius: 16px; }
+  .r-linha { padding-top: 6px; padding-bottom: 6px; }
+  .cx-card { padding: 14px 16px; border-radius: 16px; }
+  .cx-num { font-size: 28px; }
+  th { padding: 7px 12px; }
+  td { padding: 6px 12px; }
+
+  /* páginas que abrem pelo menu */
+  .modal { padding: 12px 20px 24px; }
+  .modal > .modal-box { max-width: 1500px !important; padding: 12px 22px 18px; border-radius: 18px; gap: 10px; }
+  .modal-box h3 { font-size: 20px; }
+  .modal .modal-box > .pg-topo { margin: 0 -4px; padding: 0; }
+  .pg-voltar { padding: 5px 14px 5px 10px; }
+  .modal .actions .btn { padding: 7px 16px; }
+  /* janelas de uma pergunta só e listas com botão Ligar ficam estreitas, para o olho não atravessar a tela */
+  .modal > .modal-box.lg, .modal > form.modal-box { max-width: 860px !important; }
+  .modal > .modal-box.fs-box { max-width: 1180px !important; }
+  .lg-l, .lg-op { min-height: 34px; }
+  .lg-b, .lg-bts .btn { min-height: 34px; }
+  .modal .lg-ul > li { padding: 3px 0; }
+
+  /* tela inicial em blocos */
+  .pb-b { padding: 9px 13px; gap: 3px; }
+  .pb-falta { padding: 6px 13px; gap: 10px; }
+  .pb-falta b { font-size: 22px; }
+  .pb-falta > span { display: flex; align-items: baseline; gap: 10px; }
+  .pb-moto > b { font-size: 44px; }
+  .pb-larga > b { font-size: 40px; }
+  .pb-metas { gap: 4px; }
+  .pb-m small { display: inline; margin-left: 6px; }
+  .pb-vendas b.pb-t { font-size: 34px; }
+  .pb-b b.pb-n { font-size: 34px; }
+  .pb-prod { gap: 2px 16px; }
+  .pb-dois { gap: 2px; }
+  .pb-cp { min-height: 34px; margin: 0 13px 10px; font-size: 13.5px; }
+  .pb-tela .pg-gb { min-height: 0; flex-direction: row; align-items: center; justify-content: flex-start; gap: 9px; padding: 11px 10px; }
+  .pb-tela .pg-gb i svg { display: block; width: 19px; height: 19px; }
+  .pb-tela .pg-gb i .px-n { top: -9px; left: 10px; }
+  .pb-tela .pg-gb i:has(.px-n:not([hidden])) { margin-right: 9px; }
+  .pb-tela .pg-gs { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
+  .pg-gi { min-height: 34px; }
+  .pb-det .pg-li, .pb-det .pg-leg li { padding: 5px 0; }
+  .pg-dia, .pg-din li { padding: 5px 0; }
+  .pb-tela .cxw-faixa { padding: 6px 13px; border-radius: 10px; }
+  .pb-tela .cxw-faixa .cxw-ic { width: 26px; height: 26px; border-radius: 8px; }
+}
+/* botão de copiar ao lado do número só quando a tela tem largura para isso */
+@media (min-width: 1200px) {
+  .pb-pw { flex-direction: row; align-items: center; }
+  .pb-pw > .pb-b { align-self: stretch; }
+  .pb-pw > .pb-cp { flex: none; margin: 0 13px 0 0; padding: 0 14px; }
+}
