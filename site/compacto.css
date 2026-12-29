@@ -94,17 +94,43 @@
   .modal .modal-box.lg .lg-ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); column-gap: 36px; align-items: start; }
   .modal-box.lg .lg-conf { max-width: 860px; }
   .modal .lg-dois .lg-todos { flex: 0 0 auto; min-width: 260px; min-height: 40px; }
-  .modal .lg-dois { margin: 4px 0 8px; }
   .modal .modal-box .ld-ul { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); align-items: start; }
   .modal-box .ld-barra { max-width: 760px; }
   .modal > .modal-box.fs-box { max-width: 1180px !important; }
   .lg-l, .lg-op { min-height: 34px; }
   .lg-b, .lg-b2, .lg-b3, .lg-bts .btn { min-height: 34px; }
   .modal .lg-ul > li { padding: 3px 0; }
-  .modal .lg-ul > li.ld-li { padding: 4px 0; }
-  .ld-dois, .ld-fi, .modal .lg-dois .ld-dois { min-height: 34px; }
-  .ld-cs .ch, .ch-na { min-height: 46px; }
-  .ld-lk { min-height: 26px; }
+  /* estoque da loja: linha baixa, 3 colunas no monitor comum (v2026.12.29zd) */
+  #ld-res .lg-ul { grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); column-gap: 30px; }
+  #ld-res h4 { margin: 10px 0 2px; font-size: 13px; }
+  .modal .lg-ul > li.ld-li { padding: 2px 0; }
+  .ld-l { min-height: 36px; gap: 8px; }
+  .ld-l .lg-n { font-size: 13px; line-height: 1.2; }
+  .ld-l .lg-n small { font-size: 12px; }
+  .ld-lks { gap: 0 10px; }
+  .ld-lk { min-height: 18px; font-size: 12px; }
+  .ld-cs { gap: 8px; }
+  .ld-cs .ch, .ch-na { width: auto; min-height: 30px; flex-direction: row; gap: 5px; font-size: 12px; }
+  .ld-cs .ch { min-width: 0; }
+  .ld-cs > :nth-last-child(2) { width: 54px; }
+  .ld-cs > :last-child { width: 74px; }
+  .ld-cs .ch i { width: 34px; height: 19px; border-radius: 10px; }
+  .ld-cs .ch i::after { top: 2px; left: 2px; width: 15px; height: 15px; }
+  .ld-cs .ch[aria-checked="true"] i::after { transform: translateX(15px); }
+  .ch-na { flex-direction: column; gap: 0; }
+  .ch-na small { font-size: 11.5px; }
+  .ld-cs .floco { width: 28px; height: 28px; border-radius: 6px; }
+  .ld-cs .floco svg { width: 17px; height: 17px; }
+  .floco-na { width: 28px; }
+  .ld-l .ld-dois { min-height: 26px; padding: 0 8px; border-radius: 6px; font-size: 12px; }
+  .ld-l .ld-dois span { display: none; }
+  .ld-l .ld-dois::first-letter { text-transform: uppercase; }
+  .ld-fi, .modal .lg-dois .ld-dois { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
+  .ld-fs { gap: 6px; margin: 6px 0; }
+  .modal .lg-dois { margin: 2px 0 4px; }
+  #ld-corpo .ld-barra .ld-q, #ld-corpo .ld-barra .ld-ir { min-height: 36px; font-size: 14px; }
+  #ld-corpo .ld-barra { max-width: 560px; }
+  .ld-li .lg-s { padding-bottom: 2px; font-size: 12.5px; }
 
   /* tela inicial em blocos */
   .pb-b { padding: 9px 13px; gap: 3px; }

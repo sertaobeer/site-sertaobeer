@@ -1154,7 +1154,7 @@ async function desligados(db, sessao, metodo, caminho, corpo) {
   if (metodo === "GET" && caminho === "/api/desligados") return desligadosDados(db);
   if (metodo === "POST" && caminho === "/api/desligados/estoque") {
     const dados = await corpo();
-    const itens = (Array.isArray(dados.itens) ? dados.itens : []).slice(0, 5000).map((x) => [String((x && x[0]) || "").slice(0, 20), String((x && x[1]) || "").slice(0, 80), Number(x && x[2]) || 0]).filter((x) => x[0] && x[1]);
+    const itens = (Array.isArray(dados.itens) ? dados.itens : []).slice(0, 5000).map((x) => [String((x && x[0]) || "").slice(0, 20), String((x && x[1]) || "").slice(0, 80), Number(x && x[2]) || 0, String((x && x[3]) || "").trim().slice(0, 40)]).filter((x) => x[0] && x[1]);
     if (!itens.length) throw new Erro(400, "a planilha não tem produtos");
     const v = { quando: String(dados.quando || "").slice(0, 19) || agora(), em: agora(), por: sessao.nome, itens };
     await db.batch([sqlMeta(db, "estoque_linx", v), sqlRegistro(db, sessao.nome, null, "estoque do Linx", { produtos: itens.length })]);
@@ -1195,7 +1195,7 @@ async function roboEstoque(db, env, req, dados) {
     if (typeof t[k] !== "number" || !Number.isFinite(t[k])) throw new Erro(400, "totais do estoque inválidos");
     tot[k] = r2(t[k]);
   }
-  const itens = (Array.isArray(dados.itens) ? dados.itens : []).slice(0, 5000).map((x) => [String((x && x[0]) || "").slice(0, 20), String((x && x[1]) || "").slice(0, 80), Number(x && x[2]) || 0]).filter((x) => x[0] && x[1]);
+  const itens = (Array.isArray(dados.itens) ? dados.itens : []).slice(0, 5000).map((x) => [String((x && x[0]) || "").slice(0, 20), String((x && x[1]) || "").slice(0, 80), Number(x && x[2]) || 0, String((x && x[3]) || "").trim().slice(0, 40)]).filter((x) => x[0] && x[1]);
   if (!itens.length) throw new Erro(400, "a lista do estoque veio vazia");
   const ant = await lerMeta(db, "estoque_valor");
   const dia = quando.slice(0, 10);

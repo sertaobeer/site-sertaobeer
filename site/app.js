@@ -2475,7 +2475,7 @@
   /* ---------- "Ativar/desativar produtos" (v2026.12.29v), para todos ----------
      A pessoa pesquisa e manda mudar no Zé e no iFood de uma vez. O par entre os dois apps vem, nesta ordem: do que alguém já
      confirmou aqui, do robô dos produtos, do código de barras e, por último, do nome (aí a tela pede para conferir). */
-  const LD = { D: null, M: null, S: null, ordem: null, f: "", max: 80, r: null, q: "", conf: null, busca: null, erro: "", falhou: "", ocupado: false, t: 0, meus: new Set(), html: "" };
+  const LD = { D: null, M: null, S: null, ordem: null, f: "", cat: "", max: 80, r: null, q: "", conf: null, busca: null, erro: "", falhou: "", ocupado: false, t: 0, meus: new Set(), html: "" };
   const ldNorm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/(\d)[,.](\d)/g, "$1.$2").replace(/(\d)\s+(ml|l|g|kg)\b/g, "$1$2");
   const ldMs = (s) => Date.parse(String(s || "") + "-03:00");
   const ldAndando = (p) => p.status === "pedido" || p.status === "ligando";
@@ -2554,7 +2554,7 @@
     const cz = PG_EST.cz;
     LD.S = ((cz && cz.com) || []).map((l) => {
       const pega = (app) => l[app].map((p) => LD.M[app].get(String(p.id))).filter(Boolean);
-      return { k: "s" + l.cod, cod: l.cod, est: true, nome: l.nome, qtd: l.qtd, vendeu: l.vendeu, oculto: !!(D.ocultos || {})[l.cod], gelL: l.gelL || [], ze: pega("ze"), ifood: pega("ifood"), talvez: [], como: "" };
+      return { k: "s" + l.cod, cod: l.cod, est: true, nome: l.nome, cat: ldCat(l.nome, l.art), qtd: l.qtd, vendeu: l.vendeu, oculto: !!(D.ocultos || {})[l.cod], gelL: l.gelL || [], ze: pega("ze"), ifood: pega("ifood"), talvez: [], como: "" };
     });
     LD.ordem = null;
   }
@@ -2564,6 +2564,30 @@
     return ldFalta(x, "ligar").length ? l.sort((a, b) => (a.liga_em < b.liga_em ? 1 : -1))[0] : null;
   }
   const ldCod = (x) => x.cod || "p:" + x.k;
+  /* categoria (v2026.12.29zd): o nome manda quando é claro, porque no cadastro do Linx tem cigarro em "Tênis" e vinho em "Ninhos";
+     no resto vale o Artigo do cadastro, que vem no mesmo relatório de estoque */
+  const LD_CATS = ["Cerveja", "Bebida quente", "Vinho e espumante", "Drinks prontos", "Refrigerante", "Energético", "Água", "Suco e isotônico", "Salgados e doces", "Cigarro", "Outros"];
+  const LD_CAT_NOME = [
+    [/\b(cigarro|seda|isqueiro|charuto|palheiro|tabaco)\b/, "Cigarro"],
+    [/\b(ice|beats?|brutal fruit|mixed|drink pronto|xeque mate|cabare)\b/, "Drinks prontos"],
+    [/\b(amendoi[mn]|batata|salgadinho|chocolate|bala|balas|bombom|bis|chiclete|doritos|cheetos|cebolitos|ruffles|lacta|halls|mentos|trident|elma|oreo|lays|pipoca|torcida|todynho)\b/, "Salgados e doces"],
+    [/\b(energ\w*|red bull|monster|tnt|night power|fusion)\b/, "Energético"],
+    [/\b(isot\w*|gatorade|powerade|sucos?|del valle|nectar|bebida adocada)\b/, "Suco e isotônico"],
+    [/\b(vodka|gin|whisky|whiskey|cachaca|aguardente|rum|licor|conhaque|tequila|aperitivo|campari|bourbon|vermouth|pitu|ypioca|caninha|gordons|jim beam)\b/, "Bebida quente"],
+    [/\b(refrigerante|refri|ref|guarana|pepsi|coca|fanta|sprite|schweppes|h2oh|tonica|soda|sukita)\b/, "Refrigerante"],
+    [/\b(vinhos?|vh|vin|espumante|sidra|cidra|lambrusco|frisante|casillero)\b/, "Vinho e espumante"],
+    [/^agua\b/, "Água"],
+    [/\b(cerveja|cerv|heineken|brahma|budweiser|skol|antarctica|stella|corona|spaten|amstel|itaipava|bohemia|eisenbahn|original|becks)\b/, "Cerveja"],
+  ];
+  const LD_CAT_ARTIGO = [
+    [/cerv/, "Cerveja"], [/destilad|brancas|licor/, "Bebida quente"], [/vinho|espumante/, "Vinho e espumante"], [/mista/, "Drinks prontos"], [/refrig/, "Refrigerante"],
+    [/energ/, "Energético"], [/^aguas?$/, "Água"], [/suco|isoton/, "Suco e isotônico"], [/entrada|snack|doce|chocolate/, "Salgados e doces"], [/charuto|fumador/, "Cigarro"],
+  ];
+  function ldCat(nome, art) {
+    const n = ldNorm(nome), a = ldNorm(art).trim();
+    const x = LD_CAT_NOME.find(([re]) => re.test(n)) || (a && LD_CAT_ARTIGO.find(([re]) => re.test(a)));
+    return x ? x[1] : "Outros";
+  }
   const LD_CLASSES = [["off", "Desativados"], ["um", "Em um app só"], ["gel", "Gelando"], ["on", "Ativos"], ["na", "Fora dos apps"]];
   function ldClasse(x) {
     const a = ldSit(x.ze), b = ldSit(x.ifood);
@@ -2598,12 +2622,12 @@
     const c = LD.conf && LD.conf.k === x.k;
     // uma chavinha para cada app, sempre na mesma coluna. Fora do estoque e sem par, a chavinha também procura no outro app
     const ch = (app) => (x[app].length ? chave(on(app), `${nome} no ${LG_NOME[app]}`, `data-ld-faz="${on(app) ? "desligar" : "ligar"}" data-ld-k="${esc(x.k)}"${!x.est && apps.length < 2 ? "" : ` data-ld-so="${app}"`}`, LG_NOME[app], !!ps[app]) : `<span class="ch-na">${LG_NOME[app]}<small>não achei</small></span>`);
-    const juntos = apps.length > 1 && !anda && on("ze") === on("ifood") ? `<button class="ld-dois" type="button" data-ld-faz="${on("ze") ? "desligar" : "ligar"}" data-ld-k="${esc(x.k)}" aria-label="${on("ze") ? "Desativar" : "Ativar"} ${esc(nome)} nos dois">${on("ze") ? "Desativar" : "Ativar"} nos dois</button>` : "";
+    const juntos = apps.length > 1 && !anda && on("ze") === on("ifood") ? `<button class="ld-dois" type="button" data-ld-faz="${on("ze") ? "desligar" : "ligar"}" data-ld-k="${esc(x.k)}" aria-label="${on("ze") ? "Desativar" : "Ativar"} ${esc(nome)} nos dois" title="${on("ze") ? "Desativar" : "Ativar"} no Zé e no iFood"><span>${on("ze") ? "Desativar" : "Ativar"} </span>nos dois</button>` : "";
     const floco = gel ? `<span class="floco on" title="Gelando">${FLOCO}</span>` : falta.length && !anda ? `<button class="floco" type="button" data-gel-k="${esc(x.k)}" aria-pressed="${!!(c && LD.conf.tipo === "gel")}" aria-label="Gelando: ${esc(nome)}" title="Gelando: ativar sozinho daqui a algumas horas">${FLOCO}</button>` : '<span class="floco-na"></span>';
     const marca = [...x.ze, ...x.ifood].filter((p) => p.marcado && ldAtivo(p)).map((p) => ((LD.D && LD.D.ativados) || []).find((m) => m.app === p.app && String(m.id) === p.id)).filter((m) => m && m.como !== "site");
     const link = (attr, tx) => `<button class="ld-lk" type="button" ${attr}>${tx}</button>`;
     const lks = !adm || c ? "" : [falta.length && !anda && !gel ? link(`data-at-k="${esc(x.k)}"`, "Já ativei") : "", marca.length ? link(`data-at-desfazer="${esc(x.k)}"`, "Desfazer Já ativei") : "", x.oculto ? link(`data-dce-voltar="${esc(x.cod)}"`, "Voltar para a lista") : x.est && (!apps.length || (falta.length && !gel)) ? link(`data-dce-ocultar="${esc(x.cod)}"`, "Não vende") : ""].join("");
-    const est = x.est ? `${ldNum(x.qtd)} no estoque${x.vendeu ? `, vendeu ${ldNum(x.vendeu)} em 30 dias` : ""}` : "sem estoque no Linx";
+    const est = x.est ? `${ldNum(x.qtd)} un.${x.vendeu ? `, vendeu ${ldNum(x.vendeu)} no mês` : ""}` : "sem estoque no Linx";
     const volta = [...x.ze, ...x.ifood].find((p) => p.volta && !ldAtivo(p));
     const sit = apps.map((app) => {
       const p = ps[app];
@@ -2638,24 +2662,31 @@
     return `<div class="lg-conf"><p>${x.est ? "Tem mais de um cadastro no app. <b>Marque só o que é este produto.</b>" : x.como === "nome" ? "Liguei os dois só pelo nome. <b>É o mesmo produto?</b> Desmarque o que não for." : "O iFood tem outro cadastro parecido. <b>Marque só o que é o mesmo produto.</b>"}</p>${ldOps(l)}<div class="lg-bts"><button class="btn primary" type="button" data-ld-sim${onde.length ? "" : " disabled"}>${onde.length ? `${ldVerbo(acao)} ${ldNos(onde)}` : "Marque pelo menos um"}</button><button class="btn" type="button" data-ld-nao>Cancelar</button></div></div>`;
   }
   // "Ativar todos" leva só quem não tem dúvida: um cadastro só no app, sem pedido, sem gelar e sem ter sido desativado no site
-  const ldLote = (app) => (LD.S || []).filter((x) => (!LD.f || ldClasse(x) === LD.f) && !x.oculto && x[app].length === 1 && ldSit(x[app]) === false && !ldPedidoDe(x, app) && !ldGel(x) && !((LD.D && LD.D.desativados) || []).some((d) => d.app === app && String(d.id) === x[app][0].id) && !((LD.r && LD.r.pedidos) || []).some((p) => p.app === app && p.acao === "desligar" && p.alvos.some((y) => String(y.id) === x[app][0].id)));
+  const ldLote = (app) => (LD.S || []).filter((x) => (!LD.cat || x.cat === LD.cat) && (!LD.f || ldClasse(x) === LD.f) && !x.oculto && x[app].length === 1 && ldSit(x[app]) === false && !ldPedidoDe(x, app) && !ldGel(x) && !((LD.D && LD.D.desativados) || []).some((d) => d.app === app && String(d.id) === x[app][0].id) && !((LD.r && LD.r.pedidos) || []).some((p) => p.app === app && p.acao === "desligar" && p.alvos.some((y) => String(y.id) === x[app][0].id)));
   function ldHtmlTodos() {
     if (!S.usuario || !S.usuario.admin) return "";
     const apps = ["ze", "ifood"].map((app) => [app, ldLote(app)]).filter(([, l]) => l.length);
     const v = apps.find(([app]) => app === LD.todos);
     if (!v) return apps.length ? `<div class="lg-dois">${apps.map(([app, l]) => `<button class="ld-dois" type="button" data-lg-todos="${app}">Ativar todos no ${LG_NOME[app]} (${l.length})</button>`).join("")}</div>` : "";
-    const fora = LD.S.filter((x) => (!LD.f || ldClasse(x) === LD.f) && !x.oculto && ldSit(x[v[0]]) === false && !v[1].includes(x)).length;
+    const fora = LD.S.filter((x) => (!LD.cat || x.cat === LD.cat) && (!LD.f || ldClasse(x) === LD.f) && !x.oculto && ldSit(x[v[0]]) === false && !v[1].includes(x)).length;
     return `<div class="lg-conf"><p><b>Ativar ${v[1].length === 1 ? "1 produto" : `${v[1].length} produtos`} no ${LG_NOME[v[0]]} de uma vez?</b> Todos têm estoque na loja.${fora ? ` ${fora === 1 ? "1 fica" : `${fora} ficam`} de fora, para ativar um por um: gelando, já pedido, desativado por alguém no site ou com mais de um cadastro no app.` : ""}</p><div class="lg-bts"><button class="btn primary" type="button" data-lg-todos-sim>Ativar ${v[1].length}</button><button class="btn" type="button" data-ld-nao>Cancelar</button></div></div>`;
   }
   function ldHtmlEstoque() {
     const g = ldOrdem();
     const conta = new Map(LD_CLASSES.map(([c]) => [c, 0]));
-    for (const x of LD.S) { const c = ldClasse(x); conta.set(c, conta.get(c) + 1); }
-    const fs = [["", "Todo o estoque", LD.S.length], ...LD_CLASSES.map(([c, tx]) => [c, tx, conta.get(c)])].filter(([c, , n]) => !c || n || c === LD.f);
-    const chips = `<div class="ld-fs" role="group" aria-label="Mostrar">${fs.map(([c, tx, n]) => `<button class="ld-fi" type="button" data-ld-f="${c}" aria-pressed="${LD.f === c}">${tx} <b>${n}</b></button>`).join("")}</div>`;
+    // cada número já conta com o outro filtro ligado
+    const cats = new Map();
+    let nCat = 0, nTodos = 0;
+    for (const x of LD.S) {
+      const c = ldClasse(x);
+      if (!LD.cat || x.cat === LD.cat) { conta.set(c, conta.get(c) + 1); nTodos++; }
+      if (!LD.f || c === LD.f) { cats.set(x.cat, (cats.get(x.cat) || 0) + 1); nCat++; }
+    }
+    const fs = [["", "Todo o estoque", nTodos], ...LD_CLASSES.map(([c, tx]) => [c, tx, conta.get(c)])].filter(([c, , n]) => !c || n || c === LD.f);
+    const chips = `<div class="ld-fs" role="group" aria-label="Mostrar">${fs.map(([c, tx, n]) => `<button class="ld-fi" type="button" data-ld-f="${c}" aria-pressed="${LD.f === c}">${tx} <b>${n}</b></button>`).join("")}</div><div class="ld-fs ld-cat" role="group" aria-label="Categoria">${[["", nCat], ...LD_CATS.map((c) => [c, cats.get(c) || 0])].filter(([c, n]) => !c || n || c === LD.cat).map(([c, n]) => `<button class="ld-fi" type="button" data-ld-cat="${c}" aria-pressed="${LD.cat === c}">${c || "Todas"} <b>${n}</b></button>`).join("")}</div>`;
     let sobra = LD.max, corpo = "", total = 0;
     for (const [c, tx] of LD_CLASSES) {
-      const l = LD.f && LD.f !== c ? [] : g.get(c);
+      const l = LD.f && LD.f !== c ? [] : g.get(c).filter((x) => !LD.cat || x.cat === LD.cat);
       total += l.length;
       const v = l.slice(0, Math.max(0, sobra));
       sobra -= v.length;
@@ -2857,7 +2888,7 @@
     fecharModal();
     const av = $("#ld-aviso");
     if (av) av.remove();
-    Object.assign(LD, { q: q || "", f: "", max: 80, ordem: null, todos: "", conf: null, busca: null, erro: "", falhou: "" });
+    Object.assign(LD, { q: q || "", f: "", cat: "", max: 80, ordem: null, todos: "", conf: null, busca: null, erro: "", falhou: "" });
     const div = document.createElement("div");
     div.id = "modal";
     div.className = "modal";
@@ -2944,6 +2975,11 @@
       Object.assign(LD, { f: d.ldF, max: 80, ordem: null, conf: null, todos: "" });
       ldPintar();
       const f = $(`[data-ld-f="${d.ldF}"]`);
+      if (f) f.focus({ preventScroll: true });
+    } else if (d.ldCat !== undefined) {
+      Object.assign(LD, { cat: d.ldCat, max: 80, ordem: null, conf: null, todos: "" });
+      ldPintar();
+      const f = $(`[data-ld-cat="${d.ldCat}"]`);
       if (f) f.focus({ preventScroll: true });
     } else if (d.ldMais !== undefined) {
       LD.max += 150;
@@ -6038,9 +6074,9 @@
   // junta as leituras: estoque do Linx × Zé (do robô) × iFood (da extensão) × vendas dos últimos 30 dias × bebidas gelando
   function dceCruzar(D, agoraMs) {
     const linx = new Map(); // código → {cod, nome, qtd}
-    for (const [cod, nome, qtd] of (D.estoque && D.estoque.itens) || []) {
+    for (const [cod, nome, qtd, art] of (D.estoque && D.estoque.itens) || []) {
       const k = semZero(cod) || String(nome);
-      const a = linx.get(k) || { cod: String(cod), nome: String(nome).trim(), qtd: 0, ze: [], ifood: [], gel: null };
+      const a = linx.get(k) || { cod: String(cod), nome: String(nome).trim(), art: art || "", qtd: 0, ze: [], ifood: [], gel: null };
       a.qtd += Number(qtd) || 0;
       linx.set(k, a);
     }
@@ -6125,10 +6161,10 @@
     if (hi < 0) return null;
     const h = rows[hi].map(norm);
     const cCod = h.indexOf("codigo"), cDesc = h.findIndex((c) => c.startsWith("descri")), cQ = h.findIndex((c) => c.startsWith("quant") && c.includes("estoque"));
-    const itens = [];
+    const cArt = h.indexOf("artigo"), itens = [];
     for (const r of rows.slice(hi + 1)) {
       if (!r || r[cCod] == null || !/\d/.test(String(r[cCod]))) continue;
-      itens.push([String(r[cCod]).trim(), String(r[cDesc] ?? "").trim(), numBR(r[cQ])]);
+      itens.push([String(r[cCod]).trim(), String(r[cDesc] ?? "").trim(), numBR(r[cQ]), String(r[cArt] ?? "").trim()]);
     }
     return { quando, itens };
   }
