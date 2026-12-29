@@ -669,3 +669,12 @@ button.ch-na:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
 #dce-topo > .field { flex-basis: 100%; }
 #dce-msg:empty { display: none; }
 #dce-res > p:first-child { margin: 0; }
+/* "Atualizar agora" na tela Ativar/desativar produtos (v2026.12.29zr) */
+.ld-atual { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 10px 0 6px; }
+.ld-at { flex: none; min-height: 44px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 14.5px; font-weight: 650; cursor: pointer; }
+.ld-at:disabled { opacity: 0.6; cursor: default; }
+.ld-at:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.ld-ats { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 13.5px; }
+.ld-ats small { font-size: 13px; opacity: 0.8; }
+.ld-ats .indo { padding: 1px 8px; border-radius: 6px; background: #ffcc00; color: #111; font-weight: 600; }
+.ld-ats .ruim { color: var(--bad); font-weight: 600; }
