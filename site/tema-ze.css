@@ -549,3 +549,5 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 /* v2026.12.29p: na tela da equipe, contas, sangrias e despesas dividem a linha em três */
 @media (min-width: 1001px) { .pb .s2.pb-t3 { grid-column: span 4; } }
 .pb-q b { white-space: normal; }
+/* v2026.12.29r: a aba "Turnos" só existe no computador (compacto.css) */
+.aba-turnos { display: none; }

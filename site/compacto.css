@@ -7,7 +7,7 @@
 @media (min-width: 1001px) {
   body:not(:has(.entrada)) {
     --z: 0.9;
-    --lado: max(20px, calc(50vw / var(--z) - 860px)); /* conteúdo até 1720px, com margem pequena nos lados */
+    --lado: max(38px, calc(50vw / var(--z) - 860px)); /* conteúdo até 1720px, com margem pequena nos lados */
     --topo-h: 54px;
     zoom: var(--z);
   }
@@ -24,9 +24,29 @@
   .mi { padding: 4px 8px; }
   .menu-g + .menu-g { margin-top: 4px; padding-top: 4px; }
 
-  /* lista de turnos */
-  .layout { grid-template-columns: 236px minmax(0, 1fr); gap: 18px; }
-  .turnos { top: calc(var(--topo-h) + 8px); height: calc(100vh / var(--z, 1) - var(--topo-h) - 24px); gap: 1px; padding-bottom: 4px; }
+  /* v2026.12.29r: a lista de turnos fica escondida e desliza da borda esquerda (menu-app.js põe a classe "aberto").
+     Fica só uma aba fina na borda, para saber onde passar o mouse. */
+  .layout, .layout:has(.turnos:empty) { grid-template-columns: minmax(0, 1fr); }
+  .layout:has(.tbtn) .aba-turnos {
+    display: grid; place-items: center; position: fixed; z-index: 23; left: 0; top: var(--topo-h); bottom: 0;
+    width: 28px; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; font: inherit;
+  }
+  .aba-turnos span {
+    writing-mode: vertical-rl; transform: rotate(180deg); padding: 14px 4px; border-radius: 10px 0 0 10px;
+    background: var(--inv-bg); color: #ffcc00; font-size: 12.5px; font-weight: 650; letter-spacing: 0.02em; line-height: 1;
+    justify-self: start;
+  }
+  :root[data-theme="dark"] .aba-turnos span { background: #26262b; }
+  .aba-turnos:focus-visible { outline: none; }
+  .aba-turnos:focus-visible span { outline: 3px solid var(--accent); }
+  .turnos {
+    position: fixed; z-index: 24; left: 0; top: var(--topo-h); bottom: 0; width: 262px; height: auto; max-height: none;
+    padding: 10px 8px 12px 12px; gap: 1px; background: var(--surface); border-right: 1px solid var(--line);
+    border-radius: 0 16px 16px 0; box-shadow: 0 24px 60px -18px rgba(14, 14, 16, 0.4);
+    transform: translateX(-104%); visibility: hidden;
+    transition: transform 0.22s var(--ease), visibility 0s linear 0.22s;
+  }
+  .turnos.aberto { transform: none; visibility: visible; transition: transform 0.22s var(--ease), visibility 0s; }
   .turnos .lbl { font-size: 15px; padding: 8px 4px 4px; }
   .tbtn { padding: 6px 12px; border-radius: 12px; gap: 0 8px; }
   .tbtn .d { white-space: nowrap; font-size: 14.5px; }
@@ -106,3 +126,4 @@
   .pb-pw > .pb-b { align-self: stretch; }
   .pb-pw > .pb-cp { flex: none; margin: 0 13px 0 0; padding: 0 14px; }
 }
+@media (prefers-reduced-motion: reduce) { .turnos, .turnos.aberto { transition: none; } }

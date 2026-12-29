@@ -51,6 +51,44 @@
       pedido.userChoice.finally(function () { pedido = null; bi.hidden = true; });
     });
   }
+  // v2026.12.29r: no computador a lista de turnos fica escondida e abre ao passar o mouse na borda esquerda.
+  // Também abre com clique, toque ou teclado; fecha ao sair com o mouse, escolher um turno, clicar fora ou Esc.
+  function ligaTurnos() {
+    var a = $("#aba-turnos"), n = $("#turnos"), t = null;
+    if (!a || !n) return;
+    function mostra(sim) {
+      clearTimeout(t);
+      n.classList.toggle("aberto", sim);
+      a.setAttribute("aria-expanded", String(sim));
+    }
+    function depois(sim, ms) {
+      clearTimeout(t);
+      t = setTimeout(function () { mostra(sim); }, ms);
+    }
+    function mouse(el, ev, f) {
+      el.addEventListener(ev, function (e) { if (e.pointerType === "mouse") f(); });
+    }
+    mouse(a, "pointerenter", function () { depois(true, 90); });
+    mouse(a, "pointerleave", function () { depois(false, 300); });
+    mouse(n, "pointerenter", function () { clearTimeout(t); });
+    mouse(n, "pointerleave", function () { depois(false, 300); });
+    a.addEventListener("click", function (e) {
+      mostra(true);
+      var b = !e.detail && n.querySelector('[aria-current="true"], button'); // teclado: já entra na lista
+      if (b) b.focus();
+    });
+    document.addEventListener("click", function (e) {
+      if (!n.classList.contains("aberto") || a.contains(e.target)) return;
+      var dentro = n.contains(e.target);
+      if (!dentro || e.target.closest(".tbtn")) mostra(false);
+    }, true);
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape" || !n.classList.contains("aberto")) return;
+      mostra(false);
+      a.focus();
+    });
+  }
+  ligaTurnos();
   // janelas viram páginas: botão "Voltar" no alto e fecha a página atual antes de abrir outra
   function fechaPagina() {
     var m = document.getElementById("modal");
