@@ -1975,10 +1975,11 @@ async function ligarDados(db) {
   return { itens, pedidos, ativados, desativados: await desligadosPeloSite(db), produtos: info, agora: agora() };
 }
 async function ligarApi(db, env, sessao, metodo, corpo) {
-  exigirAdmin(sessao);
+  // v2026.12.29x: a equipe também ativa, um produto por vez (igual à tela "Ativar/desativar produtos"); lote e Parar são do administrador
   if (metodo === "GET") return ligarDados(db);
   if (metodo !== "POST") throw new Erro(404, "rota não encontrada");
   const d = await corpo();
+  if (d.lote || d.parar) exigirAdmin(sessao);
   // "Parar": tira da fila o que ainda não começou
   if (d.parar) {
     await db.batch([db.prepare("DELETE FROM ligar WHERE status='pedido' AND acao='ligar'"), sqlRegistro(db, sessao.nome, null, "parou de ligar produtos", null)]);

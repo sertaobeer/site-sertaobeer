@@ -2537,7 +2537,7 @@
     return `<h4>Já ativados <span>${l.length}</span></h4><p class="foot">Fora das listas. A próxima leitura do Zé e do iFood confere; se ainda estiver desligado, o produto volta com aviso.</p><ul class="lg-ul lg-feitos">${l
       .map((x) => {
         const onde = [...new Set(x.l.map((y) => LG_NOME[y.app]))].join(" e no ");
-        return `<li><div class="lg-l"><span class="lg-n">${esc(x.nome)}<small>${x.como === "site" ? "Ligado pelo site" : "Marcado"} no ${onde} ${atHora(x.em)}</small></span>${x.como === "site" ? "" : `<button class="lg-b2" type="button" data-at-desfazer="${esc(JSON.stringify(x.l))}" data-at-nome="${esc(x.nome)}" aria-label="Desfazer ${esc(x.nome)}">Desfazer</button>`}</div></li>`;
+        return `<li><div class="lg-l"><span class="lg-n">${esc(x.nome)}<small>${x.como === "site" ? "Ligado pelo site" : "Marcado"} no ${onde} ${atHora(x.em)}</small></span>${x.como === "site" || !S.usuario.admin ? "" : `<button class="lg-b2" type="button" data-at-desfazer="${esc(JSON.stringify(x.l))}" data-at-nome="${esc(x.nome)}" aria-label="Desfazer ${esc(x.nome)}">Desfazer</button>`}</div></li>`;
       })
       .join("")}</ul>`;
   }
@@ -2613,12 +2613,13 @@
     const vend = x.vendeu ? `, vendeu ${String(x.vendeu).replace(".", ",")} em 30 dias` : "";
     const outro = (x.par && x.par[x.em][0].nome !== x.nome ? `<small>${LG_NOME[x.em]}: ${esc(x.par[x.em][0].nome)}</small>` : "") + (est ? `<small${e.ruim ? ' class="lg-ruim"' : ""}>${est}${vend}</small>` : "");
     const ds = lgFalta(x).map((app) => [app, lgDesat(x, app)]).filter(([, d]) => d);
-    const floco = x.cod && !ocupado && LG.aberto !== x.k && LG.marcar !== x.k ? `<button class="floco" type="button" data-gel-k="${esc(x.k)}" aria-pressed="${LG.gelar === x.k}" aria-label="Gelando: ${esc(x.nome)}" title="Gelando: ativar sozinho daqui a algumas horas">${FLOCO}</button>` : "";
+    const adm = !!(S.usuario && S.usuario.admin); // a equipe só tem a chavinha
+    const floco = adm && x.cod && !ocupado && LG.aberto !== x.k && LG.marcar !== x.k ? `<button class="floco" type="button" data-gel-k="${esc(x.k)}" aria-pressed="${LG.gelar === x.k}" aria-label="Gelando: ${esc(x.nome)}" title="Gelando: ativar sozinho daqui a algumas horas">${FLOCO}</button>` : "";
     // uma chavinha para cada app desligado; a que foi pedida fica verde, esperando o app confirmar
     const lig = lgFalta(x);
     const indo = Object.keys(x.alvos).filter((app) => !lig.includes(app) && x.alvos[app].length && !x.alvos[app].some((y) => y.ativo));
     const chs = LG.aberto === x.k || LG.marcar === x.k || LG.gelar === x.k || !(lig.length + indo.length) ? "" : `<span class="chs">${["ze", "ifood"].filter((app) => lig.includes(app) || indo.includes(app)).map((app) => chave(indo.includes(app), `${x.nome} no ${LG_NOME[app]}`, `data-lg-k="${esc(x.k)}" data-lg-app="${app}"`, LG_NOME[app], indo.includes(app))).join("")}</span>`;
-    return `<li><div class="lg-l"><span class="lg-n">${esc(x.nome)}${outro}${ds.map(([app, d]) => `<small class="lg-ruim">${esc(d.por || "")} desativou no ${LG_NOME[app]} ${atHora(d.em)}</small>`).join("")}</span>${ocupado || LG.aberto === x.k || LG.marcar === x.k || LG.gelar === x.k ? floco : `${floco}<button class="lg-b2" type="button" data-at-k="${esc(x.k)}" aria-label="Já ativei ${esc(x.nome)}">Já ativei</button>${x.cod ? `<button class="lg-b3" type="button" data-dce-ocultar="${esc(x.cod)}" title="Esse produto não é vendido no app: não mostrar mais">Não vende</button>` : ""}`}${chs}</div>${x.volta ? atAviso(x.volta) : ""}${sit}${LG.aberto === x.k ? lgConfirma(x) : LG.marcar === x.k ? lgOnde(x) : LG.gelar === x.k ? lgGelar(x) : ""}</li>`;
+    return `<li><div class="lg-l"><span class="lg-n">${esc(x.nome)}${outro}${ds.map(([app, d]) => `<small class="lg-ruim">${esc(d.por || "")} desativou no ${LG_NOME[app]} ${atHora(d.em)}</small>`).join("")}</span>${ocupado || LG.aberto === x.k || LG.marcar === x.k || LG.gelar === x.k || !adm ? floco : `${floco}<button class="lg-b2" type="button" data-at-k="${esc(x.k)}" aria-label="Já ativei ${esc(x.nome)}">Já ativei</button>${x.cod ? `<button class="lg-b3" type="button" data-dce-ocultar="${esc(x.cod)}" title="Esse produto não é vendido no app: não mostrar mais">Não vende</button>` : ""}`}${chs}</div>${x.volta ? atAviso(x.volta) : ""}${sit}${LG.aberto === x.k ? lgConfirma(x) : LG.marcar === x.k ? lgOnde(x) : LG.gelar === x.k ? lgGelar(x) : ""}</li>`;
   }
   // "Ativar todos" (v2026.12.29r): leva só os que não têm dúvida; os outros ficam para ativar um por um
   /* "Gelando" (v2026.12.29u): a pessoa escolhe 3, 5 ou 8 horas e o site ativa sozinho na hora, onde estiver desligado */
@@ -2668,8 +2669,8 @@
   }
   function htmlLgTodos(l) {
     const fila = ((LG.d && LG.d.pedidos) || []).filter((p) => p.status === "pedido" || p.status === "ligando");
-    const anda = fila.length ? `<p class="lg-fila"><span><b>Ativando ${fila.length === 1 ? "1 produto" : `${fila.length} produtos`}</b>. Cada um sai da lista quando o app confirmar. Pode sair desta tela.</span>${fila.some((p) => p.status === "pedido") ? '<button class="lg-b2" type="button" data-lg-parar>Parar</button>' : ""}</p>` : "";
-    if (!l.length) return anda;
+    const anda = fila.length ? `<p class="lg-fila"><span><b>Ativando ${fila.length === 1 ? "1 produto" : `${fila.length} produtos`}</b>. Cada um sai da lista quando o app confirmar. Pode sair desta tela.</span>${S.usuario.admin && fila.some((p) => p.status === "pedido") ? '<button class="lg-b2" type="button" data-lg-parar>Parar</button>' : ""}</p>` : "";
+    if (!l.length || !S.usuario.admin) return anda;
     if (!PG_EST.r || !PG_EST.r.qtd) return anda + '<p class="foot">Conferindo o estoque para liberar o Ativar todos</p>';
     // um botão para cada app
     const apps = ["ze", "ifood"].map((app) => [app, l.filter((x) => lgClaro(x, app))]).filter(([, v]) => v.length);
@@ -6274,7 +6275,7 @@
     div.className = "modal";
     div.innerHTML = `<div class="modal-box lg" role="dialog" aria-modal="true" aria-labelledby="dce-t" style="max-width:1000px">
       <h3 id="dce-t">Desligados com estoque</h3>
-      <p class="foot">Têm estoque no Linx e estão <b>desligados no Zé ou no iFood</b>. ${S.usuario && S.usuario.admin ? "Toque na <b>chavinha</b> do Zé ou do iFood para ativar. Se você já ligou direto no app, toque em <b>Já ativei</b>. Se ainda não está gelado, toque no <b>floco de neve</b>, escolha o tempo e o site ativa sozinho." : "Para mudar, use <b>Ativar/desativar produtos</b>."}</p>
+      <p class="foot">Têm estoque no Linx e estão <b>desligados no Zé ou no iFood</b>. ${S.usuario && S.usuario.admin ? "Toque na <b>chavinha</b> do Zé ou do iFood para ativar. Se você já ligou direto no app, toque em <b>Já ativei</b>. Se ainda não está gelado, toque no <b>floco de neve</b>, escolha o tempo e o site ativa sozinho." : "Toque na <b>chavinha</b> do Zé ou do iFood para ativar."}</p>
       <div id="dce-topo"></div>
       <div id="dce-msg"></div>
       <div id="dce-res"><p class="foot">Carregando…</p></div>
@@ -6300,7 +6301,7 @@
       return;
     }
     desenhaDesligados();
-    if (S.usuario && S.usuario.admin) lgBuscar();
+    lgBuscar();
   }
   function desenhaDesligados() {
     const D = S.dce || {};
@@ -6329,9 +6330,9 @@
     const cab = `<thead><tr><th>Produto (Linx)</th><th class="r">Estoque</th><th>Desligado no</th><th class="r">Vendeu (30 dias)</th>${adm ? "<th></th>" : ""}</tr></thead>`;
     el.innerHTML = `${
       r.lista.length
-        ? `<p><b class="d-bad">${r.lista.length === 1 ? "1 produto com estoque e desligado" : `${r.lista.length} produtos com estoque e desligados`}.</b> <span class="foot">Os que mais vendem estão em cima.</span></p>${adm ? "" : `<div class="tablewrap"><table>${cab}<tbody>${r.lista.map((l) => linha(l, "")).join("")}</tbody></table></div>`}`
-        : adm ? "" : '<p class="d-ok"><b>✓ Nenhum produto com estoque desligado.</b></p>'
-    }${adm ? '<div id="lg-corpo" aria-live="polite"></div>' : ""}
+        ? `<p><b class="d-bad">${r.lista.length === 1 ? "1 produto com estoque e desligado" : `${r.lista.length} produtos com estoque e desligados`}.</b> <span class="foot">Os que mais vendem estão em cima.</span></p>`
+        : ""
+    }<div id="lg-corpo" aria-live="polite"></div>
       ${adm ? htmlGelando(r.gelando, agoraMs) : ""}
       ${r.gelando.length && !adm ? `<details style="margin-top:.6rem"><summary><b>Gelando (${r.gelando.length})</b>: o robô liga sozinho quando der o tempo</summary><div class="tablewrap"><table><thead><tr><th>Produto</th><th class="r">Estoque</th><th>Desligado no</th><th>Liga às</th></tr></thead><tbody>${r.gelando.map((l) => `<tr><td>${esc(l.nome)}</td><td class="r num">${l.qtd}</td><td>${pills(l)}</td><td>${dceDM(l.gel)}</td></tr>`).join("")}</tbody></table></div></details>` : ""}
       ${r.ocultos.length ? `<details style="margin-top:.6rem"><summary>Não vendem no app (${r.ocultos.length})</summary><div class="tablewrap"><table>${cab}<tbody>${r.ocultos.map((l) => linha(l, `<button class="btn small" type="button" data-dce-voltar="${esc(l.cod)}">Voltar para a lista</button>`)).join("")}</tbody></table></div></details>` : ""}
