@@ -101,3 +101,8 @@
 .px-forma button[aria-pressed="true"] { background: #0e0e10; color: #fff; }
 .px-forma button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .px-form [data-so][hidden] { display: none; }
+/* no iPhone o campo de data passava da borda, e com o teclado aberto a tela inicial aparecia por baixo da página */
+.px-form .field { min-width: 0; }
+.px-form input[type="date"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; min-width: 0; max-width: 100%; min-height: 50px; text-align: left; }
+.px-form input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+body:has(#modal .px-topo) #main { visibility: hidden; }
