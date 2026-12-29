@@ -623,3 +623,9 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 .ld-barra .ld-q:focus-visible { outline: 3px solid #ffcc00; outline-offset: 0; }
 .ld-barra .ld-ir { flex: none; min-height: 46px; padding: 0 18px; border: 0; border-radius: 8px; background: #ffcc00; color: #0e0e10; font: inherit; font-size: 15px; font-weight: 650; cursor: pointer; }
 .ld-barra .ld-ir:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+/* "Desligados com estoque": as leituras numa linha só, sem buraco entre elas (v2026.12.29x) */
+#dce-topo { display: flex; flex-wrap: wrap; gap: 2px 22px; }
+#dce-topo > p { margin: 0; }
+#dce-topo > .field { flex-basis: 100%; }
+#dce-msg:empty { display: none; }
+#dce-res > p:first-child { margin: 0; }
