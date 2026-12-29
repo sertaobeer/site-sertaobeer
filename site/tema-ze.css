@@ -567,6 +567,15 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 /* v2026.12.29p: na tela da equipe, contas, sangrias e despesas dividem a linha em três */
 @media (min-width: 1001px) { .pb .s2.pb-t3 { grid-column: span 4; } }
 .pb-q b { white-space: normal; }
+/* v2026.12.29x: floco de neve do Gelando */
+.floco { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line-strong); border-radius: 8px; background: transparent; color: #6d6d74; cursor: pointer; }
+:root[data-theme="dark"] .floco { color: #a9a9b2; }
+.floco:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.floco[aria-pressed="true"], .floco.on { border-color: #0b72d9; background: #0b72d9; color: #fff; }
+:root[data-theme="dark"] .floco[aria-pressed="true"], :root[data-theme="dark"] .floco.on { color: #fff; }
+.floco.on { cursor: default; }
+.lg-gel .lg-l { flex-wrap: nowrap; }
+.lg-gel .lg-n { flex: 1 1 0; }
 /* v2026.12.29w: chavinha igual à do Seu Zé */
 .chs { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 4px 14px; margin-left: auto; }
 .ch { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; min-width: 52px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
@@ -591,7 +600,7 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 .ld-st.on i { background: var(--ok); box-shadow: none; }
 .ld-st.na { color: var(--bad); }
 .ld-st.na i { border-radius: 2px; }
-@media (max-width: 600px) { .modal .modal-box .ld-ul { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+.modal .modal-box .ld-ul { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
 .modal .ld-ul > li { margin: 0; padding: 10px 12px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 14.5px; line-height: 1.4; }
 .modal .ld-ul > li > b, .ld-p > span, .ld-p > small { display: block; }
 .ld-p > small { margin-top: 2px; font-size: 13px; opacity: 0.72; }
@@ -603,4 +612,20 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 .ld-aviso span { flex: 1; }
 .ld-aviso b { display: block; }
 .ld-aviso button { flex: none; min-width: 44px; min-height: 44px; border: 0; border-radius: 8px; background: transparent; color: #ffcc00; font: inherit; font-weight: 650; cursor: pointer; }
-.pb-mudar { grid-column: 1 / -1; }
+/* barra de pesquisa de produto, na tela inicial e na janela (v2026.12.29x) */
+.pb-mudar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 14px; border-radius: 8px; background: var(--surface); color: var(--ink); }
+.pb-mudar > div { flex: 0 1 auto; min-width: 0; }
+.pb-mudar strong { display: block; font-size: 15px; font-weight: 650; }
+.pb-mudar small { display: block; font-size: 13px; opacity: 0.75; }
+.pb-mudar .pb-ruim { min-height: 32px; padding: 0; border: 0; background: none; color: var(--bad); font: inherit; font-size: 13px; font-weight: 600; text-decoration: underline; text-align: left; cursor: pointer; }
+.ld-barra { display: flex; gap: 8px; flex: 1 1 300px; min-width: 0; margin: 0; }
+.ld-barra .ld-q { flex: 1; width: auto; min-width: 0; min-height: 46px; padding: 0 14px; border: 2px solid var(--ink); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 16px; }
+.ld-barra .ld-q:focus-visible { outline: 3px solid #ffcc00; outline-offset: 0; }
+.ld-barra .ld-ir { flex: none; min-height: 46px; padding: 0 18px; border: 0; border-radius: 8px; background: #ffcc00; color: #0e0e10; font: inherit; font-size: 15px; font-weight: 650; cursor: pointer; }
+.ld-barra .ld-ir:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+/* "Desligados com estoque": as leituras numa linha só, sem buraco entre elas (v2026.12.29x) */
+#dce-topo { display: flex; flex-wrap: wrap; gap: 2px 22px; }
+#dce-topo > p { margin: 0; }
+#dce-topo > .field { flex-basis: 100%; }
+#dce-msg:empty { display: none; }
+#dce-res > p:first-child { margin: 0; }

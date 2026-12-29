@@ -63,13 +63,20 @@
 
   /* páginas que abrem pelo menu */
   .modal { padding: 12px 20px 24px; }
-  .modal > .modal-box { max-width: 1500px !important; padding: 12px 22px 18px; border-radius: 18px; gap: 10px; }
+  .modal > .modal-box { max-width: none !important; padding: 12px 22px 18px; border-radius: 18px; gap: 10px; }
   .modal-box h3 { font-size: 20px; }
   .modal .modal-box > .pg-topo { margin: 0 -4px; padding: 0; }
   .pg-voltar { padding: 5px 14px 5px 10px; }
   .modal .actions .btn { padding: 7px 16px; }
-  /* janelas de uma pergunta só e listas com botão Ligar ficam estreitas, para o olho não atravessar a tela */
-  .modal > .modal-box.lg, .modal > form.modal-box { max-width: 860px !important; }
+  /* janelas de uma pergunta só ficam estreitas, para o olho não atravessar a tela */
+  .modal > form.modal-box { max-width: 860px !important; }
+  /* listas de produtos: a tela inteira, em 2 ou 3 colunas, para o nome ficar perto da chavinha (v2026.12.29x) */
+  .modal .modal-box.lg .lg-ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); column-gap: 36px; align-items: start; }
+  .modal-box.lg .lg-conf { max-width: 860px; }
+  .modal .lg-dois .lg-todos { flex: 0 0 auto; min-width: 260px; min-height: 40px; }
+  .modal .lg-dois { margin: 4px 0 8px; }
+  .modal .modal-box .ld-ul { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); align-items: start; }
+  .modal-box .ld-barra { max-width: 760px; }
   .modal > .modal-box.fs-box { max-width: 1180px !important; }
   .lg-l, .lg-op { min-height: 34px; }
   .lg-b, .lg-b2, .lg-b3, .lg-bts .btn { min-height: 34px; }
