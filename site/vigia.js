@@ -39,6 +39,7 @@
     ".vg-nome{font-weight:700}.vg-sub{color:var(--muted);font-size:12.5px}.vg-quando{font-size:13px;text-align:right;white-space:nowrap}" +
     ".vg-motivo{grid-column:2/4;font-size:13.5px;color:var(--bad)}.vg-item:not(.vermelho) .vg-motivo{color:var(--muted)}.vg-fazer{grid-column:2/4;font-size:13.5px}" +
     ".vg-acoes{grid-column:2/4;display:flex;gap:8px;align-items:center}.vg-acoes .link{font-size:12px;color:var(--muted)}" +
+    ".vg-cod{grid-column:2/4;background:#fff;color:#151515;border:1px solid var(--line-strong);border-radius:12px;padding:12px 14px;font-size:14px}.vg-cod p{margin:0 0 10px}.vg-cod p:last-child{margin:0}.vg-cod label{display:block;font-weight:600;margin:0 0 10px}.vg-cod label span{display:flex;gap:8px;margin-top:4px}.vg-cod input{flex:1;min-width:0;font:13px monospace;padding:8px}" +
     ".vg-whats{border-top:1px solid var(--line);padding-top:12px;font-size:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}" +
     "@media(max-width:700px){.vg-faixa{flex-wrap:nowrap;padding:6px 6px 6px 14px;font-size:13.5px;margin-bottom:8px}.vg-tx{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vg-faixa .btn{flex:none;min-height:36px;padding:6px 14px}.vg-faixa .vg-x{flex:none;width:40px;height:40px;padding:0}}" +
     ".vg-ponto{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--bad);margin-left:6px;vertical-align:middle}";
@@ -100,6 +101,7 @@
         (r.motivo ? '<div class="vg-motivo">' + esc(r.motivo) + "</div>" : "") +
         (r.fazer ? '<div class="vg-fazer"><b>O que fazer:</b> ' + esc(r.fazer) + "</div>" : "") +
         (r.info ? '<div class="vg-fazer vg-sub">' + esc(r.info) + "</div>" : "") +
+        (r.id === "ifood" ? '<div class="vg-acoes"><button class="btn small" type="button" data-vg-cod="1">Ligar em um computador</button></div><div class="vg-cod" id="vg-cod" hidden></div>' : "") +
         '<div class="vg-acoes">' + acao + "</div></div>";
     }).join("");
     var w = estado.whats || {};
@@ -114,6 +116,7 @@
   function abrir() {
     var velho = $("#modal");
     if (velho) velho.remove();
+    codIfood = "";
     var div = document.createElement("div");
     div.id = "modal";
     div.className = "modal";
@@ -131,19 +134,43 @@
         b.disabled = true;
         api("POST", "/api/vigia/teste", {}).then(function () { st("✓ Mensagem de teste enviada. Confira no WhatsApp."); }).catch(function (e) { st(e.message, true); }).then(function () { b.disabled = false; });
       }
+      // v2026.12.29j: código só da extensão do iFood, para colar em Configurar
+      if (b.dataset.vgCod === "1") {
+        codIfood = '<p><b>Gerar um código novo?</b> Se a extensão do iFood já estiver ligada com um código gerado aqui, ela para até receber o novo.</p><button class="btn small primary" type="button" data-vg-cod="2">Gerar código</button>';
+        mostrarCod();
+      }
+      if (b.dataset.vgCod === "2") {
+        b.disabled = true;
+        api("POST", "/api/vigia/codigo-ifood", {}).then(function (j) {
+          codIfood = '<p>No quadrinho da extensão do iFood, clique em <b>Configurar</b> e cole:</p>' +
+            '<label>Endereço do site<span><input readonly value="' + esc(location.origin) + '" /><button class="btn small" type="button" data-vg-copia="1">Copiar</button></span></label>' +
+            '<label>Código do robô<span><input readonly value="' + esc(j.codigo) + '" /><button class="btn small" type="button" data-vg-copia="1">Copiar</button></span></label>' +
+            "<p>Depois clique em <b>Salvar</b>. O código só aparece agora. Se perder, gere outro.</p>";
+          mostrarCod();
+        }).catch(function (e) { b.disabled = false; st(e.message, true); });
+      }
+      if (b.dataset.vgCopia) {
+        var inp = b.parentNode.querySelector("input");
+        var ok = function () { b.textContent = "Copiado"; setTimeout(function () { b.textContent = "Copiar"; }, 2000); };
+        inp.select();
+        if (navigator.clipboard) navigator.clipboard.writeText(inp.value).then(ok, function () { if (document.execCommand("copy")) ok(); });
+        else if (document.execCommand("copy")) ok();
+      }
       if (b.dataset.vgSil) {
         api("POST", "/api/vigia/silenciar", { id: b.dataset.vgSil, silenciar: b.dataset.v === "1" }).then(function () { buscar(true); }).catch(function (e) { st(e.message, true); });
       }
     });
     buscar(true);
   }
+  var codIfood = ""; // fica só na memória enquanto a janela está aberta
+  function mostrarCod() { var el = $("#vg-cod"); if (el) { el.innerHTML = codIfood; el.hidden = !codIfood; } }
   function st(t, ruim) { var el = $("#vg-st"); if (el) { el.textContent = t; el.style.color = ruim ? "var(--bad)" : "var(--ok)"; } }
   function desenhar() {
     // v2026.12.14h: avisa o "O que falta hoje" (app.js) quando o estado dos robôs muda
     window.vigiaEstado = estado;
     try { document.dispatchEvent(new Event("vigia:estado")); } catch (e) {}
     var c = $("#vg-corpo");
-    if (c) c.innerHTML = htmlLista();
+    if (c) { c.innerHTML = htmlLista(); mostrarCod(); }
     var p = $("#vg-ponto");
     if (p) p.className = vermelhos().length ? "vg-ponto" : "";
     faixa();

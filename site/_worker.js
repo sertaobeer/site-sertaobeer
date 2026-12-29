@@ -492,6 +492,17 @@ function exigirRobo(env, req) {
   const veio = String(req.headers.get("x-robo-token") || "").trim();
   if (!alvo || alvo.length < 20 || !iguais(veio, alvo)) throw new Erro(401, "token do robô inválido");
 }
+// v2026.12.29j: código só da extensão do iFood (Robôs › Ligar em um computador). Vale apenas nas rotas do iFood; o ROBO_TOKEN
+// continua valendo. No banco fica só o resumo (SHA-256): o código aparece uma vez, para copiar. Gerar outro desliga o anterior.
+const resumoCodigo = async (c) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(c)));
+async function exigirRoboIfood(db, env, req) {
+  const veio = String(req.headers.get("x-robo-token") || "").trim();
+  if (/^if-[A-Za-z0-9_-]{40,60}$/.test(veio)) {
+    const g = await lerMeta(db, "ext_ifood_codigo");
+    if (g && g.resumo && iguais(await resumoCodigo(veio), g.resumo)) return;
+  }
+  exigirRobo(env, req);
+}
 // pedidos do Zé lidos pelo robô no portal: ficam numa fila até alguém abrir o site e clicar em Importar
 // (a leitura usa a mesma conferência do favorito "Enviar ao caixa")
 async function roboZe(db, env, req, dados) {
@@ -840,7 +851,7 @@ async function roboStone(db, env, req, dados) {
 // modo "todos"  = o catálogo inteiro (leitura longa, 1 vez por dia) – serve para saber o EAN de quem está desligado
 const IFOOD_PEDACO = 1000; // itens por linha do banco (o D1 limita o tamanho de cada valor)
 async function roboIfoodReceber(db, env, req, dados) {
-  exigirRobo(env, req);
+  await exigirRoboIfood(db, env, req);
   if (dados.erro) {
     // a extensão não conseguiu ler (ex.: o iFood saiu da conta no computador da loja): o robô avisa no WhatsApp
     const e = { quando: agora(), texto: String(dados.erro).slice(0, 300) };
@@ -879,7 +890,7 @@ async function lerIfood(db, modo) {
   return { ...info, itens };
 }
 async function roboIfoodEntregar(db, env, req) {
-  exigirRobo(env, req);
+  await exigirRoboIfood(db, env, req);
   const e = await db.prepare("SELECT valor FROM meta WHERE chave='ifood_erro'").first();
   return { agora: agora(), ativos: await lerIfood(db, "ativos"), todos: await lerIfood(db, "todos"), erro: e ? JSON.parse(e.valor) : null };
 }
@@ -1592,13 +1603,13 @@ async function roboGelarGravar(db, env, req, dados) {
 }
 // extensão do iFood (notebook): pergunta o que ligar e conta o resultado
 async function roboGelarIfoodPedidos(db, env, req) {
-  exigirRobo(env, req);
+  await exigirRoboIfood(db, env, req);
   const r = await db.prepare("SELECT id, nome, ifood FROM gelar WHERE ifood_res='ligar' AND status<>'nao_ligar' ORDER BY liga_em LIMIT 30").all();
   await db.batch([sqlMeta(db, "gelar_ifood_visto", { em: agora(), versao: String(req.headers.get("x-extensao") || "").slice(0, 20) })]);
   return { ok: true, pedidos: (r.results || []).map((x) => ({ id: x.id, nome: x.nome, alvos: jsonOu(x.ifood, []) })) };
 }
 async function roboGelarIfoodResultado(db, env, req, dados) {
-  exigirRobo(env, req);
+  await exigirRoboIfood(db, env, req);
   const cmds = [];
   for (const x of (Array.isArray(dados.itens) ? dados.itens : []).slice(0, 30)) {
     const id = Number(x.id) || 0;
@@ -1906,7 +1917,7 @@ const VIGIA_ROBOS = [
   { id: "grupo", nome: "Fotos do grupo ESTOQUE", onde: "WhatsApp da loja (Green API)", fazer: "O robô não está recebendo as fotos do grupo. Mande as notas pelo botão Lançar notas fiscais do site e avise o Tálisson." },
   { id: "notas", nome: "Robô das notas fiscais", onde: "GitHub · roda 10h30, 14h30 e 18h30 (seg a sáb)", agenda: { hm: ["10:30", "14:30", "18:30"], dias: [1, 2, 3, 4, 5, 6], tol: 90 }, fazer: "No site, aperte Lançar notas (robô). Se não andar, o GitHub pode ter desligado o agendamento: avise o Tálisson." },
   { id: "produtos", nome: "Robô dos produtos Zé × iFood", onde: "GitHub · de hora em hora, 9h40 às 23h40", agenda: { hm: HORAS(9, 23, "40"), tol: 90 }, fazer: "O GitHub pode ter parado o agendamento. Avise o Tálisson." },
-  { id: "ifood", nome: "Extensão do iFood", onde: "Notebook · lê o iFood a cada 30 min, 8h às 23h", agenda: { hm: HORAS(8, 23, "00"), tol: 60 }, fazer: "Veja se o notebook está ligado, com o Brave aberto e o iFood logado." },
+  { id: "ifood", nome: "Extensão do iFood", onde: "Computador do caixa · lê o iFood a cada 30 min, 8h às 23h", agenda: { hm: HORAS(8, 23, "00"), tol: 60 }, fazer: "Veja se o computador do caixa está ligado, com o Chrome aberto e o iFood logado." },
   { id: "stone", nome: "Extensão da Stone", onde: "Notebook · lê as maquininhas 1 vez por dia, 7h às 13h", agenda: { hm: ["13:00"], tol: 60 }, fazer: "Veja se o notebook está ligado e o Brave aberto. Se a Stone pediu login, entre de novo e aprove no celular." },
   { id: "caixa", nome: "Robô do caixa (Linx e Zé)", onde: "GitHub · quando apertam Puxar do Linx", fazer: "Aperte Puxar do Linx de novo. Se der erro outra vez, avise o Tálisson com a mensagem." },
   { id: "estoque", nome: "Estoque do Linx em valor", onde: "GitHub · 11h todo dia", agenda: { hm: ["11:00"], tol: 60 }, fazer: "Abra Estoque em valor no menu e aperte Ler o Linx agora. Se não chegar, avise o Tálisson.", soSeJaAvisou: true },
@@ -2314,6 +2325,12 @@ async function vigiaApi(db, env, sessao, metodo, caminho, corpo) {
     const av = (await lerMeta(db, "vigia_aviso")) || {};
     return { ...est, whats: { ligado: vigiaWhatsLigado(env), ultimoEnvio: av.ultimoEnvio || null, erro: av.erro || null, erroEm: av.erroEm || null } };
   }
+  if (metodo === "POST" && caminho === "/api/vigia/codigo-ifood") { // v2026.12.29j (vigiaApi já exige administrador)
+    const codigo = "if-" + tokenNovo();
+    const g = { resumo: await resumoCodigo(codigo), em: agora(), por: sessao.nome };
+    await db.batch([sqlMeta(db, "ext_ifood_codigo", g), sqlRegistro(db, sessao.nome, null, "gerou código da extensão do iFood", {})]);
+    return { codigo };
+  }
   if (metodo === "POST" && caminho === "/api/vigia/silenciar") {
     const d = await corpo();
     const id = String(d.id || "");
@@ -2585,7 +2602,7 @@ async function ifoodPedidosEstado(db, url) {
   return out;
 }
 async function roboIfoodPedidosVer(db, env, req) {
-  exigirRobo(env, req);
+  await exigirRoboIfood(db, env, req);
   const pedido = await lerMeta(db, "ifoodped_pedido");
   // a extensão está viva? (no máximo 1 gravação a cada 5 min)
   const visto = await lerMeta(db, "ifoodped_visto");
@@ -2593,7 +2610,7 @@ async function roboIfoodPedidosVer(db, env, req) {
   return { ok: true, pedido: pedido && !pedido.atendidoEm && (Date.now() - msDe(pedido.em)) / 60000 < 10 ? pedido : null };
 }
 async function roboIfoodPedidosReceber(db, env, req, dados) {
-  exigirRobo(env, req);
+  await exigirRoboIfood(db, env, req);
   const pedido = await lerMeta(db, "ifoodped_pedido");
   const pedidoEm = String(dados.pedidoEm || "").slice(0, 30);
   const marca = pedido && pedido.em === pedidoEm && !pedido.atendidoEm ? [sqlMeta(db, "ifoodped_pedido", { ...pedido, atendidoEm: agora() })] : [];
