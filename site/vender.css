@@ -41,3 +41,8 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-env.registrada { background: var(--ok-bg); }
 .vd-env.erro { background: var(--warn-bg); }
 .vd-cod { font-size: 26px; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; }
+.modal .vd .vd-dig li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 0; }
+.vd-dig button { min-height: 52px; padding: 4px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 24px; font-weight: 800; letter-spacing: 0.02em; text-align: left; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; cursor: pointer; }
+.vd-dig button.ok { background: var(--ok-bg); }
+.vd-dig li > b { font-size: 24px; font-weight: 800; white-space: nowrap; }
+.modal .vd .vd-dig li > span { grid-column: 1 / -1; }
