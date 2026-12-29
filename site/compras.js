@@ -89,7 +89,7 @@
 
   /* ---------- medidor da semana (v2026.12.29n): só referência, não mexe no pedido ---------- */
   var mAjuste = null, mPed = { forn: "", valor: "" }, mTirar = "", mMsg = "";
-  function reais(v) { return "R$ " + Math.round(v).toLocaleString("pt-BR"); }
+  function reais(v) { return "R$\u00a0" + Math.round(v).toLocaleString("pt-BR"); }
   // "26.000", "26000,50" e "26 mil" → número; o que não é número vira null
   function lerNum(t) {
     var s = String(t).toLowerCase().replace(/r\$|%|\s/g, ""), mil = /mil$/.test(s);
@@ -100,34 +100,32 @@
   function contaMedidor() {
     var m = d.medidor, passada = window.vendaDaLoja ? window.vendaDaLoja(m.antesDe, m.antesAte) : { total: 0, dias: 0, semBalcao: 0 };
     var venda = m.venda == null ? passada.total : m.venda, mais = venda * (m.cresc || 0) / 100;
-    // como na planilha: o que já tem no estoque desconta. Só a reserva fica de fora do desconto
-    var repor = m.estoque ? m.reserva - m.estoque.valor : 0;
-    var feito = m.pedidos.reduce(function (s, x) { return s + x.valor; }, 0);
-    return { passada: passada, venda: venda, mais: mais, repor: repor, meta: Math.max(0, venda + mais + repor), feito: feito };
+    // precisa ter = reserva + venda + crescimento. O estoque de hoje e os pedidos a caminho descontam: conforme o estoque baixa, a compra sobe
+    var tem = m.estoque ? Math.max(0, m.estoque.valor) : 0;
+    var vem = m.pedidos.reduce(function (s, x) { return s + (x.conta ? x.valor : 0); }, 0);
+    return { passada: passada, venda: venda, mais: mais, meta: m.reserva + venda + mais, tem: tem, vem: vem };
   }
   function htmlMedidor() {
-    var m = d.medidor, c = contaMedidor(), falta = c.meta - c.feito, passou = falta < -0.5, cheio = Math.max(c.meta, c.feito) || 1;
+    var m = d.medidor, c = contaMedidor(), falta = c.meta - c.tem - c.vem, passou = falta < -0.5 && c.vem > 0, cheio = Math.max(c.meta, c.tem + c.vem) || 1;
     var tot = {}, ordem = [];
-    m.pedidos.slice().reverse().forEach(function (x) { if (!tot[x.forn]) { tot[x.forn] = 0; ordem.push(x.forn); } tot[x.forn] += x.valor; });
+    m.pedidos.filter(function (x) { return x.conta; }).reverse().forEach(function (x) { if (!tot[x.forn]) { tot[x.forn] = 0; ordem.push(x.forn); } tot[x.forn] += x.valor; });
     var li = function (t, sub, v) { return "<li><span>" + t + (sub ? "<small>" + sub + "</small>" : "") + "</span><span>" + v + "</span></li>"; };
     var subVenda = m.venda != null ? "valor que você digitou" : "semana passada, " + diaMes(m.antesDe) + " a " + diaMes(m.antesAte) + (c.passada.dias < 7 ? " · só " + plural(c.passada.dias, "dia lançado", "dias lançados") : "") + (c.passada.semBalcao ? " · " + plural(c.passada.semBalcao, "dia", "dias") + " sem o balcão" : "");
-    var subEst = !m.estoque ? "sem leitura do estoque do Linx" : "tinha " + reais(m.estoque.valor) + " no Linx em " + diaMes(m.estoque.dia) + ", reserva de " + reais(m.reserva);
     var subCresc = m.crescLendo ? "lendo a planilha…" : "da planilha, lido em " + quando(m.crescEm);
     var campo = function (k, rotulo, dica) { return "<label>" + rotulo + '<input id="cp-m-' + k + '" data-cp-aj="' + k + '" inputmode="decimal" autocomplete="off" value="' + esc(mAjuste[k]) + '" placeholder="' + esc(dica || "") + '"></label>'; };
     return '<section class="cp-med"><div class="cp-g"><h4>Quanto comprar na semana</h4><small class="cp-sub">' + diaMes(m.de) + " a " + diaMes(m.ate) + "</small></div>" +
       (m.cresc == null ? '<p class="cp-sub">' + (m.crescLendo ? "Lendo o crescimento na planilha. Leva menos de 1 minuto." : "Ainda não consegui ler o crescimento na planilha.") + "</p>"
         : !c.venda ? '<p class="cp-sub">Não achei a venda da semana passada. Toque em Mudar valores e digite.</p>'
-        : c.meta > 0 || c.feito > 0
-        ? '<div class="cp-falta' + (passou ? " passou" : "") + '"><b>' + (passou ? "Comprou " + reais(-falta) + " a mais" : falta < 0.5 ? "Fechou a conta da semana" : "Falta comprar " + reais(falta)) + "</b><span>" + reais(c.feito) + " já pedidos, de " + reais(c.meta) + '</span></div><div class="cp-barra" role="img" aria-label="' + Math.round(c.feito / cheio * 100) + '% da compra da semana">' +
-          ordem.map(function (f, i) { return '<i class="c' + i % 4 + '" style="width:' + tot[f] / cheio * 100 + '%"></i>'; }).join("") + (passou ? '<em style="left:' + c.meta / cheio * 100 + '%"></em>' : "") + "</div>" + (passou ? '<p class="cp-sub">O risco na barra marca os ' + reais(c.meta) + " da semana.</p>" : "")
-        : '<div class="cp-falta"><b>Não precisa comprar</b><span>O estoque já cobre a venda da semana e a reserva.</span></div>') +
+        : !m.estoque ? '<p class="cp-sub">Ainda não há leitura do estoque do Linx.</p>'
+        : '<div class="cp-falta' + (passou ? " passou" : "") + '"><b>' + (passou ? "Comprou " + reais(Math.min(-falta, c.vem)) + " a mais" : falta < 0.5 ? "Não precisa comprar" : "Falta comprar " + reais(falta)) + "</b><span>" + "Você precisa ter " + reais(c.meta) + " e tem " + reais(c.tem + c.vem) + (c.vem ? ", contando os pedidos" : "") + '</span></div><div class="cp-barra" role="img" aria-label="' + Math.round((c.tem + c.vem) / (c.meta || 1) * 100) + '% do que precisa ter">' + (c.tem ? '<i class="est" style="width:' + c.tem / cheio * 100 + '%"></i>' : "") +
+          ordem.map(function (f, i) { return '<i class="c' + i % 4 + '" style="width:' + tot[f] / cheio * 100 + '%"></i>'; }).join("") + (falta < -0.5 ? '<em style="left:' + c.meta / cheio * 100 + '%"></em>' : "") + "</div>" + '<p class="cp-sub"><i class="cp-cor est"></i>Estoque de hoje.' + (ordem.length ? " As outras cores são os pedidos." : "") + (falta < -0.5 ? " O risco marca os " + reais(c.meta) + "." : "") + "</p>") +
       (m.pedidos.length ? '<ul class="cp-lin cp-ja">' + m.pedidos.map(function (x) {
-        return '<li><span><i class="cp-cor c' + ordem.indexOf(x.forn) % 4 + '"></i>' + esc(x.forn) + "<small>" + quando(x.em) + "</small></span><span>" + reais(x.valor) + ' <button class="btn small" type="button" data-cp-tirar="' + esc(x.id) + '" aria-label="Tirar o pedido de ' + esc(x.forn) + '">' + (mTirar === x.id ? "Tirar mesmo?" : "Tirar") + "</button></span></li>";
+        return '<li class="cp-pd"><span>' + (x.conta ? '<i class="cp-cor c' + ordem.indexOf(x.forn) % 4 + '"></i>' : "") + esc(x.forn) + "</span><span>" + reais(x.valor) + "</span><small>" + (!x.chegou ? "A caminho · " + diaMes(x.em) : x.conta ? "Chegou. Sai da conta na próxima leitura do Linx" : "Chegou, já está no estoque") + '</small><span><button class="btn small" type="button" data-cp-chegou="' + esc(x.id) + '">' + (x.chegou ? "Não chegou" : "Chegou") + '</button> <button class="btn small" type="button" data-cp-tirar="' + esc(x.id) + '" aria-label="Tirar o pedido de ' + esc(x.forn) + '">' + (mTirar === x.id ? "Tirar mesmo?" : "Tirar") + "</button></span></li>";
       }).join("") + "</ul>" : "") +
       '<div id="cp-m-msg" class="px-msg' + (mMsg ? " ruim" : "") + '" role="status">' + esc(mMsg) + "</div>" + '<form id="cp-ped" class="cp-ped"><label>Fornecedor<input id="cp-p-forn" data-cp-ped="forn" list="cp-forns" maxlength="40" autocomplete="off" placeholder="Ambev" value="' + esc(mPed.forn) + '"></label><label>Valor do pedido<input id="cp-p-valor" data-cp-ped="valor" inputmode="decimal" autocomplete="off" placeholder="26.000" value="' + esc(mPed.valor) + '"></label><button class="btn primary" type="submit">Somar pedido</button><datalist id="cp-forns">' + m.fornecedores.map(function (f) { return '<option value="' + esc(f) + '">'; }).join("") + "</datalist></form>" +
       (mAjuste
-        ? '<form id="cp-aj" class="cp-ped cp-aj">' + campo("venda", "Venda da semana", "vazio = semana passada") + campo("reserva", "Estoque reserva") + '<div class="px-bts"><button class="btn" type="button" data-cp-aj-nao>Voltar</button><button class="btn primary" type="submit">Salvar</button></div></form>'
-        : '<div><ul class="cp-lin">' + li("Venda da semana", subVenda, reais(c.venda)) + (m.cresc == null ? "" : li("Crescimento de " + String(m.cresc).replace(".", ",") + "%", subCresc, "+ " + reais(c.mais))) + li(c.repor < 0 ? "Estoque acima da reserva" : "Repor o estoque reserva", subEst, (c.repor < 0 ? "− " : "+ ") + reais(Math.abs(c.repor))) + li("<b>Comprar na semana</b>", "", "<b>" + (m.cresc == null ? "—" : reais(c.meta)) + "</b>") + '</ul><button class="link" type="button" data-cp-aj-abre>Mudar valores</button></div>') + "</section>";
+        ? '<form id="cp-aj" class="cp-ped cp-aj">' + campo("venda", "Venda da semana", "semana passada") + campo("reserva", "Estoque reserva") + '<div class="px-bts"><button class="btn" type="button" data-cp-aj-nao>Voltar</button><button class="btn primary" type="submit">Salvar</button></div></form>'
+        : '<div><ul class="cp-lin">' + li("Estoque reserva", "", reais(m.reserva)) + li("Venda da semana", subVenda, "+ " + reais(c.venda)) + (m.cresc == null ? "" : li("Crescimento de " + String(m.cresc).replace(".", ",") + "%", subCresc, "+ " + reais(c.mais))) + (m.cresc == null ? "" : li("<b>Precisa ter</b>", "", "<b>" + reais(c.meta) + "</b>")) + li("Estoque no Linx", m.estoque ? "lido em " + quando(m.estoque.quando) : "sem leitura", "− " + reais(c.tem)) + (c.vem ? li("Pedidos a caminho", "", "− " + reais(c.vem)) : "") + (m.cresc == null || !m.estoque ? "" : li("<b>Falta comprar</b>", "", "<b>" + reais(Math.max(0, falta)) + "</b>")) + '</ul><button class="link" type="button" data-cp-aj-abre>Mudar valores</button></div>') + "</section>";
   }
   function enviarMedidor(corpo, depois) {
     mMsg = "";
@@ -272,6 +270,7 @@
     if ("cpRotina" in x) { escolha = padrao(escolha.tipo); diz(""); return pinta(); }
     if ("cpAjAbre" in x) { var md = d.medidor, br = function (v) { return v == null ? "" : v.toLocaleString("pt-BR"); }; mAjuste = { venda: br(md.venda), reserva: br(md.reserva) }; mMsg = ""; return pinta(); }
     if ("cpAjNao" in x) { mAjuste = null; mMsg = ""; return pinta(); }
+    if (x.cpChegou) return enviarMedidor({ acao: "chegou", id: x.cpChegou }, function () {});
     if (x.cpTirar) {
       if (mTirar !== x.cpTirar) { mTirar = x.cpTirar; return pinta(); }
       return enviarMedidor({ acao: "tirar", id: x.cpTirar }, function () { mTirar = ""; });
