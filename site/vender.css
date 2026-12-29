@@ -49,3 +49,5 @@ body:not(.vd-pode) .pb-vender { display: none; }
 /* botão da tela inicial em verde (pedido do Tálisson, 29/12) */
 .pb .pb-vender.pb-y { background: #15803d; color: #fff; }
 .pb .pb-vender.pb-y small { color: #fff; opacity: 1; }
+.vd-troco { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-radius: 12px; background: var(--ok-bg); font-size: 15px; }
+.vd-troco b { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
