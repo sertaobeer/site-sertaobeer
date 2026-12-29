@@ -184,7 +184,7 @@
   function ifoodNoLinx(t, x) {
     const e = t.entradas || {};
     const val = (p) => (p.pg != null ? p.pg : p.v || 0);
-    // v2026.12.29h: a equipe pode ter lançado com a entrega (pago pelo cliente) ou só os produtos: aceita os dois
+    // v2026.12.29i: a equipe pode ter lançado com a entrega (pago pelo cliente) ou só os produtos: aceita os dois
     const bate = (y, p) => C(y.v) === C(val(p)) || (p.it != null && C(y.v) === C(p.it));
     const ped = (t.ifoodPedidos || []).filter((p) => !p.cancel && p.cod === "app");
     const vazio = { ze: [], por: {}, notas: new Set(), fora: [], achados: [], como: "nada" };
@@ -9078,7 +9078,7 @@
     bpStatus("ifood", `✓ iFood: ${validos.length ? `${validos.length} pedido(s)` : "nenhum pedido neste turno"}${canc ? ` (${canc} cancelado(s) fora da conta)` : ""}, às ${String(st.em || "").slice(11, 16)}${fechado ? ". O turno já estava fechado: só conferi" : ""}.`);
   }
 
-  /* ---------- v2026.12.29h: ROBÔ AUDITOR ----------
+  /* ---------- v2026.12.29i: ROBÔ AUDITOR ----------
      Depois que o Linx, o Zé e o iFood chegam, confere se o que está gravado no turno é o mesmo que cada um mandou:
      quantidade e total. Só diz "conferido" quando tem a prova; sem prova, diz que não deu para conferir. */
   function audGuardar(id, qual, v) {
@@ -9483,7 +9483,7 @@
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
   // Lê o texto recebido: primeiro tenta a lista do Portal do Parceiro; senão, o formato antigo.
-  // v2026.12.29h (extensão v3): a lista vem pronta da própria página do iFood, com o valor que o cliente pagou, a forma
+  // v2026.12.29i (extensão v3): a lista vem pronta da própria página do iFood, com o valor que o cliente pagou, a forma
   // de pagamento e quantos pedidos e reais o iFood diz que teve em cada dia (é com isso que o robô auditor confere).
   const IF_MARCA = "SB-IFOOD-3 ";
   function lerIfoodV3(txt) {

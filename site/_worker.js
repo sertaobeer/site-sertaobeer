@@ -154,7 +154,7 @@ async function gravar(db, comandos) {
   return { ok: true, versao: await versaoAtual(db) };
 }
 
-// v2026.12.29h: o Linx, o Zé e o iFood agora chegam ao mesmo tempo no mesmo turno. Cada um lê o turno, muda a sua parte e grava;
+// v2026.12.29i: o Linx, o Zé e o iFood agora chegam ao mesmo tempo no mesmo turno. Cada um lê o turno, muda a sua parte e grava;
 // sem esta trava, quem gravasse por último apagava o que o outro tinha acabado de pôr. Só grava se ninguém mexeu desde a leitura;
 // se mexeu, lê de novo e refaz a mudança por cima do que está lá.
 const MUDOU_NO_MEIO = Symbol("turno mudou no meio");
@@ -2478,7 +2478,7 @@ async function zeBuscarPedidos(env, dia, vivo) {
   const lerPeriodo = async (periodo, consulta = ZE_HIST) => {
     const vistos = new Map();
     let lidos = 0, exemploData = null;
-    // v2026.12.29h: no botão, pede 4 páginas de cada vez (dia cheio cai de vários segundos para poucos); a ordem de leitura é a mesma
+    // v2026.12.29i: no botão, pede 4 páginas de cada vez (dia cheio cai de vários segundos para poucos); a ordem de leitura é a mesma
     const JUNTAS = vivo ? 1 : 4;
     let fila = [];
     for (let pagina = 1; pagina <= 60; pagina++) {
@@ -3733,7 +3733,7 @@ async function vendasVivo(db, env, url) {
   const [ze, lista, pedido, visto, estado] = await Promise.all([zvLigado(env) ? vvRodando : null, lerMeta(db, IV_CHAVE), lerMeta(db, "ifoodped_pedido"), lerMeta(db, "ifoodped_visto"), lerMeta(db, "ifoodped_estado")]);
   const t = Date.now();
   const vivo = !!visto && t - msDe(visto.em) < 7 * 60000;
-  // v2026.12.29h: pedido de botão que ainda está sendo atendido não é trocado (antes, depois de 5 min o painel apagava o pedido da equipe)
+  // v2026.12.29i: pedido de botão que ainda está sendo atendido não é trocado (antes, depois de 5 min o painel apagava o pedido da equipe)
   const doBotao = pedido && !pedido.auto && !pedido.cancelado && !(estado && estado.pedidoEm === pedido.em) && t - msDe(pedido.em) < 15 * 60000;
   if (vivo && !doBotao && (!pedido || t - msDe(pedido.em) >= IV_CADA)) await sqlMeta(db, "ifoodped_pedido", { em: agora(), por: "painel", dia, auto: true }).run();
   const l = lista && lista.dia === dia ? lista : null;
