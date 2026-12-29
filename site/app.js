@@ -2188,6 +2188,13 @@
   };
   const pgFora = (v) => ((v && v.metas) || []).filter((x) => x.valor != null && x.meta != null && x.valor < x.meta);
   const pgMetaTx = (x, val) => (x.pct ? mbPctTx(Math.round(val * 10) / 10) : String(val).replace(".", ","));
+  // v2026.12.29zt: embaixo da meta do portfólio, a mesma barra "Portfolio ideal" da tela de produtos do Seu Zé (ligados agora)
+  function htmlPgPort(x, v) {
+    if (x.id !== "idealPortfolioRate") return "";
+    const p = v && v.portfolio;
+    if (!p) return v && v.portfolioErro ? `<span class="pg-port">Não consegui ler os produtos ativos agora.</span>` : "";
+    return `<span class="pg-port"><span>Ativos agora<small>${p.ativos} de ${p.total}</small></span><i><u style="width:${Math.max(0, Math.min(100, p.pct))}%"></u></i><b>${mbPctTx(p.pct)}</b></span>`;
+  }
   function htmlPgVivo() {
     const v = PG_ADM.vivo;
     const caixa = (x) => `<section class="pg-card pg-agora" id="pg-vivo">${x}</section>`;
@@ -2205,7 +2212,7 @@
     const fora = pgFora(v);
     if (fora.length)
       h += `<p class="pg-nota pg-sep">${fora.length === 1 ? "Meta que não está batendo" : "Metas que não estão batendo"} na semana</p>${fora
-        .map((x) => `<div class="pg-li bad"><span>${esc(x.nome)}</span><span><b>${fmt(x, x.valor)}</b> <small>meta ${fmt(x, x.meta)}</small></span></div>`)
+        .map((x) => `<div class="pg-li bad"><span>${esc(x.nome)}</span><span><b>${fmt(x, x.valor)}</b> <small>meta ${fmt(x, x.meta)}</small></span></div>${htmlPgPort(x, v)}`)
         .join("")}`;
     const semLer = ["tenMinutesDeliveryReleaseRate", "idealPortfolioRate"].map((k) => (v.metas || []).find((x) => x.id === k)).filter((x) => x && (x.valor == null || x.meta == null));
     if (!v.metas || Date.now() - v.metasEm > 2 * 3600000) h += `<p class="pg-nota pg-semler">Ainda não consegui ler as metas do Zé.</p>`;
@@ -3234,7 +3241,7 @@
     const metas = !temMetas
       ? ""
       : `<button class="pb-b pb-w s4 pb-metas" type="button" data-pb="vivo" aria-expanded="${PG_ADM.ab === "vivo"}"><strong>${fora.length ? (fora.length === 1 ? "Meta que não bate" : "Metas que não batem") : "Metas do Zé"}</strong>${
-          fora.map((x) => `<span class="pb-m"><span>${esc(x.nome)}<small>meta ${pgMetaTx(x, x.meta)}</small></span><b class="r">${pgMetaTx(x, x.valor)}</b></span>`).join("") || "<small>Ainda não consegui ler.</small>"
+          fora.map((x) => `<span class="pb-m"><span>${esc(x.nome)}<small>meta ${pgMetaTx(x, x.meta)}</small></span><b class="r">${pgMetaTx(x, x.valor)}</b></span>${htmlPgPort(x, v)}`).join("") || "<small>Ainda não consegui ler.</small>"
         }</button>`;
     // v2026.12.29zd: fica escondido até o vender.js confirmar que a pessoa pode vender
     const vender = '<button class="pb-b pb-y s6 pb-vender" type="button" data-vender><strong>Vender</strong><small>Balcão ou iFood</small></button>';

@@ -481,6 +481,14 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 .pb-m { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 14px; }
 .pb-m b { font-size: 19px; }
 .pb-metas { justify-content: flex-start; gap: 8px; }
+/* v2026.12.29zt: produtos do portfólio ideal ligados agora (barra do Seu Zé) */
+.pg-port { display: flex; align-items: center; gap: 10px; width: 100%; font-size: 13px; line-height: 1.25; }
+.pg-port > span { white-space: nowrap; }
+.pg-port small { display: block; font-size: 12px; opacity: 0.75; }
+.pg-port i { flex: 1; min-width: 30px; height: 8px; border-radius: 4px; background: rgba(128, 128, 128, 0.25); overflow: hidden; }
+.pg-port u { display: block; height: 100%; border-radius: 4px; background: #43a047; }
+.pg-port b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.pb-det .pg-port { padding-bottom: 8px; }
 .pb-vendas b.pb-t { font-size: clamp(34px, 11vw, 44px); color: #ffcc00; letter-spacing: -0.05em; }
 .pb-duo { display: flex; flex-wrap: wrap; gap: 2px 18px; font-size: 14px; }
 .pb-duo b { font-size: 14px; font-weight: 700; letter-spacing: 0; }

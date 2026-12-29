@@ -4572,6 +4572,18 @@ const ZV_METAS = {
 const ZV_KPIS = `query sellerKpis($filters: KpiFilterInput) { kpis(filters: $filters) { general { ${Object.keys(ZV_METAS)
   .map((k) => k + " { type value operationalIncentive { kpiLevels { target } } }")
   .join(" ")} } } }`;
+// v2026.12.29zt: a barra "Portfolio ideal" da tela Estoque de Produtos do Seu Zé (produtos ligados agora ÷ produtos da lista).
+// É diferente da meta "Portfólio ideal", que é a média da semana.
+const ZV_LISTAS = `query sellerRecommendedLists($isActive: Boolean!) { recommendedLists(isActive: $isActive) {
+  id name insights { totalProducts totalActiveProducts activeProductsPercentage lastUpdatedAt } } }`;
+function zvLerPortfolio(listas) {
+  const limpo = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+  const x = (listas || []).find((l) => limpo(l.name) === "portfolio ideal");
+  const i = x && x.insights;
+  if (!i || i.activeProductsPercentage == null || !(Number(i.totalProducts) > 0)) return null;
+  const pct = Number(i.activeProductsPercentage);
+  return Number.isFinite(pct) ? { pct, ativos: Number(i.totalActiveProducts) || 0, total: Number(i.totalProducts) } : null;
+}
 let zvSessao = null, // login do Zé, só na memória do servidor (não vai para o banco)
   zvRodando = null,
   zvFundo = 0;
@@ -4656,6 +4668,17 @@ async function zvAtualizar(db, env, idadeMs) {
       d.metasEsperar = t + 10 * 60000;
     }
   }
+  if (!d.erro && t - (d.portEm || 0) > 5 * 60000 && t >= (d.portEsperar || 0)) {
+    try {
+      const r = await zvChamar(env, ZV_LISTAS, { isActive: true });
+      const port = zvLerPortfolio(r.recommendedLists);
+      if (!port) throw new Error("o Zé não mandou a barra do portfólio ideal");
+      Object.assign(d, { port, portEm: t, portErro: null });
+    } catch (e) {
+      d.portErro = String((e && (e.texto || e.message)) || e).slice(0, 200);
+      d.portEsperar = t + 10 * 60000;
+    }
+  }
   await sqlMeta(db, ZV_CHAVE, d).run();
   return d;
 }
@@ -4693,6 +4716,8 @@ async function zeVivo(db, env) {
     metas: d.metas || null,
     metasEm: d.metasEm || null,
     metasErro: d.metasErro || null,
+    portfolio: d.port && t - d.portEm < 30 * 60000 ? d.port : null, // número velho não aparece
+    portfolioErro: d.portErro || null,
   };
 }
 // ------------------------------------------------------------ v2026.12.24e: vendas de hoje ao vivo no painel
