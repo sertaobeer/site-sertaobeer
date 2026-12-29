@@ -3743,18 +3743,28 @@ function contaCampos(d, temFoto) {
   const vence = String(d.vence ?? "");
   const dt = new Date(vence + "T12:00:00Z");
   if (!/^20\d\d-\d\d-\d\d$/.test(vence) || isNaN(dt) || dt.toISOString().slice(0, 10) !== vence) throw new Erro(400, "confira a data de vencimento");
+  // v2026.12.29j: conta que se paga por chave Pix (aluguel, prestador). Na tabela, código de barras é sempre 47 ou 48 números; o resto é Pix
+  if (d.forma === "pix") {
+    const pix = pixChave(d.chave);
+    if (/^[\d\s.\-]+$/.test(pix) && /^\d{44,48}$/.test(pix.replace(/\D/g, ""))) throw new Erro(400, "isso é código de barras: escolha Boleto");
+    return { empresa, chave: pix, pix: true, centavos: pixCentavos(d.valor), nota: null, produtos: null, vence };
+  }
   const chave = String(d.chave ?? "").replace(/[\s.\-]/g, "");
   if (chave && !/^(\d{47}|\d{48})$/.test(chave)) throw new Erro(400, "o código de barras tem 47 ou 48 números: confira o que foi digitado");
   if (!chave && !temFoto && d.mensal !== true) throw new Erro(400, "coloque o código de barras ou a foto do boleto");
   return { empresa, chave, centavos: pixCentavos(d.valor), nota: null, produtos: null, vence };
 }
+function pixChave(v) {
+  const chave = String(v ?? "").replace(/[\r\n\t]+/g, "").trim();
+  if (chave.length < 5) throw new Erro(400, "preencha a chave Pix");
+  if (chave.length > 600) throw new Erro(400, "a chave Pix está grande demais: cole só a chave ou o copia e cola");
+  return chave;
+}
 function pixCampos(d) {
   const linha = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
   const empresa = linha(d.empresa, 100);
   if (empresa.length < 2) throw new Erro(400, "preencha a empresa");
-  const chave = String(d.chave ?? "").replace(/[\r\n\t]+/g, "").trim();
-  if (chave.length < 5) throw new Erro(400, "preencha a chave Pix");
-  if (chave.length > 600) throw new Erro(400, "a chave Pix está grande demais: cole só a chave ou o copia e cola");
+  const chave = pixChave(d.chave);
   return { empresa, chave, centavos: pixCentavos(d.valor), nota: linha(d.nota, 60) || null, produtos: String(d.produtos ?? "").trim().slice(0, 1500) || null, vence: null };
 }
 function pixArquivos(lista) {
@@ -3939,7 +3949,7 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
       const igual = await (conta
         ? db
             .prepare("SELECT por, criado_em, status FROM pix_pagar WHERE tipo='conta' AND status IN ('pendente','pago') AND ((chave<>'' AND chave=?) OR (empresa=? COLLATE NOCASE AND centavos=? AND vence=?)) ORDER BY id DESC LIMIT 1")
-            .bind(c.chave, c.empresa, c.centavos, c.vence)
+            .bind(c.pix ? "" : c.chave, c.empresa, c.centavos, c.vence) // a chave Pix se repete todo mês, o código de barras não
         : db
             .prepare(
               "SELECT por, criado_em, status FROM pix_pagar WHERE tipo='pix' AND status IN ('pendente','pago') AND ((chave=? AND centavos=? AND criado_em>=?) OR (nota IS NOT NULL AND nota=? AND empresa=? COLLATE NOCASE)) ORDER BY id DESC LIMIT 1",
@@ -4024,11 +4034,11 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
     const pagar = db.prepare("UPDATE pix_pagar SET status='pago', pago_em=?, pago_por=? WHERE id=? AND status='pendente' AND rev=?").bind(agora(), usuario, id, Number(d.rev));
     let proxima = null;
     if (conta && atual.mensal) {
-      // a do mês seguinte nasce junto com o pagamento (ou os dois gravam, ou nenhum); o código de barras não repete, porque muda todo mês
+      // a do mês seguinte nasce junto com o pagamento (ou os dois gravam, ou nenhum); a chave Pix repete; o código de barras não, porque muda todo mês
       proxima = mesSeguinte(atual.vence, atual.mensal);
       const r = await db.batch([
         db
-          .prepare("INSERT INTO pix_pagar (criado_em, por, empresa, chave, centavos, nota, produtos, tipo, vence, mensal, origem) SELECT ?, por, empresa, '', centavos, nota, produtos, tipo, ?, mensal, id FROM pix_pagar WHERE id=? AND status='pendente' AND rev=? AND NOT EXISTS (SELECT 1 FROM pix_pagar f WHERE f.origem=? AND f.status<>'cancelado')")
+          .prepare("INSERT INTO pix_pagar (criado_em, por, empresa, chave, centavos, nota, produtos, tipo, vence, mensal, origem) SELECT ?, por, empresa, CASE WHEN length(chave) IN (47,48) AND chave NOT GLOB '*[^0-9]*' THEN '' ELSE chave END, centavos, nota, produtos, tipo, ?, mensal, id FROM pix_pagar WHERE id=? AND status='pendente' AND rev=? AND NOT EXISTS (SELECT 1 FROM pix_pagar f WHERE f.origem=? AND f.status<>'cancelado')")
           .bind(agora(), proxima, id, Number(d.rev), id),
         pagar,
       ]);

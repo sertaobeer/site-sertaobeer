@@ -95,3 +95,9 @@
 .px-mensal input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: #0e0e10; cursor: pointer; }
 .px-mensal span { display: grid; }
 .px-mensal small { font-size: 13px; color: var(--muted); }
+/* v2026.12.29j: conta paga com boleto ou com chave Pix */
+.px-forma { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: var(--sunk); }
+.px-forma button { min-height: 44px; border: 0; border-radius: 11px; background: none; color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.px-forma button[aria-pressed="true"] { background: #0e0e10; color: #fff; }
+.px-forma button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.px-form [data-so][hidden] { display: none; }
