@@ -1199,8 +1199,8 @@ async function desligadosDados(db) {
     ...(await mudarDados(db)),
   };
 }
-async function desligados(db, sessao, metodo, caminho, corpo) {
-  if (metodo === "GET" && caminho === "/api/desligados") return desligadosDados(db);
+async function desligados(db, env, sessao, metodo, caminho, corpo) {
+  if (metodo === "GET" && caminho === "/api/desligados") return { ...(await desligadosDados(db)), portfolioZe: await zvProdutosPortfolio(db, env) };
   if (metodo === "POST" && caminho === "/api/desligados/estoque") {
     const dados = await corpo();
     const itens = (Array.isArray(dados.itens) ? dados.itens : []).slice(0, 5000).map((x) => [String((x && x[0]) || "").slice(0, 20), String((x && x[1]) || "").slice(0, 80), Number(x && x[2]) || 0, Number(x && x[3]) > 0 ? r2(Number(x[3])) : 0, String((x && x[4]) || "").trim().slice(0, 40)]).filter((x) => x[0] && x[1]);
@@ -3827,7 +3827,7 @@ async function api(req, env, url) {
   if (caminho === "/api/ligar") return ligarApi(db, env, sessao, metodo, corpo); // v2026.12.29m
   if (caminho === "/api/gelar" || caminho.startsWith("/api/gelar/")) return gelar(db, sessao, metodo, caminho, corpo);
   if (caminho === "/api/estoque-valor" || caminho.startsWith("/api/estoque-valor/")) return estoqueValor(db, env, sessao, metodo, caminho); // v2026.12.23i
-  if (caminho === "/api/desligados" || caminho.startsWith("/api/desligados/")) return desligados(db, sessao, metodo, caminho, corpo); // v2026.12.14g
+  if (caminho === "/api/desligados" || caminho.startsWith("/api/desligados/")) return desligados(db, env, sessao, metodo, caminho, corpo); // v2026.12.14g
   if (caminho === "/api/compras" || caminho.startsWith("/api/compras/")) { // v2026.12.28a Fazer compras
     exigirAdmin(sessao);
     if (metodo === "GET" && caminho === "/api/compras") return comprasTela(db);
@@ -4576,13 +4576,57 @@ const ZV_KPIS = `query sellerKpis($filters: KpiFilterInput) { kpis(filters: $fil
 // É diferente da meta "Portfólio ideal", que é a média da semana.
 const ZV_LISTAS = `query sellerRecommendedLists($isActive: Boolean!) { recommendedLists(isActive: $isActive) {
   id name insights { totalProducts totalActiveProducts activeProductsPercentage lastUpdatedAt } } }`;
-function zvLerPortfolio(listas) {
+function zvAcharPortfolio(listas) {
   const limpo = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
-  const x = (listas || []).find((l) => limpo(l.name) === "portfolio ideal");
+  return (listas || []).find((l) => limpo(l.name) === "portfolio ideal");
+}
+function zvLerPortfolio(listas) {
+  const x = zvAcharPortfolio(listas);
   const i = x && x.insights;
   if (!i || i.activeProductsPercentage == null || !(Number(i.totalProducts) > 0)) return null;
   const pct = Number(i.activeProductsPercentage);
   return Number.isFinite(pct) ? { pct, ativos: Number(i.totalActiveProducts) || 0, total: Number(i.totalProducts) } : null;
+}
+// v2026.12.29zu: QUAIS são os produtos do portfólio ideal. É o mesmo filtro da tela Estoque de Produtos do Seu Zé quando se toca na barra
+// (recommendedListId). A lista muda pouco: lê de 6 em 6 horas, quando alguém abre a tela, e guarda. Se falhar, fica a última lida.
+const ZP_CHAVE = "ze_portfolio";
+const ZP_CADA = 6 * 3600000;
+const ZP_ITENS = `query sellerProductInventory($filters: ProductInventoryFiltersInput! $pagination: PaginationInput!) {
+  productInventory(filters: $filters, pagination: $pagination) { items { productVariantId } paginationInfo { page perPage total } } }`;
+let zpRodando = null;
+async function zpLer(db, env, antes) {
+  const t = Date.now();
+  let d;
+  try {
+    const lista = zvAcharPortfolio((await zvChamar(env, ZV_LISTAS, { isActive: true })).recommendedLists);
+    if (!lista || !lista.id) throw new Error("o Zé não mandou a lista do portfólio ideal");
+    const ids = new Set();
+    let total = 0;
+    for (let page = 1; page <= 20; page++) {
+      const r = (await zvChamar(env, ZP_ITENS, { filters: { recommendedListId: lista.id }, pagination: { page, perPage: 50 } })).productInventory || {};
+      const n = ids.size;
+      for (const x of r.items || []) if (x && x.productVariantId != null) ids.add(String(x.productVariantId));
+      total = Number(r.paginationInfo && r.paginationInfo.total) || 0;
+      if (ids.size === n || ids.size >= total) break;
+    }
+    // lista pela metade, ou o estoque inteiro (filtro ignorado), pintaria produto errado
+    const barra = Number(lista.insights && lista.insights.totalProducts) || 0;
+    if (!ids.size || ids.size < total || (barra && ids.size > barra * 1.5)) throw new Error(`a lista do portfólio veio com ${ids.size} de ${total || barra}`);
+    d = { ids: [...ids], em: t, erro: null, esperarAte: 0 };
+  } catch (e) {
+    d = { ...antes, erro: String((e && (e.texto || e.message)) || e).slice(0, 200), esperarAte: t + 10 * 60000 };
+  }
+  await sqlMeta(db, ZP_CHAVE, d).run();
+  return d;
+}
+async function zvProdutosPortfolio(db, env) {
+  const d = (await lerMeta(db, ZP_CHAVE)) || {};
+  const t = Date.now();
+  const sai = (x) => ({ ids: x.ids || null, em: x.em || null, erro: x.erro || null });
+  if (!zvLigado(env) || t - (d.em || 0) < ZP_CADA || t < (d.esperarAte || 0)) return sai(d);
+  if (!zpRodando) zpRodando = zpLer(db, env, d).finally(() => (zpRodando = null));
+  // o Zé demorando não segura a tela: ela abre com a última lista
+  return sai(await Promise.race([zpRodando.catch(() => d), new Promise((ok) => setTimeout(() => ok(d), 8000))]));
 }
 let zvSessao = null, // login do Zé, só na memória do servidor (não vai para o banco)
   zvRodando = null,
