@@ -81,7 +81,7 @@ const r2 = (v) => Math.round(Number(v) * 100) / 100;
 let iniciado = false;
 // número do "esquema" do banco: as tabelas e índices só são (re)criados quando este número muda
 // (antes eram ~30 comandos CREATE toda vez que o servidor acordava)
-const ESQUEMA = "2026.12.29u";
+const ESQUEMA = "2026.12.29v";
 async function iniciarBanco(db) {
   if (iniciado) return;
   try {
@@ -1136,14 +1136,13 @@ async function desligadosDados(db) {
     .bind("t-" + d)
     .all();
   const dias = await db.prepare("SELECT COUNT(*) AS n, MIN(id) AS de FROM turnos WHERE id >= ? AND json_type(doc,'$.entradas.linx.vendas')='array'").bind("t-" + d).first();
-  const g = await db.prepare("SELECT nome, ean, liga_em, status FROM gelar WHERE status IN ('gelando','sem_par') ORDER BY liga_em DESC LIMIT 400").all().catch(() => ({ results: [] }));
   return {
     estoque: await lerMeta(db, "estoque_linx"),
     ze,
     ifoodTodos: so(await lerIfood(db, "todos")),
     ifoodAtivos: so(await lerIfood(db, "ativos")),
     vendas: { dias: (dias && dias.n) || 0, de: dias && dias.de ? String(dias.de).slice(2) : null, itens: (v.results || []).map((r) => [r.p, r.q]) },
-    gelando: g.results || [],
+    gelando: await gelandoLista(db),
     ocultos: (await lerMeta(db, "desligados_ocultos")) || {},
     ativados: await ativadoLista(db),
     agora: agora(),
@@ -1819,7 +1818,7 @@ async function gelarAvisarCaixa(db, env, avisos) {
 async function roboGelarLer(db, env, req) {
   exigirRobo(env, req);
   const limite = new Date(Date.now() - 4 * 86400000).toLocaleString("sv-SE", { timeZone: "America/Sao_Paulo" }).replace(" ", "T");
-  const r = await db.prepare("SELECT * FROM gelar WHERE status IN ('gelando','sem_par') AND chegou_em >= ? ORDER BY liga_em LIMIT 400").bind(limite).all();
+  const r = await db.prepare("SELECT * FROM gelar WHERE status IN ('gelando','sem_par') AND chave NOT LIKE 'mao:%' AND chegou_em >= ? ORDER BY liga_em LIMIT 400").bind(limite).all();
   const v = await db.prepare("SELECT * FROM gelar_vinculos").all();
   const vinculos = {};
   for (const x of v.results || []) vinculos[x.vkey] = { ze: jsonOu(x.ze, []), ifood: jsonOu(x.ifood, []) };
@@ -2127,6 +2126,90 @@ async function roboLigar(db, env, req, metodo, corpo) {
   if (resta) await chamarRobo(env, "ligar.yml", {}).catch(() => {});
   return { ok: true };
 }
+// v2026.12.29u: "Gelando" marcado à mão na tela "Desligados com estoque" (chave 'mao:código'). A pessoa escolhe 3, 5 ou 8 horas
+// e, na hora, gelarNaHora põe o produto na mesma fila do botão Ativar. O robô das notas não mexe nestas linhas.
+const GELAR_OPCOES = [3, 5, 8];
+async function gelandoLista(db) {
+  const r = await db
+    .prepare("SELECT id, nome, ean, liga_em, status, CASE WHEN chave LIKE 'mao:%' THEN 1 ELSE 0 END AS mao, ze, ifood, ze_res, por FROM gelar WHERE status IN ('gelando','sem_par') AND (chave NOT LIKE 'mao:%' OR liga_em >= ?) ORDER BY liga_em DESC LIMIT 400")
+    .bind(fmtBrasilia(Date.now() - 86400000))
+    .all()
+    .catch(() => ({ results: [] }));
+  return (r.results || []).map((x) => ({ ...x, ze: (jsonOu(x.ze, null) || []).length, ifood: (jsonOu(x.ifood, null) || []).length }));
+}
+async function gelarMarcar(db, sessao, d) {
+  exigirAdmin(sessao);
+  if (Array.isArray(d.cancelar)) {
+    const ids = d.cancelar.slice(0, 20).map(Number).filter(Boolean);
+    if (!ids.length) throw new Erro(400, "falta o produto");
+    await db.batch([
+      ...ids.map((id) => db.prepare("UPDATE gelar SET status='nao_ligar', detalhe=?, por=?, atualizado_em=? WHERE id=? AND status IN ('gelando','sem_par')").bind("Não ligar (pedido por " + sessao.nome + ")", sessao.nome, agora(), id)),
+      sqlRegistro(db, sessao.nome, null, "cancelou gelando", { nome: String(d.nome || "").slice(0, 80) }),
+    ]);
+    return { ok: true, gelando: await gelandoLista(db), agora: agora() };
+  }
+  const horas = Number(d.horas);
+  if (!GELAR_OPCOES.includes(horas)) throw new Erro(400, "escolha 3, 5 ou 8 horas");
+  const cod = String(d.cod || "").slice(0, 20);
+  if (!cod) throw new Erro(400, "falta o produto");
+  // o nome vem da última leitura de cada app, pelo código (igual ao botão Ativar)
+  const nomes = { ze: new Map(), ifood: new Map() };
+  const z = await lerMeta(db, "ze_status");
+  for (let i = 0; z && i < z.pedacos; i++) for (const x of (await lerMeta(db, `ze_status_${i}`)) || []) nomes.ze.set(String(x[0]), x[1]);
+  for (const m of ["todos", "ativos"]) for (const x of ((await lerIfood(db, m)) || { itens: [] }).itens) nomes.ifood.set(String(x.id), x.nome);
+  const alvos = (app) => [...new Set((Array.isArray(d[app]) ? d[app] : []).map(String))].slice(0, 8).filter((id) => nomes[app].has(id)).map((id) => ({ id, nome: nomes[app].get(id) }));
+  const ze = alvos("ze"), ifood = alvos("ifood");
+  if (!ze.length && !ifood.length) throw new Erro(400, "não achei esse produto na última leitura. Atualize a página e tente de novo");
+  const chave = "mao:" + cod;
+  const nome = String(d.nome || (ze[0] || ifood[0]).nome).slice(0, 160);
+  const em = agora();
+  await db.batch([
+    // marcou de novo: vale o tempo novo
+    db.prepare("UPDATE gelar SET status='nao_ligar', detalhe='Marcado de novo', atualizado_em=? WHERE chave=? AND status='gelando'").bind(em, chave),
+    db
+      .prepare("INSERT INTO gelar (chave, nitem, fornecedor, nome, ean, vkey, chegou_em, liga_em, status, ze, ifood, por, atualizado_em) VALUES (?,?,?,?,?,?,?,?,'gelando',?,?,?,?)")
+      .bind(chave, Date.now(), `Marcado por ${sessao.nome} (${horas} h)`, nome, cod, chave, em, somaHoras(em, horas), JSON.stringify(ze), JSON.stringify(ifood), sessao.nome, em),
+    sqlRegistro(db, sessao.nome, null, "marcou gelando", { nome, horas }),
+  ]);
+  return { ok: true, gelando: await gelandoLista(db), agora: agora() };
+}
+// passou o tempo: manda ativar. Só das 9h à meia-noite. O iFood espera o Chrome do computador da loja estar aberto
+let gelChecado = 0;
+async function gelarNaHora(env) {
+  try {
+    gelChecado = Date.now();
+    const db = env.DB;
+    if (!db || Number(agora().slice(11, 13)) < 9) return;
+    const r = await db
+      .prepare("SELECT id, nome, por, ze, ifood, ze_res, ifood_res FROM gelar WHERE chave LIKE 'mao:%' AND status='gelando' AND liga_em <= ? AND liga_em >= ? ORDER BY liga_em LIMIT 60")
+      .bind(agora(), fmtBrasilia(Date.now() - 86400000))
+      .all();
+    if (!(r.results || []).length) return;
+    const v = await lerMeta(db, "gelar_ifood_visto");
+    const lojaAberta = !!(v && v.em && Date.now() - msDe(v.em) < 15 * 60000);
+    let nZe = 0;
+    for (const x of r.results)
+      for (const app of ["ze", "ifood"]) {
+        const alvos = jsonOu(x[app], null) || [];
+        if (x[app + "_res"] || !alvos.length || (app === "ifood" && !lojaAberta)) continue;
+        // reserva a vez: outra cópia do site não manda junto (e quem cancelou agora fica cancelado)
+        const outra = app === "ze" ? "ifood" : "ze";
+        const u = await db
+          .prepare(`UPDATE gelar SET ${app}_res=?1, status=CASE WHEN ${outra}_res IS NULL AND COALESCE(${outra},'[]')<>'[]' THEN status ELSE 'feito' END, atualizado_em=?2 WHERE id=?3 AND status='gelando' AND ${app}_res IS NULL`)
+          .bind("mandado ativar às " + agora().slice(11, 16), agora(), x.id)
+          .run();
+        if (!(u && u.meta && u.meta.changes)) continue;
+        await db.batch([db.prepare("INSERT INTO ligar (criado_em, por, nome, app, alvos, status, atualizado_em) VALUES (?,?,?,?,?,'pedido',?)").bind(agora(), x.por, x.nome, app, JSON.stringify(alvos), agora())]);
+        if (app === "ze") nZe++;
+      }
+    if (nZe)
+      try {
+        await chamarRobo(env, "ligar.yml", {});
+      } catch (e) {
+        await db.batch([db.prepare("UPDATE ligar SET status='erro', res=?, atualizado_em=? WHERE app='ze' AND status='pedido'").bind("erro: " + String(e.texto || e.message || "não consegui chamar o robô").slice(0, 200), agora())]);
+      }
+  } catch (_) {}
+}
 // tela "Bebidas gelando" (qualquer pessoa logada vê e pode apertar "Não ligar"; par e modo só administrador)
 async function gelar(db, sessao, metodo, caminho, corpo) {
   const usuario = sessao.nome;
@@ -2135,6 +2218,7 @@ async function gelar(db, sessao, metodo, caminho, corpo) {
     const r = await db.prepare("SELECT * FROM gelar WHERE chegou_em >= ? OR status IN ('gelando','sem_par') ORDER BY liga_em DESC, nitem LIMIT 500").bind(limite).all();
     return { agora: agora(), modo: await gelarModo(db), robo: await lerMeta(db, "gelar_robo"), ifoodVisto: await lerMeta(db, "gelar_ifood_visto"), itens: (r.results || []).map(linhaGelar) };
   }
+  if (metodo === "POST" && caminho === "/api/gelar/marcar") return gelarMarcar(db, sessao, await corpo());
   if (metodo === "POST" && caminho === "/api/gelar/modo") {
     exigirAdmin(sessao);
     const d = await corpo();
@@ -4917,6 +5001,7 @@ export default {
       if (ctx && ctx.waitUntil && Date.now() - cxLxChecado >= 3 * 60000) ctx.waitUntil(cxAberturaLinx(env)); // v2026.12.29g com quanto o caixa abriu
       if (ctx && ctx.waitUntil && Date.now() - dcChecado >= 60000) ctx.waitUntil(dcPorTras(env)); // v2026.12.29o o turno se enche durante o dia
       if (ctx && ctx.waitUntil && Date.now() - estChecado >= 2 * 60000) ctx.waitUntil(estPorTras(env)); // v2026.12.29t estoque de 30 em 30 min
+      if (ctx && ctx.waitUntil && Date.now() - gelChecado >= 60000) ctx.waitUntil(gelarNaHora(env)); // v2026.12.29u "Gelando" marcado à mão
       if (ctx && ctx.waitUntil && url.pathname !== "/api/ze/vivo" && Date.now() - zvFundo >= 3 * 60000) ctx.waitUntil(zvPorTras(env)); // v2026.12.24c
       return new Response(JSON.stringify(r), {
         headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...SEGURANCA },
