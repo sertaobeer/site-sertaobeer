@@ -2693,7 +2693,8 @@ function zeParaSite(o) {
 }
 // todos os pedidos do turno (dia D 06:00 até D+1 05:59, horário de Brasília)
 // "vivo" (painel): usa o login que já está aberto e só a lista de pedidos, sem as tentativas e diagnósticos do botão
-async function zeBuscarPedidos(env, dia, vivo) {
+// "dia" (alimentar o turno): o mesmo login aberto, mas pergunta também a forma de pagamento que faltar
+async function zeBuscarPedidos(env, dia, vivo, comForma) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dia || ""))) throw new Erro(400, "dia inválido");
   const usuario = String(env.ZE_USUARIO || "").trim();
   const senha = String(env.ZE_SENHA || "").trim();
@@ -2752,14 +2753,14 @@ async function zeBuscarPedidos(env, dia, vivo) {
   // ao abrir um pedido), em lotes de 40 pedidos por chamada
   let diagPag = null;
   const faltam = () => [...vistos.values()].filter((p) => !p.p);
-  if (!vivo && vistos.size && faltam().length) {
+  if ((!vivo || comForma) && vistos.size && faltam().length) {
     diagPag = { semPagamentoNaLista: faltam().length, achadosNoDetalhe: 0, amostraLista: [...new Set(faltam().slice(0, 5).map((p) => p._pg))] };
     try {
       const lista = faltam().slice(0, 240);
       for (let k = 0; k < lista.length; k += 40) {
         const lote = lista.slice(k, k + 40);
         const corpo = lote.map((p, n) => `a${n}: sellerOrderDetail(number: ${JSON.stringify(p._num || p.n)}) { payment { type } }`).join(" ");
-        const r = await zeChamar(`query { ${corpo} }`, {}, token, cookies);
+        const r = await chamar(`query { ${corpo} }`, {});
         if (k === 0) diagPag.amostraDetalhe = JSON.stringify(r.a0 === undefined ? "(sem resposta)" : r.a0).slice(0, 80);
         lote.forEach((p, n) => {
           const d = r["a" + n];
@@ -2841,6 +2842,7 @@ async function roboIfoodPedidosReceber(db, env, req, dados) {
   }
   if (dados.erro) {
     await db.batch([...marca, sqlMeta(db, "ifoodped_estado", { em: agora(), pedidoEm, erro: String(dados.erro).slice(0, 300) })]);
+    if (pedido && pedido.em === pedidoEm && pedido.auto) await dcMarcar(db, pedido.dia, "ifood", { erro: String(dados.erro).slice(0, 200) });
     return { ok: true };
   }
   // cancelado no site ("Cancelar"): a extensão terminou depois, mas a lista não é usada
@@ -2854,6 +2856,7 @@ async function roboIfoodPedidosReceber(db, env, req, dados) {
       sqlMeta(db, "ifoodped_estado", { em: agora(), pedidoEm, chars: texto.length, paginas: Number(dados.paginas) || 1, auto: true }),
       sqlMeta(db, IV_CHAVE, { em: Date.now(), dia: pedido.dia, texto: texto.slice(0, 1000000) }),
     ]);
+    await dcIfood(db, pedido.dia, texto).catch((e) => dcMarcar(db, pedido.dia, "ifood", { erro: dcErro(e) }));
     return { ok: true };
   }
   const dia = agora().slice(0, 10);
@@ -2865,6 +2868,191 @@ async function roboIfoodPedidosReceber(db, env, req, dados) {
     db.prepare("DELETE FROM robo_fila WHERE tipo='ifood' AND aplicado IN (1,2,3) AND dia < date(?, '-30 days')").bind(dia),
   ]);
   return { ok: true, filaId };
+}
+
+// ------------------------------------------------------------ v2026.12.29o: o turno vai se enchendo durante o dia
+// A cada 15 min o site guarda no turno aberto os pedidos do Zé (direto do Seu Zé) e do iFood (pela extensão, sem ninguém
+// apertar nada). Quem acorda isto é qualquer acesso ao site, inclusive a pergunta que a extensão faz a cada 30 s.
+// No fechamento o botão continua lendo tudo e o robô auditor confere: esta leitura nunca serve de prova para ele.
+// Regras iguais às do botão: turno fechado não muda, o que foi corrigido à mão fica, e só grava se mudou alguma coisa.
+const DC_CHAVE = "dia_caixa";
+const DC_CADA = 15 * 60000;
+let dcChecado = 0;
+const dcErro = (e) => String((e && (e.texto || e.message)) || e).slice(0, 200);
+async function dcCorte(db) {
+  const c = await db.prepare("SELECT valor FROM config WHERE chave='corte'").first();
+  return c ? Number(JSON.parse(c.valor)) || 0 : 6;
+}
+// guarda o andamento de um lado sem apagar o do outro (Zé e iFood podem terminar juntos)
+async function dcMarcar(db, dia, qual, v) {
+  const novo = JSON.stringify({ tentou: agora(), erro: null, ...v });
+  await db.batch([
+    db.prepare("INSERT OR IGNORE INTO meta (chave, valor) VALUES (?, ?)").bind(DC_CHAVE, JSON.stringify({ dia })),
+    db.prepare("UPDATE meta SET valor=json_object('dia', ?) WHERE chave=? AND json_extract(valor,'$.dia')<>?").bind(dia, DC_CHAVE, dia),
+    // com erro, continua mostrando a última leitura que deu certo
+    db.prepare(`UPDATE meta SET valor=json_set(valor,'$.${qual}',json_patch(COALESCE(json_extract(valor,'$.${qual}'),'{}'),?)) WHERE chave=?`).bind(novo, DC_CHAVE),
+  ]);
+}
+// junta a lista nova no turno; "juntar" devolve null quando não há nada para mudar
+async function dcGravar(db, dia, oque, n, juntar) {
+  const tid = "t-" + dia;
+  return semAtropelar(async () => {
+    const linha = await db.prepare("SELECT doc FROM turnos WHERE id=?").bind(tid).first();
+    const doc = linha ? JSON.parse(linha.doc) : { data: dia, pedidos: [], arquivo: null, importadoEm: null, status: "aberto", entradas: { entregadores: {}, gaveta: {} } };
+    if (doc.status === "fechado") return false;
+    if (!juntar(doc, !linha)) return false;
+    await gravarTurno(db, tid, linha, doc, [sqlRegistro(db, "Leitura do dia", tid, "importar" + (oque === "ifood" ? " ifood" : ""), { pedidos: n })]);
+    return true;
+  });
+}
+async function dcZe(db, env, dia) {
+  const r = await zeBuscarPedidos(env, dia, true, true);
+  const contou = (p) => /^\s*entregue/i.test(p.st || "");
+  // pedido em andamento ainda sem a forma de pagamento espera a próxima leitura; entregue sem forma conhecida é problema
+  const semForma = r.pedidos.filter((p) => !p.p && contou(p));
+  if (semForma.length) throw new Erro(502, `o Zé mandou ${semForma.length} pedido(s) entregue(s) sem forma de pagamento conhecida`);
+  const lista = r.pedidos.filter((p) => p.p);
+  if (lista.length >= 15 && !lista.some((p) => ["pix", "nubank", "credito_online"].includes(p.p))) throw new Erro(502, "o Zé mandou os pedidos sem nenhum pago no app");
+  if (lista.length)
+    await dcGravar(db, dia, "ze", lista.length, (doc) => {
+      const mapa = new Map((doc.pedidos || []).map((p) => [String(p.n), p]));
+      const batem = lista.filter((p) => mapa.has(String(p.n))).length;
+      if (mapa.size >= 10 && batem < Math.min(mapa.size, lista.length) * 0.5) throw new Erro(502, "os números dos pedidos do Zé vieram diferentes dos que já estão no turno");
+      const antes = JSON.stringify(doc.pedidos || []);
+      for (const p of lista) {
+        const old = mapa.get(String(p.n));
+        if (old && old.m) continue; // lançado à mão: quem decide é o botão, no fechamento
+        const novo = { ...p };
+        if (old && old.ea && !p.e) Object.assign(novo, { e: old.e, en: old.en, ea: true });
+        if (old && old.x) novo.x = old.x;
+        // mantém o objeto antigo quando nada mudou (a ordem dos campos não conta como mudança)
+        if (!old || Object.keys(novo).some((k) => novo[k] !== old[k])) mapa.set(String(p.n), novo);
+      }
+      const pedidos = [...mapa.values()].sort((a, b) => (a.dt < b.dt ? -1 : 1));
+      if (JSON.stringify(pedidos) === antes) return false;
+      Object.assign(doc, { pedidos, arquivo: "Zé (leitura do dia)", importadoEm: new Date().toISOString() });
+      return true;
+    });
+  await dcMarcar(db, dia, "ze", { em: agora(), n: lista.filter(contou).length });
+}
+// a mesma leitura do app.js (lerIfoodV3): só a lista da extensão 3.0, que traz os valores exatos
+function dcLerIfood(texto) {
+  const MARCA = "SB-IFOOD-3 ";
+  if (!texto.startsWith(MARCA)) return null;
+  const j = JSON.parse(texto.slice(MARCA.length));
+  const local = (iso) => {
+    const x = String(iso || "");
+    if (!/(Z|[+-]\d{2}:?\d{2})$/.test(x)) return x.slice(0, 19);
+    const t = Date.parse(x);
+    return isNaN(t) ? "" : new Date(t - 3 * 3600000).toISOString().slice(0, 19);
+  };
+  const forma = (l) => {
+    const naEntrega = (l || []).find((m) => m[1] && m[1] !== "IFOOD");
+    if (!naEntrega) return "app";
+    const m = String(naEntrega[0]).toUpperCase();
+    return /CASH|DINHEIRO/.test(m) ? "din" : /DEBIT/.test(m) ? "deb" : /CREDIT/.test(m) ? "cre" : /PIX/.test(m) ? "pix" : /VOUCHER|MEAL|FOOD/.test(m) ? "vale" : "?";
+  };
+  return (j.pedidos || [])
+    .map((o) => {
+      const it = o.it == null ? null : r2(o.it), pg = o.pg == null ? it : r2(o.pg);
+      const cancel = /CANCEL|REJECT|DECLIN/i.test(o.st || "");
+      const v = o.liq != null && o.liq > 0 ? r2(o.liq) : it != null ? it : pg || 0;
+      const p = { n: String(o.n), dt: local(o.dt), v: cancel ? 0 : v, cod: forma(o.m) };
+      if (cancel) p.cancel = true;
+      p.k = String(o.id);
+      p.liq = v;
+      if (pg != null) p.pg = pg;
+      if (it != null) p.it = it;
+      if (it != null && pg != null) p.en = Math.max(0, r2(pg - it));
+      return p;
+    })
+    .filter((p) => p.dt && p.n);
+}
+async function dcIfood(db, dia, texto) {
+  const lidos = dcLerIfood(texto);
+  if (!lidos || !/^\d{4}-\d{2}-\d{2}$/.test(String(dia || ""))) return;
+  const corte = await dcCorte(db);
+  const lista = lidos.filter((p) => turnoDaVenda(p.dt.slice(0, 16), corte) === dia);
+  const cf = await db.prepare("SELECT valor FROM config WHERE chave='formas'").first();
+  const gravadas = cf ? JSON.parse(cf.valor) : null;
+  const formas = (gravadas && gravadas.length ? gravadas : FORMAS_PADRAO).filter((f) => f.ativo !== false);
+  const idForma = (cod) => {
+    if (!["din", "deb", "cre", "pix", "vale", "app"].includes(cod)) return null;
+    const f = formas.find((x) => x.id === cod) || formas.find((x) => x.tipo === ({ din: "dinheiro", app: "online" }[cod] || "maquininha"));
+    return f ? f.id : null;
+  };
+  if (lista.length)
+    await dcGravar(db, dia, "ifood", lista.length, (doc, novoTurno) => {
+      if (novoTurno && lista.every((p) => p.cancel)) return false;
+      const mapa = new Map((doc.ifoodPedidos || []).map((p) => [p.k || p.n, p]));
+      const antes = JSON.stringify(doc.ifoodPedidos || []);
+      for (const p of lista) {
+        let velha = p.k;
+        if (!mapa.has(p.k)) {
+          const igual = [...mapa].find(([, a]) => String(a.n) === p.n && !a.k && (!a.dt || Math.abs(Date.parse(a.dt) - Date.parse(p.dt)) < 12 * 3600000));
+          if (igual) velha = igual[0];
+        }
+        const old = mapa.get(velha);
+        if (old && old.man) continue; // corrigido à mão no site
+        if (old && velha === p.k && Object.keys({ ...old, ...p }).every((k) => old[k] === p[k])) continue;
+        if (velha !== p.k) mapa.delete(velha);
+        mapa.set(p.k, p);
+      }
+      const todos = [...mapa.values()].sort((a, b) => ((a.dt || "") < (b.dt || "") ? -1 : 1));
+      if (JSON.stringify(todos) === antes) return false;
+      const vendas = {};
+      for (const c of ["din", "deb", "cre", "pix", "vale", "app"]) if (idForma(c)) vendas[idForma(c)] = null;
+      for (const p of todos) {
+        const f = p.cancel ? null : idForma(p.cod);
+        if (f) vendas[f] = r2((vendas[f] || 0) + p.v);
+      }
+      doc.ifoodPedidos = todos;
+      mesclar(doc, { entradas: { ifood: { vendas, recebidoEm: new Date().toISOString(), auto: todos.filter((p) => !p.cancel).length, taxasApp: null, liqApp: null } } });
+      return true;
+    });
+  await dcMarcar(db, dia, "ifood", { em: agora(), n: lista.filter((p) => !p.cancel).length });
+}
+async function dcPorTras(env) {
+  try {
+    dcChecado = Date.now();
+    const db = env.DB;
+    const a = agora(), h = Number(a.slice(11, 13));
+    if (!db || (h >= 3 && h < 9)) return;
+    const dia = turnoDaVenda(a.slice(0, 16), await dcCorte(db));
+    const [est, li, pedidoCru, visto] = await Promise.all([
+      lerMeta(db, DC_CHAVE),
+      db.prepare("SELECT json_extract(doc,'$.status') AS st FROM turnos WHERE id=?").bind("t-" + dia).first(),
+      db.prepare("SELECT valor FROM meta WHERE chave='ifoodped_pedido'").first(),
+      lerMeta(db, "ifoodped_visto"),
+    ]);
+    if (li && li.st === "fechado") return;
+    const e = est && est.dia === dia ? est : {};
+    const t = Date.now();
+    const passou = (x) => !x || !x.tentou || t - msDe(x.tentou) >= DC_CADA;
+    // iFood: deixa o pedido; a extensão pega na próxima pergunta. Nunca passa na frente de quem apertou o botão.
+    const ped = pedidoCru ? JSON.parse(pedidoCru.valor) : null;
+    const viva = visto && t - msDe(visto.em) < 7 * 60000 && parseInt(visto.versao, 10) >= 3;
+    const estIf = await lerMeta(db, "ifoodped_estado");
+    const doBotao = ped && !ped.auto && !ped.cancelado && !(estIf && estIf.pedidoEm === ped.em) && t - msDe(ped.em) < 15 * 60000;
+    if (viva && !doBotao && passou(e.ifood) && !(ped && ped.auto && t - msDe(ped.em) < 5 * 60000)) {
+      const novo = JSON.stringify({ em: a, por: "leitura do dia", dia, auto: true });
+      // só troca se ninguém pediu nada nesse meio tempo
+      if (pedidoCru) await db.prepare("UPDATE meta SET valor=? WHERE chave='ifoodped_pedido' AND valor=?").bind(novo, pedidoCru.valor).run();
+      else await db.prepare("INSERT OR IGNORE INTO meta (chave, valor) VALUES ('ifoodped_pedido', ?)").bind(novo).run();
+    }
+    if (zvLigado(env) && passou(e.ze)) {
+      await dcMarcar(db, dia, "ze", {}); // reserva a vez: outra cópia do site não lê junto
+      await dcZe(db, env, dia).catch((x) => dcMarcar(db, dia, "ze", { erro: dcErro(x) }));
+    }
+  } catch (_) {}
+}
+// GET /api/dia-caixa: o que já está guardado e se algum lado parou (qualquer pessoa logada)
+async function dcVer(db) {
+  const a = agora();
+  const dia = turnoDaVenda(a.slice(0, 16), await dcCorte(db));
+  const [est, visto] = await Promise.all([lerMeta(db, DC_CHAVE), lerMeta(db, "ifoodped_visto")]);
+  const e = est && est.dia === dia ? est : {};
+  return { agora: a, dia, ze: e.ze || null, ifood: e.ifood || null, visto: visto || null };
 }
 
 // ------------------------------------------------------------ rotas /api
@@ -3184,6 +3372,7 @@ async function api(req, env, url) {
       return e;
     }
     if (caminho === "/api/versao") return { versao: await versaoAtual(db) };
+    if (caminho === "/api/dia-caixa") return dcVer(db); // v2026.12.29o
     if (caminho === "/api/historico") {
       const turno = url.searchParams.get("turno"),
         pessoa = url.searchParams.get("pessoa");
@@ -4410,6 +4599,7 @@ export default {
       if (url.pathname.startsWith("/api/robo/") && ctx && ctx.waitUntil && env.DB) ctx.waitUntil(vigiaDepoisRobo(env, req.method.toUpperCase(), url.pathname));
       if (ctx && ctx.waitUntil && Date.now() - cxAbChecado >= 5 * 60000) ctx.waitUntil(cxAberturaAuto(env)); // v2026.12.17f abertura sozinha
       if (ctx && ctx.waitUntil && Date.now() - cxLxChecado >= 3 * 60000) ctx.waitUntil(cxAberturaLinx(env)); // v2026.12.29g com quanto o caixa abriu
+      if (ctx && ctx.waitUntil && Date.now() - dcChecado >= 60000) ctx.waitUntil(dcPorTras(env)); // v2026.12.29o o turno se enche durante o dia
       if (ctx && ctx.waitUntil && url.pathname !== "/api/ze/vivo" && Date.now() - zvFundo >= 3 * 60000) ctx.waitUntil(zvPorTras(env)); // v2026.12.24c
       return new Response(JSON.stringify(r), {
         headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...SEGURANCA },
