@@ -20,7 +20,6 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd li small { display: block; color: var(--muted); font-size: 13px; }
 .vd .r { color: var(--bad) !important; }
 .modal .vd input { width: 100%; box-sizing: border-box; min-height: 48px; font-size: 16px; }
-.vd-ach button:not(.vd-sug) { flex: 1; display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
 .vd-ach button b { white-space: nowrap; }
 .vd-q { display: flex; align-items: center; gap: 4px; }
 .vd-q button { width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font-size: 20px; cursor: pointer; }
@@ -80,11 +79,11 @@ body:not(.vd-pode) .pb-vender { display: none; }
   .vd h4 { font-size: 17px; }
   .vd-tot { padding: 18px 22px; }
   .vd-tot b { font-size: 42px; }
-  .vd li > span:first-child, .vd-ach button:not(.vd-sug) { font-size: 17px; }
+  .vd li > span:first-child { font-size: 17px; }
   .vd li small { font-size: 14px; }
   .modal .vd #vd-q { min-height: 56px; font-size: 20px; }
   .vd .btn.g { min-height: 60px; font-size: 19px; }
-  .vd-pr { max-width: 520px; margin-left: auto; }
+  .vd-pr { flex: 0 0 100%; }
   .vd-env { padding: 24px; }
   .vd-env b { font-size: 32px; }
   .vd-env > span { font-size: 17px; }
@@ -97,9 +96,6 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-cobra li { justify-content: space-between; }
 .vd-cobra li b { font-size: 22px; }
 /* sugestão de preço fechado */
-.vd-sug { min-height: 36px; margin: 2px 0 6px; padding: 0 14px; border: 1px solid var(--ink); border-radius: 18px; background: #ffc800; color: #0d0d0f; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
-.vd-sug[aria-pressed="true"] { border-color: var(--line); background: var(--surface); color: var(--ink); font-weight: 500; }
-.modal .vd .vd-ach .vd-sug { flex: none; min-width: 84px; min-height: 40px; margin: 0; font-size: 15px; white-space: nowrap; }
 
 /* entrada do Vender: botões menores em cima e um pedido por linha embaixo */
 .vd-ini { display: grid; gap: 16px; }
@@ -145,7 +141,6 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-its li > span:first-child::first-line { line-height: 1.25; }
 .vd-its .vd-mp { min-height: 30px; gap: 8px; font-size: 13px; font-weight: 600; }
 .vd-its .vd-mp u { font-size: 13px; }
-.vd-its .vd-sug { min-height: 26px; margin: 0; padding: 0 9px; border: 0; border-radius: 13px; font-size: 12px; }
 .vd-its .vd-q { gap: 2px; }
 .vd-its .vd-q button { width: 36px; height: 36px; border-radius: 8px; font-size: 18px; }
 .modal .vd .vd-its .vd-q input { width: 44px; min-height: 36px; height: 36px; padding: 0 !important; border-radius: 8px; }
@@ -154,8 +149,6 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-pr { padding: 8px 10px; }
 .modal .vd .vd-busca input { min-height: 44px; }
 .modal .vd .vd-ach li { padding: 4px 0; }
-.vd .vd-ach button:not(.vd-sug) { font-size: 14px; }
-.modal .vd .vd-ach .vd-sug { min-width: 72px; min-height: 34px; padding: 0 10px; border: 0; font-size: 13px; }
 .vd-soma { display: flex; align-items: baseline; justify-content: space-between; font-size: 14px; }
 .vd-soma b { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .vd-par { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
@@ -183,4 +176,31 @@ body:not(.vd-pode) .pb-vender { display: none; }
   .vd .vd-its li > span:first-child, .vd .vd-res li > span:first-child, .modal .vd .vd-res li { font-size: 15px; }
   .modal .vd #vd-q { min-height: 48px; font-size: 16px; }
   .vd-soma b { font-size: 30px; }
+}
+
+/* v2026.12.30zt: ao digitar, cada produto mostra os dois preços com nome e o botão Adicionar; o que já está na venda some até terminar a busca */
+.vd-a:has(#vd-ach:not(:empty)) .vd-cesta { display: none; }
+#vd-ach:empty { display: none; }
+.modal .vd .vd-ach li { display: grid; gap: 6px; padding: 10px 0; }
+.vd-nm { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.vd .vd-ach li > .vd-nm { font-size: 14px; font-weight: 600; }
+.vd li .vd-nm small { flex: none; font-size: 12px; font-weight: 400; }
+.vd-esc { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.vd-esc > b { font-size: 15px; }
+.vd-ja { color: #15803d; font-size: 13px; font-weight: 600; }
+.vd-dois { display: flex; gap: 6px; }
+.vd .vd-ach .vd-dois button, .vd-dois button { flex: none; display: grid; gap: 0; min-width: 82px; min-height: 42px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--muted); font: inherit; font-size: 14px; line-height: 1.2; text-align: left; cursor: pointer; }
+.vd .vd-dois button small { color: inherit; font-size: 11px; font-weight: 400; }
+.vd .vd-dois button[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); color: var(--ink); font-weight: 700; }
+.vd .vd-ach button.vd-mais1 { flex: none; display: block; min-width: 96px; min-height: 42px; padding: 0 14px; border: 0; border-radius: 999px; background: #0e0e10; color: #fff; font-size: 14px; font-weight: 700; text-align: center; }
+.vd .vd-ach button.vd-mais1:disabled { opacity: .3; cursor: default; }
+.vd-pr .vd-dois { grid-column: 1 / -1; }
+.vd-cesta h4 { margin-bottom: 2px; }
+@keyframes vd-novo { from { background: #bfe8cd; } to { background: transparent; } }
+.vd-its li.novo { animation: vd-novo 1.4s ease-out; }
+@media (prefers-reduced-motion: reduce) { .vd-its li.novo { animation: none; } }
+@media (min-width: 1001px) {
+  .modal .vd .vd-ach li { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 24px; padding: 6px 0; }
+  .vd .vd-ach li > .vd-nm { font-size: 15px; }
+  .vd-esc { min-width: 290px; }
 }
