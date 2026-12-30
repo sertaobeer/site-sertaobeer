@@ -20,7 +20,7 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd li small { display: block; color: var(--muted); font-size: 13px; }
 .vd .r { color: var(--bad) !important; }
 .modal .vd input { width: 100%; box-sizing: border-box; min-height: 48px; font-size: 16px; }
-.vd-ach button { flex: 1; display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.vd-ach button:not(.vd-sug) { flex: 1; display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
 .vd-ach button b { white-space: nowrap; }
 .vd-q { display: flex; align-items: center; gap: 4px; }
 .vd-q button { width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font-size: 20px; cursor: pointer; }
@@ -85,7 +85,7 @@ body:not(.vd-pode) .pb-vender { display: none; }
   .vd h4 { font-size: 17px; }
   .vd-tot { padding: 18px 22px; }
   .vd-tot b { font-size: 42px; }
-  .vd li > span:first-child, .vd-ach button { font-size: 17px; }
+  .vd li > span:first-child, .vd-ach button:not(.vd-sug) { font-size: 17px; }
   .vd li small { font-size: 14px; }
   .modal .vd #vd-q { min-height: 56px; font-size: 20px; }
   .vd .btn.g { min-height: 60px; font-size: 19px; }
@@ -101,3 +101,7 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .modal .vd .vd-partes input { font-size: 20px; font-weight: 700; }
 .vd-cobra li { justify-content: space-between; }
 .vd-cobra li b { font-size: 22px; }
+/* sugestão de preço fechado */
+.vd-sug { min-height: 36px; margin: 2px 0 6px; padding: 0 14px; border: 1px solid var(--ink); border-radius: 18px; background: #ffc800; color: #0d0d0f; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.vd-sug[aria-pressed="true"] { border-color: var(--line); background: var(--surface); color: var(--ink); font-weight: 500; }
+.modal .vd .vd-ach .vd-sug { flex: none; min-width: 84px; min-height: 40px; margin: 0; font-size: 15px; white-space: nowrap; }

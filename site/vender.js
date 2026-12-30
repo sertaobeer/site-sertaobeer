@@ -32,6 +32,16 @@
   var LIMITE = 70;
   function preco(i) { var p = porCod[i.cod][3]; return p ? cent(p) + (i.aj || 0) : 0; }
   function faixa(i) { var p = cent(porCod[i.cod][3]); return [Math.max(1, p - LIMITE), p + LIMITE]; }
+  // sugestão de preço fechado na venda de balcão: sempre para cima, no máximo 30 centavos. Tenta o real cheio, depois ,50, depois a dezena de centavos. 0 = já está bom
+  function sugestao(i) {
+    var p = cent(porCod[i.cod][3] || 0);
+    if (v.tipo !== "balcao" || !p || p % 50 === 0) return 0;
+    return [100, 50, 10].map(function (n) { return Math.ceil(p / n) * n; }).find(function (c) { return c > p && c - p <= 30; }) || 0;
+  }
+  function htmlSugestao(i, nome) {
+    var c = sugestao(i), usa = c && preco(i) === c;
+    return c ? '<button class="vd-sug" type="button" data-vd-sug="' + esc(i.cod) + '" aria-pressed="' + usa + '" aria-label="' + (usa ? "Voltar ao preço do Linx em " : "Usar " + brl(c) + " em ") + esc(nome) + '">' + (usa ? "Voltar a " + brl(cent(porCod[i.cod][3])) : "Usar " + brl(c)) + "</button>" : "";
+  }
   function num(c) { return (c / 100).toFixed(2).replace(".", ","); }
   function htmlAviso(i) {
     var f = faixa(i);
@@ -125,7 +135,8 @@
     if (!v.q.trim()) return "";
     if (!l.length) return '<p class="vd-sub">Não achei esse produto no Linx.</p>';
     return '<ul class="vd-ach">' + l.map(function (p) {
-      return '<li><button type="button" data-vd-add="' + esc(p[0]) + '"><span>' + esc(p[1]) + "<small" + (p[2] > 0 ? "" : ' class="r"') + ">" + (p[2] > 0 ? "Estoque: " + String(p[2]).replace(".", ",") : "Sem estoque no Linx") + "</small></span><b>" + (p[3] ? brl(cent(p[3])) : "sem preço") + "</b></button></li>";
+      var s = sugestao({ cod: p[0] });
+      return '<li><button type="button" data-vd-add="' + esc(p[0]) + '"><span>' + esc(p[1]) + "<small" + (p[2] > 0 ? "" : ' class="r"') + ">" + (p[2] > 0 ? "Estoque: " + String(p[2]).replace(".", ",") : "Sem estoque no Linx") + "</small></span><b>" + (p[3] ? brl(cent(p[3])) : "sem preço") + "</b></button>" + (s ? '<button class="vd-sug" type="button" data-vd-addsug="' + esc(p[0]) + '" aria-label="Pôr ' + esc(p[1]) + " por " + brl(s) + '">' + brl(s) + "</button>" : "") + "</li>";
     }).join("") + "</ul>";
   }
   function htmlMontar() {
@@ -133,7 +144,7 @@
       '<label>Produto<input id="vd-q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Nome ou código" value="' + esc(v.q) + '"></label><div id="vd-ach">' + htmlAchados() + "</div>" +
       (v.itens.length ? "<ul>" + v.itens.map(function (i) {
         var p = porCod[i.cod];
-        return "<li><span>" + esc(p[1]) + (p[3] ? '<button class="vd-mp" type="button" data-vd-mp="' + esc(i.cod) + '" aria-expanded="' + !!i.abre + '">' + brl(preco(i)) + "<u>" + (i.abre ? "Fechar" : "Mudar preço") + "</u></button>" : '<small class="r">Sem preço no Linx</small>') + '</span><div class="vd-q"><button type="button" data-vd-mais="-1" data-cod="' + esc(i.cod) + '" aria-label="' + (i.q === 1 ? "Tirar " : "Um a menos de ") + esc(p[1]) + '">−</button><input inputmode="numeric" maxlength="3" data-vd-qtd="' + esc(i.cod) + '" value="' + i.q + '" aria-label="Quantidade de ' + esc(p[1]) + '"><button type="button" data-vd-mais="1" data-cod="' + esc(i.cod) + '" aria-label="Um a mais de ' + esc(p[1]) + '">+</button></div>' + (i.abre && p[3] ? htmlPreco(i, p[1]) : "") + "</li>";
+        return "<li><span>" + esc(p[1]) + (p[3] ? '<button class="vd-mp" type="button" data-vd-mp="' + esc(i.cod) + '" aria-expanded="' + !!i.abre + '">' + brl(preco(i)) + "<u>" + (i.abre ? "Fechar" : "Mudar preço") + "</u></button>" + htmlSugestao(i, p[1]) : '<small class="r">Sem preço no Linx</small>') + '</span><div class="vd-q"><button type="button" data-vd-mais="-1" data-cod="' + esc(i.cod) + '" aria-label="' + (i.q === 1 ? "Tirar " : "Um a menos de ") + esc(p[1]) + '">−</button><input inputmode="numeric" maxlength="3" data-vd-qtd="' + esc(i.cod) + '" value="' + i.q + '" aria-label="Quantidade de ' + esc(p[1]) + '"><button type="button" data-vd-mais="1" data-cod="' + esc(i.cod) + '" aria-label="Um a mais de ' + esc(p[1]) + '">+</button></div>' + (i.abre && p[3] ? htmlPreco(i, p[1]) : "") + "</li>";
       }).join("") + "</ul>" : '<p class="vd-sub vd-vazio">Digite o nome do produto ou passe o leitor de código de barras.</p>') +
       '</section><section class="vd-b vd-pagar"><h4>Vai pagar com</h4>' + htmlForma() + '<div class="vd-tot"><span>Total</span><b id="vd-total">' + brl(total()) + '</b></div><button class="btn primary g" type="button" data-vd-ok>' + "Confirmar venda" + '</button><button class="btn" type="button" data-vd-inicio>Voltar</button></section></div>';
   }
@@ -190,9 +201,10 @@
     });
   }
   function carregar() { erro = ""; pinta(); return buscar().then(function () { pinta(); }, function (e) { falha(frase(e)); }); }
-  function por(cod) {
+  function por(cod, fechado) {
     var i = v.itens.find(function (x) { return x.cod === cod; });
-    if (i) i.q = Math.min(999, i.q + 1); else v.itens.push({ cod: cod, q: 1 });
+    if (i) i.q = Math.min(999, i.q + 1); else v.itens.push(i = { cod: cod, q: 1 });
+    if (fechado) { i.aj = sugestao(i) - cent(porCod[cod][3]); i.ruim = false; }
     v.q = ""; erro = "";
     pinta("#vd-q");
   }
@@ -242,6 +254,8 @@
       if (i.q < 1) v.itens = v.itens.filter(function (y) { return y !== i; });
       erro = ""; pinta('[data-vd-mais="' + x.vdMais + '"][data-cod="' + x.cod + '"]');
     } else if (x.vdMp) { var m = v.itens.find(function (y) { return y.cod === x.vdMp; }); if (m.abre && m.ruim) { m.ruim = false; m.aj = 0; } m.abre = !m.abre; erro = ""; pinta(m.abre ? '[data-vd-preco="' + x.vdMp + '"]' : '[data-vd-mp="' + x.vdMp + '"]'); }
+    else if (x.vdAddsug) por(x.vdAddsug, true);
+    else if (x.vdSug) { var g = v.itens.find(function (y) { return y.cod === x.vdSug; }), sg = sugestao(g); g.aj = preco(g) === sg ? 0 : sg - cent(porCod[g.cod][3]); g.ruim = false; erro = ""; pinta('[data-vd-sug="' + x.vdSug + '"]'); }
     else if (x.vdCent) {
       var u = v.itens.find(function (y) { return y.cod === x.cod; }), fx = faixa(u);
       u.aj = Math.min(fx[1], Math.max(fx[0], preco(u) + Number(x.vdCent))) - cent(porCod[u.cod][3]); u.ruim = false;
