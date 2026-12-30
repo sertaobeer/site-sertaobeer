@@ -86,11 +86,11 @@
   }
   // a mesma notificação que chega pelo servidor: a etiqueta igual faz uma ficar no lugar da outra
   function foraDoSite(p) {
-    if (permissao() !== "granted") return;
+    if (permissao() !== "granted" || (!document.hidden && document.hasFocus() && !mudo)) return;
     var t = "Chegou um pedido: " + p.cliente, o = { body: texto(p) + ". Clique para abrir.", icon: "/icones/icone-192.png", tag: "qr-" + p.id, requireInteraction: true, silent: !mudo, data: { id: p.id } };
     function direto() { try { var n = new Notification(t, o); n.onclick = function () { n.close(); window.focus(); abre(p.id); }; } catch (e) { /* sem notificação neste navegador */ } }
-    if (!reg) return direto();
-    reg.getNotifications({ tag: o.tag }).then(function (l) { if (!l.length) return reg.showNotification(t, o); }).catch(direto);
+    if (!reg || !reg.active) return direto();
+    reg.active.postMessage({ mostra: { pedido: p.id, cliente: p.cliente, un: p.un, centavos: p.centavos }, som: !mudo });
   }
   // fecha as notificações de pedido que alguém já abriu
   function limpa() {
@@ -110,7 +110,8 @@
     inscrito = true;
     return navigator.serviceWorker.register("/sw-pedido.js", { scope: "/aviso-pedido/" }).then(function (r) {
       reg = r;
-      return espera(r).then(function () { return r.pushManager.getSubscription(); });
+      // o Chrome demora a trocar o arquivo do aviso pelo novo: pede agora e espera a troca
+      return r.update().catch(function () {}).then(function () { return espera(r); }).then(function () { return r.pushManager.getSubscription(); });
     }).then(function (sub) {
       if (sub) return sub;
       return pede("GET", null, s).then(function (r) {
@@ -125,8 +126,8 @@
     }).catch(function () { setTimeout(function () { inscrito = false; }, 5 * 60000); return false; }); // sem internet: tenta de novo em 5 min; enquanto isso vale a conferência de 10 s
   }
   function espera(r) {
-    var w = r.active || r.waiting || r.installing;
-    return !w || w.state === "activated" ? Promise.resolve() : new Promise(function (ok) { w.addEventListener("statechange", function () { if (w.state === "activated") ok(); }); });
+    var w = r.installing || r.waiting || r.active;
+    return !w || w.state === "activated" ? Promise.resolve() : new Promise(function (ok) { setTimeout(ok, 8000); w.addEventListener("statechange", function () { if (w.state === "activated" || w.state === "redundant") ok(); }); });
   }
   // chegou pela notificação: toca já, sem esperar a conferência. Uma aba só toca, porque o último pedido tocado fica guardado
   function chegou(p) {
@@ -164,8 +165,10 @@
   if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", function (e) {
     var d = e.data || {};
     if (d.abrirPedido) { window.focus(); abre(d.abrirPedido); }
-    if (d.testeChegou && teste && teste.id === d.testeChegou) { teste.chegou = true; clearTimeout(relogio); mostra("O aviso chegou neste computador", WINDOWS + repete()); teste.chegou = true; }
-    if (d.chegouPedido) chegou(d.chegouPedido).then(function (ok) { if (e.ports[0]) e.ports[0].postMessage(ok); });
+    if (d.chegouPedido && d.chegouPedido.teste) {
+      if (teste && teste.id === d.chegouPedido.teste) { clearTimeout(relogio); mostra("O aviso chegou neste computador", WINDOWS + repete()); teste.chegou = true; }
+      toca().then(function () { if (e.ports[0]) e.ports[0].postMessage(!mudo); });
+    } else if (d.chegouPedido) chegou(d.chegouPedido).then(function (ok) { if (e.ports[0]) e.ports[0].postMessage(ok); });
   });
   window.pedidoVisto = visto;
   // linha na entrada do Vender: liga o aviso fora do site e serve para testar o som
