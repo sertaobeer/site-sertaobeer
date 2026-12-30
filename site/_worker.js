@@ -9435,14 +9435,16 @@ async function venderPrograma(db, req, caminho, d) {
     const pct = Math.round(Number(d.pct));
     if (!(pct >= 0 && pct <= 99)) throw new Erro(400, "andamento inválido");
     await db.prepare("UPDATE vendas_montadas SET envio_pct=?, envio_passo=? WHERE id=? AND envio IN ('montando','bmontando') AND envio_pct<?").bind(pct, String(d.passo || "").slice(0, 60), Number(d.id), pct).run();
-    return { ok: true };
+    // v2026.12.31k: alguém tocou em "Parar a baixa". O programinha 9.8 pergunta enquanto procura e mais uma vez antes de cobrar
+    const x = await db.prepare("SELECT envio FROM vendas_montadas WHERE id=?").bind(Number(d.id)).first();
+    return { ok: true, parar: !x || !/montando$/.test(x.envio) };
   }
   if (caminho === "/api/robo/vender/resultado") {
     const id = Number(d.id), ok = d.registrada === true;
     let det = String(d.det || "").slice(0, 300);
     if (d.baixa === true) {
       // deu certo: sai da lista. Não deu: volta para "falta dar baixa" com o motivo
-      const r = await db.prepare(ok ? "UPDATE vendas_montadas SET status='lancada', envio='baixada', envio_det=NULL, envio_ms=?, mudou_em=? WHERE id=? AND status='esperando' AND envio IN ('bmontando','registrada') RETURNING id" : "UPDATE vendas_montadas SET envio='registrada', envio_ms=?, envio_det=? WHERE id=? AND envio IN ('bmontando','registrada') RETURNING id").bind(Date.now(), ok ? agora() : det || "A baixa não terminou. Veja no Linx.", id).first();
+      const r = await db.prepare(ok ? "UPDATE vendas_montadas SET status='lancada', envio='baixada', envio_det=NULL, envio_ms=?, mudou_em=? WHERE id=? AND status='esperando' AND envio IN ('bmontando','registrada') RETURNING id" : "UPDATE vendas_montadas SET envio='registrada', envio_ms=?, envio_det=? WHERE id=? AND envio='bmontando' RETURNING id").bind(Date.now(), ok ? agora() : det || "A baixa não terminou. Veja no Linx.", id).first();
       await db.batch([sqlMeta(db, "vender_relatorio", { em: agora(), id, texto: String(d.relatorio || "").slice(0, 60000) })]);
       return { ok: !!r };
     }
@@ -9609,6 +9611,15 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
       .prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, pedido, forma, itens, centavos, recebido, pagos, cliente) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(chave) DO UPDATE SET chave=excluded.chave RETURNING *")
       .bind(chave, agora(), sessao.nome, d.tipo, pedido || null, forma, JSON.stringify(itens), centavos, recebido, pagos ? JSON.stringify(pagos) : null, cliente || null)
       .first();
+    return { ok: true, venda: ler(v) };
+  }
+  // v2026.12.31k: parar a baixa que ficou procurando (Tálisson, 30/12: já tinha dado baixa no Linx). Só antes de começar a cobrar (45%). ja = tira da lista como baixada
+  const mS = /^\/api\/vender\/(\d+)\/parar-baixa$/.exec(caminho);
+  if (metodo === "POST" && mS) {
+    const id = Number(mS[1]), ja = (await corpo()).ja === true, x = await db.prepare("SELECT mudou_por FROM vendas_montadas WHERE id=?").bind(id).first();
+    if (!sessao.admin && !(x && x.mudou_por === sessao.nome) && !(await venderCaixa(db, sessao, true)).eu) throw new Erro(403, "só Juliana e Tallyson param a baixa");
+    const v = await db.prepare("UPDATE vendas_montadas SET envio='registrada', envio_ms=?, envio_pct=0, envio_passo=NULL, envio_det=?, status=?, mudou_em=?, mudou_por=? WHERE id=? AND status='esperando' AND (envio='bfila' OR (envio='bmontando' AND envio_pct<45)) RETURNING *").bind(Date.now(), ja ? null : "A baixa foi parada.", ja ? "lancada" : "esperando", agora(), sessao.nome, id).first();
+    if (!v) throw new Erro(409, "não dá mais para parar: a baixa já começou no Linx ou já terminou");
     return { ok: true, venda: ler(v) };
   }
   const m = /^\/api\/vender\/(\d+)\/(lancada|cancelada)$/.exec(caminho);
