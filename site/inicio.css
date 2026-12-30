@@ -153,3 +153,43 @@ body:not(.vd-pode) :is(.pn-vender, .pn-vd) { display: none !important; }
   .pn-n:nth-child(3) { border-left: 0; }
   .pn-n:nth-child(n + 3) { border-top: 1px solid var(--l); }
 }
+
+/* celular mais enxuto (pedido do Tálisson, 30/12): quase tudo cabe em uma tela, sem rolar */
+@media (max-width: 700px) {
+  body:not(.em-ajustes):has(.pn) .wrap { padding: 6px 10px 0; }
+  body:not(.em-ajustes):has(.pn) .layout { padding-bottom: calc(54px + env(safe-area-inset-bottom)); }
+  .pb-tela, .pn, .pn-d { gap: 6px !important; }
+  .pn-h { min-height: 26px; }
+  .pn-logo { font-size: 17px; }
+  .pn-h h2 { font-size: 13px; }
+  .pn small { font-size: 12px; }
+  .pn-s, .pn-k, .pn-p { border-radius: 10px; }
+  .pn-p { gap: 7px 8px; padding: 8px 10px 9px; }
+  .pn-pt { grid-column: 1; }
+  .pn-pt > svg { display: none; }
+  .pn-p h3 { font-size: 14.5px; }
+  .pn-pt small { display: block; line-height: 1.25; }
+  .pn-todo { grid-column: 2; grid-row: 1; align-self: end; min-height: 0; padding: 10px 0 0; font-size: 12.5px; line-height: 1.25; }
+  .pn-p .ld-barra { gap: 6px; }
+  .pn-p .ld-barra .ld-q { min-height: 36px; height: 36px; padding: 0 10px; }
+  .pn-p .ld-barra .ld-ir { min-height: 36px; padding: 0 12px; font-size: 13.5px; }
+  .pn-n { gap: 0; padding: 5px 11px 6px; }
+  .pn-n > span { font-size: 12px; }
+  .pn-n > b { font-size: 17px; }
+  .pn-k { padding: 7px 0 2px; }
+  .pn-k h3 { padding: 0 11px 1px; font-size: 13.5px; }
+  .pn-l { min-height: 31px; padding: 3px 11px; font-size: 13.5px; }
+  .pn-l small, .pn-mt small { margin-left: 6px; }
+  .pn-l svg { width: 15px; height: 15px; }
+  .pn-m { min-height: 30px; padding: 5px 11px; font-size: 13.5px; }
+  .pn-m > i, .pn-m > small { display: none; }
+  .pn-v { padding: 2px 11px 7px; font-size: 13px; }
+  .pn .pb-det .pg-card { padding: 4px 11px; border-radius: 10px; }
+  .pn-hist { min-height: 34px; font-size: 13px; }
+  .pn-bar button { height: 50px; gap: 2px; font-size: 11px; }
+  .pn-bar svg { width: 19px; height: 19px; }
+  .pn-bar .pn-vd { height: 40px; margin: 5px 3px; border-radius: 9px; }
+  .pn-folha { bottom: calc(50px + env(safe-area-inset-bottom)); }
+  .pn-folha .pg-gi { min-height: 42px; font-size: 14.5px; }
+  body:not(.em-ajustes):has(.pn):not(:has(#modal)) .menu { bottom: calc(56px + env(safe-area-inset-bottom)); max-height: calc(100dvh - 72px); }
+}
