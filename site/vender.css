@@ -376,3 +376,5 @@ body:not(.vd-pode) .pb-vender { display: none; }
 /* quem pode dar a baixa, quando não é quem está logado */
 .vd-quembaixa { margin: 0; padding: 12px 14px; border: 2px solid #ffcf00; border-radius: 12px; background: #fff; font-size: 14px; line-height: 1.4; }
 .vd-quembaixa b { display: block; font-size: 16px; }
+/* parar a baixa que ficou procurando: os dois quadros somem juntos */
+.vd-parar { display: contents; }
