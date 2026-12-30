@@ -9313,7 +9313,8 @@ async function venderVencer(db) {
 // A resposta pública leva só código, nome e o preço sugerido: nunca o estoque, o preço da loja nem outra venda. O pedido entra na lista do Vender com o nome do cliente
 // e nada vai para o Linx sozinho. origem = resumo do endereço de internet, só para o limite (nunca sai do servidor); envio_ms = hora do pedido.
 const PEDIDO_VENCE = 3 * 3600000, PEDIDO_ABERTOS = 25, PEDIDO_POR_REDE = 20, PEDIDO_JANELA = 10 * 60000;
-const PEDIDO_FORA = /\b(vasilhame|casco|caucao|teste|cigarros?|cig|seda|isqueiro|carne|picanha|fraldinha|maminha|taxa|frete|entrega)\b/;
+// fora da página do cliente (30/12): cigarro (a Anvisa proíbe oferecer pela internet, RDC 840/2023 arts. 6º e 9º; vende só pelo Vender), casco vazio e carne por quilo. "Vasilhame incluso" é cerveja e aparece
+const PEDIDO_FORA = /^(vasilhame|casco|caucao|carne|picanha|fraldinha|maminha)\b|\b(cigarros?|cig|charuto|palheiro|tabaco|teste|taxa|frete|entrega)\b/;
 // mesma conta de "sugestao" no vender.js: real cheio, senão ,50, senão a dezena, sempre para cima e no máximo 30 centavos
 function pedidoPreco(reais) {
   const p = Math.round(reais * 100);
