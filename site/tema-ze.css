@@ -576,6 +576,12 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 #ld-corpo .floco[aria-pressed="true"] svg, #ld-corpo .floco.on svg, .floco.on svg { stroke-width: 2; }
 :root[data-theme="dark"] .floco[aria-pressed="true"], :root[data-theme="dark"] .floco.on { color: #5aa9f7; }
 .floco.on { cursor: default; }
+/* o floco se completa com o tempo (v2026.12.30m): o de baixo é cinza, o azul por cima abre em volta conforme --gel */
+.floco.on svg { grid-area: 1 / 1; }
+.floco.on { display: inline-grid; place-items: center; }
+.floco.on svg:first-child { color: #c3c9d1; }
+:root[data-theme="dark"] .floco.on svg:first-child { color: #55555e; }
+.floco.on svg + svg { -webkit-mask: conic-gradient(#000 var(--gel), transparent 0); mask: conic-gradient(#000 var(--gel), transparent 0); }
 .lg-gel .lg-l { flex-wrap: nowrap; }
 .lg-gel .lg-n { flex: 1 1 0; }
 /* v2026.12.29w: chavinha igual à do Seu Zé */
@@ -774,6 +780,7 @@ button.ch-na:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
   .ld-cs { display: contents; }
   .ld-cs .floco, .ld-cs .floco-na { width: 38px; height: 38px; }
   .ld-cs .floco svg { width: 24px; height: 24px; }
+  .ld-cs .floco.on svg { width: 28px; height: 28px; }
   /* o link no meio do aviso não abre espaço entre as linhas */
   .ld-li .lg-s:not(.ld-indo) .ld-lk { min-height: 0; margin: -9px 0; padding: 9px 0; }
   .ld-li .lg-s:not(.ld-indo) { line-height: 1.35; padding-bottom: 8px; }
@@ -861,3 +868,5 @@ button.ch-na:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
 .ld-ats small { font-size: 13px; opacity: 0.8; }
 .ld-ats .indo { padding: 1px 8px; border-radius: 6px; background: #ffcc00; color: #111; font-weight: 600; }
 .ld-ats .ruim { color: var(--bad); font-weight: 600; }
+/* sugestões de nome parecido (v2026.12.30m) */
+#ld-corpo #ld-r2 .ld-parec { margin: 0; padding: 14px 0 4px; font-size: 14px; font-weight: 600; }
