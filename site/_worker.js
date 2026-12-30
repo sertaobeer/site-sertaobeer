@@ -9493,7 +9493,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     if (metodo === "GET") return { chave: (await pixChavesPush(db)).pub };
     if (metodo === "POST") {
       const c = await corpo();
-      // teste do aviso (31i): manda só para este computador e devolve o que o serviço de notificação respondeu
+      // teste do aviso (31j): manda só para este computador e devolve o que o serviço de notificação respondeu
       if (c.teste) {
         const eu = await db.prepare("SELECT * FROM pedido_push WHERE endpoint=?").bind(String(c.endpoint || "")).first();
         if (!eu) throw new Erro(404, "este computador ainda não está ligado ao aviso");
