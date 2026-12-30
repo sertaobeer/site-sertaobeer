@@ -1,9 +1,9 @@
 /* =====================================================================
    v2026.12.30zh: tela inicial "menu ao lado" (opção 2, escolhida pelo Tálisson em 30/12).
-   Pouca cor: branco, cinza e preto; verde só no Ativar/desativar; vermelho só no que precisa de atenção.
+   Pouca cor: branco, cinza e preto; amarelo do Zé só no Ativar/desativar; vermelho só no que precisa de atenção.
    Computador (a partir de 1001px): menu fixo na esquerda. Celular: barra embaixo.
    ===================================================================== */
-.pb-tela { --m: #656c74; --l: #e0e3e7; --on: #17794a; --lado-w: 218px; gap: 12px !important; font-variant-numeric: tabular-nums; }
+.pb-tela { --m: #656c74; --l: #e0e3e7; --on: #ffcc00; --lado-w: 218px; gap: 12px !important; font-variant-numeric: tabular-nums; }
 :root[data-theme="light"] body:has(.pn) { background: #f3f4f6; }
 body:not(.em-ajustes):has(.pn):not(:has(#modal)) .top { display: none; }
 body:not(.em-ajustes):has(.pn) #vigia-faixa, body:not(.em-ajustes):has(.pn) #lembrete { display: none !important; }
@@ -24,16 +24,16 @@ body:not(.em-ajustes):has(.pn) #vigia-faixa, body:not(.em-ajustes):has(.pn) #lem
 body:not(.vd-pode) :is(.pn-vender, .pn-vd) { display: none !important; }
 
 /* Ativar ou desativar produtos: o destaque da tela */
-.pn-p { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px 20px; padding: 15px 18px; border: 1px solid #b4d8c4; border-radius: 12px; background: #e9f5ee; }
+.pn-p { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px 20px; padding: 15px 18px; border: 1px solid #f0d674; border-radius: 12px; background: #fff8dc; }
 .pn-pt { display: flex; align-items: center; gap: 12px; }
-.pn-pt > svg { width: 34px; height: 34px; color: var(--on); }
+.pn-pt > svg { width: 34px; height: 34px; color: #0e0e10; }
 .pn-p h3 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -0.015em; }
-.pn-p small { color: #46574e; }
+.pn-p small { color: #5d5637; }
 .pn-p small b { font-weight: 650; color: var(--ink); }
-.pn-p .ld-barra .ld-q { min-height: 46px; border: 1px solid #9cc5af !important; border-radius: 9px !important; background: #fff; }
-.pn-p .ld-barra .ld-q:focus-visible { outline: 3px solid color-mix(in srgb, var(--on) 40%, transparent); }
-.pn-p .ld-barra .ld-ir { border-radius: 9px; background: var(--on); color: #fff; }
-.pn-todo { min-height: 46px; padding: 0 4px; border: 0; background: none; font-size: 15px; font-weight: 600; text-decoration: underline; text-decoration-color: #9cc5af; text-underline-offset: 4px; white-space: nowrap; }
+.pn-p .ld-barra .ld-q { min-height: 46px; border: 1px solid #dcc05a !important; border-radius: 9px !important; background: #fff; }
+.pn-p .ld-barra .ld-q:focus-visible { outline: 3px solid color-mix(in srgb, var(--on) 60%, transparent); }
+.pn-p .ld-barra .ld-ir { border-radius: 9px; background: var(--on); color: #0e0e10; }
+.pn-todo { min-height: 46px; padding: 0 4px; border: 0; background: none; font-size: 15px; font-weight: 600; text-decoration: underline; text-decoration-color: #d9b52f; text-underline-offset: 4px; white-space: nowrap; }
 .pn-av { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; color: var(--bad); font-size: 13.5px; }
 .pn-av .pb-ruim { padding: 0; border: 0; background: none; color: var(--bad); font-weight: 600; text-decoration: underline; }
 .pn-p .pb-r { grid-column: 1 / -1; margin: 0; border: 0; padding: 4px 14px; border-radius: 9px; background: #fff; }
