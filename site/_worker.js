@@ -9174,7 +9174,7 @@ const venderPode = (quem, f) => !!f.admin || (Array.isArray(quem) ? quem.include
 const venderEmDinheiro = (pagos, forma, centavos) => pagos ? (pagos.find((p) => p[0] === "Dinheiro") || [0, 0])[1] : forma === "Dinheiro" ? centavos : 0;
 const venderReais = (c) => (c / 100).toFixed(2).replace(".", ",");
 // v2026.12.29zl: quem vende pode mudar o preço de cada unidade em até 70 centavos (Tálisson, 29/12). Item = [código, nome, quantidade, preço do Linx, ajuste em centavos]
-const VENDER_AJUSTE = 70;
+const VENDER_AJUSTE = 70, VENDER_ACRESCIMO = 9;
 const venderAjustes = (itens) => itens.reduce((s, x) => { const a = (x[4] || 0) * x[2]; if (a < 0) s.desconto -= a; else s.acrescimo += a; return s; }, { desconto: 0, acrescimo: 0 });
 let venderTabelaOk = false;
 async function venderTabela(db) {
@@ -9207,14 +9207,17 @@ async function venderPrograma(db, req, caminho, d) {
     const versao = Math.round(Number(d.versao) * 10) / 10 || 0;
     if (versao !== (await lerMeta(db, "vender_versao"))) await db.batch([sqlMeta(db, "vender_versao", versao)]);
     await venderVencer(db);
+    // v2026.12.30q: a partir da v9.0 o programinha fica esperando na linha até 8 segundos, então o pedido sai na hora e com menos chamadas no dia
+    const esperar = d.espera === true;
+    for (let i = 0; esperar && i < 14 && !(await db.prepare("SELECT id FROM vendas_montadas WHERE envio='fila' AND status='esperando' LIMIT 1").first()); i++) await new Promise((ok) => setTimeout(ok, 600));
     const v = await db.prepare("UPDATE vendas_montadas SET envio='montando', envio_ms=?, envio_det=NULL, envio_pct=10, envio_passo=NULL WHERE id=(SELECT id FROM vendas_montadas WHERE envio='fila' AND status='esperando' ORDER BY envio_ms LIMIT 1) AND envio='fila' RETURNING *").bind(Date.now()).first();
-    if (!v) return { venda: null };
+    if (!v) return { venda: null, esperou: esperar };
     const puro = (s) => String(s).normalize("NFD").replace(/[^\x20-\x7e]/g, "");
-    // o desconto vai no campo Desconto $ do Linx; acréscimo não tem campo nessa janela, vai como recado para a hora da baixa
-    const itens = JSON.parse(v.itens), aj = venderAjustes(itens), pagos = v.pagos ? JSON.parse(v.pagos) : null;
+    // desconto e acréscimo vão no campo Desconto $ do Linx (acréscimo com menos na frente). Programinha antes da v9.0 não sabe pôr acréscimo: aí vai como recado para a hora da baixa
+    const itens = JSON.parse(v.itens), sabe = versao >= VENDER_ACRESCIMO, aj = sabe ? { acrescimo: 0 } : venderAjustes(itens), pagos = v.pagos ? JSON.parse(v.pagos) : null;
     const troco = v.recebido ? ` ${pagos ? "deu " : ""}${venderReais(v.recebido)} troco ${venderReais(v.recebido - venderEmDinheiro(pagos, v.forma, v.centavos))}` : "";
     const paga = pagos ? pagos.map((p) => `${p[0]} ${venderReais(p[1])}${p[0] === "Dinheiro" ? troco : ""}`).join(" + ") : v.forma + troco;
-    return { venda: { id: v.id, tipo: v.tipo, obs: puro(`${aj.acrescimo ? "ACRESCIMO " + venderReais(aj.acrescimo) + " NA BAIXA - " : ""}${v.tipo === "ifood" ? "iFood " + v.pedido : "Balcao"} - ${paga} - site ${v.id}`), nome: v.tipo === "ifood" ? "IFOOD " + v.pedido : "BALCAO", centavos: v.centavos - aj.acrescimo, itens: itens.map((x) => ({ cod: x[0], nome: puro(x[1]), q: x[2], desc: Math.max(0, -(x[4] || 0)) })) } };
+    return { venda: { id: v.id, tipo: v.tipo, obs: puro(`${aj.acrescimo ? "ACRESCIMO " + venderReais(aj.acrescimo) + " NA BAIXA - " : ""}${v.tipo === "ifood" ? "iFood " + v.pedido : "Balcao"} - ${paga} - site ${v.id}`), nome: v.tipo === "ifood" ? "IFOOD " + v.pedido : "BALCAO", centavos: v.centavos - aj.acrescimo, itens: itens.map((x) => ({ cod: x[0], nome: puro(x[1]), q: x[2], desc: sabe ? -(x[4] || 0) : Math.max(0, -(x[4] || 0)) })) } };
   }
   // v2026.12.29zl: barrinha do Vender. Só anda para a frente, porque os avisos podem chegar fora de ordem
   if (caminho === "/api/robo/vender/andamento") {
@@ -9225,7 +9228,11 @@ async function venderPrograma(db, req, caminho, d) {
   }
   if (caminho === "/api/robo/vender/resultado") {
     const id = Number(d.id), ok = d.registrada === true;
-    const det = String(d.det || "").slice(0, 300);
+    let det = String(d.det || "").slice(0, 300);
+    if (ok && !det && ((await lerMeta(db, "vender_versao")) || 0) < VENDER_ACRESCIMO) {
+      const v = await db.prepare("SELECT itens FROM vendas_montadas WHERE id=?").bind(id).first(), a = v ? venderAjustes(JSON.parse(v.itens)).acrescimo : 0;
+      if (a) det = `Na baixa, some R$ ${venderReais(a)}.`;
+    }
     const r = await db.prepare("UPDATE vendas_montadas SET envio=?, envio_det=?, envio_ms=? WHERE id=? AND envio IN ('montando','erro') RETURNING id").bind(ok ? "registrada" : "erro", det || null, Date.now(), id).first();
     await db.batch([sqlMeta(db, "vender_relatorio", { em: agora(), id, texto: String(d.relatorio || "").slice(0, 60000) })]);
     return { ok: !!r };
