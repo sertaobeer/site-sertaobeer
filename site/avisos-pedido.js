@@ -39,32 +39,69 @@
     }
     if (!h && permissao() === "default" && document.body.classList.contains("vd-pode") && !jaDisseNao())
       h = '<div class="qa-c qa-p"><button type="button" class="qa-a" data-qa-liga><b>Avisar pedido novo no Windows</b><span>Aparece mesmo com você em outra página.</span><em>Ligar o aviso</em></button><button type="button" class="qa-x" data-qa-nao aria-label="Agora não"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>';
+    if (!h && permissao() === "granted" && document.body.classList.contains("vd-pode") && !teste && !jaTestou())
+      h = quadro("Testar o aviso do Windows", "Confira se ele aparece com você em outra tela.", "Testar agora");
+    if (teste) h = '<div class="qa-c qa-p"><div class="qa-a"><b>' + teste.t + "</b>" + teste.h + '</div><button type="button" class="qa-x" data-qa-fim aria-label="Fechar o teste"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>' + h;
     if (h === desenho) return;
     desenho = h;
     if (!caixa) { caixa = document.createElement("div"); caixa.className = "qa"; caixa.setAttribute("role", "status"); document.documentElement.appendChild(caixa); caixa.addEventListener("click", clique); }
     caixa.innerHTML = h;
   }
+  function quadro(t, s, b) { return '<div class="qa-c qa-p"><button type="button" class="qa-a" data-qa-teste><b>' + t + "</b><span>" + s + "</span><em>" + b + '</em></button><button type="button" class="qa-x" data-qa-fim aria-label="Agora não"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>'; }
+  // teste de verdade: o pedido sai do servidor, passa pelo Google e volta para este computador. Assim dá para saber onde parou
+  var teste = null, relogio = 0;
+  var WINDOWS = "<span>Não viu no canto da tela? O Windows está segurando:</span><ol><li>Aperte as teclas <b>Windows</b> e <b>I</b>.</li><li>Entre em <b>Sistema</b> e depois em <b>Notificações</b>.</li><li>Ligue <b>Notificações</b> e, na lista de baixo, <b>Google Chrome</b>.</li><li>Desligue <b>Não incomodar</b> e, em <b>Ativar não incomodar automaticamente</b>, desmarque tudo.</li></ol>";
+  function jaTestou() { try { return !!localStorage.getItem("qr-teste"); } catch (e) { return true; } }
+  function marcaTeste() { try { localStorage.setItem("qr-teste", "1"); } catch (e) { /* sem espaço */ } }
+  function mostra(t, h) { teste = { t: t, h: h, id: teste && teste.id }; pinta(); }
+  function repete() { return '<button type="button" class="qa-b" data-qa-teste>Testar de novo</button>'; }
+  function testar() {
+    clearTimeout(relogio);
+    marcaTeste();
+    teste = { id: Date.now() };
+    mostra("Vá para outra tela agora", "<span>O aviso sai em 5 segundos.</span>");
+    relogio = setTimeout(function () {
+      var s = sessao(), id = teste && teste.id;
+      if (!s || !id) return;
+      inscrito = false;
+      try { localStorage.removeItem("qr-push"); } catch (e) { /* sem espaço */ }
+      inscreve().then(function (ok) {
+        if (!ok || !reg) throw new Error("este computador não conseguiu se ligar ao aviso");
+        return reg.pushManager.getSubscription();
+      }).then(function (sub) { return pede("POST", { teste: id, endpoint: sub.endpoint }, s); }).then(function (r) {
+        if (!teste || teste.id !== id || teste.chegou) return;
+        if (!(r.status >= 200 && r.status < 300)) throw new Error("o Google recusou o envio, código " + r.status);
+        mostra("Enviado, esperando chegar", "<span>Leva poucos segundos.</span>");
+        relogio = setTimeout(function () { if (teste && teste.id === id && !teste.chegou) mostra("O aviso não chegou no Chrome", "<span>Ele saiu do site, mas não chegou neste computador em 30 segundos. Feche o Chrome por completo, abra de novo e teste outra vez.</span>" + repete()); }, 30000);
+      }).catch(function (e) { if (teste && teste.id === id) mostra("O teste não funcionou", "<span>Motivo: " + esc(e.message) + ". Mande um print desta mensagem.</span>" + repete()); });
+    }, 5000);
+  }
   function clique(ev) {
     var b = ev.target.closest("button");
     if (!b) return;
-    if (b.dataset.qaNao !== undefined) { try { localStorage.setItem("qr-aviso-nao", Date.now()); } catch (e) { /* sem espaço */ } pinta(); }
+    if (b.dataset.qaTeste !== undefined) testar();
+    else if (b.dataset.qaFim !== undefined) { clearTimeout(relogio); marcaTeste(); teste = null; pinta(); }
+    else if (b.dataset.qaNao !== undefined) { try { localStorage.setItem("qr-aviso-nao", Date.now()); } catch (e) { /* sem espaço */ } pinta(); }
     else if (b.dataset.qa) abre(Number(b.dataset.qa)); else if (b.dataset.qaX) { aviso = ""; visto(Number(b.dataset.qaX)); }
   }
   // a mesma notificação que chega pelo servidor: a etiqueta igual faz uma ficar no lugar da outra
   function foraDoSite(p) {
-    if (!reg || permissao() !== "granted" || (!document.hidden && document.hasFocus())) return;
-    reg.showNotification("Chegou um pedido: " + p.cliente, { body: texto(p) + ". Clique para abrir.", icon: "/icones/icone-192.png", tag: "qr-" + p.id, requireInteraction: true, silent: !mudo, data: { id: p.id } }).catch(function () {});
+    if (permissao() !== "granted") return;
+    var t = "Chegou um pedido: " + p.cliente, o = { body: texto(p) + ". Clique para abrir.", icon: "/icones/icone-192.png", tag: "qr-" + p.id, requireInteraction: true, silent: !mudo, data: { id: p.id } };
+    function direto() { try { var n = new Notification(t, o); n.onclick = function () { n.close(); window.focus(); abre(p.id); }; } catch (e) { /* sem notificação neste navegador */ } }
+    if (!reg) return direto();
+    reg.getNotifications({ tag: o.tag }).then(function (l) { if (!l.length) return reg.showNotification(t, o); }).catch(direto);
   }
   // fecha as notificações de pedido que alguém já abriu
   function limpa() {
     if (!reg || !reg.getNotifications) return;
     var g = le() || { vistos: [] };
     reg.getNotifications().then(function (l) {
-      l.forEach(function (n) { var id = (n.data || {}).id; if (id && (g.vistos.indexOf(id) >= 0 || (id <= g.ate && !lista.some(function (p) { return p.id === id; })))) n.close(); });
+      l.forEach(function (n) { var id = (n.data || {}).id; if (id && (g.vistos.indexOf(id) >= 0 || (id <= g.ate && Date.now() - n.timestamp > 60000 && !lista.some(function (p) { return p.id === id; })))) n.close(); });
     }).catch(function () {});
   }
   function pede(met, corpo, s) {
-    return fetch("/api/vender/avisos", { method: met, headers: { "X-Sessao": encodeURIComponent(s.t), "Content-Type": "application/json" }, body: corpo ? JSON.stringify(corpo) : undefined }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); });
+    return fetch("/api/vender/avisos", { method: met, headers: { "X-Sessao": encodeURIComponent(s.t), "Content-Type": "application/json" }, body: corpo ? JSON.stringify(corpo) : undefined }).then(function (r) { if (!r.ok) throw new Error("o site respondeu " + r.status); return r.json(); });
   }
   // inscreve este computador; o servidor confere de novo uma vez por dia
   function inscreve() {
@@ -127,6 +164,7 @@
   if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", function (e) {
     var d = e.data || {};
     if (d.abrirPedido) { window.focus(); abre(d.abrirPedido); }
+    if (d.testeChegou && teste && teste.id === d.testeChegou) { teste.chegou = true; clearTimeout(relogio); mostra("O aviso chegou neste computador", WINDOWS + repete()); teste.chegou = true; }
     if (d.chegouPedido) chegou(d.chegouPedido).then(function (ok) { if (e.ports[0]) e.ports[0].postMessage(ok); });
   });
   window.pedidoVisto = visto;
@@ -134,9 +172,10 @@
   window.pedidoAviso = function () {
 var p = permissao();
     return p === "denied" ? '<p class="vd-link qa-l">O Chrome está bloqueando o aviso no Windows. Clique no cadeado ao lado do endereço do site, em Notificações, e escolha Permitir.</p>'
-      : '<button class="vd-link qa-l" type="button" data-qa-liga>' + (p === "default" ? "Ligar o aviso de pedido novo neste computador" : "Ouvir o som do aviso de pedido") + "</button>";
+      : '<button class="vd-link qa-l" type="button" data-qa-liga>' + (p === "default" ? "Ligar o aviso de pedido novo neste computador" : "Ouvir o som do aviso de pedido") + "</button>" + (p === "granted" ? '<button class="vd-link qa-l" type="button" data-qa-testa>Testar o aviso do Windows</button>' : "");
   };
   document.addEventListener("click", function (ev) {
+    if (ev.target.closest && ev.target.closest("[data-qa-testa]")) return testar();
     var b = ev.target.closest && ev.target.closest("[data-qa-liga]");
     if (b) {
       toca();
@@ -156,7 +195,7 @@ var p = permissao();
     ".qa-a{display:grid;gap:2px;width:100%;padding:16px 56px 16px 18px;border:0;border-radius:14px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}" +
     ".qa-a small{font-size:14px;font-weight:600}.qa-a b{font-size:28px;font-weight:800;letter-spacing:-.04em;line-height:1.1;overflow-wrap:anywhere}.qa-a span{font-size:15px;font-variant-numeric:tabular-nums}" +
     ".qa-a em{justify-self:start;margin-top:10px;padding:9px 14px;border-radius:8px;background:#0e0e10;color:#fff;font-style:normal;font-size:14px;font-weight:700}.qa-a:hover em{background:#33333a}" +
-    ".qa-p .qa-a b{font-size:19px;letter-spacing:-.02em;line-height:1.2}p.qa-l{margin:0;text-align:left;text-decoration:none;cursor:default}" +
+    ".qa-p .qa-a b{font-size:19px;letter-spacing:-.02em;line-height:1.2}div.qa-a{cursor:default;gap:6px}.qa-a ol{margin:0;padding-left:20px;font-size:14px;line-height:1.45}.qa-a ol b,.qa-p .qa-a ol b{font-size:14px;font-weight:700;letter-spacing:0}.qa-b{justify-self:start;margin-top:6px;padding:9px 14px;border:0;border-radius:8px;background:#0e0e10;color:#fff;font:inherit;font-size:14px;font-weight:700;cursor:pointer}p.qa-l{margin:0;text-align:left;text-decoration:none;cursor:default}" +
     ".qa-x{position:absolute;top:8px;right:8px;width:40px;height:40px;padding:0;border:0;border-radius:8px;background:none;color:inherit;cursor:pointer}.qa-x:hover{background:rgba(14,14,16,.12)}.qa-x svg{display:block;width:22px;margin:auto;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}" +
     ".qa button:focus-visible{outline:3px solid #0e0e10;outline-offset:2px}.qa-m{margin:0;padding:10px 14px;border-radius:10px;background:#0e0e10;color:#fff;font-size:14px;line-height:1.35}";
   document.head.appendChild(css);

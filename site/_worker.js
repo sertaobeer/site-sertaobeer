@@ -8240,7 +8240,7 @@ async function api(req, env, url) {
     if (metodo === "POST" && caminho === "/api/compras/lista") return comprasLista(db, await corpo());
     throw new Erro(404, "não encontrado");
   }
-  if (caminho === "/api/vender" || caminho.startsWith("/api/vender/")) return venderApi(db, sessao, metodo, caminho, corpo); // v2026.12.29zd
+  if (caminho === "/api/vender" || caminho.startsWith("/api/vender/")) return venderApi(db, sessao, metodo, caminho, corpo, url.origin); // v2026.12.29zd
   if (caminho === "/api/pix" || caminho.startsWith("/api/pix/")) return pixApi(db, env, sessao, metodo, caminho, url, corpo); // v2026.12.24a
   if (caminho === "/api/devolucoes" || caminho.startsWith("/api/devolucoes/")) return devolucoes(db, sessao, metodo, caminho, url, corpo);
   if (caminho === "/api/vasilhames" || caminho.startsWith("/api/vasilhames/")) return vasilhames(db, sessao, metodo, caminho, url, corpo);
@@ -9458,7 +9458,7 @@ async function venderPrograma(db, req, caminho, d) {
   }
   throw new Erro(404, "não encontrado");
 }
-async function venderApi(db, sessao, metodo, caminho, corpo) {
+async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
   const quem = await lerMeta(db, "vender_quem");
   const pode = venderPode(quem, sessao);
   if (metodo === "GET" && caminho === "/api/vender/posso") return { pode };
@@ -9494,7 +9494,15 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
   if (caminho === "/api/vender/avisos") {
     if (metodo === "GET") return { chave: (await pixChavesPush(db)).pub };
     if (metodo === "POST") {
-      const s = (await corpo()).inscricao || {}, k = s.keys || {};
+      const c = await corpo();
+      // teste do aviso (31j): manda só para este computador e devolve o que o serviço de notificação respondeu
+      if (c.teste) {
+        const eu = await db.prepare("SELECT * FROM pedido_push WHERE endpoint=?").bind(String(c.endpoint || "")).first();
+        if (!eu) throw new Erro(404, "este computador ainda não está ligado ao aviso");
+        const r = await pixPushUm(await pixChavesPush(db), origemSite, eu, { teste: Number(c.teste) || 1 }, 60);
+        return { status: r.status };
+      }
+      const s = c.inscricao || {}, k = s.keys || {};
       if (!pixPushEndereco(s.endpoint)) throw new Erro(400, "este navegador não é aceito para notificações");
       if (!/^[\w-]{80,100}$/.test(k.p256dh || "") || !/^[\w-]{16,40}$/.test(k.auth || "")) throw new Erro(400, "o navegador mandou uma inscrição inválida");
       await db.prepare("INSERT OR REPLACE INTO pedido_push (endpoint, func_id, nome, p256dh, auth, criado_em) VALUES (?,?,?,?,?,?)").bind(s.endpoint, sessao.id || 0, sessao.nome, k.p256dh, k.auth, agora()).run();

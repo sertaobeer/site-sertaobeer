@@ -21,10 +21,15 @@ self.addEventListener("push", (e) => {
   let p = null;
   try { p = e.data.json(); } catch (_) {}
   e.waitUntil((async () => {
-    if (!p || !p.pedido) return self.registration.showNotification("Chegou um pedido", { body: "Abra o Vender para ver.", icon: "/icones/icone-192.png" });
+    if (!p || (!p.pedido && !p.teste)) return self.registration.showNotification("Chegou um pedido", { body: "Abra o Vender para ver.", icon: "/icones/icone-192.png" });
     const l = await janelas();
+    if (p.teste) {
+      l.forEach((c) => c.postMessage({ testeChegou: p.teste }));
+      return self.registration.showNotification("Teste do aviso de pedido", { body: "Deu certo. Os pedidos do QR Code aparecem aqui.", icon: "/icones/icone-192.png", tag: "qr-teste-" + p.teste, requireInteraction: true });
+    }
     const som = l.length ? await tocou(l[0], p) : false;
-    if (som && l[0].focused) return; // já está vendo o quadro amarelo
+    // aparece sempre, com o site na frente ou não (Tálisson, 30/12). Se a própria página já mostrou este pedido, não repete
+    if ((await self.registration.getNotifications({ tag: "qr-" + p.pedido })).length) return;
     return self.registration.showNotification("Chegou um pedido: " + p.cliente, { body: p.un + (p.un === 1 ? " item, " : " itens, ") + brl(p.centavos) + ". Clique para abrir.", icon: "/icones/icone-192.png", tag: "qr-" + p.pedido, requireInteraction: true, silent: som, data: { id: p.pedido } });
   })());
 });
