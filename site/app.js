@@ -2482,10 +2482,10 @@
   function pbResultados() {
     const q = (LD.pbq || "").trim();
     if (q.replace(/\s/g, "").length < 2) return "";
-    if (!LD.M || !LD.S) return '<div class="pb-r"><p class="foot">Carregando o estoque…</p></div>';
+    if (!LD.M || !LD.S) return '<div class="pb-r" id="pb-r"><p class="foot">Carregando o estoque…</p></div>';
     const l = ldAchar(q) || [];
-    if (!l.length) return '<div class="pb-r"><p class="foot">Não achei esse produto no estoque. Toque em "Ver todo o estoque".</p></div>';
-    return `<div class="pb-r"><ul class="lg-ul pb-lista">${l.slice(0, 15).map(ldHtmlLinha).join("")}</ul>${l.length > 15 ? `<button class="pb-todo" type="button" data-act="mudar-produtos">Ver todos os ${l.length}</button>` : ""}</div>`;
+    if (!l.length) return '<div class="pb-r" id="pb-r"><p class="foot">Não achei esse produto no estoque. Toque em "Ver todo o estoque".</p></div>';
+    return `<div class="pb-r" id="pb-r"><ul class="lg-ul pb-lista">${l.slice(0, 15).map(ldHtmlLinha).join("")}</ul>${l.length > 15 ? `<button class="pb-todo" type="button" data-act="mudar-produtos">Ver todos os ${l.length}</button>` : ""}</div>`;
   }
   /* ---------- ligar um produto no Zé ou no iFood (v2026.12.29m) ---------- */
   const LG_NOME = { ze: "Zé", ifood: "iFood" };
@@ -3474,7 +3474,7 @@
       ldMandar({ acao: acao || "ligar", nome, cod, resolve: id, porNome: { app, nome: q.trim() } });
     }
   });
-  // v2026.12.30zf: tela inicial "menu ao lado" (o Tálisson escolheu a opção 2 e pediu o Ativar/desativar em destaque no alto).
+  // v2026.12.30zh: tela inicial "menu ao lado" (o Tálisson escolheu a opção 2 e pediu o Ativar/desativar em destaque no alto).
   // pnNum: um número da faixa de cima. pnLin: uma linha dos quadros. O visual está no inicio.css
   const pnNum = (attr, tit, val, sub, ruim) => `<button class="pn-n" type="button" ${attr}><span>${tit}</span><b class="${pbTam(val).trim()}">${val}</b>${sub ? `<small${ruim ? ' class="r"' : ""}>${sub}</small>` : ""}</button>`;
   const pnLin = (attr, nome, sub, val, ruim) => `<button class="pn-l" type="button" ${attr}><span>${nome}${sub ? `<small${ruim ? ' class="r"' : ""}>${sub}</small>` : ""}</span>${val ? `<b>${val}</b>` : ""}</button>`;
@@ -3644,7 +3644,7 @@
       if (PG_ADM.hist) $("#pg-res").scrollIntoView({ block: "start", behavior: "smooth" });
       return;
     }
-    // v2026.12.30zf: menu ao lado (computador) e barra de baixo (celular)
+    // v2026.12.30zh: menu ao lado (computador) e barra de baixo (celular)
     const pn = ev.target.closest && ev.target.closest("[data-pn-inicio], [data-pn-menu], [data-pn-turnos], [data-pn-fecha], .pn-folha .pg-gi");
     if (pn) {
       if (pn.hasAttribute("data-pn-inicio")) return irInicio();

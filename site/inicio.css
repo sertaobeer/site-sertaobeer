@@ -1,5 +1,5 @@
 /* =====================================================================
-   v2026.12.30zf: tela inicial "menu ao lado" (opção 2, escolhida pelo Tálisson em 30/12).
+   v2026.12.30zh: tela inicial "menu ao lado" (opção 2, escolhida pelo Tálisson em 30/12).
    Pouca cor: branco, cinza e preto; verde só no Ativar/desativar; vermelho só no que precisa de atenção.
    Computador (a partir de 1001px): menu fixo na esquerda. Celular: barra embaixo.
    ===================================================================== */
@@ -36,7 +36,7 @@ body:not(.vd-pode) :is(.pn-vender, .pn-vd) { display: none !important; }
 .pn-todo { min-height: 46px; padding: 0 4px; border: 0; background: none; font-size: 15px; font-weight: 600; text-decoration: underline; text-decoration-color: #9cc5af; text-underline-offset: 4px; white-space: nowrap; }
 .pn-av { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; color: var(--bad); font-size: 13.5px; }
 .pn-av .pb-ruim { padding: 0; border: 0; background: none; color: var(--bad); font-weight: 600; text-decoration: underline; }
-.pn-p .pb-r { grid-column: 1 / -1; padding: 4px 14px; border-radius: 9px; background: #fff; }
+.pn-p .pb-r { grid-column: 1 / -1; margin: 0; border: 0; padding: 4px 14px; border-radius: 9px; background: #fff; }
 .pn-p .pb-r .lg-ul { list-style: none; margin: 0; padding: 0; }
 .pn-p .pb-r .lg-ul > li { padding: 6px 0; border-top: 1px solid var(--line); }
 .pn-p .pb-r .lg-ul > li:first-child { border-top: 0; }
