@@ -2798,7 +2798,9 @@
     const precoApp = (app) => { const p = (x[app] || []).find((q) => q.preco); const n = p ? precoNum(p.preco) : 0; return n ? brl(n) : ""; };
     const precoLinxEan = () => { if (!LD.precoLinx) return 0; for (const e of [x.cod, ...(x.ze || []).map((p) => p.ean), ...(x.ifood || []).map((p) => p.ean)]) { const v = e && LD.precoLinx.get(semZero(e)); if (v) return v; } return 0; };
     const precoLojaN = x.preco || precoLinxEan();
-    const precoLoja = precoLojaN ? brl(precoLojaN) : "";
+    // v2026.12.31i: o selo da Loja mostra o preço sugerido, sem centavo quebrado (Tálisson, 30/12). Mesma conta do Vender: real cheio, senão ,50, senão a dezena, para cima e no máximo 30 centavos
+    const precoCheio = (reais) => { const p = Math.round(reais * 100); return (p % 50 === 0 ? p : [100, 50, 10].map((n) => Math.ceil(p / n) * n).find((c) => c - p <= 30) || p) / 100; };
+    const precoLoja = precoLojaN ? brl(precoCheio(precoLojaN)) : "";
     const PZ_NOME = { ze: "Zé", ifood: "iFood", loja: "Loja" };
     const precos = [["ze", precoApp("ze")], ["ifood", precoApp("ifood")], ["loja", precoLoja]].filter(([, v]) => v);
     const precoTx = precos.length ? `<small class="ld-precos">${precos.map(([app, v]) => `<b class="ld-pz ${app}">${PZ_NOME[app]} ${esc(v)}</b>`).join("")}</small>` : "";
