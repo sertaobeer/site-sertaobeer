@@ -2126,6 +2126,32 @@
         pbPintar();
       });
   }
+  // v2026.12.30a: valor do estoque do Linx no painel, só para administrador (o servidor também recusa quem não é).
+  // Fica preso à sessão: se outra pessoa entrar no mesmo aparelho, o valor some da memória.
+  const PG_EV = { quem: "", e: null, em: 0, buscando: false, falhou: false };
+  function pgBuscarValor() {
+    const quem = S.sessao;
+    if (PG_EV.quem !== quem) Object.assign(PG_EV, { quem, e: null, em: 0, falhou: false });
+    if (!(S.usuario && S.usuario.admin) || PG_EV.buscando || document.hidden || !S.online || Date.now() - PG_EV.em < (PG_EV.falhou ? 58000 : 5 * 60000)) return;
+    PG_EV.buscando = true;
+    PG_EV.em = Date.now();
+    api("GET", "/api/estoque-valor")
+      .then((r) => S.sessao === quem && Object.assign(PG_EV, { e: r.estoque || null, falhou: false }))
+      .catch(() => S.sessao === quem && (PG_EV.falhou = true))
+      .finally(() => {
+        PG_EV.buscando = false;
+        pbPintar();
+      });
+  }
+  function htmlPbValor() {
+    const e = PG_EV.quem === S.sessao ? PG_EV.e : null;
+    const q = e && new Date(e.quando + "-03:00");
+    const velho = q && Date.now() - q > 24 * 3600000;
+    const sub = e
+      ? `<small>A preço de venda: ${brl(e.totais.venda)}</small><small${velho ? ' class="r"' : ""}>Lido no Linx ${atHora(q.getTime())}</small>`
+      : `<small>${PG_EV.falhou ? "Não consegui ler agora. Tento de novo em 1 minuto" : PG_EV.em && !PG_EV.buscando ? "O Linx ainda não foi lido" : "Lendo"}</small>`;
+    return `<button class="pb-b pb-w s6 pb-valor" type="button" data-act="estoque-valor"><strong>Estoque atual, a preço de custo</strong><span class="pb-v"><b>${e ? brl(e.totais.custo) : "—"}</b>${sub}</span></button>`;
+  }
   function pgBuscarVendas(quem) {
     if (PG_VD.quem !== quem) Object.assign(PG_VD, { ...PG_VD_ZERO, quem });
     if (PG_VD.buscando || document.hidden || !S.online || Date.now() - PG_VD.pedidoEm < 58000) return;
@@ -2179,7 +2205,7 @@
     const balcao = meio ? null : v.balcao;
     return { ze, ifd, balcao, temLinx: v.temLinx && !meio, total: r2(ze.total + ifd.total + (balcao || 0)) };
   }
-  setInterval(() => $("#pb") && S.usuario && (pgBuscarVivo(), pgBuscarEst()), 15000);
+  setInterval(() => $("#pb") && S.usuario && (pgBuscarVivo(), pgBuscarEst(), pgBuscarValor()), 15000);
   document.addEventListener("visibilitychange", () => !document.hidden && $("#pb") && pgBuscarVivo());
   // primeiro nome de quem está cadastrado nas Entregas Motoboy; sem cadastro, o começo do login. Nome repetido ganha o segundo nome.
   const pgNomes = (v) => {
@@ -3289,7 +3315,7 @@
     const abriu = pbBloco("pb-y s3", "caixa", "Caixa abriu", c.abriu == null ? "—" : brl(c.abriu), c.abriu == null ? "ainda sem valor" : ruimDif ? `${brl(Math.abs(c.dif))} a ${c.dif > 0 ? "mais" : "menos"}` : c.dif != null ? "igual ao que fechou" : hora ? `${id === turnoHojeCal() ? "hoje" : dia(id)} às ${esc(hora)}` : dia(id), ruimDif);
     const { contas, sang, desp, saidas } = pbContas(id, det);
     const m = pgMesD(id);
-    return `${htmlPbFalta()}${moto}${metas}${det("vivo", htmlPgVivo)}${vender}${vendas}${det("vendas", () => htmlPgHoje(id))}${fechou}${abriu}${det("caixa", () => htmlPgCaixa(id))}${contas}${sang}${desp}${saidas}${htmlPbMudar()}${pbBloco("pb-w s3 pb-mes", "mes", m.nome, brl(m.total), m.curta || "até agora", m.curta.includes("abaixo"))}${pbBloco("pb-w s3 pb-mes", "mes", m.ant, m.antTotal == null ? "—" : brl(m.antTotal), m.antSub)}${det("mes", () => m.html)}`;
+    return `${htmlPbFalta()}${moto}${metas}${det("vivo", htmlPgVivo)}${vender}${vendas}${det("vendas", () => htmlPgHoje(id))}${fechou}${abriu}${det("caixa", () => htmlPgCaixa(id))}${htmlPbValor()}${contas}${sang}${desp}${saidas}${htmlPbMudar()}${pbBloco("pb-w s3 pb-mes", "mes", m.nome, brl(m.total), m.curta || "até agora", m.curta.includes("abaixo"))}${pbBloco("pb-w s3 pb-mes", "mes", m.ant, m.antTotal == null ? "—" : brl(m.antTotal), m.antSub)}${det("mes", () => m.html)}`;
   }
   // só troca o que está na tela quando mudou, e devolve o foco ao mesmo bloco
   function pbPintar() {
@@ -3311,6 +3337,7 @@
   }
   function htmlPainelAdm(dias) {
     setTimeout(pgBuscarVivo, 0);
+    setTimeout(pgBuscarValor, 0);
     setTimeout(pgBuscarEst, 1500); // depois do resto: a conta lê o catálogo inteiro
     const adm = !!(S.usuario && S.usuario.admin);
     PG_VD.html = adm ? htmlPgGrade(dias) : "";
@@ -6184,6 +6211,9 @@
     if (r.pedido) evRelogio = setTimeout(carregarEstoqueValor, 20000);
     const aviso = r.pedido ? `<p class="foot">O robô está lendo o Linx desde ${hhmm(r.pedido.em)}. Leva uns 4 minutos e aparece aqui sozinho.</p>` : r.semResposta ? '<p class="d-bad"><b>O último pedido não teve resposta do robô.</b> Aperte de novo; se repetir, avise o Tálisson.</p>' : "";
     const e = r.estoque;
+    // o bloco do painel mostra a mesma leitura desta janela
+    Object.assign(PG_EV, { quem: S.sessao, e: e || null, em: Date.now(), falhou: false });
+    pbPintar();
     if (!e) {
       el.innerHTML = aviso || '<p class="foot">O robô ainda não mandou nenhuma leitura. Aperte <b>Ler o Linx agora</b>.</p>';
       return;
