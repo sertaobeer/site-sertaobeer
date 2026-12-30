@@ -9230,14 +9230,17 @@ const venderReais = (c) => (c / 100).toFixed(2).replace(".", ",");
 // v2026.12.29zl: quem vende pode mudar o preço de cada unidade em até 70 centavos (Tálisson, 29/12). Item = [código, nome, quantidade, preço do Linx, ajuste em centavos]
 const VENDER_AJUSTE = 70, VENDER_ACRESCIMO = 9, VENDER_BAIXA = 9.7;
 // v2026.12.30x: todos lançam, mas a baixa é só de quem está com o caixa aberto no Linx (Tálisson, 30/12). O programinha lê o nome na tela "Caixa Livre" e confere de novo antes de cada baixa
-const venderPalavras = (n) => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z]+/).filter((x) => x && !/^(d[aeo]s?|e)$/.test(x)).map((x) => x.replace(/th/g, "t").replace(/(.)\1/g, "$1"));
+const venderPalavras = (n) => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z]+/).filter((x) => x && !/^(d[aeo]s?|e)$/.test(x)).map((x) => x.replace(/th/g, "t").replace(/y/g, "i").replace(/(.)\1/g, "$1")); // Tallyson, Thalisson e Tálisson dão a mesma palavra
 async function venderCaixa(db, sessao, ligado) {
   const linx = (ligado && ((await lerMeta(db, "vender_caixa")) || {}).nome) || "", a = venderPalavras(linx), b = venderPalavras(sessao.nome);
   if (!a.length) return { nome: "", linx: "", eu: false };
   // o primeiro nome basta, a não ser que duas pessoas do site tenham o mesmo: aí o nome todo tem de bater
   // os caixas da loja são a Juliana e o Thalisson (Tálisson, 30/12); a transcrição às vezes escreve Thales
   let eu = b.length > 0 && a[0] === b[0] && /^(juliana|tales|talison)$/.test(a[0]);
-  if (eu && ((await db.prepare("SELECT nome FROM funcionarios WHERE ativo=1").all()).results || []).filter((f) => venderPalavras(f.nome)[0] === a[0]).length > 1) eu = b.length > 1 && b.every((x) => a.includes(x));
+  // v2026.12.31f: administrador com o mesmo primeiro nome (Tálisson) não atrapalha o caixa (Tallyson)
+  let iguaisNome = eu ? ((await db.prepare("SELECT nome, admin FROM funcionarios WHERE ativo=1").all()).results || []).filter((f) => venderPalavras(f.nome)[0] === a[0]) : [];
+  if (!sessao.admin && iguaisNome.some((f) => !f.admin)) iguaisNome = iguaisNome.filter((f) => !f.admin);
+  if (iguaisNome.length > 1) eu = b.length > 1 && b.every((x) => a.includes(x));
   return { nome: linx.split(" ")[0].replace(/^(.)(.*)$/, (_, x, y) => x.toUpperCase() + y.toLowerCase()), linx, eu };
 }
 const venderAjustes = (itens) => itens.reduce((s, x) => { const a = (x[4] || 0) * x[2]; if (a < 0) s.desconto -= a; else s.acrescimo += a; return s; }, { desconto: 0, acrescimo: 0 });
