@@ -2513,7 +2513,7 @@
   /* ---------- "Ativar/desativar produtos" (v2026.12.29v), para todos ----------
      A pessoa pesquisa e manda mudar no Zé e no iFood de uma vez. O par entre os dois apps vem, nesta ordem: do que alguém já
      confirmou aqui, do robô dos produtos, do código de barras e, por último, do nome (aí a tela pede para conferir). */
-  const LD = { D: null, M: null, S: null, ordem: null, f: "", cat: "", max: 80, r: null, q: "", conf: null, busca: null, bl: null, semC: null, fecha: new Set(), erro: "", falhou: "", ocupado: false, t: 0, meus: new Set(), andou: new Set(), porNome: new Set(), html: "" };
+  const LD = { D: null, M: null, S: null, ordem: null, f: "", cat: "", max: 80, r: null, q: "", conf: null, busca: null, bl: null, semC: null, troca: new Set(), erro: "", falhou: "", ocupado: false, t: 0, meus: new Set(), andou: new Set(), porNome: new Set(), html: "" };
   const ldNorm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/(\d)[,.](\d)/g, "$1.$2").replace(/(\d)\s+(ml|l|g|kg)\b/g, "$1$2");
   const ldMs = (s) => Date.parse(String(s || "") + "-03:00");
   const ldAndando = (p) => p.status === "pedido" || p.status === "ligando";
@@ -2829,14 +2829,17 @@
     const falta = LD.po && !LD.f && !LD.cat && !busca ? [...LD.port[LD.po]].filter((id) => !LD.M[LD.po].has(id)).length : 0;
     const g = new Map(LD_BLOCOS.map(([c]) => [c, []]));
     for (const x of [...casa, ...fora]) g.get(ldBloco(x)).push(x);
+    const puro = !busca && !LD.f && !LD.po && !LD.cat;
     let resta = LD.max, some = 0;
     const blocos = LD_BLOCOS.map(([c, tit, sub]) => {
-      const l = g.get(c), fecha = LD.fecha.has(c);
+      const l = g.get(c), ch = (puro ? "+" : "-") + c;
+      // sem filtro os blocos vêm fechados (pedido do Tálisson, 29/12); com pesquisa ou filtro, abertos. O que a pessoa está mexendo nunca some
+      const fecha = LD.troca.has(ch) !== puro && !l.some((x) => (LD.conf && LD.conf.k === x.k) || (LD.busca && LD.busca.k === x.k));
       if (!l.length) return "";
       const v = fecha ? [] : l.slice(0, resta);
       resta -= v.length;
       if (!fecha) some += l.length - v.length;
-      return `<section class="ld-bl ${c}"><h4><button type="button" data-ld-bl="${c}" aria-expanded="${!fecha}"><span>${tit}</span><b>${l.length}</b><small>${sub}</small>${SETA}</button></h4>${v.length ? `<ul class="lg-ul">${v.map(ldHtmlLinha).join("")}</ul>` : ""}</section>`;
+      return `<section class="ld-bl ${c}"><h4><button type="button" data-ld-bl="${ch}" aria-expanded="${!fecha}"><span>${tit}</span><b>${l.length}</b><small>${sub}</small>${SETA}</button></h4>${v.length ? `<ul class="lg-ul">${v.map(ldHtmlLinha).join("")}</ul>` : ""}</section>`;
     }).join("");
     return `<div class="ld-cab" aria-hidden="true"><span>${LD.port && (LD.port.ze || LD.port.ifood) ? 'Portfólio: <i class="ld-pi ze"></i>Zé <i class="ld-pi ifood"></i>iFood' : ""}</span><span>Gelar</span><span>Zé</span><span>iFood</span></div>${blocos}${falta ? `<p class="foot">${falta === 1 ? "Mais 1 produto do portfólio não aparece" : `Mais ${falta} produtos do portfólio não aparecem`} na última leitura do ${LG_NOME[LD.po]}.</p>` : ""}${some ? `<button class="btn ld-mais" type="button" data-ld-mais>Mostrar mais ${Math.min(150, some)} de ${some}</button>` : ""}`;
   }
@@ -3152,7 +3155,7 @@
     fecharModal();
     const av = $("#ld-aviso");
     if (av) av.remove();
-    Object.assign(LD, { q: q || "", f: "", po: "", cat: "", folha: false, av: !!avisos, max: 80, pts: "", ordem: null, todos: "", conf: null, busca: null, erro: "", falhou: "" });
+    Object.assign(LD, { troca: new Set(), q: q || "", f: "", po: "", cat: "", folha: false, av: !!avisos, max: 80, pts: "", ordem: null, todos: "", conf: null, busca: null, erro: "", falhou: "" });
     const div = document.createElement("div");
     div.id = "modal";
     div.className = "modal";
@@ -3258,7 +3261,7 @@
       const f = $(LD.folha ? "#ld-folha [aria-pressed]" : "#ld-ft");
       if (f) f.focus({ preventScroll: true });
     } else if (d.ldBl) {
-      LD.fecha.has(d.ldBl) ? LD.fecha.delete(d.ldBl) : LD.fecha.add(d.ldBl);
+      LD.troca.has(d.ldBl) ? LD.troca.delete(d.ldBl) : LD.troca.add(d.ldBl);
       ldPintar();
       const f = $(`[data-ld-bl="${d.ldBl}"]`);
       if (f) f.focus({ preventScroll: true });
