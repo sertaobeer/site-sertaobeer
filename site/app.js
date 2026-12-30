@@ -2609,6 +2609,12 @@
     return ldFalta(x, "ligar").length ? l.sort((a, b) => (a.liga_em < b.liga_em ? 1 : -1))[0] : null;
   }
   const ldCod = (x) => x.cod || "p:" + x.k;
+  // quanto do tempo de gelar já passou, de 0 a 100: o floco vai ficando azul em volta e fecha na hora de ativar (v2026.12.30m)
+  function ldGelou(g) {
+    const ini = ldMs(g.chegou_em), fim = ldMs((g.mao ? gelHora(g.liga_em) : g.liga_em).slice(0, 16) + ":00");
+    return fim > ini ? Math.max(0, Math.min(100, Math.floor(((Date.now() - ini) / (fim - ini)) * 100))) : 100;
+  }
+  setInterval(() => { if (!document.hidden && S.usuario && $("#ld-res") && $("#ld-res .floco.on")) ldPintar(); }, 30000);
   /* categoria (v2026.12.29ze): o nome manda quando é claro, porque no cadastro do Linx tem cigarro em "Tênis" e vinho em "Ninhos";
      no resto vale o Artigo do cadastro, que vem no mesmo relatório de estoque */
   const LD_CATS = ["Cerveja", "Bebida quente", "Vinho e espumante", "Drinks prontos", "Refrigerante", "Energético", "Água", "Suco e isotônico", "Salgados e doces", "Cigarro", "Outros"];
@@ -2721,7 +2727,7 @@
     // uma chavinha para cada app, sempre na mesma coluna. Fora do estoque e sem par, a chavinha também procura no outro app
     const ch = (app) => (x[app].length || ps[app] ? chave(on(app), `${nome} no ${LG_NOME[app]}`, `data-ld-faz="${on(app) ? "desligar" : "ligar"}" data-ld-k="${esc(x.k)}"${!x.est && apps.length < 2 ? "" : ` data-ld-so="${app}"`}`, LG_NOME[app], !!ps[app] || indo(app)).replace('class="ch', `class="ch ch-${app}`) : x.est ? `<button class="ch-na" type="button" data-ld-ens="${app}" data-ld-k="${esc(x.k)}" aria-label="${esc(nome)}: dizer qual é no ${LG_NOME[app]}"><span>${LG_NOME[app]}</span><small>${x.nao[app] ? "não tem" : "não achei"}</small></button>` : `<span class="ch-na"><span>${LG_NOME[app]}</span><small>não achei</small></span>`);
     const juntos = apps.length > 1 && !anda && on("ze") === on("ifood") ? `<button class="ld-dois" type="button" data-ld-faz="${on("ze") ? "desligar" : "ligar"}" data-ld-k="${esc(x.k)}" aria-label="${on("ze") ? "Desativar" : "Ativar"} ${esc(nome)} nos dois" title="${on("ze") ? "Desativar" : "Ativar"} no Zé e no iFood"><span>${on("ze") ? "Desativar" : "Ativar"} </span>nos dois</button>` : "";
-    const floco = gel ? `<span class="floco on" title="Gelando">${FLOCO}</span>` : falta.length && !anda ? `<button class="floco" type="button" data-gel-k="${esc(x.k)}" aria-pressed="${!!(c && LD.conf.tipo === "gel")}" aria-label="Gelando: ${esc(nome)}" title="Gelando: ativar sozinho daqui a algumas horas">${FLOCO}</button>` : '<span class="floco-na"></span>';
+    const floco = gel ? `<span class="floco on" role="img" aria-label="Gelando: ${ldGelou(gel)}% do tempo" title="Gelando: ${ldGelou(gel)}% do tempo" style="--gel:${ldGelou(gel)}%">${FLOCO}${FLOCO}</span>` : falta.length && !anda ? `<button class="floco" type="button" data-gel-k="${esc(x.k)}" aria-pressed="${!!(c && LD.conf.tipo === "gel")}" aria-label="Gelando: ${esc(nome)}" title="Gelando: ativar sozinho daqui a algumas horas">${FLOCO}</button>` : '<span class="floco-na"></span>';
     const marca = [...x.ze, ...x.ifood].filter((p) => p.marcado && ldAtivo(p)).map((p) => ((LD.D && LD.D.ativados) || []).find((m) => m.app === p.app && String(m.id) === p.id)).filter((m) => m && m.como !== "site");
     const link = (attr, tx) => `<button class="ld-lk" type="button" ${attr}>${tx}</button>`;
     const lks = !adm || c ? "" : [falta.length && !anda && !gel ? link(`data-at-k="${esc(x.k)}"`, "Já ativei") : "", marca.length ? link(`data-at-desfazer="${esc(x.k)}"`, "Desfazer Já ativei") : "", x.oculto ? link(`data-dce-voltar="${esc(x.cod)}"`, "Voltar para a lista") : x.est && (!apps.length || (falta.length && !gel)) ? link(`data-dce-ocultar="${esc(x.cod)}"`, "Não vende") : ""].join("");
@@ -2923,7 +2929,28 @@
   }
   const ldIguais = (q, app) => { const n = ldNorm(q).trim(); return LD.M && n ? [...LD.M[app].values()].filter((p) => p.n.trim() === n) : []; };
   // achados na última leitura do app; se o nome colado não está lá, dá para mandar procurar direto no app
+  // os nomes do app mais parecidos com o do Linx, para a pessoa só confirmar (v2026.12.30m). Tamanho diferente nunca entra,
+  // nem produto que já é de outro item do estoque. É só sugestão: quem decide é a pessoa.
+  function ldParecidos(x, app) {
+    // "sem açúcar" e "zero" são a mesma coisa, e "com"/"sem" sozinhos não dizem nada
+    const ch = (n) => { const k = chaveNome(/\bsem a[cç][uú]car/i.test(n) ? n.replace(/\bsem a[cç][uú]car(es)?/i, "zero") : n); for (const w of ["zero", "sem", "com", "acucar", "acucares"]) k.pal.delete(w); return k; };
+    const a = ch(dceNomeLinx(x.nome));
+    if (!a.pal.size || !LD.M) return [];
+    const usado = new Set((LD.S || []).flatMap((y) => (y === x ? [] : y[app].map((p) => p.id))));
+    const out = [];
+    for (const p of LD.M[app].values()) {
+      const b = p._k2 || (p._k2 = ch(p.nome));
+      if (usado.has(p.id) || (a.vol && b.vol && a.vol !== b.vol) || a.tipo !== b.tipo) continue;
+      let com = 0;
+      for (const w of a.pal) if (b.pal.has(w)) com++;
+      if (!com || com / a.pal.size < 0.5) continue;
+      out.push([com / a.pal.size + com / (a.pal.size + b.pal.size - com) + (a.vol && a.vol === b.vol ? 0.3 : 0), p]);
+    }
+    return out.sort((m, n) => n[0] - m[0] || ldAtivo(n[1]) - ldAtivo(m[1])).slice(0, 4).map((m) => m[1]);
+  }
   function ldHtmlR2() {
+    const xp = !LD.busca.q.trim() && LD.busca.k && (LD.S || []).find((y) => y.k === LD.busca.k), par = xp ? ldParecidos(xp, LD.busca.app) : [];
+    if (par.length) return `<p class="ld-parec">Parecidos no ${LG_NOME[LD.busca.app]}. É um destes?</p>${ldHtmlAchados(par)}`;
     const { app, q } = LD.busca, l = LD.M && ldAchar(q, app), v = LD.busca.acao === "desligar" ? "desativar" : "ativar";
     if (!l) return '<p class="foot">Pode colar o nome todo ou escrever uma parte dele.</p>';
     const direto = q.trim().length >= 6 && !ldIguais(q, app).length;
