@@ -2760,11 +2760,17 @@
     return n;
   };
   const ldAtivosPort = (app) => { const l = [...LD.port[app]].map((id) => LD.M[app].get(id)).filter(Boolean); return [l.filter(ldAtivo).length, LD.port[app].size]; };
+  // meta do portfólio: a do Zé vem do próprio Zé; a do iFood é 90%, dita pelo Tálisson (29/12), porque o iFood não informa uma
+  const LD_META = 90;
+  const ldMeta = (app) => { const m = app === "ze" && PG_ADM.vivo && (PG_ADM.vivo.metas || []).find((x) => x.id === "idealPortfolioRate"); return (m && m.meta) || LD_META; };
   // quanto do portfólio ideal está ativo agora; tocar mostra só os produtos dele
   function ldHtmlBarras() {
     return ["ze", "ifood"].filter((app) => LD.port && LD.port[app]).map((app) => {
       const [a, t] = ldAtivosPort(app);
-      return t ? `<button class="ld-pb2 ${app}" type="button" data-ld-po="${LD.po === app ? "" : app}" aria-pressed="${LD.po === app}" aria-label="Portfólio do ${LG_NOME[app]}: ${a} de ${t} ativos"><span>Portfólio ${LG_NOME[app]}<b>${a} de ${t}</b></span><i><i style="width:${(100 * a) / t}%"></i></i></button>` : "";
+      const meta = ldMeta(app), bate = (100 * a) / t >= meta, falta = Math.ceil((meta * t) / 100) - a;
+      const pc = a === t ? 100 : Math.min(bate ? 99 : Math.ceil(meta) - 1, Math.round((100 * a) / t)); // o arredondado nunca diz que bateu sem ter batido
+      const tx = `Meta ${ldNum(meta)}%: ${bate ? "batendo" : `${falta === 1 ? "falta" : "faltam"} ${falta}`}`;
+      return t ? `<button class="ld-pb2 ${app}" type="button" data-ld-po="${LD.po === app ? "" : app}" aria-pressed="${LD.po === app}" aria-label="Portfólio do ${LG_NOME[app]}: ${pc}%, ${a} de ${t} ativos. ${tx}"><span>Portfólio ${LG_NOME[app]}<b>${pc}%</b></span><i><i style="width:${(100 * a) / t}%"></i><u style="left:${meta}%"></u></i><small>${a} de ${t} ativos</small><small class="${bate ? "ok" : "nao"}">${tx}</small></button>` : "";
     }).join("");
   }
   const ldHtmlAbas = (b) => LD_ABAS.map(([c, tx]) => `<button type="button" data-ld-f="${c}" aria-pressed="${LD.f === c}">${tx} <b>${ldConta(b.todos, c, LD.po, LD.cat)}</b></button>`).join("");
@@ -2774,7 +2780,7 @@
     const cats = LD_CATS.map((c) => [c, ldConta(b.todos, LD.f, LD.po, c)]).filter(([c, n]) => n || c === LD.cat);
     const outros = LD_OUTROS.map(([c, tx]) => [c, tx, ldConta(b.todos, c, LD.po, LD.cat)]).filter(([c, , n]) => n || c === LD.f);
     const n = ldConta(b.todos, LD.f, LD.po, LD.cat);
-    return `<div class="ld-fbox" role="dialog" aria-modal="true" aria-label="Filtrar produtos"><div class="ld-fh"><b>Filtrar</b><button type="button" data-ld-limpar>Limpar</button></div>${ports.length ? `<h5>Portfólio ideal</h5><div class="ld-ops">${op('data-ld-po=""', !LD.po, "Todos os produtos", "")}${ports.map((app) => op(`data-ld-po="${app}"`, LD.po === app, `<i class="ld-pi ${app}"></i>Do ${LG_NOME[app]}`, `${ldAtivosPort(app)[0]} de ${ldAtivosPort(app)[1]} ativos`)).join("")}</div>` : ""}<h5>Categoria</h5><div class="ld-ops">${op('data-ld-cat=""', !LD.cat, "Todas", ldConta(b.todos, LD.f, LD.po, ""))}${cats.map(([c, q]) => op(`data-ld-cat="${c}"`, LD.cat === c, c, q)).join("")}</div>${outros.length ? `<h5>Outros</h5><div class="ld-ops">${outros.map(([c, tx, q]) => op(`data-ld-f="${LD.f === c ? "" : c}"`, LD.f === c, tx, q)).join("")}</div>` : ""}<button class="ld-ver" type="button" data-ld-folha>Ver ${n === 1 ? "1 produto" : `${n} produtos`}</button></div>`;
+    return `<div class="ld-fbox" role="dialog" aria-modal="true" aria-label="Filtrar produtos"><div class="ld-fh"><b>Filtrar</b><button type="button" data-ld-limpar>Limpar</button></div>${ports.length ? `<h5>Portfólio ideal</h5><div class="ld-ops tres">${op('data-ld-po=""', !LD.po, "Todos", "")}${ports.map((app) => op(`data-ld-po="${app}"`, LD.po === app, `<i class="ld-pi ${app}"></i>${LG_NOME[app]}`, ldAtivosPort(app).join("/"))).join("")}</div>` : ""}<h5>Categoria</h5><div class="ld-ops">${op('data-ld-cat=""', !LD.cat, "Todas", ldConta(b.todos, LD.f, LD.po, ""))}${cats.map(([c, q]) => op(`data-ld-cat="${c}"`, LD.cat === c, c, q)).join("")}</div>${outros.length ? `<h5>Outros</h5><div class="ld-ops">${outros.map(([c, tx, q]) => op(`data-ld-f="${LD.f === c ? "" : c}"`, LD.f === c, tx, q)).join("")}</div>` : ""}<button class="ld-ver" type="button" data-ld-folha>Ver ${n === 1 ? "1 produto" : `${n} produtos`}</button></div>`;
   }
   // o que está filtrado aparece em cima da lista e sai com um toque
   function ldHtmlFiltrado() {
@@ -2933,6 +2939,7 @@
     $("#ld-folha").hidden = !(b && LD.folha);
     const nF = !!LD.po + !!LD.cat + LD_OUTROS.some(([c]) => c === LD.f);
     $("#ld-ft").classList.toggle("on", !!nF);
+    $("#ld-ft b").textContent = nF || "";
     $("#ld-ft").setAttribute("aria-label", nF ? `Filtrar, ${nF} ${nF === 1 ? "filtro ligado" : "filtros ligados"}` : "Filtrar");
     const h = LD.falhou && !LD.M ? `<p class="lg-ruim" role="alert">Não consegui carregar os produtos: ${esc(LD.falhou)}</p>` : !LD.M ? '<p class="foot">Carregando o estoque da loja</p>' : !b ? '<p class="foot">O estoque da loja aparece aqui quando o Linx for lido. Enquanto isso, pesquise o produto.</p>' : ldHtmlFiltrado() + (!l && (LD.f === "off" || LD.f === "um") ? ldHtmlTodos() : "") + ldHtmlLista(b, !!l);
     const pe = ldHtmlRodape();
@@ -3105,7 +3112,7 @@
     const div = document.createElement("div");
     div.id = "modal";
     div.className = "modal";
-    div.innerHTML = `<div class="modal-box lg" role="dialog" aria-modal="true" aria-labelledby="ld-t" style="max-width:1000px"><h3 id="ld-t">Ativar/desativar produtos</h3><div id="ld-corpo"><div id="ld-atual" class="ld-atual" aria-live="polite"></div><div id="ld-bars" class="ld-bars" role="group" aria-label="Portfólio ideal"></div><div class="ld-topo">${ldBarra("ld-q").replace(/<button class="ld-ir".*<\/button>/, '<button id="ld-ft" class="ld-ft" type="button" data-ld-folha><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg>Filtrar</button>')}<div id="ld-abas" class="ld-abas" role="group" aria-label="Situação"></div></div><div id="ld-folha" class="ld-folha" hidden></div><div id="ld-ped" aria-live="polite"></div><div id="dce-msg"></div><div id="ld-res"></div></div><div class="actions"><button class="btn" type="button" data-dce-copiar>Copiar desativados</button><button class="btn" type="button" data-act="produtos">Mensagem e planilha Zé × iFood</button></div></div>`;
+    div.innerHTML = `<div class="modal-box lg" role="dialog" aria-modal="true" aria-labelledby="ld-t" style="max-width:1000px"><h3 id="ld-t">Ativar/desativar produtos</h3><div id="ld-corpo"><div id="ld-atual" class="ld-atual" aria-live="polite"></div><div id="ld-bars" class="ld-bars" role="group" aria-label="Portfólio ideal"></div><div class="ld-topo">${ldBarra("ld-q").replace(/<button class="ld-ir".*<\/button>/, '<button id="ld-ft" class="ld-ft" type="button" data-ld-folha><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg><span>Filtrar</span><b></b></button>')}<div id="ld-abas" class="ld-abas" role="group" aria-label="Situação"></div></div><div id="ld-folha" class="ld-folha" hidden></div><div id="ld-ped" aria-live="polite"></div><div id="dce-msg"></div><div id="ld-res"></div></div><div class="actions"><button class="btn" type="button" data-dce-copiar>Copiar desativados</button><button class="btn" type="button" data-act="produtos">Mensagem e planilha Zé × iFood</button></div></div>`;
     document.body.appendChild(div);
     $("#ld-q").value = LD.q;
     ldPintar(); // já mostra o que tem aqui e atualiza por trás
