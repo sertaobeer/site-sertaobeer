@@ -9243,19 +9243,22 @@ const venderEmDinheiro = (pagos, forma, centavos) => pagos ? (pagos.find((p) => 
 const venderReais = (c) => (c / 100).toFixed(2).replace(".", ",");
 // v2026.12.29zl: quem vende pode mudar o preço de cada unidade em até 70 centavos (Tálisson, 29/12). Item = [código, nome, quantidade, preço do Linx, ajuste em centavos]
 const VENDER_AJUSTE = 70, VENDER_ACRESCIMO = 9, VENDER_BAIXA = 9.7;
-// v2026.12.30x: todos lançam, mas a baixa é só de quem está com o caixa aberto no Linx (Tálisson, 30/12). O programinha lê o nome na tela "Caixa Livre" e confere de novo antes de cada baixa
+// v2026.12.30x: todos lançam, mas a baixa é só da Juliana e do Tallyson, com o caixa do Linx no nome de um dos dois (Tálisson, 30/12). O programinha lê o nome na tela "Caixa Livre" e confere de novo antes de cada baixa
 const venderPalavras = (n) => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z]+/).filter((x) => x && !/^(d[aeo]s?|e)$/.test(x)).map((x) => x.replace(/th/g, "t").replace(/y/g, "i").replace(/(.)\1/g, "$1")); // Tallyson, Thalisson e Tálisson dão a mesma palavra
 async function venderCaixa(db, sessao, ligado) {
   const linx = (ligado && ((await lerMeta(db, "vender_caixa")) || {}).nome) || "", a = venderPalavras(linx), b = venderPalavras(sessao.nome);
   if (!a.length) return { nome: "", linx: "", eu: false };
-  // o primeiro nome basta, a não ser que duas pessoas do site tenham o mesmo: aí o nome todo tem de bater
-  // os caixas da loja são a Juliana e o Thalisson (Tálisson, 30/12); a transcrição às vezes escreve Thales
-  let eu = b.length > 0 && a[0] === b[0] && /^(juliana|tales|talison)$/.test(a[0]);
-  // v2026.12.31f: administrador com o mesmo primeiro nome (Tálisson) não atrapalha o caixa (Tallyson)
-  let iguaisNome = eu ? ((await db.prepare("SELECT nome, admin FROM funcionarios WHERE ativo=1").all()).results || []).filter((f) => venderPalavras(f.nome)[0] === a[0]) : [];
-  if (!sessao.admin && iguaisNome.some((f) => !f.admin)) iguaisNome = iguaisNome.filter((f) => !f.admin);
-  if (iguaisNome.length > 1) eu = b.length > 1 && b.every((x) => a.includes(x));
-  return { nome: linx.split(" ")[0].replace(/^(.)(.*)$/, (_, x, y) => x.toUpperCase() + y.toLowerCase()), linx, eu };
+  // v2026.12.31h: a Juliana e o Tallyson usam um caixa só o dia todo, então os DOIS dão baixa, cada um com o próprio acesso,
+  // esteja o Linx no nome de um ou do outro. Mais ninguém (Tálisson, 30/12 20h18). A transcrição às vezes escreve Thales
+  const dupla = /^(juliana|tales|talison)$/, caixaDeles = dupla.test(a[0]);
+  let eu = caixaDeles && b.length > 0 && dupla.test(b[0]);
+  // outra pessoa com o mesmo primeiro nome não ganha a baixa: o administrador Tálisson fica de fora, e dois funcionários iguais só com o nome todo
+  if (eu) {
+    let xara = ((await db.prepare("SELECT id, nome, admin FROM funcionarios WHERE ativo=1").all()).results || []).filter((f) => venderPalavras(f.nome)[0] === b[0]);
+    if (xara.some((f) => !f.admin)) xara = xara.filter((f) => !f.admin);
+    eu = xara.some((f) => f.id === sessao.id) && (xara.length === 1 || (b.length > 1 && b.every((x) => a.includes(x))));
+  }
+  return { nome: linx.split(" ")[0].replace(/^(.)(.*)$/, (_, x, y) => x.toUpperCase() + y.toLowerCase()), linx, eu, deles: caixaDeles };
 }
 const venderAjustes = (itens) => itens.reduce((s, x) => { const a = (x[4] || 0) * x[2]; if (a < 0) s.desconto -= a; else s.acrescimo += a; return s; }, { desconto: 0, acrescimo: 0 });
 let venderTabelaOk = false;
@@ -9536,7 +9539,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
     if (!(await pcLigado())) throw new Erro(409, "o programinha do caixa está desligado, abra ele no computador do caixa");
     if (((await lerMeta(db, "vender_versao")) || 0) < VENDER_BAIXA) throw new Erro(409, "para dar baixa por aqui, abra a versão 9.7 do programinha no computador do caixa");
     const cx = await venderCaixa(db, sessao, true);
-    if (!cx.eu) throw new Erro(403, cx.nome ? `o caixa aberto no Linx é de ${cx.linx}, só essa pessoa dá baixa, com o acesso dela` : "não consegui ver no Linx quem está com o caixa aberto, deixe a tela em Caixa Livre e tente em 1 minuto");
+    if (!cx.eu) throw new Erro(403, cx.deles ? "só Juliana e Tallyson dão baixa, cada um com o próprio acesso" : cx.nome ? `o caixa aberto no Linx é de ${cx.linx}. A baixa pelo site só funciona com o caixa de Juliana ou de Tallyson` : "não consegui ver no Linx quem está com o caixa aberto, deixe a tela em Caixa Livre e tente em 1 minuto");
     const v = await db.prepare("UPDATE vendas_montadas SET envio='bfila', envio_ms=?, envio_det=NULL, envio_pct=0, envio_passo=NULL, mudou_por=? WHERE id=? AND status='esperando' AND envio='registrada' RETURNING *").bind(Date.now(), sessao.nome, Number(mB[1])).first();
     if (!v) throw new Erro(409, "a baixa dessa venda já começou ou ela saiu da lista");
     return { ok: true, venda: ler(v) };
@@ -9605,7 +9608,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
     // "Já dei baixa" segue a mesma regra. Administrador pode, para corrigir a lista; sem saber de quem é o caixa, vale como antes
     if (m[2] === "lancada" && !sessao.admin) {
       const x = await db.prepare("SELECT envio FROM vendas_montadas WHERE id=?").bind(Number(m[1])).first(), cx = x && x.envio === "registrada" ? await venderCaixa(db, sessao, await pcLigado()) : null;
-      if (cx && cx.nome && !cx.eu) throw new Erro(403, `o caixa aberto no Linx é de ${cx.linx}, só essa pessoa dá baixa`);
+      if (cx && cx.nome && !cx.eu) throw new Erro(403, "só Juliana e Tallyson dão baixa");
     }
     const r = await db.prepare("UPDATE vendas_montadas SET status=?, mudou_em=?, mudou_por=? WHERE id=? AND status='esperando' AND envio NOT IN ('fila','montando','bfila','bmontando') RETURNING id").bind(m[2], agora(), sessao.nome, Number(m[1])).first();
     if (!r) throw new Erro(409, "essa venda está indo para o Linx ou já saiu da lista");
