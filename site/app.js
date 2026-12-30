@@ -2757,7 +2757,8 @@
     const info = x.est ? `<button class="ld-info${x.erro ? " on" : ""}" type="button" data-ld-erro="${esc(x.k)}" aria-label="${x.erro ? "Ver o erro de cadastro" : "Marcar erro de cadastro"}: ${esc(nome)}" title="Erro de cadastro no Linx"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7.2v.1"/></svg>${cel ? "Erro de cadastro" : ""}</button>` : "";
     const est = x.est ? `${ldNum(x.qtd)} un.${x.vendeu ? `, vendeu ${ldNum(x.vendeu)} no mês` : ""}` : "sem estoque no Linx";
     // preço em cada app, para a loja conferir se é o mesmo produto antes de ativar (v2026.12.30zc)
-    const precoApp = (app) => { const p = (x[app] || []).find((q) => q.preco); return p ? String(p.preco) : ""; };
+    const precoNum = (s) => { let t = String(s).replace(/[^\d.,]/g, ""); if (/,\d{1,2}$/.test(t)) t = t.replace(/\./g, "").replace(",", "."); return parseFloat(t) || 0; };
+    const precoApp = (app) => { const p = (x[app] || []).find((q) => q.preco); const n = p ? precoNum(p.preco) : 0; return n ? brl(n) : ""; };
     const precoLoja = x.est && x.preco ? brl(x.preco) : "";
     const PZ_NOME = { ze: "Zé", ifood: "iFood", loja: "Loja" };
     const precos = [["ze", precoApp("ze")], ["ifood", precoApp("ifood")], ["loja", precoLoja]].filter(([, v]) => v);
