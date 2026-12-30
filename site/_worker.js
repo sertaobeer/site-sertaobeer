@@ -9352,7 +9352,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
   const mV = /^\/api\/vender\/(\d+)$/.exec(caminho);
   if (metodo === "GET" && mV) {
     await venderVencer(db);
-    const v = await db.prepare("SELECT id, tipo, pedido, forma, pagos, itens, centavos, recebido, envio, envio_det, envio_pct, envio_passo, status FROM vendas_montadas WHERE id=?").bind(Number(mV[1])).first();
+    const v = await db.prepare("SELECT id, criado_em, por, tipo, pedido, forma, pagos, itens, centavos, recebido, envio, envio_det, envio_pct, envio_passo, status FROM vendas_montadas WHERE id=?").bind(Number(mV[1])).first();
     if (!v) throw new Erro(404, "venda não encontrada");
     return { venda: ler(v) };
   }
@@ -9422,11 +9422,12 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
     if (centavos !== Number(d.centavos)) throw new Erro(409, "o preço mudou no Linx, confira o total de novo");
     // v2026.12.29zj: quanto o cliente deu em dinheiro (0 = não informado)
     const recebido = venderRecebido(d, pagos, forma, centavos);
+    // v2026.12.30y: continua no nome de quem fez a venda; quem alterou fica em mudou_por da antiga
     // v2026.12.30t: alterar uma venda que ainda não entrou no Linx = grava a nova e cancela a antiga, juntas. Número novo, para o programinha não confundir com a antiga
     if (d.troca) {
       const velha = Number(d.troca), pode = "id=? AND status='esperando' AND envio IN ('','erro')";
       const [n] = await db.batch([
-        db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, pedido, forma, itens, centavos, recebido, pagos) SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM vendas_montadas WHERE " + pode + ") RETURNING *").bind(chave, agora(), sessao.nome, d.tipo, pedido || null, forma, JSON.stringify(itens), centavos, recebido, pagos ? JSON.stringify(pagos) : null, velha),
+        db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, pedido, forma, itens, centavos, recebido, pagos) SELECT ?,?,por,?,?,?,?,?,?,? FROM vendas_montadas WHERE " + pode + " RETURNING *").bind(chave, agora(), d.tipo, pedido || null, forma, JSON.stringify(itens), centavos, recebido, pagos ? JSON.stringify(pagos) : null, velha),
         db.prepare("UPDATE vendas_montadas SET status='cancelada', mudou_em=?, mudou_por=? WHERE " + pode).bind(agora(), sessao.nome, velha),
       ]);
       const v = (n.results || [])[0];
