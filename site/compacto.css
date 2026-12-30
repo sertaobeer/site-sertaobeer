@@ -151,9 +151,6 @@
   .ld-cs .floco svg { width: 17px; height: 17px; }
   .ld-cs .floco.on svg { width: 25px; height: 25px; }
   .floco-na { width: 28px; }
-  .ld-l .ld-dois { min-height: 26px; padding: 0 8px; border-radius: 6px; font-size: 12px; }
-  .ld-l .ld-dois span { display: none; }
-  .ld-l .ld-dois::first-letter { text-transform: uppercase; }
   .modal .lg-dois .ld-dois { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
   .ld-abas button { min-height: 34px; font-size: 13px; }
   .ld-ft { min-height: 36px; font-size: 13px; }

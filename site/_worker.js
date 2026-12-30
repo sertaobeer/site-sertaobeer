@@ -442,10 +442,13 @@ async function estado(db, desde) {
     const ap = await lerMeta(db, "turnos_apagou");
     parcial = !(ap && ap.em && ap.em >= corte);
   }
-  const t = parcial
-    ? await db.prepare("SELECT id, doc, atualizado_em FROM turnos WHERE atualizado_em >= ?").bind(corte).all()
-    : await db.prepare("SELECT id, doc, atualizado_em FROM turnos").all();
-  const c = await db.prepare("SELECT chave, valor FROM config").all();
+  // a versão vem antes: se alguém gravar no meio, a próxima conferência percebe
+  const [versao, t, c, roboStone] = await Promise.all([
+    versaoAtual(db),
+    parcial ? db.prepare("SELECT id, doc, atualizado_em FROM turnos WHERE atualizado_em >= ?").bind(corte).all() : db.prepare("SELECT id, doc, atualizado_em FROM turnos").all(),
+    db.prepare("SELECT chave, valor FROM config").all(),
+    lerMeta(db, "stone_robo").catch(() => null),
+  ]);
   const turnos = {},
     cfg = {};
   let marca = parcial ? desde : "";
@@ -464,8 +467,8 @@ async function estado(db, desde) {
       repasses: cfg.repasses || [],
       resultado: cfg.resultado || null,
     },
-    roboStone: await lerMeta(db, "stone_robo").catch(() => null),
-    versao: await versaoAtual(db),
+    roboStone,
+    versao,
     parcial,
     marca: marca || null,
   };
@@ -722,6 +725,8 @@ async function roboStatus(db, env, req, dados) {
 // Regra igual à do Linx: só PREENCHE campo vazio, ou campo com o mesmo valor que o robô gravou antes (ninguém mexeu).
 const normNome = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
 const soSerie = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+// v2026.12.31e: lista guardada em pedaços, lidos todos juntos (um por vez, a tela esperava cada um)
+const lerPedacos = async (db, prefixo, n) => (await Promise.all(Array.from({ length: n || 0 }, (_, i) => lerMeta(db, prefixo + i)))).flatMap((x) => x || []);
 async function lerMeta(db, chave) {
   const r = await db.prepare("SELECT valor FROM meta WHERE chave=?").bind(chave).first();
   try {
@@ -5221,7 +5226,7 @@ async function roboIfoodReceber(db, env, req, dados) {
   const ligadosIf = itens.filter((x) => x[3] === 1 || (modo === "ativos" && x[3] == null)).map((x) => x[0]);
   await ativadoConferir(db, "ifood", info.quando, ligadosIf);
   // lista pela metade não prova que um produto está desligado
-  await ligarConferir(db, "ifood", info.quando, new Set(ligadosIf), modo === "todos" ? new Set(itens.filter((x) => x[3] === 0).map((x) => x[0])) : info.completo ? null : new Set());
+  await ligarConferir(db, "ifood", info.quando, new Set(ligadosIf), modo === "todos" ? new Set(itens.filter((x) => x[3] === 0).map((x) => x[0])) : info.completo ? null : new Set(), modo === "todos" ? 3600000 + ATIVADO_FOLGA : ATIVADO_FOLGA);
   if (modo === "ativos") {
     const at = await atualAberto(db);
     await produtosComparar(db, env, !!at && at.zeEspera && (await atualPassa(db, at, { zeEspera: false }))).catch(() => {});
@@ -5290,11 +5295,7 @@ async function lerIfood(db, modo) {
   const r = await db.prepare("SELECT valor FROM meta WHERE chave=?").bind(`ifood_${modo}`).first();
   if (!r) return null;
   const info = JSON.parse(r.valor);
-  const itens = [];
-  for (let i = 0; i < info.pedacos; i++) {
-    const p = await db.prepare("SELECT valor FROM meta WHERE chave=?").bind(`ifood_${modo}_${i}`).first();
-    if (p) for (const x of JSON.parse(p.valor)) itens.push({ id: x[0], nome: x[1], ean: x[2], ativo: x[3] === 1 ? true : x[3] === 0 ? false : null, preco: x[4] });
-  }
+  const itens = (await lerPedacos(db, `ifood_${modo}_`, info.pedacos)).map((x) => ({ id: x[0], nome: x[1], ean: x[2], ativo: x[3] === 1 ? true : x[3] === 0 ? false : null, preco: x[4] }));
   return { ...info, itens };
 }
 async function roboIfoodEntregar(db, env, req) {
@@ -5389,10 +5390,8 @@ const sqlAtivadoLigar = (db, id, app) =>
     .bind(Date.now(), id, app);
 // a última comparação Zé × iFood, já sem os marcados: contagem, mensagem e lista
 async function produtosAgora(db) {
-  const info = await lerMeta(db, "produtos_info");
-  const m = await db.prepare("SELECT valor FROM meta WHERE chave='produtos_mensagem'").first();
-  const lista = (await lerMeta(db, "produtos_itens")) || [];
-  const ativados = await ativadoLista(db);
+  const [info, m, itensLidos, ativados] = await Promise.all([lerMeta(db, "produtos_info"), db.prepare("SELECT valor FROM meta WHERE chave='produtos_mensagem'").first(), lerMeta(db, "produtos_itens"), ativadoLista(db)]);
+  const lista = itensLidos || [];
   let mensagem = m ? String(m.valor || "") : "";
   const desl = info && lista.length ? await desligadosPeloSite(db) : [];
   if (!info || !lista.length || !(ativados.length || desl.length)) return { info, mensagem, itens: lista, ativados };
@@ -5504,42 +5503,57 @@ async function roboZeStatus(db, env, req, dados) {
   return { ok: true, ...info };
 }
 async function desligadosDados(db) {
-  const ze = await lerMeta(db, "ze_status");
-  if (ze) {
-    ze.itens = [];
-    for (let i = 0; i < ze.pedacos; i++) ze.itens.push(...((await lerMeta(db, `ze_status_${i}`)) || []));
-  }
   const so = (l) => (l ? { quando: l.quando, completo: l.completo, itens: l.itens.map((x) => [x.id, x.nome, x.ean, x.ativo, x.preco]) } : null);
+  const lerZe = async () => {
+    const ze = await lerMeta(db, "ze_status");
+    if (ze) ze.itens = await lerPedacos(db, "ze_status_", ze.pedacos);
+    return ze;
+  };
   // vendas dos últimos 30 turnos, somadas por produto dentro do próprio banco (sem abrir cada turno aqui)
   const d = new Date(Date.now() - 3 * 3600000 - 30 * 86400000).toISOString().slice(0, 10);
-  const v = await db
-    .prepare(
-      "SELECT json_extract(i.value,'$[0]') AS p, SUM(json_extract(i.value,'$[1]')) AS q FROM turnos t, json_each(t.doc,'$.entradas.linx.vendas') v, json_each(v.value,'$.it') i WHERE t.id >= ? GROUP BY p",
-    )
-    .bind("t-" + d)
-    .all();
-  const dias = await db.prepare("SELECT COUNT(*) AS n, MIN(id) AS de FROM turnos WHERE id >= ? AND json_type(doc,'$.entradas.linx.vendas')='array'").bind("t-" + d).first();
+  // v2026.12.31e: tudo ao mesmo tempo. Uma leitura depois da outra deixava a tela esperando
+  const [ze, todos, ativos, v, dias, estoque, gelando, ocultos, fora, ativados, pares, nomes, desativados, mudar] = await Promise.all([
+    lerZe(),
+    lerIfood(db, "todos"),
+    lerIfood(db, "ativos"),
+    db
+      .prepare(
+        "SELECT json_extract(i.value,'$[0]') AS p, SUM(json_extract(i.value,'$[1]')) AS q FROM turnos t, json_each(t.doc,'$.entradas.linx.vendas') v, json_each(v.value,'$.it') i WHERE t.id >= ? GROUP BY p",
+      )
+      .bind("t-" + d)
+      .all(),
+    db.prepare("SELECT COUNT(*) AS n, MIN(id) AS de FROM turnos WHERE id >= ? AND json_type(doc,'$.entradas.linx.vendas')='array'").bind("t-" + d).first(),
+    lerMeta(db, "estoque_linx"),
+    gelandoLista(db),
+    lerMeta(db, "desligados_ocultos"),
+    lojaFora(db),
+    ativadoLista(db),
+    lerMeta(db, "produtos_pares"),
+    lerMeta(db, "produtos_nomes"),
+    desligadosPeloSite(db),
+    mudarDados(db),
+  ]);
   return {
-    estoque: await lerMeta(db, "estoque_linx"),
+    estoque,
     ze,
-    ifoodTodos: so(await lerIfood(db, "todos")),
-    ifoodAtivos: so(await lerIfood(db, "ativos")),
+    ifoodTodos: so(todos),
+    ifoodAtivos: so(ativos),
     vendas: { dias: (dias && dias.n) || 0, de: dias && dias.de ? String(dias.de).slice(2) : null, itens: (v.results || []).map((r) => [r.p, r.q]) },
-    gelando: await gelandoLista(db),
-    ocultos: (await lerMeta(db, "desligados_ocultos")) || {},
-    lojaFora: await lojaFora(db),
+    gelando,
+    ocultos: ocultos || {},
+    lojaFora: fora,
     lojaNunca: PEDIDO_FORA.source,
-    ativados: await ativadoLista(db),
-    pares: (await lerMeta(db, "produtos_pares")) || {},
-    nomes: (await lerMeta(db, "produtos_nomes")) || {},
-    desativados: await desligadosPeloSite(db),
-    ...(await mudarDados(db)),
+    ativados,
+    pares: pares || {},
+    nomes: nomes || {},
+    desativados,
+    ...mudar,
   };
 }
 async function desligados(db, env, sessao, metodo, caminho, corpo) {
   if (metodo === "GET" && caminho === "/api/desligados") {
-    const port = await ifoodPortfolio(db);
-    return { ...ifoodCompletar(await desligadosDados(db), port), portfolioZe: await zvProdutosPortfolio(db, env), portfolioIfood: { ids: port.ids, em: port.em } };
+    const [port, dados, portfolioZe] = await Promise.all([ifoodPortfolio(db), desligadosDados(db), zvProdutosPortfolio(db, env)]);
+    return { ...ifoodCompletar(dados, port), portfolioZe, portfolioIfood: { ids: port.ids, em: port.em } };
   }
   if (metodo === "POST" && caminho === "/api/desligados/estoque") {
     const dados = await corpo();
@@ -5998,12 +6012,17 @@ async function notaFotoEnviar(db, env, sessao, dados) {
 // Lê pelo índice de notas_fotos(status) e 2 linhas da meta.
 async function faltaHoje(db) {
   const limite = new Date(Date.now() - 15 * 86400000).toISOString();
-  const r = await db
-    .prepare("SELECT id, criado_em AS criadoEm, por, status FROM notas_fotos WHERE status IN ('nova','lida','esperando','ilegivel','erro','manual') AND criado_em >= ? ORDER BY id DESC LIMIT 30")
-    .bind(limite)
-    .all();
-  const pa = await produtosAgora(db);
-  return { notas: r.results || [], grupo: await lerMeta(db, "notas_grupo"), produtos: pa.info, desligados: await lerMeta(db, "desligados_resumo"), mudar: await mudarFalhas(db), agora: agora() };
+  const [r, pa, grupo, desl, mudar] = await Promise.all([
+    db
+      .prepare("SELECT id, criado_em AS criadoEm, por, status FROM notas_fotos WHERE status IN ('nova','lida','esperando','ilegivel','erro','manual') AND criado_em >= ? ORDER BY id DESC LIMIT 30")
+      .bind(limite)
+      .all(),
+    produtosAgora(db),
+    lerMeta(db, "notas_grupo"),
+    lerMeta(db, "desligados_resumo"),
+    mudarFalhas(db),
+  ]);
+  return { notas: r.results || [], grupo, produtos: pa.info, desligados: desl, mudar, agora: agora() };
 }
 async function notasFotosLista(db) {
   const r = await db
@@ -6357,12 +6376,13 @@ const sqlLigarDepois = (db, id, app) => [
 ];
 // A primeira leitura do app depois da mudança diz se ela pegou mesmo: conferido = 'ok' ou 'nao'. Se um dia depois
 // alguém mudar no próprio app, não é erro: o que já foi confirmado não é olhado de novo.
-async function ligarConferir(db, app, quando, ligados, desligados) {
+// v2026.12.31e: folga = quanto antes do fim a leitura pode ter olhado o produto (o catálogo inteiro do iFood demora bem mais)
+async function ligarConferir(db, app, quando, ligados, desligados, folga = ATIVADO_FOLGA) {
   const t = Date.parse(quando);
   if (!t) return;
   const r = await db
     .prepare("SELECT id, acao, alvos FROM ligar WHERE app=? AND status='feito' AND (conferido IS NULL OR conferido='nao') AND atualizado_em BETWEEN ? AND ?")
-    .bind(app, fmtBrasilia(t - 86400000), fmtBrasilia(t - ATIVADO_FOLGA))
+    .bind(app, fmtBrasilia(t - 86400000), fmtBrasilia(t - folga))
     .all();
   const cmds = [];
   for (const x of r.results || []) {
@@ -6382,8 +6402,8 @@ async function desligadosPeloSite(db) {
   return (r.results || []).filter((x) => !vi.has(x.app + x.id) && vi.add(x.app + x.id) && x.acao === "desligar").map((x) => ({ app: x.app, id: x.id, por: x.por, em: msDe(x.em) }));
 }
 const ligarLimite = (app) => fmtBrasilia(Date.now() - LIGAR_MIN[app] * 60000);
-const sqlLigarFim = (db, id, app, ok, res) => db.prepare("UPDATE ligar SET status=?, res=?, atualizado_em=? WHERE id=? AND app=? AND (status IN ('pedido','ligando') OR (?='feito' AND status='erro' AND res LIKE '%' || ? || '%'))").bind(ok ? "feito" : "erro", String(res || "").slice(0, 300), agora(), id, app, ok ? "feito" : "erro", LIGAR_DEMOROU);
-const LIGAR_DEMOROU = "não encontrei o produto no iFood a tempo"; // se a resposta boa chegar depois, ela vale
+const sqlLigarFim = (db, id, app, ok, res) => db.prepare("UPDATE ligar SET status=?, res=?, atualizado_em=? WHERE id=? AND app=? AND (status IN ('pedido','ligando') OR (?='feito' AND status='erro' AND (res LIKE '%' || ? || '%' OR res LIKE '%não respondeu%')))").bind(ok ? "feito" : "erro", String(res || "").slice(0, 300), agora(), id, app, ok ? "feito" : "erro", LIGAR_DEMOROU);
+const LIGAR_DEMOROU = "não encontrei o produto no iFood a tempo"; // se a resposta boa chegar depois, ela vale (também depois de "não respondeu")
 // a pessoa colou o nome que está no app: quem fez o pedido achou o código dele, e o site aprende para as próximas vezes
 async function ligarAchou(db, id, app, achou) {
   const a = Array.isArray(achou) && achou[0];
@@ -6422,17 +6442,17 @@ async function ifoodEstado(db) {
   return { online, saiu, vistoMs };
 }
 async function ifoodFora(db) {
-  const { online, saiu } = await ifoodEstado(db);
-  const esperando = ((await db.prepare("SELECT COUNT(*) AS n FROM ligar WHERE app='ifood' AND status IN ('pedido','ligando')").first()) || {}).n || 0;
+  const [{ online, saiu }, c] = await Promise.all([ifoodEstado(db), db.prepare("SELECT COUNT(*) AS n FROM ligar WHERE app='ifood' AND status IN ('pedido','ligando')").first()]);
+  const esperando = (c && c.n) || 0;
   const fora = saiu || (esperando > 0 && !online);
   return { fora, saiu, online, esperando };
 }
 // v2026.12.30za: extensão do Zé no PC da loja (liga/desliga pela sessão aberta). Enquanto dá sinal, o site não chama o robô da nuvem nem vence a fila do Zé.
 async function zeExtViva(db) { const v = await lerMeta(db, "ext_ze_visto"); return !!(v && v.em && Date.now() - msDe(v.em) < 2 * 60000); }
 async function ligarVencer(db) {
-  const { online } = await ifoodEstado(db);
+  const [{ online }, zeEsp] = await Promise.all([ifoodEstado(db), zeExtViva(db)]);
   const foraDoAr = !online; // enquanto o iFood não está confirmado online, a fila do iFood espera (não vence)
-  const zeEsp = await zeExtViva(db); // extensão do Zé viva: não vence o tempo de robô (só o teto de 2 h)
+  // extensão do Zé viva: não vence o tempo de robô (só o teto de 2 h)
   await db.batch([
     db
       .prepare(
@@ -6560,22 +6580,16 @@ async function ligarCriar(db, env, sessao, d, acao) {
 // /lista = os dois catálogos (a busca e o par Zé × iFood são feitos no navegador) · sem /lista = só o andamento.
 const MUDAR_MAX_PARES = 3000;
 async function mudarDados(db) {
-  return { pedidos: await ligarLista(db), atual: await atualVer(db), loja: await lojaVista(db), conectar: await ifoodFora(db), extDesliga: !!(await lerMeta(db, "ifood_ext_desliga")), agora: agora() };
+  const [pedidos, atual, loja, conectar, ext] = await Promise.all([ligarLista(db), atualVer(db), lojaVista(db), ifoodFora(db), lerMeta(db, "ifood_ext_desliga")]);
+  return { pedidos, atual, loja, conectar, extDesliga: !!ext, agora: agora() };
 }
 async function mudarApi(db, env, sessao, metodo, caminho, corpo) {
   if (metodo === "GET" && caminho === "/api/mudar-produtos/lista") {
     const ze = await lerMeta(db, "ze_status");
-    const itens = [];
-    for (let i = 0; ze && i < ze.pedacos; i++) itens.push(...((await lerMeta(db, `ze_status_${i}`)) || []));
+    const itens = ze ? await lerPedacos(db, "ze_status_", ze.pedacos) : [];
     const so = (l) => (l ? { quando: l.quando, completo: l.completo, itens: l.itens.map((x) => [x.id, x.nome, x.ean, x.ativo, x.preco]) } : null);
-    return ifoodCompletar({
-      ze: ze && { quando: ze.quando, itens },
-      ifoodTodos: so(await lerIfood(db, "todos")),
-      ifoodAtivos: so(await lerIfood(db, "ativos")),
-      pares: (await lerMeta(db, "produtos_pares")) || {},
-      ativados: await ativadoLista(db),
-      ...(await mudarDados(db)),
-    }, await ifoodPortfolio(db));
+    const [todos, ativos, pares, ativados, mudar, port] = await Promise.all([lerIfood(db, "todos"), lerIfood(db, "ativos"), lerMeta(db, "produtos_pares"), ativadoLista(db), mudarDados(db), ifoodPortfolio(db)]);
+    return ifoodCompletar({ ze: ze && { quando: ze.quando, itens }, ifoodTodos: so(todos), ifoodAtivos: so(ativos), pares: pares || {}, ativados, ...mudar }, port);
   }
   if (metodo === "POST" && caminho === "/api/mudar-produtos/atualizar") {
     await atualPedir(db, env, sessao);
@@ -9247,6 +9261,12 @@ const venderAjustes = (itens) => itens.reduce((s, x) => { const a = (x[4] || 0) 
 let venderTabelaOk = false;
 async function venderTabela(db) {
   if (venderTabelaOk) return;
+  // v2026.12.31e: já está tudo criado? Então não repete a criação a cada vez que o servidor acorda
+  try {
+    await db.batch([db.prepare("SELECT origem FROM vendas_montadas LIMIT 1"), db.prepare("SELECT endpoint FROM pedido_push LIMIT 1")]);
+    venderTabelaOk = true;
+    return;
+  } catch { /* falta alguma coisa: cria abaixo */ }
   await db.prepare("CREATE TABLE IF NOT EXISTS vendas_montadas (id INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT UNIQUE NOT NULL, criado_em TEXT, por TEXT, tipo TEXT NOT NULL, pedido TEXT, forma TEXT NOT NULL, itens TEXT NOT NULL, centavos INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'esperando', mudou_em TEXT, mudou_por TEXT)").run();
   // v2026.12.29zf: envio ao Linx. '' = não enviada, fila, montando, registrada, erro
   for (const col of ["envio TEXT NOT NULL DEFAULT ''", "envio_ms INTEGER NOT NULL DEFAULT 0", "envio_det TEXT", "recebido INTEGER NOT NULL DEFAULT 0", "envio_pct INTEGER NOT NULL DEFAULT 0", "envio_passo TEXT", "pagos TEXT", "cliente TEXT", "origem TEXT"]) {
@@ -9255,6 +9275,7 @@ async function venderTabela(db) {
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_envio ON vendas_montadas(envio)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_origem ON vendas_montadas(origem)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_status ON vendas_montadas(status)").run();
+  await db.prepare("CREATE TABLE IF NOT EXISTS pedido_push (endpoint TEXT PRIMARY KEY, func_id INTEGER NOT NULL, nome TEXT, p256dh TEXT NOT NULL, auth TEXT NOT NULL, criado_em TEXT)").run();
   venderTabelaOk = true;
 }
 // forma de pagamento que veio da tela: uma só ou duas (só balcão), conferida
@@ -9317,6 +9338,17 @@ async function lojaProduto(db, sessao, corpo) {
   ]);
   return { ok: true, lojaFora: await lojaFora(db) };
 }
+// v2026.12.31e: notificação do sistema nos computadores de quem pode vender (sw-pedido.js). Vale 30 minutos: depois disso o pedido já não é novidade
+async function pedidoAvisar(db, origem, p) {
+  const [quem, l] = await Promise.all([lerMeta(db, "vender_quem"), db.prepare("SELECT p.*, f.id AS id, f.nome AS fnome, f.admin AS admin FROM pedido_push p LEFT JOIN funcionarios f ON f.id=p.func_id WHERE p.func_id=0 OR f.ativo=1").all()]);
+  const vao = (l.results || []).filter((s) => s.func_id === 0 || venderPode(quem, { id: s.id, nome: s.fnome, admin: s.admin }));
+  if (!vao.length) return;
+  const chaves = await pixChavesPush(db);
+  await Promise.allSettled(vao.map(async (s) => {
+    const r = await pixPushUm(chaves, origem, s, { pedido: p.id, cliente: p.cliente, un: p.un, centavos: p.centavos }, 1800);
+    if (r.status === 404 || r.status === 410) await db.prepare("DELETE FROM pedido_push WHERE endpoint=?").bind(s.endpoint).run();
+  }));
+}
 async function pedidoCliente(db, env, req, metodo, corpo) {
   if (await lerMeta(db, "pedido_qr_off")) {
     if (metodo === "GET") return { aberto: false, produtos: [] };
@@ -9329,7 +9361,8 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
   if (!/^[0-9a-f]{32}$/.test(chave)) throw new Erro(400, "pedido inválido, abra a página de novo");
   const nome = String(d.nome || "").normalize("NFC").replace(/[^\p{L} '-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 24).toLowerCase().replace(/(^|[ '-])\p{L}/gu, (x) => x.toUpperCase());
   if ((nome.match(/\p{L}/gu) || []).length < 2) throw new Erro(400, "escreva o seu nome");
-  if (!VENDER_FORMAS.balcao.includes(d.forma)) throw new Erro(400, "escolha como vai pagar");
+  const { pagos, forma } = venderPagamento(d, "balcao"); // v2026.12.31e: o cliente também pode dividir em duas formas
+  if (pagos) pagos.sort((a, b) => VENDER_FORMAS.balcao.indexOf(a[0]) - VENDER_FORMAS.balcao.indexOf(b[0]));
   const pede = Array.isArray(d.itens) ? d.itens : [];
   if (!pede.length) throw new Erro(400, "escolha pelo menos um produto");
   if (pede.length > 40) throw new Erro(400, "pedido com produtos demais, chame a equipe");
@@ -9345,6 +9378,7 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
     itens.push([cod, x[1], q, x[3], p - Math.round(x[3] * 100)]);
   }
   if (centavos !== Number(d.centavos)) throw new Erro(409, "um preço mudou agora, confira o total de novo");
+  if (pagos && pagos[0][1] + pagos[1][1] !== centavos) throw new Erro(400, "as duas formas não somam o total");
   await venderTabela(db);
   await venderVencer(db);
   const ip = String(req.headers.get("cf-connecting-ip") || "").trim(), rede = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip;
@@ -9360,9 +9394,9 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
     const usados = new Set(((await db.prepare("SELECT cliente FROM vendas_montadas WHERE status='esperando' AND cliente IS NOT NULL").all()).results || []).map((x) => igual(x.cliente)));
     let cliente = nome;
     for (let k = 2; usados.has(igual(cliente)); k++) cliente = nome + " " + k;
-    const v = await db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, forma, itens, centavos, cliente, origem, envio_ms) SELECT ?,?,'QR Code','balcao',?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM vendas_montadas WHERE status='esperando' AND cliente=?) AND (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND origem IS NOT NULL)<? AND (SELECT COUNT(*) FROM vendas_montadas WHERE origem=? AND envio_ms>?)<? ON CONFLICT(chave) DO NOTHING RETURNING cliente, centavos")
-      .bind(chave, agora(), d.forma, JSON.stringify(itens), centavos, cliente, origem, Date.now(), cliente, PEDIDO_ABERTOS, origem, desde, PEDIDO_POR_REDE).first();
-    if (v) return { ok: true, nome: v.cliente, centavos: v.centavos };
+    const v = await db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, forma, pagos, itens, centavos, cliente, origem, envio_ms) SELECT ?,?,'QR Code','balcao',?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM vendas_montadas WHERE status='esperando' AND cliente=?) AND (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND origem IS NOT NULL)<? AND (SELECT COUNT(*) FROM vendas_montadas WHERE origem=? AND envio_ms>?)<? ON CONFLICT(chave) DO NOTHING RETURNING id, cliente, centavos")
+      .bind(chave, agora(), pagos ? pagos.map((p) => p[0]).join(" + ") : forma, pagos ? JSON.stringify(pagos) : null, JSON.stringify(itens), centavos, cliente, origem, Date.now(), cliente, PEDIDO_ABERTOS, origem, desde, PEDIDO_POR_REDE).first();
+    if (v) return { ok: true, nome: v.cliente, centavos: v.centavos, _aviso: { id: v.id, cliente: v.cliente, un: itens.reduce((a, x) => a + x[2], 0), centavos: v.centavos } };
   }
   throw new Erro(503, "não consegui guardar o pedido, tente de novo");
 }
@@ -9451,6 +9485,17 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
     const l = await db.prepare("SELECT id, cliente, itens, centavos FROM vendas_montadas WHERE status='esperando' AND envio='' AND origem IS NOT NULL ORDER BY id LIMIT 30").all();
     return { pedidos: (l.results || []).map((x) => ({ id: x.id, cliente: x.cliente, un: JSON.parse(x.itens).reduce((s, i) => s + i[2], 0), centavos: x.centavos })) };
   }
+  // v2026.12.31e: este computador recebe a notificação do sistema quando chega pedido, mesmo com o site fechado
+  if (caminho === "/api/vender/avisos") {
+    if (metodo === "GET") return { chave: (await pixChavesPush(db)).pub };
+    if (metodo === "POST") {
+      const s = (await corpo()).inscricao || {}, k = s.keys || {};
+      if (!pixPushEndereco(s.endpoint)) throw new Erro(400, "este navegador não é aceito para notificações");
+      if (!/^[\w-]{80,100}$/.test(k.p256dh || "") || !/^[\w-]{16,40}$/.test(k.auth || "")) throw new Erro(400, "o navegador mandou uma inscrição inválida");
+      await db.prepare("INSERT OR REPLACE INTO pedido_push (endpoint, func_id, nome, p256dh, auth, criado_em) VALUES (?,?,?,?,?,?)").bind(s.endpoint, sessao.id || 0, sessao.nome, k.p256dh, k.auth, agora()).run();
+      return { ok: true };
+    }
+  }
   // v2026.12.31b: liga e desliga os pedidos do cliente pelo QR Code
   if (metodo === "POST" && caminho === "/api/vender/qr") {
     exigirAdmin(sessao);
@@ -9498,12 +9543,14 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
   }
   // v2026.12.31a: /lista é a mesma resposta sem os produtos, para a tela do caixa se atualizar sozinha gastando pouco
   if (metodo === "GET" && (caminho === "/api/vender" || caminho === "/api/vender/lista")) {
-    const so = caminho !== "/api/vender", e = so ? {} : (await lerMeta(db, "estoque_linx")) || {};
+    const so = caminho !== "/api/vender";
     await venderVencer(db);
-    const l = await db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, forma, pagos, itens, centavos, recebido, envio, envio_det FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 50").all();
-    const pc = await pcLigado(), cx = await venderCaixa(db, sessao, pc);
+    const caixa = pcLigado().then(async (pc) => ({ pc, cx: await venderCaixa(db, sessao, pc) }));
+    const outros = so ? [] : Promise.all([lerMeta(db, "estoque_linx"), lerMeta(db, "pedido_qr_off"), lerMeta(db, "vender_pc"), lerMeta(db, "vender_versao"), lojaFora(db)]);
+    const lista = db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, forma, pagos, itens, centavos, recebido, envio, envio_det FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 50").all();
+    const [l, { pc, cx }, [e, qrOff, temPc, versaoPc, fora]] = await Promise.all([lista, caixa, outros]);
     if (so) return { pc, caixa: { nome: cx.nome, eu: cx.eu }, esperando: (l.results || []).map(ler) };
-    return { pc, caixa: { nome: cx.nome, eu: cx.eu }, qr: !(await lerMeta(db, "pedido_qr_off")), temPc: !!(await lerMeta(db, "vender_pc")), versaoPc: (await lerMeta(db, "vender_versao")) || 0, quando: e.quando || null, fora: Object.keys(await lojaFora(db)), produtos: (e.itens || []).map((x) => [x[0], x[1], x[2], x[3] || null]), esperando: (l.results || []).map(ler) };
+    return { pc, caixa: { nome: cx.nome, eu: cx.eu }, qr: !qrOff, temPc: !!temPc, versaoPc: versaoPc || 0, quando: (e && e.quando) || null, fora: Object.keys(fora), produtos: ((e && e.itens) || []).map((x) => [x[0], x[1], x[2], x[3] || null]), esperando: (l.results || []).map(ler) };
   }
   if (metodo === "POST" && caminho === "/api/vender") {
     const d = await corpo();
@@ -9693,7 +9740,7 @@ async function pixCifrar(sub, texto) {
   const cifrado = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, chave, juntar(te.encode(texto), new Uint8Array([2]))));
   return juntar(salt, new Uint8Array([0, 0, 16, 0, as.length]), as, cifrado);
 }
-async function pixPushUm(chaves, origem, sub, aviso) {
+async function pixPushUm(chaves, origem, sub, aviso, vale = 86400) {
   const te = new TextEncoder();
   const cab = b64u(te.encode(JSON.stringify({ typ: "JWT", alg: "ES256" })));
   const corpo = b64u(te.encode(JSON.stringify({ aud: new URL(sub.endpoint).origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: origem })));
@@ -9701,7 +9748,7 @@ async function pixPushUm(chaves, origem, sub, aviso) {
   const ass = b64u(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, priv, te.encode(cab + "." + corpo)));
   return fetch(sub.endpoint, {
     method: "POST",
-    headers: { Authorization: `vapid t=${cab}.${corpo}.${ass}, k=${chaves.pub}`, "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "86400", Urgency: "high" },
+    headers: { Authorization: `vapid t=${cab}.${corpo}.${ass}, k=${chaves.pub}`, "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: String(vale), Urgency: "high" },
     body: await pixCifrar(sub, JSON.stringify(aviso)),
     signal: AbortSignal.timeout(8000),
   });
@@ -9956,6 +10003,15 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
 
 // ------------------------------------------------------------ entrada
 const SEGURANCA = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" };
+// v2026.12.31e: o navegador guarda os arquivos do site em vez de perguntar por todos a cada abertura. Quem publica (publicar.yml) troca
+// "sem-versao" pelo código da publicação aqui e no ?v= das páginas; só guarda quando os dois são iguais, então publicação nova vale na hora
+const SITE_VERSAO = "sem-versao";
+function guardaPor(url) {
+  const v = url.searchParams.get("v");
+  if (v && v === SITE_VERSAO) return "public, max-age=31536000, immutable";
+  if (/^\/(pedido-fotos|icones|zxing)\//.test(url.pathname) || url.pathname === "/xlsx.full.min.js") return "public, max-age=86400";
+  return "no-cache";
+}
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
@@ -9963,13 +10019,19 @@ export default {
       if (url.pathname === "/_worker.js") return new Response("não encontrado", { status: 404 });
       const r = await env.ASSETS.fetch(req);
       const h = new Headers(r.headers);
-      h.set("Cache-Control", "no-cache");
+      h.set("Cache-Control", r.ok || r.status === 304 ? guardaPor(url) : "no-cache");
       return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h });
     }
     try {
       const len = Number(req.headers.get("content-length") || 0);
       if (len > 50 * 1024 * 1024) throw new Erro(413, "arquivo grande demais");
       const r = await api(req, env, url);
+      // v2026.12.31e: pedido novo do QR Code avisa os computadores, sem segurar a resposta do cliente
+      if (r && r._aviso) {
+        const aviso = pedidoAvisar(env.DB, url.origin, r._aviso).catch(() => {});
+        delete r._aviso;
+        if (ctx && ctx.waitUntil) ctx.waitUntil(aviso);
+      }
       // v2026.12.14v vigia: robô falou com o site e deu certo → marca a hora (sem atrasar a resposta)
       if (url.pathname.startsWith("/api/robo/") && ctx && ctx.waitUntil && env.DB) ctx.waitUntil(vigiaDepoisRobo(env, req.method.toUpperCase(), url.pathname));
       if (ctx && ctx.waitUntil && Date.now() - cxAbChecado >= 5 * 60000) ctx.waitUntil(cxAberturaAuto(env)); // v2026.12.17f abertura sozinha
