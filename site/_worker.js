@@ -9207,8 +9207,11 @@ async function venderPrograma(db, req, caminho, d) {
     const versao = Math.round(Number(d.versao) * 10) / 10 || 0;
     if (versao !== (await lerMeta(db, "vender_versao"))) await db.batch([sqlMeta(db, "vender_versao", versao)]);
     await venderVencer(db);
+    // v2026.12.30q: a partir da v9.0 o programinha fica esperando na linha até 8 segundos, então o pedido sai na hora e com menos chamadas no dia
+    const esperar = d.espera === true;
+    for (let i = 0; esperar && i < 14 && !(await db.prepare("SELECT id FROM vendas_montadas WHERE envio='fila' AND status='esperando' LIMIT 1").first()); i++) await new Promise((ok) => setTimeout(ok, 600));
     const v = await db.prepare("UPDATE vendas_montadas SET envio='montando', envio_ms=?, envio_det=NULL, envio_pct=10, envio_passo=NULL WHERE id=(SELECT id FROM vendas_montadas WHERE envio='fila' AND status='esperando' ORDER BY envio_ms LIMIT 1) AND envio='fila' RETURNING *").bind(Date.now()).first();
-    if (!v) return { venda: null };
+    if (!v) return { venda: null, esperou: esperar };
     const puro = (s) => String(s).normalize("NFD").replace(/[^\x20-\x7e]/g, "");
     // desconto e acréscimo vão no campo Desconto $ do Linx (acréscimo com menos na frente). Programinha antes da v9.0 não sabe pôr acréscimo: aí vai como recado para a hora da baixa
     const itens = JSON.parse(v.itens), sabe = versao >= VENDER_ACRESCIMO, aj = sabe ? { acrescimo: 0 } : venderAjustes(itens), pagos = v.pagos ? JSON.parse(v.pagos) : null;
