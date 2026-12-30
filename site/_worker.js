@@ -507,9 +507,10 @@ async function exigirRoboIfood(db, env, req) {
     const g = await lerMeta(db, "ext_ifood_codigo");
     const r = g ? await resumoCodigo(veio) : "";
     // v2026.12.30r: a extensão 3.7 se liga sozinha quando um administrador abre o site; esses códigos ficam em "auto" (os 5 últimos)
-    if (g && [g.resumo, ...(g.auto || []).map((x) => x.resumo)].some((x) => x && iguais(r, x))) return;
+    if (g && [g.resumo, ...(g.auto || []).map((x) => x.resumo)].some((x) => x && iguais(r, x))) return true;
   }
   exigirRobo(env, req);
+  return false;
 }
 // pedidos do Zé lidos pelo robô no portal: ficam numa fila até alguém abrir o site e clicar em Importar
 // (a leitura usa a mesma conferência do favorito "Enviar ao caixa")
@@ -6423,15 +6424,18 @@ async function ifoodFora(db) {
   const fora = saiu || (esperando > 0 && !online);
   return { fora, saiu, online, esperando };
 }
+// v2026.12.30za: extensão do Zé no PC da loja (liga/desliga pela sessão aberta). Enquanto dá sinal, o site não chama o robô da nuvem nem vence a fila do Zé.
+async function zeExtViva(db) { const v = await lerMeta(db, "ext_ze_visto"); return !!(v && v.em && Date.now() - msDe(v.em) < 2 * 60000); }
 async function ligarVencer(db) {
   const { online } = await ifoodEstado(db);
   const foraDoAr = !online; // enquanto o iFood não está confirmado online, a fila do iFood espera (não vence)
+  const zeEsp = await zeExtViva(db); // extensão do Zé viva: não vence o tempo de robô (só o teto de 2 h)
   await db.batch([
     db
       .prepare(
-        "UPDATE ligar SET status='erro', res=?1, atualizado_em=?2 WHERE app='ze' AND status IN ('pedido','ligando') AND (criado_em < ?4 OR MAX(criado_em, COALESCE((SELECT MAX(l.atualizado_em) FROM ligar l WHERE l.app='ze' AND (l.status='ligando' OR (l.status IN ('feito','erro') AND l.alvos<>'[]' AND l.res NOT LIKE '%não respondeu%'))), '')) < ?3)",
+        "UPDATE ligar SET status='erro', res=?1, atualizado_em=?2 WHERE app='ze' AND status IN ('pedido','ligando') AND (criado_em < ?4 OR (?5=1 AND MAX(criado_em, COALESCE((SELECT MAX(l.atualizado_em) FROM ligar l WHERE l.app='ze' AND (l.status='ligando' OR (l.status IN ('feito','erro') AND l.alvos<>'[]' AND l.res NOT LIKE '%não respondeu%'))), '')) < ?3))",
       )
-      .bind("erro: o robô do Zé não respondeu a tempo", agora(), ligarLimite("ze"), fmtBrasilia(Date.now() - 2 * 3600000)),
+      .bind("erro: o robô do Zé não respondeu a tempo", agora(), ligarLimite("ze"), fmtBrasilia(Date.now() - 2 * 3600000), zeEsp ? 0 : 1),
     // iFood: a loja está respondendo mas não agiu em 40 min, OU o pedido já passou de 2 dias esperando
     db
       .prepare(
@@ -6539,7 +6543,7 @@ async function ligarCriar(db, env, sessao, d, acao) {
       : sqlRegistro(db, sessao.nome, null, acao === "ligar" ? "mandou ligar produto" : "mandou desativar produto", { nome: (novos[0] || falta[0]).nome, onde: [...novos, ...falta.filter((p) => p.alvos.length)].map((p) => (p.app === "ze" ? "Zé" : "iFood")).join(" e ") }),
   ]);
   // já tem rodada chamada que ainda não pegou a fila: ela leva estes juntos (se escapar, o fim da rodada chama outra)
-  if (nZe && !abertos.some((x) => x.app === "ze" && x.status === "pedido" && Date.now() - msDe(x.criadoEm) < 5 * 60000)) {
+  if (nZe && !(await zeExtViva(db)) && !abertos.some((x) => x.app === "ze" && x.status === "pedido" && Date.now() - msDe(x.criadoEm) < 5 * 60000)) {
     try {
       await chamarRobo(env, "ligar.yml", {});
     } catch (e) {
@@ -6635,7 +6639,8 @@ async function mudarFalhas(db) {
 }
 // robô dos produtos (MODO=ligar): pega o que é para ligar no Zé e devolve o que fez
 async function roboLigar(db, env, req, metodo, corpo) {
-  exigirRobo(env, req);
+  const viaCod = await exigirRoboIfood(db, env, req);
+  if (viaCod) await db.batch([sqlMeta(db, "ext_ze_visto", { em: agora() })]); // extensão do Zé deu sinal de vida
   if (metodo === "GET") {
     await ligarVencer(db);
     // robô antigo só sabe LIGAR: pedido de desativar só vai para quem diz que sabe desligar
@@ -6651,7 +6656,7 @@ async function roboLigar(db, env, req, metodo, corpo) {
   if (itens.length) await db.batch(itens.flatMap((x) => [sqlLigarFim(db, Number(x.id), "ze", !!x.ok, x.res), ...(x.ok ? sqlLigarDepois(db, Number(x.id), "ze") : [])]));
   // chegou mais pedido enquanto o robô trabalhava (ou a lista passou de 30): chama outra rodada
   const resta = await db.prepare("SELECT id FROM ligar WHERE app='ze' AND status='pedido' LIMIT 1").first();
-  if (resta) await chamarRobo(env, "ligar.yml", {}).catch(() => {});
+  if (resta && !(await zeExtViva(db))) await chamarRobo(env, "ligar.yml", {}).catch(() => {});
   return { ok: true };
 }
 // v2026.12.29u: "Gelando" marcado à mão na tela "Desligados com estoque" (chave 'mao:código'). A pessoa escolhe 3, 5 ou 8 horas
@@ -6729,7 +6734,7 @@ async function gelarNaHora(env) {
         await db.batch([db.prepare("INSERT INTO ligar (criado_em, por, nome, app, alvos, status, atualizado_em) VALUES (?,?,?,?,?,'pedido',?)").bind(agora(), x.por, x.nome, app, JSON.stringify(alvos), agora())]);
         if (app === "ze") nZe++;
       }
-    if (nZe)
+    if (nZe && !(await zeExtViva(db)))
       try {
         await chamarRobo(env, "ligar.yml", {});
       } catch (e) {
