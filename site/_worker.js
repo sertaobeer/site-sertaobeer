@@ -9333,6 +9333,17 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
     const emDinheiro = venderEmDinheiro(pagos, forma, centavos), recebido = emDinheiro ? Number(d.recebido || 0) : 0;
     if (!Number.isInteger(recebido) || recebido < 0 || recebido > 10000000) throw new Erro(400, "confira quanto o cliente deu");
     if (recebido && recebido < emDinheiro) throw new Erro(400, "o valor que o cliente deu é menor que a parte em dinheiro");
+    // v2026.12.30t: alterar uma venda que ainda não entrou no Linx = grava a nova e cancela a antiga, juntas. Número novo, para o programinha não confundir com a antiga
+    if (d.troca) {
+      const velha = Number(d.troca), pode = "id=? AND status='esperando' AND envio IN ('','erro')";
+      const [n] = await db.batch([
+        db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, pedido, forma, itens, centavos, recebido, pagos) SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM vendas_montadas WHERE " + pode + ") RETURNING *").bind(chave, agora(), sessao.nome, d.tipo, pedido || null, forma, JSON.stringify(itens), centavos, recebido, pagos ? JSON.stringify(pagos) : null, velha),
+        db.prepare("UPDATE vendas_montadas SET status='cancelada', mudou_em=?, mudou_por=? WHERE " + pode).bind(agora(), sessao.nome, velha),
+      ]);
+      const v = (n.results || [])[0];
+      if (!v) throw new Erro(409, "essa venda já foi para o Linx ou saiu da lista, volte e confira");
+      return { ok: true, venda: ler(v) };
+    }
     const v = await db
       .prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, pedido, forma, itens, centavos, recebido, pagos) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(chave) DO UPDATE SET chave=excluded.chave RETURNING *")
       .bind(chave, agora(), sessao.nome, d.tipo, pedido || null, forma, JSON.stringify(itens), centavos, recebido, pagos ? JSON.stringify(pagos) : null)
