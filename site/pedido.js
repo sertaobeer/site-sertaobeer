@@ -60,7 +60,7 @@
     return TIPOS.map(function (t) {
       var d = l.filter(function (p) { return p.tipo === t[0]; });
       return d.length ? "<h2>" + t[1] + '</h2><ul class="grade">' + d.map(htmlCartao).join("") + "</ul>" : "";
-    }).join("") + '<p class="lei">Bebida alcoólica: venda proibida para menores de 18 anos.</p>';
+    }).join("") + '<p class="lei">Bebida alcoólica e cigarro: venda proibida para menores de 18 anos.</p>';
   }
   function htmlTipos() {
     return [["", "Todos"]].concat(TIPOS.filter(function (t) { return produtos.some(function (p) { return p.tipo === t[0]; }); })).map(function (t) { return '<button type="button" data-tipo="' + t[0] + '" aria-pressed="' + (!busca.trim() && tipo === t[0]) + '"><i>' + F.capa(t[0], produtos) + "</i>" + t[1] + "</button>"; }).join("");
