@@ -2488,7 +2488,16 @@
     const n = (c) => L.filter((x) => ldClasse(x) === c).length;
     const parado = !D ? [] : [["Estoque", D.estoque && new Date(D.estoque.quando + "-03:00")], ["Zé", D.ze && new Date(D.ze.quando)], ["iFood", ldLei("ifood") && new Date(ldLei("ifood"))]].filter(([, q]) => !q || Date.now() - q > 36 * 3600000);
     const conta = !D ? (PG_EST.falhou ? "Não consegui ler o estoque agora" : "Conferindo o estoque da loja") : !L || !L.length ? "O estoque do Linx ainda não chegou" : `${L.length} no estoque: <b>${n("off")}</b> ${n("off") === 1 ? "desativado" : "desativados"}, <b>${n("um")}</b> em um app só`;
-    return `<div class="pb-mudar"><div class="pb-mt"><strong>Ativar/desativar produtos</strong><small>${conta}</small>${parado.map(([k, q]) => `<small class="lg-ruim">${k} ${q ? `lido pela última vez em ${dm2(q)}` : "ainda não lido"}</small>`).join("")}${ruim ? `<button class="pb-ruim" type="button" data-act="mudar-produtos">${ruim === 1 ? "1 produto não mudou" : `${ruim} produtos não mudaram`} como pedido. Ver</button>` : ""}</div>${ldBarra("pb-q")}<button class="pb-todo" type="button" data-act="mudar-produtos">Ver todo o estoque</button></div>`;
+    return `<div class="pb-mudar"><div class="pb-mt"><strong>Ativar/desativar produtos</strong><small>${conta}</small>${parado.map(([k, q]) => `<small class="lg-ruim">${k} ${q ? `lido pela última vez em ${dm2(q)}` : "ainda não lido"}</small>`).join("")}${ruim ? `<button class="pb-ruim" type="button" data-act="mudar-produtos">${ruim === 1 ? "1 produto não mudou" : `${ruim} produtos não mudaram`} como pedido. Ver</button>` : ""}</div>${ldBarra("pb-q")}${pbResultados()}<button class="pb-todo" type="button" data-act="mudar-produtos">Ver todo o estoque</button></div>`;
+  }
+  // resultados da busca direto no painel: digita o nome e já aparecem as chavinhas Zé/iFood/nos dois/Gelar (v2026.12.30ze)
+  function pbResultados() {
+    const q = (LD.pbq || "").trim();
+    if (q.replace(/\s/g, "").length < 2) return "";
+    if (!LD.M || !LD.S) return '<div class="pb-r"><p class="foot">Carregando o estoque…</p></div>';
+    const l = ldAchar(q) || [];
+    if (!l.length) return '<div class="pb-r"><p class="foot">Não achei esse produto no estoque. Toque em "Ver todo o estoque".</p></div>';
+    return `<div class="pb-r"><ul class="lg-ul pb-lista">${l.slice(0, 15).map(ldHtmlLinha).join("")}</ul>${l.length > 15 ? `<button class="pb-todo" type="button" data-act="mudar-produtos">Ver todos os ${l.length}</button>` : ""}</div>`;
   }
   /* ---------- ligar um produto no Zé ou no iFood (v2026.12.29m) ---------- */
   const LG_NOME = { ze: "Zé", ifood: "iFood" };
@@ -3027,6 +3036,7 @@
   }
   function ldPintar() {
     ldPintarAtual();
+    if ($("#pb-r")) pbPintar(); // mantém a busca do painel em dia depois de cada ação
     const a = $("#ld-ped"), el = $("#ld-res");
     if (!a || !el) return ldAviso();
     // quem está escrevendo na busca do par não perde o que digitou
@@ -3279,6 +3289,11 @@
       LD.erro = LD.erroK = "";
       clearTimeout(LD.tq);
       LD.tq = setTimeout(ldPintar, 150);
+    } else if (id === "pb-q") {
+      LD.pbq = ev.target.value;
+      LD.conf = LD.busca = null;
+      clearTimeout(LD.tq);
+      LD.tq = setTimeout(pbPintar, 150);
     } else if (id === "ld-obs" && LD.conf) LD.conf.obs = ev.target.value;
     else if (id === "ld-q2" && LD.busca) {
       LD.busca.q = ev.target.value;
@@ -3294,7 +3309,7 @@
     const i = ev.target.querySelector("input"), q = i.value.trim();
     if (!q) return void i.focus();
     LD.todos = "";
-    if (i.id === "pb-q") { i.value = ""; return void abrirMudar(q); }
+    if (i.id === "pb-q") { LD.pbq = q; LD.conf = LD.busca = null; pbPintar(); return void i.blur(); }
     clearTimeout(LD.tq);
     LD.q = q;
     LD.conf = null;
@@ -3325,8 +3340,10 @@
       return void abrirMudar("", b.classList.contains("pb-ruim")); // veio de "não mudaram como pedido": já abre a lista deles
     }
     if (d.ldFechar !== undefined) return void $("#ld-aviso").remove();
-    if (!$("#ld-corpo")) return;
-    const achaX = (k) => (LD.S || []).find((x) => x.k === k) || (ldAchar(LD.q) || []).find((x) => x.k === k) || (LD.po ? ldPortFora(LD.po) : ldSem()).find((x) => x.k === k);
+    // a busca do painel (sem o modal aberto) também mexe nas chavinhas (v2026.12.30ze)
+    const noModal = !$("#ld-corpo");
+    if (noModal && !$("#pb-r")) return;
+    const achaX = (k) => (LD.S || []).find((x) => x.k === k) || (ldAchar(noModal ? LD.pbq : LD.q) || []).find((x) => x.k === k) || (noModal ? null : (LD.po ? ldPortFora(LD.po) : ldSem()).find((x) => x.k === k));
     const conf = (c, foco) => {
       LD.conf = c;
       LD.erro = LD.erroK = "";
