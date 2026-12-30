@@ -49,6 +49,7 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-troco { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-radius: 12px; background: var(--ok-bg); font-size: 15px; }
 .vd-troco b { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .modal .vd .btn.vd-lanca { background: #15803d; border-color: #15803d; color: #fff; }
+.modal .vd .btn.vd-guarda { background: #ffc800; border-color: #ffc800; color: #0d0d0f; font-weight: 700; }
 .vd details .vd-dig { margin-bottom: 12px; }
 .vd-env-t { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .vd-barra { height: 14px; margin: 6px 0; border-radius: 7px; background: var(--line, #d9d9de); overflow: hidden; }
