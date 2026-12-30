@@ -2808,6 +2808,13 @@
   const LD_META = 90;
   const ldMeta = (app) => { const m = app === "ze" && PG_ADM.vivo && (PG_ADM.vivo.metas || []).find((x) => x.id === "idealPortfolioRate"); return (m && m.meta) || LD_META; };
   // quanto do portfólio ideal está ativo agora; tocar mostra só os produtos dele
+  function ldHtmlConectar() {
+    const c = LD.r && LD.r.conectar;
+    if (!c || !c.fora) return "";
+    const fila = c.esperando ? ` ${c.esperando} ${c.esperando === 1 ? "mudança está guardada" : "mudanças estão guardadas"} e ${c.esperando === 1 ? "vai acontecer" : "vão acontecer"} sozinha${c.esperando === 1 ? "" : "s"} quando conectar.` : "";
+    const comoRe = c.saiu ? "O iFood saiu da conta no computador da loja." : "O computador da loja não está respondendo.";
+    return `<div class="ld-conectar" role="alert"><b>Conecte o iFood</b><span>${comoRe} No computador da loja, abra o Portal do Parceiro e entre (com o código que chega no e-mail, se pedir).${fila}</span></div>`;
+  }
   function ldHtmlBarras() {
     return ["ze", "ifood"].filter((app) => LD.port && LD.port[app]).map((app) => {
       const [a, t] = ldAtivosPort(app);
@@ -2899,7 +2906,7 @@
     const f = [];
     if (ok.length) f.push(`${v[0]} no ${ok.join(" e no ")}`);
     if (nao.length) f.push(`${ok.length ? "mas não" : "Não"} consegui ${v[1]} no ${nao.map((p) => LG_NOME[p.app]).join(" nem no ")}`);
-    const espera = vai.map((p) => `${v[2]} no ${LG_NOME[p.app]}${p.status === "ligando" ? "" : p.app === "ze" ? ", leva uns 3 min" : ", esperando o computador da loja"}`);
+    const espera = vai.map((p) => `${v[2]} no ${LG_NOME[p.app]}${p.status === "ligando" ? "" : p.app === "ze" ? ", leva uns 3 min" : ", guardado para quando o iFood conectar"}`);
     const motivos = nao.map((p) => (nao.length > 1 ? `${LG_NOME[p.app]}: ` : "") + ldMotivo(p));
     return { ok: f.join(", "), espera, motivos, ruim: nao.length > 0, fim: !vai.length };
   }
@@ -3015,6 +3022,7 @@
     }
     const l = LD.M && ldProcura(), b = LD.M && (l || LD.S.length) ? ldBase(l) : null;
     const poe = (id, t) => { const e = $(id); if (e._h !== t) { const k = e.contains(document.activeElement) ? [...e.querySelectorAll("button")].indexOf(document.activeElement) : -1; e.innerHTML = e._h = t; if (k >= 0) (e.querySelectorAll("button")[k] || e).focus({ preventScroll: true }); } };
+    poe("#ld-conect", ldHtmlConectar());
     poe("#ld-bars", b ? ldHtmlBarras() : "");
     poe("#ld-abas", b ? ldHtmlAbas(b) : "");
     poe("#ld-folha", b && LD.folha ? ldHtmlFolha(b) : "");
@@ -3191,7 +3199,7 @@
     if (p.app === "ze") return p.status === "ligando" ? " agora" : ", leva uns 3 min";
     const fila = ((LD.r && LD.r.pedidos) || []).filter((y) => y.app === "ifood" && /^(pedido|ligando)$/.test(y.status));
     const antes = fila.filter((y) => y.id < p.id).length;
-    if (p.status !== "ligando" && v.ruim) return ", esperando o computador da loja";
+    if (p.status !== "ligando" && v.ruim) return ", guardado para quando o iFood conectar";
     if (antes) return `, na fila (${antes} antes)`;
     return p.status === "ligando" ? " agora" : ", começa em até 1 min";
   }
@@ -3214,7 +3222,7 @@
     const div = document.createElement("div");
     div.id = "modal";
     div.className = "modal";
-    div.innerHTML = `<div class="modal-box lg" role="dialog" aria-modal="true" aria-labelledby="ld-t" style="max-width:1000px"><h3 id="ld-t">Ativar/desativar produtos</h3><div id="ld-corpo"><div id="ld-atual" class="ld-atual" aria-live="polite"></div><div id="ld-bars" class="ld-bars" role="group" aria-label="Portfólio ideal"></div><div class="ld-topo">${ldBarra("ld-q").replace(/<button class="ld-ir".*<\/button>/, '<button id="ld-ft" class="ld-ft" type="button" data-ld-folha><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg><span>Filtrar</span><b></b></button>')}<div id="ld-abas" class="ld-abas" role="group" aria-label="Situação"></div></div><div id="ld-folha" class="ld-folha" hidden></div><div id="ld-ped" aria-live="polite"></div><div id="dce-msg"></div><div id="ld-res"></div></div><div class="actions"><button class="btn" type="button" data-dce-copiar>Copiar desativados</button><button class="btn" type="button" data-act="produtos">Mensagem e planilha Zé × iFood</button></div></div>`;
+    div.innerHTML = `<div class="modal-box lg" role="dialog" aria-modal="true" aria-labelledby="ld-t" style="max-width:1000px"><h3 id="ld-t">Ativar/desativar produtos</h3><div id="ld-corpo"><div id="ld-atual" class="ld-atual" aria-live="polite"></div><div id="ld-conect" class="ld-conect" aria-live="polite"></div><div id="ld-bars" class="ld-bars" role="group" aria-label="Portfólio ideal"></div><div class="ld-topo">${ldBarra("ld-q").replace(/<button class="ld-ir".*<\/button>/, '<button id="ld-ft" class="ld-ft" type="button" data-ld-folha><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg><span>Filtrar</span><b></b></button>')}<div id="ld-abas" class="ld-abas" role="group" aria-label="Situação"></div></div><div id="ld-folha" class="ld-folha" hidden></div><div id="ld-ped" aria-live="polite"></div><div id="dce-msg"></div><div id="ld-res"></div></div><div class="actions"><button class="btn" type="button" data-dce-copiar>Copiar desativados</button><button class="btn" type="button" data-act="produtos">Mensagem e planilha Zé × iFood</button></div></div>`;
     document.body.appendChild(div);
     $("#ld-q").value = LD.q;
     ldPintar(); // já mostra o que tem aqui e atualiza por trás
