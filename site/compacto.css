@@ -104,9 +104,19 @@
   .lg-b, .lg-b2, .lg-b3, .lg-bts .btn { min-height: 34px; }
   .modal .lg-ul > li { padding: 3px 0; }
   /* estoque da loja: linha baixa, 3 colunas no monitor comum (v2026.12.29zd) */
-  #ld-res .lg-ul { grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); column-gap: 30px; }
+  #ld-res .lg-ul { grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); column-gap: 34px; }
   #ld-res h4 { margin: 10px 0 2px; font-size: 13px; }
-  .modal .lg-ul > li.ld-li { padding: 2px 0; }
+  .modal .lg-ul > li.ld-li { padding: 6px 0; }
+  /* "Já ativei" e "Não vende" sem sublinhado, mais discretos; o sublinhado volta ao passar o mouse */
+  .ld-lks .ld-lk:not(:hover) { text-decoration: none; opacity: 0.75; }
+  .ld-bl { margin-top: 14px; }
+  .ld-bl h4 button { grid-template-columns: auto auto 1fr auto; min-height: 36px; padding: 5px 12px; gap: 0 10px; }
+  #ld-res .ld-bl h4 span, .ld-bl h4 b { font-size: 14.5px; }
+  .ld-cab + .ld-bl { margin-top: 12px; }
+  .ld-bl .ld-lks { gap: 0 7px; }
+  .ld-bl h4 small { grid-column: 3; grid-row: 1; }
+  .ld-bl h4 .ld-seta { grid-column: 4; grid-row: 1; }
+  .ld-bl .lg-ul > li { border-top: 0; border-bottom: 1px solid var(--line); }
   .ld-l { min-height: 36px; gap: 8px; }
   .ld-l .lg-n { font-size: 13px; line-height: 1.2; }
   .ld-l .lg-n small { font-size: 12px; }
