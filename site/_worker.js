@@ -9184,7 +9184,7 @@ const venderPode = (quem, f) => !!f.admin || (Array.isArray(quem) ? quem.include
 const venderEmDinheiro = (pagos, forma, centavos) => pagos ? (pagos.find((p) => p[0] === "Dinheiro") || [0, 0])[1] : forma === "Dinheiro" ? centavos : 0;
 const venderReais = (c) => (c / 100).toFixed(2).replace(".", ",");
 // v2026.12.29zl: quem vende pode mudar o preço de cada unidade em até 70 centavos (Tálisson, 29/12). Item = [código, nome, quantidade, preço do Linx, ajuste em centavos]
-const VENDER_AJUSTE = 70, VENDER_ACRESCIMO = 9;
+const VENDER_AJUSTE = 70, VENDER_ACRESCIMO = 9, VENDER_BAIXA = 9.5;
 const venderAjustes = (itens) => itens.reduce((s, x) => { const a = (x[4] || 0) * x[2]; if (a < 0) s.desconto -= a; else s.acrescimo += a; return s; }, { desconto: 0, acrescimo: 0 });
 let venderTabelaOk = false;
 async function venderTabela(db) {
@@ -9197,7 +9197,7 @@ async function venderTabela(db) {
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_envio ON vendas_montadas(envio)").run();
   venderTabelaOk = true;
 }
-// Programinha no computador do caixa: pega um pedido por vez e só REGISTRA (guarda na aba Delivery). Quem dá baixa é a equipe.
+// Programinha no computador do caixa: pega um pedido por vez e REGISTRA (guarda na aba Delivery). Baixa só quando alguém toca em "Recebi, dar baixa" (v9.5 ou mais nova): envio bfila, bmontando e, no fim, baixada.
 // Pedido que ninguém pegou em 5 min vence, para não ser montado depois de já lançado à mão. O que começou a ser montado nunca volta sozinho para a fila.
 const VENDER_VENCE = 5 * 60000, VENDER_MONTA = 6 * 60000;
 async function venderVencer(db) {
@@ -9205,6 +9205,8 @@ async function venderVencer(db) {
   await db.batch([
     db.prepare("UPDATE vendas_montadas SET envio='erro', envio_det='O computador do caixa não pegou o pedido em 5 minutos.' WHERE envio='fila' AND envio_ms<?").bind(t - VENDER_VENCE),
     db.prepare("UPDATE vendas_montadas SET envio='erro', envio_det='O programinha não respondeu. Veja na aba Delivery do Linx se o pedido já está lá antes de enviar de novo.' WHERE envio='montando' AND envio_ms<?").bind(t - VENDER_MONTA),
+    db.prepare("UPDATE vendas_montadas SET envio='registrada', envio_det='O computador do caixa não pegou a baixa em 5 minutos.' WHERE envio='bfila' AND envio_ms<?").bind(t - VENDER_VENCE),
+    db.prepare("UPDATE vendas_montadas SET envio='registrada', envio_det='O programinha não respondeu. Veja no Linx se a baixa foi feita.' WHERE envio='bmontando' AND envio_ms<?").bind(t - VENDER_MONTA),
   ]);
 }
 async function venderPrograma(db, req, caminho, d) {
@@ -9218,11 +9220,12 @@ async function venderPrograma(db, req, caminho, d) {
     if (versao !== (await lerMeta(db, "vender_versao"))) await db.batch([sqlMeta(db, "vender_versao", versao)]);
     await venderVencer(db);
     // v2026.12.30q: a partir da v9.0 o programinha fica esperando na linha até 8 segundos, então o pedido sai na hora e com menos chamadas no dia
-    const esperar = d.espera === true;
-    for (let i = 0; esperar && i < 14 && !(await db.prepare("SELECT id FROM vendas_montadas WHERE envio='fila' AND status='esperando' LIMIT 1").first()); i++) await new Promise((ok) => setTimeout(ok, 600));
-    const v = await db.prepare("UPDATE vendas_montadas SET envio='montando', envio_ms=?, envio_det=NULL, envio_pct=10, envio_passo=NULL WHERE id=(SELECT id FROM vendas_montadas WHERE envio='fila' AND status='esperando' ORDER BY envio_ms LIMIT 1) AND envio='fila' RETURNING *").bind(Date.now()).first();
+    const esperar = d.espera === true, filas = versao >= VENDER_BAIXA ? "('fila','bfila')" : "('fila')";
+    for (let i = 0; esperar && i < 14 && !(await db.prepare(`SELECT id FROM vendas_montadas WHERE envio IN ${filas} AND status='esperando' LIMIT 1`).first()); i++) await new Promise((ok) => setTimeout(ok, 600));
+    const v = await db.prepare(`UPDATE vendas_montadas SET envio=CASE envio WHEN 'bfila' THEN 'bmontando' ELSE 'montando' END, envio_ms=?, envio_det=NULL, envio_pct=10, envio_passo=NULL WHERE id=(SELECT id FROM vendas_montadas WHERE envio IN ${filas} AND status='esperando' ORDER BY envio_ms LIMIT 1) AND envio IN ${filas} RETURNING *`).bind(Date.now()).first();
     if (!v) return { venda: null, esperou: esperar };
     const puro = (s) => String(s).normalize("NFD").replace(/[^\x20-\x7e]/g, "");
+    if (v.envio === "bmontando") return { venda: { id: v.id, baixa: true, centavos: v.centavos, forma: puro(v.pagos ? JSON.parse(v.pagos).map((p) => `${p[0]} ${venderReais(p[1])}`).join(" + ") : v.forma), itens: [] } };
     // desconto e acréscimo vão no campo Desconto $ do Linx (acréscimo com menos na frente). Programinha antes da v9.0 não sabe pôr acréscimo: aí vai como recado para a hora da baixa
     const itens = JSON.parse(v.itens), sabe = versao >= VENDER_ACRESCIMO, aj = sabe ? { acrescimo: 0 } : venderAjustes(itens), pagos = v.pagos ? JSON.parse(v.pagos) : null;
     const troco = v.recebido ? ` ${pagos ? "deu " : ""}${venderReais(v.recebido)} troco ${venderReais(v.recebido - venderEmDinheiro(pagos, v.forma, v.centavos))}` : "";
@@ -9233,12 +9236,18 @@ async function venderPrograma(db, req, caminho, d) {
   if (caminho === "/api/robo/vender/andamento") {
     const pct = Math.round(Number(d.pct));
     if (!(pct >= 0 && pct <= 99)) throw new Erro(400, "andamento inválido");
-    await db.prepare("UPDATE vendas_montadas SET envio_pct=?, envio_passo=? WHERE id=? AND envio='montando' AND envio_pct<?").bind(pct, String(d.passo || "").slice(0, 60), Number(d.id), pct).run();
+    await db.prepare("UPDATE vendas_montadas SET envio_pct=?, envio_passo=? WHERE id=? AND envio IN ('montando','bmontando') AND envio_pct<?").bind(pct, String(d.passo || "").slice(0, 60), Number(d.id), pct).run();
     return { ok: true };
   }
   if (caminho === "/api/robo/vender/resultado") {
     const id = Number(d.id), ok = d.registrada === true;
     let det = String(d.det || "").slice(0, 300);
+    if (d.baixa === true) {
+      // deu certo: sai da lista. Não deu: volta para "falta dar baixa" com o motivo
+      const r = await db.prepare(ok ? "UPDATE vendas_montadas SET status='lancada', envio='baixada', envio_det=NULL, envio_ms=?, mudou_em=? WHERE id=? AND status='esperando' AND envio IN ('bmontando','registrada') RETURNING id" : "UPDATE vendas_montadas SET envio='registrada', envio_ms=?, envio_det=? WHERE id=? AND envio IN ('bmontando','registrada') RETURNING id").bind(Date.now(), ok ? agora() : det || "A baixa não terminou. Veja no Linx.", id).first();
+      await db.batch([sqlMeta(db, "vender_relatorio", { em: agora(), id, texto: String(d.relatorio || "").slice(0, 60000) })]);
+      return { ok: !!r };
+    }
     if (ok && !det && ((await lerMeta(db, "vender_versao")) || 0) < VENDER_ACRESCIMO) {
       const v = await db.prepare("SELECT itens FROM vendas_montadas WHERE id=?").bind(id).first(), a = v ? venderAjustes(JSON.parse(v.itens)).acrescimo : 0;
       if (a) det = `Na baixa, some R$ ${venderReais(a)}.`;
@@ -9291,6 +9300,14 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
     if (antes && venderAjustes(JSON.parse(antes.itens)).desconto && ((await lerMeta(db, "vender_versao")) || 0) < 7) throw new Erro(409, "para lançar com desconto, abra a versão 7.0 do programinha no computador do caixa");
     const v = await db.prepare("UPDATE vendas_montadas SET envio='fila', envio_ms=?, envio_det=NULL, envio_pct=0, envio_passo=NULL WHERE id=? AND status='esperando' AND envio IN ('','erro') RETURNING *").bind(Date.now(), Number(mE[1])).first();
     if (!v) throw new Erro(409, "esse pedido já foi enviado ou saiu da lista");
+    return { ok: true, venda: ler(v) };
+  }
+  const mB = /^\/api\/vender\/(\d+)\/baixar$/.exec(caminho);
+  if (metodo === "POST" && mB) {
+    if (!(await pcLigado())) throw new Erro(409, "o programinha do caixa está desligado, abra ele no computador do caixa");
+    if (((await lerMeta(db, "vender_versao")) || 0) < VENDER_BAIXA) throw new Erro(409, "para dar baixa por aqui, abra a versão 9.5 do programinha no computador do caixa");
+    const v = await db.prepare("UPDATE vendas_montadas SET envio='bfila', envio_ms=?, envio_det=NULL, envio_pct=0, envio_passo=NULL, mudou_por=? WHERE id=? AND status='esperando' AND envio='registrada' RETURNING *").bind(Date.now(), sessao.nome, Number(mB[1])).first();
+    if (!v) throw new Erro(409, "a baixa dessa venda já começou ou ela saiu da lista");
     return { ok: true, venda: ler(v) };
   }
   if (metodo === "GET" && caminho === "/api/vender") {
@@ -9352,7 +9369,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
   }
   const m = /^\/api\/vender\/(\d+)\/(lancada|cancelada)$/.exec(caminho);
   if (metodo === "POST" && m) {
-    const r = await db.prepare("UPDATE vendas_montadas SET status=?, mudou_em=?, mudou_por=? WHERE id=? AND status='esperando' AND envio NOT IN ('fila','montando') RETURNING id").bind(m[2], agora(), sessao.nome, Number(m[1])).first();
+    const r = await db.prepare("UPDATE vendas_montadas SET status=?, mudou_em=?, mudou_por=? WHERE id=? AND status='esperando' AND envio NOT IN ('fila','montando','bfila','bmontando') RETURNING id").bind(m[2], agora(), sessao.nome, Number(m[1])).first();
     if (!r) throw new Erro(409, "essa venda está indo para o Linx ou já saiu da lista");
     return { ok: true };
   }
