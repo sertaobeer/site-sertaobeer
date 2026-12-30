@@ -193,3 +193,23 @@ body:not(.vd-pode) :is(.pn-vender, .pn-vd) { display: none !important; }
   .pn-folha .pg-gi { min-height: 42px; font-size: 14.5px; }
   body:not(.em-ajustes):has(.pn):not(:has(#modal)) .menu { bottom: calc(56px + env(safe-area-inset-bottom)); max-height: calc(100dvh - 72px); }
 }
+
+/* v2026.12.30zk: aplicativo no celular, sem cortar as pontas (pedido do Tálisson, 30/12).
+   A página usa a tela toda (viewport-fit=cover no index.html) e o conteúdo fica longe dos cantos redondos,
+   do recorte da câmera e da barrinha de baixo do iPhone. */
+@media (max-width: 1000px) {
+  :root { --sa-t: env(safe-area-inset-top, 0px); --sa-b: env(safe-area-inset-bottom, 0px); --sa-l: env(safe-area-inset-left, 0px); --sa-r: env(safe-area-inset-right, 0px); }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  .top { padding-top: calc(12px + var(--sa-t)) !important; padding-left: max(16px, var(--sa-l)) !important; padding-right: max(16px, var(--sa-r)) !important; }
+  body:not(.em-ajustes):has(.pn) .wrap { padding: 6px max(14px, var(--sa-r)) 0 max(14px, var(--sa-l)); }
+  .pn-bar { padding: 0 max(10px, var(--sa-r)) var(--sa-b) max(10px, var(--sa-l)); }
+  .pn-folha { padding-left: max(8px, var(--sa-l)); padding-right: max(8px, var(--sa-r)); }
+  body:not(.em-ajustes):has(.pn):not(:has(#modal)) .menu { max-height: calc(100dvh - 72px - var(--sa-t) - var(--sa-b)); }
+  .modal { padding-bottom: calc(40px + var(--sa-b)) !important; }
+  .modal:not(:has(#ld-corpo)) { padding-left: max(8px, var(--sa-l)); padding-right: max(8px, var(--sa-r)); }
+  .entrada { padding-top: max(20px, var(--sa-t)); padding-bottom: max(20px, var(--sa-b)); }
+  .foto-ver { padding: calc(16px + var(--sa-t)) 16px calc(16px + var(--sa-b)); }
+  .px-ver { padding-top: var(--sa-t); padding-bottom: var(--sa-b); }
+  /* no iPhone, campo com letra menor que 16px dá zoom ao tocar e a tela fica cortada dos lados */
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px !important; }
+}
