@@ -3,7 +3,7 @@
    Pouca cor: branco, cinza e preto; Ativar/desativar em preto e Vender com cor (--vd); vermelho só no que precisa de atenção.
    Computador (a partir de 1001px): menu fixo na esquerda. Celular: barra embaixo.
    ===================================================================== */
-.pb-tela { --m: #656c74; --l: #e0e3e7; --on: #ffcc00; --vd: #ffcc00; --vd-t: #0e0e10; --pq: #ffcc00; --pq-t: #0e0e10; --lado-w: 218px; gap: 12px !important; font-variant-numeric: tabular-nums; }
+.pb-tela { --m: #656c74; --l: #e0e3e7; --on: #ffcc00; --vd: #0a7d3e; --vd-t: #fff; --pq: #ffcc00; --pq-t: #0e0e10; --lado-w: 218px; gap: 12px !important; font-variant-numeric: tabular-nums; }
 :root[data-theme="light"] body:has(.pn) { background: #f3f4f6; }
 body:not(.em-ajustes):has(.pn):not(:has(#modal)) .top { display: none; }
 body:not(.em-ajustes):has(.pn) #vigia-faixa, body:not(.em-ajustes):has(.pn) #lembrete { display: none !important; }
