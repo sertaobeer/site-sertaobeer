@@ -855,6 +855,70 @@ async function roboStone(db, env, req, dados) {
 // (protegido pelo mesmo ROBO_TOKEN). O robô dos produtos (GitHub) busca daqui e compara com o Zé.
 // modo "ativos" = só os produtos Em venda (leitura rápida, várias vezes ao dia)
 // modo "todos"  = o catálogo inteiro (leitura longa, 1 vez por dia) – serve para saber o EAN de quem está desligado
+// modo "ideal"  = só os do filtro "Portfólio ideal" do Catálogo (extensão 3.5, 1 vez por dia), para o grifo vermelho da tela
+const IFOOD_IDEAL = "ifood_portfolio";
+// lista lida no Catálogo em 29/12/2026 (164 produtos): vale até a extensão 3.5 mandar a primeira
+const IFOOD_IDEAL_INICIAL = `
+  03975d88-11b5-4a07-8dfa-4b76b7c5ea77 04a09fb5-ecef-4730-b9bc-ad7a410544ee 0602dc4a-98d5-424f-a148-8c143c201906
+  065d7e86-00f2-4458-8c9b-c6f9a787c9fe 08b006a5-ac98-454f-a52e-2392b13f3dae 0ab82ce6-8964-4119-98d5-c1c69a9da4cc
+  0b358b2e-715d-436c-9420-e5b5fa5474ef 0c2d8c60-2744-434b-a134-57e894f7a58e 0e58ec0b-dfe6-4082-930d-bd8f2022364b
+  12618b20-71f6-488f-a963-6ca87774acdb 163b0020-20f4-4c06-a02d-371fa97a1734 184fa197-1f4f-4479-8f4e-99b41d82ec25
+  18ea4cf4-2f03-41c9-828b-b0e6f8a00a90 1c01dafb-e3c4-4907-9155-494901ec4946 1ce4ae5d-b961-46b7-8d69-aeac80d1589c
+  1d9b65dc-78d3-420b-a5ee-c2247aa0a403 20822a09-a27a-4b23-96a2-46021ca436d8 231ff917-7e17-4bfa-adad-b20a744bd5a4
+  24fe8ac7-ae6e-4d9a-bff0-17b2d984a410 2771adb5-530e-4f35-88f6-15835fc15730 2947aebf-2db4-4508-a8bd-7fc4865686b7
+  3159b97e-2242-4852-bdeb-081b54fe258b 32a9f7ce-8612-45f3-b7b2-2532cbe8bab6 33586d81-8595-4bb4-8dfe-72fffddb59bc
+  339a6336-1acb-430e-9003-8b60acc74bcc 35a248aa-6ccb-4ed5-b689-fa7570b23388 381263a9-16e7-4b8c-8d69-b797885dae93
+  39d05919-c9ee-4d67-8875-c2416978297d 3a1b28b2-9019-40d9-8bc1-c4bfe15cb757 3c5f7b6a-0f3c-4e1b-852c-d6ccb116cac4
+  3dc6c226-c34c-4ff0-9550-55d34035e4ae 3e594ffe-6167-473e-be2c-51f36c8705e5 3f3f4d63-e1a9-405c-91b6-30b61ee7a4db
+  4042b65e-e5cc-46ab-a4b2-e660e5a32152 40fcb34f-b1e7-47b2-bc36-1d9291ad72a3 44fa96d1-fd49-4c7c-9fd1-f4fba7b966cb
+  480c1d9b-c8c6-408f-b399-c3aa15c5cf1e 49b9a0e8-2379-442b-b820-5430e58bad25 4af8cc0c-7484-4908-9750-9f501efc3e53
+  4bc0e26f-c83b-4bb1-9794-432ab192d08c 4beb5f09-d70e-4580-8781-8938fedf2597 4efe66ae-4109-45c3-8151-058da7b72a3f
+  50bf71af-cdb2-4632-a5c0-07c2d3771496 521c9927-36e0-476b-bc96-5694614a8daa 550209de-4ca8-48cd-bc43-c1d36d273b16
+  562c15f0-939f-491d-8e27-aafdecd8b3c1 56faa6af-07fa-4c68-9c95-b3cf3adfbdb8 5a634dde-3efc-4638-81fe-c29f4b7e73ab
+  5ceb9017-1d3c-4be4-bc35-507df5069bd4 5e7267eb-ae15-4443-95ce-edc1c8ee3bc7 5f0fc83e-4af2-4464-9755-818bf133efe4
+  60a7d304-a83e-43ca-af8a-17b53f52527a 61075700-099b-4d24-9674-7574ebdeb78d 61416f1a-ee28-4711-a1f2-27b5b11b0459
+  62082804-2422-4deb-bd8b-c22e15eda099 6234c1cb-9826-43f0-94f2-167eb823f315 626e324e-7c8b-4608-bde7-5e9df349d766
+  62fce32b-e4e1-4cd1-a2c5-4a5e0af42f56 65080f33-df6e-4a1b-8608-48057bc88592 65933c5f-c1e1-466f-8ba0-fb98fc9a8335
+  65f47abd-0a52-4beb-925f-72bc2b9cdc96 6646e2fa-0a78-4045-88ef-607bdc364902 66a7e070-ac12-4591-84cf-313f69595562
+  67d68282-412c-4c22-a2f9-755c834e9553 68948e2d-23dc-4d0b-a606-8629d45c7add 697f2871-acdd-460d-9f68-45579536d2d7
+  69918fd7-e60d-4e34-968b-acc2ffaa7e8d 6a605e4e-15d7-483d-9d43-60ce9d4988cb 6b88f972-07bb-4b86-8245-b73452c2e4bc
+  6cbcd3a3-8f72-4107-8380-18c11bda5e81 6e4ceddb-0804-440e-866a-aa6198048cf8 6f6cd6f5-eb8e-4309-9648-b0795587fed3
+  747c17bd-ea5b-43af-b0c7-0bc10cc761e8 74d64cd1-6b3d-4366-804b-b144a18482d0 769737e4-aca3-4768-acc2-4dbb8a38deec
+  77942687-dd24-4fd3-a0ed-77c64b66e13b 79a07b1b-cdf9-4cbd-b9ae-601c04b11958 7a480af0-543e-4222-b99a-c238c137cd01
+  7b299a2e-8c02-4b84-bb49-17ab96419f7f 7fb0b94b-3337-4cac-b592-1368a863a06e 81a98030-24f2-47a6-aa57-f4128441ee63
+  838850fd-e844-4658-b328-18710fd70470 84a108eb-c359-41e6-93be-2e72dc019253 850aa118-b8c4-42f4-82f0-e8c68c0a3004
+  87d08e08-b72e-4364-836d-7be7d83ee322 8f938795-0cbc-4e77-b709-c37778565120 900af6f4-bd61-4410-b012-23735f8ed1a7
+  90ac1a42-2c78-4a0d-8e17-d9212a67cada 9309522a-279b-4c6f-8c6e-b4199447cb3f 93fcfd82-ae79-4a72-9971-12f835e316ac
+  985802e4-7606-4671-9434-602fac5587b0 98f4c39c-00e3-4178-975a-5f37374a5ab8 9ce9f58e-2152-4698-9f43-cb3582af2761
+  9d0ff14b-dfc7-49fd-9404-f06c2a12cf8b a13b1bd3-3d63-444d-8697-6c208754c058 a1d0bab5-aae9-45e8-a887-449f2134c643
+  a1eb9b51-cc1d-449d-a487-438f0f6cfe8d a2c794f2-fb8b-4701-b413-3eb7e675fce9 a354e806-2775-4a5e-9651-b7a86e47cc07
+  a4df44ea-fc61-4eb2-954b-cc72c8d374cd a5944ee4-f253-4432-9f6a-3ea7cb822be1 a6038ada-01d3-4018-be3c-ae7fae833254
+  ab1c585d-b9d7-4009-a49a-23b8c19df23f ac546c92-4d68-4566-92f9-684306d1e54f acf4dcfb-2612-4b0c-b290-67a51913329b
+  ad45e3b2-e094-4590-82fa-0e69aea4f562 ae0fe71a-58ce-477e-bb8b-b73163332482 ae588159-ab59-4cd5-85f3-5e3ae6322df9
+  ae9e6fc8-6240-403e-95dd-44141b6c71cd b087aec8-7109-422f-bcd9-d0bd9462d9b3 b544a93c-b77f-4b12-b3ab-22c6c287c738
+  b62a21f3-888a-4c38-8dac-453e3901210e ba3ca1a7-5c4c-4a86-9e44-d71b5ae5fe3e ba3e4e5f-17a9-45d9-9600-07e3d2afe5ef
+  bc137c19-c779-4153-822b-e2a2ea874eb9 bdf6a4da-e094-45a5-a390-f6bd84ad0300 bf10a252-bfe8-47f9-83c8-5f3bd1e4c160
+  c2b43aad-89ea-463a-bf71-0a3bdb9773fc c480a9ac-471c-4786-8c0c-842d9e350f40 c4c09e29-0299-4dd7-bc74-79814e309907
+  c4d5ce59-d378-4f9e-8a2e-8a5ca4da9169 c7b56dbe-633b-4f92-9947-c719dffc80b6 c83f2770-5bb6-4a53-853f-faee8f5cf59c
+  c8bea62b-475b-4f0b-aab7-f418a944894c c8fc0af8-fa6c-4a6b-9440-c0314bbde825 c98cce53-b4bf-49cb-93b7-5ba057c8a427
+  ca87e70e-7081-4bd1-ae8a-e0961de31d77 cd448c82-7fef-467f-b926-67754ac819c2 ce165499-e160-47d3-a6d2-c5f462a43ca7
+  ceb4c7c0-4528-4e2b-8fca-26503b5f1f4c d302713c-c9e1-4c81-9413-e09919621f92 d3d1ca54-91f7-4f59-bf2b-823a52e1c2c9
+  d7621843-d9c3-4ddb-b3d7-d612af28df42 d7a04ed2-cf55-4f51-83e0-83d8c23d2576 d8e742ac-3df9-4764-a77c-085b0c98933d
+  daaed9ad-6c8e-48dd-8b50-64807271c127 dba2a584-9433-484d-b36b-f33c9a97d81d de4c1689-00d2-4cd3-b14f-7a6e4416314e
+  e0ebb3d7-aa0e-4fa7-9c33-e9bbd09c290e e189a176-7ec8-48ce-b610-48a0fe2ee40e e329f65b-6269-44f8-9554-9aad0653fa5a
+  e330400c-ae05-4e08-8c78-0b506915f547 e4323d12-6874-42b4-92c3-659ae79a9f39 e506c121-bda9-4820-9441-e6664665f419
+  e898cecc-cf70-4bd7-8cd9-30e60f9c3099 e8b9462c-f56e-4e4c-bd89-47fc5baeb974 e934721f-302a-4d3f-9496-2be5092aa884
+  ec1ba4f7-e415-4d26-b664-8e1bd720b0ab edd4de74-5fa6-4af9-ac29-d4536b9d41ac edf587f8-292d-4019-8288-cc62277c2bf7
+  ee3ae7a3-7940-44a4-b605-11c5a6c7c490 ee5f5606-f165-4f81-9fb4-b665762d038a ee95e9eb-a283-4ef4-94b1-f197584da1be
+  f102e6e3-9a5f-4b65-aa70-03aeb5927efb f12b9644-b89d-46d7-bf57-193a75c49290 f42eb405-9b7f-4e64-b144-1a18b817b44e
+  f5a18b02-0a09-4da0-af34-36865644a73f f8679079-fa5f-4100-abfd-e4aef291ff5c f8721eb9-0358-4d2d-aa0d-a1a07307a3fa
+  fb8d10b1-5605-4990-ae21-4dc22a1eb7bc fbaa3853-2158-4d83-b005-0e0b75fc63f0 fc1e1ca0-22b8-465c-ab22-2f81f072a172
+  fcd72813-9da1-4eca-a771-f4741de18fee fea30b7d-fa40-4543-b93d-b2090ff1444f
+`.trim().split(/\s+/);
+async function ifoodPortfolio(db) {
+  const d = await lerMeta(db, IFOOD_IDEAL);
+  return d && d.ids && d.ids.length ? d : { ids: IFOOD_IDEAL_INICIAL, em: null };
+}
 const IFOOD_PEDACO = 1000; // itens por linha do banco (o D1 limita o tamanho de cada valor)
 async function roboIfoodReceber(db, env, req, dados) {
   await exigirRoboIfood(db, env, req);
@@ -865,6 +929,13 @@ async function roboIfoodReceber(db, env, req, dados) {
     const at = await atualAberto(db); // alguém apertou "Atualizar agora": sem o iFood, o Zé é lido assim mesmo
     if (at && at.zeEspera && /^Em venda/.test(e.texto) && (await atualPassa(db, at, { zeEspera: false }))) await produtosComparar(db, env, true).catch(() => {});
     return { ok: true, erro: e };
+  }
+  if (dados.modo === "ideal") {
+    const ids = [...new Set((Array.isArray(dados.itens) ? dados.itens : []).map((x) => String((x && x.id) || "").slice(0, 60)).filter(Boolean))];
+    // lista pela metade ou o catálogo inteiro (filtro que não pegou) não troca a que já temos
+    if (!ids.length || ids.length > 1500 || dados.completo === false) throw new Erro(400, "a lista do portfólio ideal veio incompleta");
+    await db.batch([sqlMeta(db, IFOOD_IDEAL, { ids, em: Date.now() })]);
+    return { ok: true, total: ids.length, ativos: (dados.itens || []).filter((x) => x && x.ativo === true).length };
   }
   const modo = dados.modo === "todos" ? "todos" : dados.modo === "ativos" ? "ativos" : "";
   if (!modo) throw new Erro(400, "modo inválido");
@@ -1200,7 +1271,7 @@ async function desligadosDados(db) {
   };
 }
 async function desligados(db, env, sessao, metodo, caminho, corpo) {
-  if (metodo === "GET" && caminho === "/api/desligados") return { ...(await desligadosDados(db)), portfolioZe: await zvProdutosPortfolio(db, env) };
+  if (metodo === "GET" && caminho === "/api/desligados") return { ...(await desligadosDados(db)), portfolioZe: await zvProdutosPortfolio(db, env), portfolioIfood: await ifoodPortfolio(db) };
   if (metodo === "POST" && caminho === "/api/desligados/estoque") {
     const dados = await corpo();
     const itens = (Array.isArray(dados.itens) ? dados.itens : []).slice(0, 5000).map((x) => [String((x && x[0]) || "").slice(0, 20), String((x && x[1]) || "").slice(0, 80), Number(x && x[2]) || 0, Number(x && x[3]) > 0 ? r2(Number(x[3])) : 0, String((x && x[4]) || "").trim().slice(0, 40)]).filter((x) => x[0] && x[1]);

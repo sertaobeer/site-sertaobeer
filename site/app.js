@@ -2658,7 +2658,10 @@
     const link = (attr, tx) => `<button class="ld-lk" type="button" ${attr}>${tx}</button>`;
     const lks = !adm || c ? "" : [falta.length && !anda && !gel ? link(`data-at-k="${esc(x.k)}"`, "Já ativei") : "", marca.length ? link(`data-at-desfazer="${esc(x.k)}"`, "Desfazer Já ativei") : "", x.oculto ? link(`data-dce-voltar="${esc(x.cod)}"`, "Voltar para a lista") : x.est && (!apps.length || (falta.length && !gel)) ? link(`data-dce-ocultar="${esc(x.cod)}"`, "Não vende") : ""].join("");
     const ens = c || anda || !x.est ? "" : x.ens.map((app) => link(`data-ld-ens="${app}" data-ld-k="${esc(x.k)}"`, `Trocar o nome do ${LG_NOME[app]}`)).join("");
-    const info = x.est ? `<button class="ld-info${x.erro ? " on" : ""}" type="button" data-ld-erro="${esc(x.k)}" aria-label="${x.erro ? "Ver o erro de cadastro" : "Marcar erro de cadastro"}: ${esc(nome)}" title="Erro de cadastro no Linx"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7.2v.1"/></svg></button>` : "";
+    // no celular (v2026.12.29zv) "nos dois" fica embaixo do nome e o resto abre no "⋯", para caber mais produto na tela
+    const doisCel = juntos.replace('class="ld-dois"', 'class="ld-dois so-cel"').replace(/<span>.*<\/span>nos dois/, "Nos dois");
+    const pontos = x.est || lks || ens ? `<button class="ld-pts so-cel" type="button" data-ld-pts="${esc(x.k)}" aria-expanded="${LD.pts === x.k}" aria-label="Mais opções: ${esc(nome)}">⋯</button>` : "";
+    const info = x.est ? `<button class="ld-info${x.erro ? " on" : ""}" type="button" data-ld-erro="${esc(x.k)}" aria-label="${x.erro ? "Ver o erro de cadastro" : "Marcar erro de cadastro"}: ${esc(nome)}" title="Erro de cadastro no Linx"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7.2v.1"/></svg><span class="so-cel">Erro de cadastro</span></button>` : "";
     const est = x.est ? `${ldNum(x.qtd)} un.${x.vendeu ? `, vendeu ${ldNum(x.vendeu)} no mês` : ""}` : "sem estoque no Linx";
     const volta = [...x.ze, ...x.ifood].find((p) => p.volta && !ldAtivo(p));
     const sit = apps.map((app) => {
@@ -2672,7 +2675,7 @@
       if (u && ldNaoAchou(u)) return LD.busca && LD.busca.k === x.k ? "" : `<span class="lg-s lg-ruim">Não encontrei no ${LG_NOME[app]}. <button class="ld-lk" type="button" data-ld-ens="${app}" data-ld-k="${esc(x.k)}">Colar o nome que está lá</button></span>`;
       return u && ldRuim(u) ? `<span class="lg-s lg-ruim">${LG_NOME[app]}: não consegui ${u.acao === "ligar" ? "ativar" : "desativar"}, veja o motivo no alto da tela</span>` : "";
     }).join("");
-    return `<li class="ld-li"><div class="ld-l"><span class="lg-n"><span class="ld-nm${ldPort(x, "ze") ? " p-ze" : ""}${ldPort(x, "ifood") ? " p-if" : ""}">${esc(nome)}</span>${outro.map((n) => `<small>No iFood: ${esc(n)}</small>`).join("")}<span class="ld-lks"><small>${est}</small>${info}${lks}${ens}</span></span><span class="ld-cs">${juntos}${floco}${ch("ze")}${ch("ifood")}</span></div>${gel ? ldHtmlGel(x, gel) : ""}${volta ? atAviso(volta.volta) : ""}${x.erro && !(c && LD.conf.tipo === "erro") ? `<span class="lg-s ld-err">Erro de cadastro no Linx${x.erro.obs ? `: ${esc(x.erro.obs)}` : ""}. <small>${esc(x.erro.por || "")}</small></span>` : ""}${sit}${LD.busca && LD.busca.k === x.k ? ldHtmlProcurar() : ""}${c ? (LD.conf.tipo === "gel" ? ldHtmlGelar(x) : LD.conf.tipo === "erro" ? ldHtmlErro(x) : LD.conf.tipo === "at" ? ldHtmlJa() : ldHtmlConf(x)) : ""}</li>`;
+    return `<li class="ld-li${LD.pts === x.k ? " aberto" : ""}"><div class="ld-l"><span class="lg-n"><span class="ld-nm${ldPort(x, "ze") ? " p-ze" : ""}${ldPort(x, "ifood") ? " p-if" : ""}">${esc(nome)}</span>${outro.map((n) => `<small>No iFood: ${esc(n)}</small>`).join("")}<span class="ld-lks"><small>${est}</small>${doisCel}${pontos}${info}${lks}${ens}</span></span><span class="ld-cs">${juntos}${floco}${ch("ze")}${ch("ifood")}</span></div>${gel ? ldHtmlGel(x, gel) : ""}${volta ? atAviso(volta.volta) : ""}${x.erro && !(c && LD.conf.tipo === "erro") ? `<span class="lg-s ld-err">Erro de cadastro no Linx${x.erro.obs ? `: ${esc(x.erro.obs)}` : ""}. <small>${esc(x.erro.por || "")}</small></span>` : ""}${sit}${LD.busca && LD.busca.k === x.k ? ldHtmlProcurar() : ""}${c ? (LD.conf.tipo === "gel" ? ldHtmlGelar(x) : LD.conf.tipo === "erro" ? ldHtmlErro(x) : LD.conf.tipo === "at" ? ldHtmlJa() : ldHtmlConf(x)) : ""}</li>`;
   }
   function ldHtmlGel(x, g) {
     const s = g.mao ? gelHora(g.liga_em) : g.liga_em;
@@ -3038,7 +3041,7 @@
     fecharModal();
     const av = $("#ld-aviso");
     if (av) av.remove();
-    Object.assign(LD, { q: q || "", f: "", cat: "", max: 80, ordem: null, todos: "", conf: null, busca: null, erro: "", falhou: "" });
+    Object.assign(LD, { q: q || "", f: "", cat: "", max: 80, pts: "", ordem: null, todos: "", conf: null, busca: null, erro: "", falhou: "" });
     const div = document.createElement("div");
     div.id = "modal";
     div.className = "modal";
@@ -3133,6 +3136,11 @@
       Object.assign(LD, { cat: d.ldCat, max: 80, ordem: null, conf: null, todos: "" });
       ldPintar();
       const f = $(`[data-ld-cat="${d.ldCat}"]`);
+      if (f) f.focus({ preventScroll: true });
+    } else if (d.ldPts) {
+      LD.pts = LD.pts === d.ldPts ? "" : d.ldPts;
+      ldPintar();
+      const f = $(`[data-ld-pts="${CSS.escape(d.ldPts)}"]`);
       if (f) f.focus({ preventScroll: true });
     } else if (d.ldMais !== undefined) {
       LD.max += 150;

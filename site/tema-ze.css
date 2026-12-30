@@ -624,14 +624,50 @@ button.ch-na:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
 .ld-fi[aria-pressed="true"] { border-color: #ffcc00; background: #ffcc00; color: #0e0e10; font-weight: 650; }
 .ld-dois:focus-visible, .ld-lk:focus-visible, .ld-fi:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .modal .ld-mais { width: 100%; min-height: 48px; margin-top: 12px; justify-content: center; }
+.so-cel { display: none; }
+/* celular (v2026.12.29zv): um produto por linha, com o nome à esquerda e as chavinhas à direita */
 @media (max-width: 600px) {
-  .ld-l { flex-wrap: wrap; }
-  .ld-fs { flex-wrap: nowrap; margin-inline: -4px; padding: 4px; overflow-x: auto; scrollbar-width: none; }
-  .ld-fi { flex: none; white-space: nowrap; }
-  .lg-dois .ld-dois { flex: 1 1 0; padding: 0 6px; }
-  .ld-l .lg-n { flex-basis: 100%; }
-  .ld-cs { width: 100%; justify-content: flex-end; }
-  .ld-cs .ld-dois { margin-right: auto; }
+  .modal:has(#ld-corpo) { top: 0; padding: max(6px, env(safe-area-inset-top)) 0 24px; }
+  .modal > .modal-box:has(#ld-corpo) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 10px; padding: 8px 12px 16px; border: 0; border-radius: 0; box-shadow: none; }
+  .modal-box:has(#ld-corpo) > * { grid-column: 1 / -1; min-width: 0; }
+  .modal-box:has(#ld-corpo) > .pg-topo { grid-column: 1; margin: 0; padding: 0; }
+  .modal-box:has(#ld-corpo) > h3 { grid-column: 2; margin: 0; font-size: 17px; white-space: nowrap; }
+  #ld-corpo .ld-barra .ld-q, #ld-corpo .ld-barra .ld-ir { min-height: 42px; }
+  #ld-corpo .ld-atual { flex-wrap: nowrap; gap: 10px; margin: 8px 0 2px; }
+  #ld-corpo .ld-atual .ld-at { flex: none; min-height: 36px; padding: 0 12px; font-size: 13px; }
+  #ld-corpo .ld-atual .ld-ats { flex: 1; min-width: 0; gap: 0 10px; font-size: 12.5px; line-height: 1.35; }
+  .ld-fs { flex-wrap: nowrap; gap: 6px; margin: 2px -12px; padding: 4px 12px; overflow-x: auto; scrollbar-width: none; }
+  .ld-fi { flex: none; min-height: 36px; padding: 0 10px; font-size: 13px; white-space: nowrap; }
+  .modal .lg-dois { flex-wrap: nowrap; margin: 4px 0; }
+  .lg-dois .ld-dois { flex: 1 1 0; min-height: 36px; padding: 0 4px; font-size: 12.5px; white-space: nowrap; }
+  #ld-res h4 { margin: 10px 0 2px; font-size: 14px; }
+  .modal .lg-ul > li.ld-li { padding: 5px 0; }
+  .ld-l { gap: 8px; }
+  .ld-l .lg-n { flex: 1 1 0; font-size: 14px; line-height: 1.25; }
+  .ld-l .lg-n small { font-size: 12.5px; }
+  .ld-cs { gap: 6px; }
+  .ld-cs > .ld-dois { display: none; }
+  .ld-cs .ch, .ch-na { width: 50px; gap: 2px; font-size: 11.5px; line-height: 1.1; }
+  .ld-cs .ch, .ch-na, button.ch-na { min-height: 44px; }
+  button.ch-na { font-size: 11.5px; }
+  .ch-na small { font-size: 11.5px; }
+  .ld-cs .ch i { width: 46px; height: 26px; border-radius: 13px; }
+  .ld-cs .ch i::after { width: 20px; height: 20px; }
+  .ld-cs .ch[aria-checked="true"] i::after { transform: translateX(20px); }
+  .ld-cs .floco { width: 38px; height: 38px; }
+  .ld-cs .floco svg { width: 20px; height: 20px; }
+  .ld-cs .floco-na { width: 38px; }
+  .ld-lks { gap: 0 6px; }
+  .ld-lks > .so-cel { display: inline-flex; align-items: center; justify-content: center; }
+  .ld-lks > .ld-dois { min-height: 30px; padding: 0 9px; border-radius: 6px; font-size: 12px; }
+  .ld-pts { min-width: 40px; min-height: 32px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; font-size: 20px; line-height: 1; cursor: pointer; }
+  .ld-pts:focus-visible { outline: 3px solid var(--ink); outline-offset: -2px; }
+  .ld-li:not(.aberto) .ld-lks > .ld-lk, .ld-li:not(.aberto) .ld-lks > .ld-info { display: none; }
+  /* aberto: as opções aparecem embaixo, com espaço para o dedo */
+  .aberto .ld-lks { row-gap: 2px; column-gap: 14px; }
+  .aberto .ld-lks > .ld-lk { min-height: 40px; }
+  .aberto .ld-lks > .ld-info { order: 1; min-height: 40px; gap: 4px; font: inherit; font-size: 13px; opacity: 1; }
+  .aberto .ld-lks > .ld-info .so-cel { display: inline; }
 }
 .ld-rot { display: block; margin: 0 0 6px; font-size: 14px; }
 .modal .ld-q { width: 100%; min-height: 48px; padding: 0 14px; border: 2px solid var(--ink); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 17px; }
