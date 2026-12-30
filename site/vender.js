@@ -5,7 +5,7 @@
   "use strict";
   var FORMAS = { balcao: ["Dinheiro", "Débito", "Crédito", "Pix"], ifood: ["Pago no app", "Dinheiro", "Débito", "Crédito", "Pix"] };
   var NOME = { balcao: "Venda balcão", ifood: "Pedido do iFood" };
-  var d = null, porCod = {}, vista = "inicio", v = null, feita = null, certeza = 0, mais = 0, ocupado = false, erro = "", leitura = "", pessoas = null, sessaoVista = "", relogio = 0, codigo = "", ajustes = false;
+  var d = null, porCod = {}, vista = "inicio", v = null, feita = null, resumo = "", certeza = 0, mais = 0, ocupado = false, erro = "", leitura = "", pessoas = null, sessaoVista = "", relogio = 0, codigo = "", ajustes = false;
   var CURTO = { fila: "Indo para o caixa", montando: "Montando no Linx", bfila: "Dando baixa", bmontando: "Dando baixa", erro: "Não foi para o Linx" };
 
   function $(s) { return document.querySelector(s); }
@@ -224,10 +224,10 @@
       return '<li><button type="button" data-vd-passo="' + n + '"' + (n === v.passo ? ' aria-current="step"' : n < v.passo ? ' class="ok"' : "") + "><i>" + n + "</i>" + t + "</button></li>";
     }).join("") + "</ol>";
   }
-  function htmlResumo() {
-    var p = partes(), deu = emDinheiro() ? deuC() : 0, muda = function (n, t) { return '<button class="vd-link" type="button" data-vd-passo="' + n + '" aria-label="Mudar ' + t + '">Mudar</button>'; };
+  function htmlResumo(fixo) {
+    var p = partes(), deu = emDinheiro() ? deuC() : 0, muda = function (n, t) { return fixo ? "" : '<button class="vd-link" type="button" data-vd-passo="' + n + '" aria-label="Mudar ' + t + '">Mudar</button>'; };
     var un = v.itens.reduce(function (s, i) { return s + i.q; }, 0);
-    return (v.junto ? htmlJunto() : "") + (v.tipo === "ifood" ? '<p class="vd-rt"><b>Pedido do iFood ' + esc(v.pedido) + "</b></p>" : "") +
+    return (v.junto && !fixo ? htmlJunto() : "") + (v.tipo === "ifood" ? '<p class="vd-rt"><b>Pedido do iFood ' + esc(v.pedido) + "</b></p>" : "") +
       '<div class="vd-rt"><b>' + un + (un === 1 ? " unidade" : " unidades") + "</b>" + muda(1, "os produtos") + '</div><ul class="vd-res">' + v.itens.map(function (i) { return "<li><span>" + esc(porCod[i.cod][1]) + "<small>" + i.q + " x " + brl(preco(i)) + "</small></span><b>" + brl(preco(i) * i.q) + "</b></li>"; }).join("") + "</ul>" +
       '<div class="vd-rt"><b>Pagamento</b>' + muda(2, "o pagamento") + '</div><ul class="vd-res">' + (v.duas && p ? v.duas.map(function (f, i) { return "<li><span>" + f + "</span><b>" + brl(p[i]) + "</b></li>"; }).join("") : "<li><span>" + esc(v.forma) + "</span><b>" + brl(total()) + "</b></li>") +
       (deu > 0 ? '<li><span>O cliente deu ' + brl(deu) + "</span><b>Troco " + brl(deu - emDinheiro()) + "</b></li>" : "") + "</ul>";
@@ -238,6 +238,17 @@
     return htmlPassos() + '<div class="vd-cols"><section class="vd-a">' + (n === 1 ? htmlProdutos() : n === 2 ? "<h4>Como o cliente vai pagar?</h4>" + htmlForma() : htmlResumo()) + '</section><section class="vd-b vd-pe"><div class="vd-linha"><div class="vd-soma"><span>Total</span><b id="vd-total">' + brl(total()) + "</b></div>" +
       (n === 1 ? quadro("volta", "Voltar", "data-vd-inicio") : quadro("volta", "Voltar", 'data-vd-volta data-vd-passo="' + (n - 1) + '"')) +
       (n === 1 ? quadro("cifrao", "Pagamento", 'data-vd-passo="2"' + trava, "preto") : n === 2 ? quadro("segue", "Continuar", 'data-vd-passo="3"' + trava, "preto") : quadro("guarda", "Adicionar na plataforma", "data-vd-ok", "amarelo largo")) + "</div></section></div>";
+  }
+  // guardou: só o aviso com o resumo, e em 2 segundos volta sozinho para o Vender. Lançar no Linx fica na lista de lá
+  function htmlOk() {
+    return '<div class="vd-ok" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M7 12.5l3.5 3.5L17 9"/></svg><h4>Pedido guardado com sucesso</h4><p class="vd-sub">' + (feita.tipo === "ifood" ? "iFood " + esc(feita.pedido) : "Venda " + feita.id) + "</p></div>" +
+      '<div class="vd-okr">' + resumo + '<div class="vd-rt vd-okt"><b>Total</b><b>' + brl(feita.centavos) + "</b></div></div>";
+  }
+  function guardou(x) {
+    feita = x; v = null; vista = "ok"; erro = ""; pinta();
+    $("#modal").scrollTop = 0;
+    buscar().catch(function () {}); // a lista já volta com a venda nova
+    setTimeout(function () { if (vista === "ok" && feita === x && $("#vd-corpo")) { vista = "inicio"; feita = null; certeza = 0; carregar(); } }, 2000);
   }
   function pede(x) { return x.envio === "registrada" && x.tipo === "balcao"; }
   function htmlFeita() {
@@ -292,9 +303,10 @@
     var c = $("#vd-corpo");
     if (!c) return;
     $("#modal").classList.toggle("vd-montando", !!d && vista === "montar" && !v.paga); // o Voltar de cima fecharia a venda; vale o de baixo, um passo por vez
+    $("#modal").classList.toggle("vd-guardou", vista === "ok");
     buscando();
     $("#vd-t").textContent = vista === "montar" ? (v.paga ? "Pagamento da venda " + v.paga.id : v.troca ? "Alterar venda " + v.troca : v.junto ? "Mais para a venda " + v.junto.id : NOME[v.tipo]) : vista === "feita" ? (feita.tipo === "ifood" ? "iFood " + feita.pedido : "Venda " + feita.id) : "Vender";
-    c.innerHTML = '<div id="vd-erro" class="px-msg ruim" role="alert"' + (erro ? "" : " hidden") + ">" + esc(erro) + "</div>" + (!d ? (erro ? '<button class="btn" type="button" data-vd-denovo>Tentar de novo</button>' : '<p class="vd-sub">Carregando os produtos do Linx</p>') : vista === "montar" ? htmlMontar() : vista === "feita" ? htmlFeita() : htmlInicio());
+    c.innerHTML = '<div id="vd-erro" class="px-msg ruim" role="alert"' + (erro ? "" : " hidden") + ">" + esc(erro) + "</div>" + (!d ? (erro ? '<button class="btn" type="button" data-vd-denovo>Tentar de novo</button>' : '<p class="vd-sub">Carregando os produtos do Linx</p>') : vista === "montar" ? htmlMontar() : vista === "feita" ? htmlFeita() : vista === "ok" ? htmlOk() : htmlInicio());
     if (foco && $(foco)) $(foco).focus({ preventScroll: true });
   }
   function falha(t) { erro = t; pinta(); var e = $("#vd-erro"); if (e) e.scrollIntoView({ block: "nearest" }); }
@@ -368,10 +380,12 @@
     if (e) { v.passo = 2; return falha(e); }
     var p = partes(), deu = emDinheiro() ? deuC() : 0;
     ocupado = true;
+    var pagando = !!v.paga;
+    resumo = pagando ? "" : htmlResumo(true);
     document.querySelectorAll("[data-vd-ok]").forEach(function (b) { b.disabled = true; });
     var pg = { forma: v.duas ? "" : v.forma, pagos: v.duas ? v.duas.map(function (f, i) { return [f, p[i]]; }).sort(function (a, b) { return FORMAS[v.tipo].indexOf(a[0]) - FORMAS[v.tipo].indexOf(b[0]); }) : null, recebido: deu };
     (v.paga ? api("POST", "/api/vender/" + v.paga.id + "/pagamento", pg) : api("POST", "/api/vender", { chave: v.chave, troca: v.troca || 0, tipo: v.tipo, pedido: v.pedido, forma: pg.forma, pagos: pg.pagos, centavos: total(), recebido: deu, itens: v.itens.map(function (i) { return [i.cod, i.q, i.aj || 0]; }) }))
-      .then(function (r) { feita = r.venda; v = null; vista = "feita"; erro = ""; pinta(); },
+      .then(function (r) { if (!pagando) return guardou(r.venda); feita = r.venda; v = null; vista = "feita"; erro = ""; pinta(); },
         function (e) { var t = frase(e); if (e.status === 409) return buscar().catch(function () {}).then(function () { falha(t); }); falha(t); })
       .then(function () { ocupado = false; });
   }

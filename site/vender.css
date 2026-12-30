@@ -275,3 +275,14 @@ body:not(.vd-pode) .pb-vender { display: none; }
   .vd .vd-ach .vd-dois button { gap: 3px; padding: 0 6px; font-size: 12px; }
   .vd .vd-ach button.vd-mais1 { padding: 0 9px; font-size: 12.5px; }
 }
+
+/* v2026.12.30zz: depois de guardar, só o aviso com o resumo; volta sozinho em 2 segundos */
+.vd-ok { display: grid; justify-items: center; gap: 4px; padding: 6px 0 14px; text-align: center; }
+.vd-ok svg { width: 52px; height: 52px; }
+.vd-ok circle { fill: #0a7d3e; }
+.vd-ok path { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.modal .vd .vd-ok h4 { margin: 6px 0 0; font-size: 20px; }
+.vd-okr { width: 100%; max-width: 520px; margin: 0 auto; }
+.vd-okt { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line, #e4e4e7); }
+.vd .vd-okt b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.vd-guardou #vd-t, .vd-guardou .pg-topo { display: none; }
