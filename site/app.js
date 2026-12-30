@@ -2741,7 +2741,7 @@
       if (p) {
         const v = app === "ifood" ? lojaTexto(LD.r) : null;
         const q = p.acao === "ligar" ? "ativando" : "desativando";
-        return `<span class="lg-s ld-indo ${app}">${LG_NOME[app]}: ${q}${p.status === "ligando" ? " agora" : app === "ze" ? ", leva uns 3 min" : v.ruim ? ", esperando o computador da loja" : ", começa em até 1 min"}${ldPara(p) ? `<button class="ld-lk" type="button" data-ld-cancelar="${p.id}" aria-label="Parar: ${esc(nome)} no ${LG_NOME[app]}">Parar</button>` : ""}</span>`;
+        return `<span class="lg-s ld-indo ${app}">${LG_NOME[app]}: ${q}${ldEspera(p, v)}${ldPara(p) ? `<button class="ld-lk" type="button" data-ld-cancelar="${p.id}" aria-label="Parar: ${esc(nome)} no ${LG_NOME[app]}">Parar</button>` : ""}</span>`;
       }
       const u = ((LD.r && LD.r.pedidos) || []).find((y) => y.app === app && y.alvos.some((z) => ldDoAlvo(x, app, z)));
       if (u && ldNaoAchou(u)) return LD.busca && LD.busca.k === x.k ? "" : `<span class="lg-s lg-ruim">Não encontrei no ${LG_NOME[app]}. <button class="ld-lk" type="button" data-ld-ens="${app}" data-ld-k="${esc(x.k)}">Colar o nome que está lá</button></span>`;
@@ -3185,6 +3185,15 @@
       const fica = x[app].filter((p) => marcado.has(app + p.id) || ldAtivo(p) === (acao === "ligar"));
       return { cod: x.cod, app, ids: fica.map((p) => p.id), nome: fica[0].nome };
     });
+  }
+  // o iFood faz um produto por vez, na ordem em que foram pedidos: diz quantos vêm antes
+  function ldEspera(p, v) {
+    if (p.app === "ze") return p.status === "ligando" ? " agora" : ", leva uns 3 min";
+    const fila = ((LD.r && LD.r.pedidos) || []).filter((y) => y.app === "ifood" && /^(pedido|ligando)$/.test(y.status));
+    const antes = fila.filter((y) => y.id < p.id).length;
+    if (p.status !== "ligando" && v.ruim) return ", esperando o computador da loja";
+    if (antes) return `, na fila (${antes} antes)`;
+    return p.status === "ligando" ? " agora" : ", começa em até 1 min";
   }
   function ldPedir(x, acao, marcado, so) {
     const l = [...x.ze, ...x.ifood, ...(marcado ? x.talvez : [])].filter((p) => (!so || p.app === so) && ldAtivo(p) !== (acao === "ligar") && (!marcado || marcado.has(p.app + p.id)));

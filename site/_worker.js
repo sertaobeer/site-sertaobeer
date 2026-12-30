@@ -6286,11 +6286,15 @@ async function roboGelarIfoodPedidos(db, env, req) {
   // extensão antiga só sabe LIGAR: pedido de desativar nunca vai para ela
   const lg = await db.prepare(`SELECT id, nome, alvos, acao FROM ligar WHERE app='ifood' AND status IN ('pedido','ligando')${desliga ? "" : " AND acao='ligar'"} ORDER BY id LIMIT 10`).all();
   if ((lg.results || []).length) await db.batch(lg.results.map((x) => db.prepare("UPDATE ligar SET status='ligando', atualizado_em=? WHERE id=?").bind(agora(), x.id)));
+  // v2026.12.30n: vai junto o código de barras, que a extensão 3.6 usa para achar o produto de uma vez
+  const tem = (lg.results || []).length || (r.results || []).length;
+  const ean = new Map(tem ? [...ifoodBase(), ...((await ifoodPortfolio(db)).itens || [])].filter((x) => /^\d{8,14}$/.test(x[2] || "")).map((x) => [String(x[0]), x[2]]) : []);
+  const alvos = (t) => jsonOu(t, []).map((a) => (ean.has(String(a.id)) ? { ...a, ean: ean.get(String(a.id)) } : a));
   return {
     ok: true,
     pedidos: [
-      ...(lg.results || []).map((x) => ({ id: LIGAR_BASE + x.id, nome: x.nome, acao: x.acao, alvos: jsonOu(x.alvos, []) })),
-      ...(r.results || []).map((x) => ({ id: x.id, nome: x.nome, alvos: jsonOu(x.ifood, []) })),
+      ...(lg.results || []).map((x) => ({ id: LIGAR_BASE + x.id, nome: x.nome, acao: x.acao, alvos: alvos(x.alvos) })),
+      ...(r.results || []).map((x) => ({ id: x.id, nome: x.nome, alvos: alvos(x.ifood) })),
     ],
   };
 }
