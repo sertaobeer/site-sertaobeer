@@ -25,7 +25,7 @@
   function nova(tipo) {
     var a = new Uint8Array(16);
     crypto.getRandomValues(a);
-    return { tipo: tipo, passo: 1, itens: [], forma: "", duas: null, base: { i: 0, txt: "" }, deu: "", pedido: "", q: "", chave: Array.from(a, function (x) { return x.toString(16).padStart(2, "0"); }).join("") };
+    return { tipo: tipo, passo: 1, itens: [], escolha: {}, novo: "", forma: "", duas: null, base: { i: 0, txt: "" }, deu: "", pedido: "", q: "", chave: Array.from(a, function (x) { return x.toString(16).padStart(2, "0"); }).join("") };
   }
   // volta para a tela de montar com a venda pronta. No Linx ainda não: troca a venda. Já no Linx: abre outra só com o que o cliente pediu a mais
   function reabre(x) {
@@ -62,9 +62,12 @@
     if (v.tipo !== "balcao" || !p || p % 50 === 0) return 0;
     return [100, 50, 10].map(function (n) { return Math.ceil(p / n) * n; }).find(function (c) { return c > p && c - p <= 30; }) || 0;
   }
-  function htmlSugestao(i, nome) {
-    var c = sugestao(i);
-    return c && preco(i) !== c ? '<button class="vd-sug" type="button" data-vd-sug="' + esc(i.cod) + '" aria-label="Usar ' + brl(c) + " em " + esc(nome) + '">Usar ' + brl(c) + "</button>" : "";
+  // os dois preços lado a lado, com nome: o da loja (Linx) e o sugerido. ligado = 0 loja, 1 sugerido, -1 nenhum
+  function htmlPrecos(cod, nome, ligado, onde) {
+    var i = { cod: cod };
+    return '<div class="vd-dois" role="group" aria-label="Preço de ' + esc(nome) + '">' + [["Loja", cent(porCod[cod][3])], ["Sugerido", sugestao(i)]].map(function (p, n) {
+      return '<button type="button" data-vd-' + onde + '="' + n + '" data-cod="' + esc(cod) + '" aria-pressed="' + (ligado === n) + '"><small>' + p[0] + "</small>" + brl(p[1]) + "</button>";
+    }).join("") + "</div>";
   }
   function num(c) { return (c / 100).toFixed(2).replace(".", ","); }
   function htmlAviso(i) {
@@ -73,7 +76,7 @@
   }
   function htmlPreco(i, nome) {
     var c = esc(i.cod);
-    return '<div class="vd-pr"><label for="vd-p-' + c + '">Preço da unidade</label><div class="vd-q"><button type="button" data-vd-cent="-10" data-cod="' + c + '" aria-label="10 centavos a menos em ' + esc(nome) + '">−</button><input id="vd-p-' + c + '" inputmode="decimal" autocomplete="off" maxlength="7" data-vd-preco="' + c + '" value="' + (i.ruim ? esc(i.txt) : num(preco(i))) + '"><button type="button" data-vd-cent="10" data-cod="' + c + '" aria-label="10 centavos a mais em ' + esc(nome) + '">+</button></div><small data-vd-av="' + c + '" role="status">' + htmlAviso(i) + "</small>" + (i.aj ? '<button class="vd-link" type="button" data-vd-linx="' + c + '">Voltar a ' + brl(cent(porCod[i.cod][3])) + "</button>" : "") + "</div>";
+    return '<div class="vd-pr"><label for="vd-p-' + c + '">Preço da unidade</label><div class="vd-q"><button type="button" data-vd-cent="-10" data-cod="' + c + '" aria-label="10 centavos a menos em ' + esc(nome) + '">−</button><input id="vd-p-' + c + '" inputmode="decimal" autocomplete="off" maxlength="7" data-vd-preco="' + c + '" value="' + (i.ruim ? esc(i.txt) : num(preco(i))) + '"><button type="button" data-vd-cent="10" data-cod="' + c + '" aria-label="10 centavos a mais em ' + esc(nome) + '">+</button></div><small data-vd-av="' + c + '" role="status">' + htmlAviso(i) + "</small>" + (sugestao(i) ? htmlPrecos(i.cod, nome, i.ruim ? -1 : !i.aj ? 0 : preco(i) === sugestao(i) ? 1 : -1, "usa") : i.aj ? '<button class="vd-link" type="button" data-vd-usa="0" data-cod="' + c + '">Voltar a ' + brl(cent(porCod[i.cod][3])) + "</button>" : "") + "</div>";
   }
   function ajuste(x) { return x[4] ? ", " + (x[4] < 0 ? "desconto" : "acréscimo") + " de " + brl(Math.abs(x[4])) + (x[2] > 1 ? " em cada" : "") : ""; }
   // "10", "10,5", "10.50" e "1.000,00" viram centavos; vazio = 0; texto que não é valor = -1
@@ -180,18 +183,20 @@
     if (!v.q.trim()) return "";
     if (!l.length) return '<p class="vd-sub">Não achei esse produto no Linx.</p>';
     return '<ul class="vd-ach">' + l.map(function (p) {
-      var s = sugestao({ cod: p[0] });
-      return '<li><button type="button" data-vd-add="' + esc(p[0]) + '"><span>' + esc(p[1]) + "<small" + (p[2] > 0 ? "" : ' class="r"') + ">" + (p[2] > 0 ? "Estoque: " + String(p[2]).replace(".", ",") : "Sem estoque no Linx") + "</small></span><b>" + (p[3] ? brl(cent(p[3])) : "sem preço") + "</b></button>" + (s ? '<button class="vd-sug" type="button" data-vd-addsug="' + esc(p[0]) + '" aria-label="Pôr ' + esc(p[1]) + " por " + brl(s) + '">' + brl(s) + "</button>" : "") + "</li>";
+      var c = esc(p[0]), ja = v.itens.find(function (i) { return i.cod === p[0]; }), s = sugestao({ cod: p[0] });
+      return '<li><span class="vd-nm">' + esc(p[1]) + "<small" + (p[2] > 0 ? "" : ' class="r"') + ">" + (p[2] > 0 ? "Estoque: " + String(p[2]).replace(".", ",") : "Sem estoque no Linx") + '</small></span><div class="vd-esc">' +
+        (!p[3] ? '<small class="r">Sem preço no Linx</small>' : ja ? '<span class="vd-ja">Já na venda: ' + ja.q + " x " + brl(preco(ja)) + "</span>" : s ? htmlPrecos(p[0], p[1], v.escolha[p[0]] ? 1 : 0, "esc") : "<b>" + brl(cent(p[3])) + "</b>") +
+        '<button class="vd-mais1" type="button" data-vd-add="' + c + '"' + (p[3] ? "" : " disabled") + ' aria-label="' + (ja ? "Mais 1 de " : "Adicionar ") + esc(p[1]) + '">' + (ja ? "Mais 1" : "Adicionar") + "</button></div></li>";
     }).join("") + "</ul>";
   }
   // v2026.12.30zs: um passo de cada vez (pedido do Tálisson, 30/12): produtos, pagamento e só então lançar, guardar ou voltar
   function htmlProdutos() {
     return htmlJunto() + (v.tipo === "ifood" ? '<label>Número do pedido do iFood<input id="vd-ped" inputmode="numeric" autocomplete="off" maxlength="20" value="' + esc(v.pedido) + '"></label>' : "") +
-      '<label class="vd-busca">Adicionar produto<input id="vd-q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Nome ou código" value="' + esc(v.q) + '"></label><div id="vd-ach">' + htmlAchados() + "</div>" +
-      (v.itens.length ? '<ul class="vd-its">' + v.itens.map(function (i) {
+      '<label class="vd-busca">Adicionar produto<input id="vd-q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Digite o nome ou o código" value="' + esc(v.q) + '"></label><div id="vd-ach">' + htmlAchados() + "</div>" +
+      (v.itens.length ? '<div class="vd-cesta"><h4>Na venda</h4><ul class="vd-its">' + v.itens.slice().reverse().map(function (i) {
         var p = porCod[i.cod];
-        return "<li><span>" + esc(p[1]) + (p[3] ? '<button class="vd-mp" type="button" data-vd-mp="' + esc(i.cod) + '" aria-expanded="' + !!i.abre + '" aria-label="Mudar o preço de ' + esc(p[1]) + '">' + brl(preco(i)) + "<u>" + (i.abre ? "Fechar" : "Mudar") + "</u></button>" + htmlSugestao(i, p[1]) : '<small class="r">Sem preço no Linx</small>') + '</span><div class="vd-q"><button type="button" data-vd-mais="-1" data-cod="' + esc(i.cod) + '" aria-label="' + (i.q === 1 ? "Tirar " : "Um a menos de ") + esc(p[1]) + '">−</button><input inputmode="numeric" maxlength="3" data-vd-qtd="' + esc(i.cod) + '" value="' + i.q + '" aria-label="Quantidade de ' + esc(p[1]) + '"><button type="button" data-vd-mais="1" data-cod="' + esc(i.cod) + '" aria-label="Um a mais de ' + esc(p[1]) + '">+</button></div>' + (i.abre && p[3] ? htmlPreco(i, p[1]) : "") + "</li>";
-      }).join("") + "</ul>" : '<p class="vd-sub vd-vazio">Digite o nome do produto ou passe o leitor de código de barras.</p>');
+        return (i.cod === v.novo ? '<li class="novo">' : "<li>") + "<span>" + esc(p[1]) + (p[3] ? '<button class="vd-mp" type="button" data-vd-mp="' + esc(i.cod) + '" aria-expanded="' + !!i.abre + '" aria-label="Mudar o preço de ' + esc(p[1]) + '">' + brl(preco(i)) + "<u>" + (i.abre ? "Fechar" : "Mudar") + "</u></button>" : '<small class="r">Sem preço no Linx</small>') + '</span><div class="vd-q"><button type="button" data-vd-mais="-1" data-cod="' + esc(i.cod) + '" aria-label="' + (i.q === 1 ? "Tirar " : "Um a menos de ") + esc(p[1]) + '">−</button><input inputmode="numeric" maxlength="3" data-vd-qtd="' + esc(i.cod) + '" value="' + i.q + '" aria-label="Quantidade de ' + esc(p[1]) + '"><button type="button" data-vd-mais="1" data-cod="' + esc(i.cod) + '" aria-label="Um a mais de ' + esc(p[1]) + '">+</button></div>' + (i.abre && p[3] ? htmlPreco(i, p[1]) : "") + "</li>";
+      }).join("") + "</ul></div>" : '<p class="vd-sub vd-vazio vd-cesta">Digite o nome e toque em Adicionar, ou passe o leitor de código de barras.</p>');
   }
   function htmlPassos() {
     return '<ol class="vd-passos">' + ["Produtos", "Pagamento", d.pc ? "Lançar" : "Confirmar"].map(function (t, i) {
@@ -293,8 +298,10 @@
     var i = v.itens.find(function (x) { return x.cod === cod; });
     if (i) i.q = Math.min(999, i.q + 1); else v.itens.push(i = { cod: cod, q: 1 });
     if (fechado) { i.aj = sugestao(i) - cent(porCod[cod][3]); i.ruim = false; }
-    v.q = ""; erro = "";
+    v.q = ""; v.escolha = {}; erro = ""; v.novo = cod;
     pinta("#vd-q");
+    v.novo = "";
+    var m = $("#modal"); if (m) m.scrollTop = 0;
   }
   function erroProdutos() {
     if (v.paga) return "";
@@ -355,15 +362,14 @@
       navigator.clipboard.writeText("Venda " + r.relatorio.id + ", " + r.relatorio.em + "\n" + r.relatorio.texto).then(function () { b.textContent = "Copiado. Cole na conversa com o Claude"; });
     }).catch(function (e) { falha(frase(e)); });
     else if (x.vdCopia) navigator.clipboard.writeText(x.vdCopia).then(function () { b.classList.add("ok"); b.textContent = "Copiado"; setTimeout(function () { b.textContent = x.vdCopia; }, 1200); }, function () {});
-    else if (x.vdAdd) por(x.vdAdd);
+    else if (x.vdAdd) por(x.vdAdd, v.escolha[x.vdAdd]);
+    else if (x.vdEsc) { v.escolha[x.cod] = x.vdEsc === "1"; $("#vd-ach").innerHTML = htmlAchados(); var ec = $('[data-vd-esc="' + x.vdEsc + '"][data-cod="' + x.cod + '"]'); if (ec) ec.focus({ preventScroll: true }); }
     else if (x.vdMais) {
       var i = v.itens.find(function (y) { return y.cod === x.cod; });
       i.q = Math.min(999, i.q + Number(x.vdMais));
       if (i.q < 1) v.itens = v.itens.filter(function (y) { return y !== i; });
       erro = ""; pinta('[data-vd-mais="' + x.vdMais + '"][data-cod="' + x.cod + '"]');
     } else if (x.vdMp) { var m = v.itens.find(function (y) { return y.cod === x.vdMp; }); if (m.abre && m.ruim) { m.ruim = false; m.aj = 0; } m.abre = !m.abre; erro = ""; pinta(m.abre ? '[data-vd-preco="' + x.vdMp + '"]' : '[data-vd-mp="' + x.vdMp + '"]'); }
-    else if (x.vdAddsug) por(x.vdAddsug, true);
-    else if (x.vdSug) { var g = v.itens.find(function (y) { return y.cod === x.vdSug; }), sg = sugestao(g); g.aj = preco(g) === sg ? 0 : sg - cent(porCod[g.cod][3]); g.ruim = false; erro = ""; pinta('[data-vd-mp="' + x.vdSug + '"]'); }
     else if (x.vdCent) {
       var u = v.itens.find(function (y) { return y.cod === x.cod; }), fx = faixa(u);
       u.aj = Math.min(fx[1], Math.max(fx[0], preco(u) + Number(x.vdCent))) - cent(porCod[u.cod][3]); u.ruim = false;
@@ -380,7 +386,7 @@
       }
       erro = ""; pinta('[data-vd-forma="' + x.vdForma + '"]'); }
     else if (x.vdPasso) irPara(Number(x.vdPasso));
-    else if (x.vdLinx) { var li = v.itens.find(function (y) { return y.cod === x.vdLinx; }); li.aj = 0; li.ruim = false; li.abre = false; erro = ""; pinta('[data-vd-mp="' + x.vdLinx + '"]'); }
+    else if (x.vdUsa) { var us = v.itens.find(function (y) { return y.cod === x.cod; }); us.aj = x.vdUsa === "1" ? sugestao(us) - cent(porCod[us.cod][3]) : 0; us.ruim = false; us.abre = false; erro = ""; pinta('[data-vd-mp="' + x.cod + '"]'); }
     else if (x.vdDeu) { v.deu = x.vdDeu; erro = ""; pinta('[data-vd-deu="' + x.vdDeu + '"]'); }
     else if (x.vdOk !== undefined) confirmar(x.vdOk === "lancar");
     else if (x.vdAlt || x.vdPg) { var n = Number(x.vdAlt || x.vdPg), alvo = feita && feita.id === n ? feita : d.esperando.find(function (y) { return y.id === n; }); if (alvo) (x.vdPg ? trocaPg : reabre)(alvo); }
@@ -436,7 +442,7 @@
       if (ev.key !== "Enter" || ev.target.id !== "vd-q") return;
       ev.preventDefault();
       var t = v.q.trim(), l = achar(t);
-      if (porCod[t]) por(t); else if (l.length === 1) por(l[0][0]);
+      if (porCod[t]) por(t); else if (l.length === 1 && l[0][3]) por(l[0][0], v.escolha[l[0][0]]);
     });
     div.addEventListener("change", function (ev) {
       var id = Number(ev.target.dataset.vdPode);
