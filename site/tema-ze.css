@@ -627,8 +627,8 @@ button.ch-na:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
 .ld-dois:focus-visible, .ld-lk:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .modal .ld-mais { width: 100%; min-height: 48px; margin-top: 12px; justify-content: center; }
 /* v2026.12.30c: lista com abas (layout escolhido pelo Tálisson). Zé é amarelo e iFood é vermelho na chavinha, na barra e na bolinha */
-#ld-corpo { --ac: #1d3557; --ac2: #eaf0f7; --no-ac: #fff; --ze: #f5b700; --if: #e3242f; --sub: #5f6b7a; }
-:root[data-theme="dark"] #ld-corpo { --ac: #a9c6ee; --ac2: #26303f; --no-ac: #10151c; --if: #f0444e; --sub: #a4adb9; }
+#ld-corpo, #pb-r { --ac: #1d3557; --ac2: #eaf0f7; --no-ac: #fff; --ze: #f5b700; --if: #e3242f; --sub: #5f6b7a; }
+:root[data-theme="dark"] :is(#ld-corpo, #pb-r) { --ac: #a9c6ee; --ac2: #26303f; --no-ac: #10151c; --if: #f0444e; --sub: #a4adb9; }
 #ld-corpo svg:not(.floco svg) { stroke-width: 2; }
 /* a animação padrão das janelas deixa um transform, que prenderia a folha do filtro no fim da lista */
 .modal:has(#ld-corpo) { animation: ld-abre 0.2s ease; }
