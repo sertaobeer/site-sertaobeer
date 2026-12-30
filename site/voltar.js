@@ -1,4 +1,4 @@
-/* v2026.12.30zk: no celular, arrastar o dedo da borda esquerda para o lado volta para a página ANTERIOR
+/* v2026.12.30zl: no celular, arrastar o dedo da borda esquerda para o lado volta para a página ANTERIOR
    (pedido do Tálisson, 30/12). A página acompanha o dedo; soltou antes da hora, ela volta ao lugar.
    Não tem lógica própria: aciona os botões de voltar/fechar que já existem no site. */
 (function () {

@@ -2758,8 +2758,10 @@
     const est = x.est ? `${ldNum(x.qtd)} un.${x.vendeu ? `, vendeu ${ldNum(x.vendeu)} no mês` : ""}` : "sem estoque no Linx";
     // preço em cada app, para a loja conferir se é o mesmo produto antes de ativar (v2026.12.30zc)
     const precoApp = (app) => { const p = (x[app] || []).find((q) => q.preco); return p ? String(p.preco) : ""; };
-    const precos = ["ze", "ifood"].map((app) => [app, precoApp(app)]).filter(([, v]) => v);
-    const precoTx = precos.length ? `<small class="ld-precos">${precos.map(([app, v]) => `<b class="ld-pz ${app}">${LG_NOME[app]} ${esc(v)}</b>`).join("")}</small>` : "";
+    const precoLoja = x.est && x.preco ? brl(x.preco) : "";
+    const PZ_NOME = { ze: "Zé", ifood: "iFood", loja: "Loja" };
+    const precos = [["ze", precoApp("ze")], ["ifood", precoApp("ifood")], ["loja", precoLoja]].filter(([, v]) => v);
+    const precoTx = precos.length ? `<small class="ld-precos">${precos.map(([app, v]) => `<b class="ld-pz ${app}">${PZ_NOME[app]} ${esc(v)}</b>`).join("")}</small>` : "";
     const volta = [...x.ze, ...x.ifood].find((p) => p.volta && !ldAtivo(p));
     const sit = apps.map((app) => {
       const p = ps[app];
@@ -6531,10 +6533,11 @@
   // junta as leituras: estoque do Linx × Zé (do robô) × iFood (da extensão) × vendas dos últimos 30 dias × bebidas gelando
   function dceCruzar(D, agoraMs) {
     const linx = new Map(); // código → {cod, nome, qtd}
-    for (const [cod, nome, qtd, , art] of (D.estoque && D.estoque.itens) || []) {
+    for (const [cod, nome, qtd, venda, art] of (D.estoque && D.estoque.itens) || []) {
       const k = semZero(cod) || String(nome);
-      const a = linx.get(k) || { cod: String(cod), nome: String(nome).trim(), art: art || "", qtd: 0, ze: [], ifood: [], gel: null };
+      const a = linx.get(k) || { cod: String(cod), nome: String(nome).trim(), art: art || "", qtd: 0, ze: [], ifood: [], gel: null, preco: 0 };
       a.qtd += Number(qtd) || 0;
+      if (!a.preco && Number(venda) > 0) a.preco = Number(venda); // preço de venda da loja (Linx), para mostrar ao lado do Zé/iFood
       linx.set(k, a);
     }
     const comEst = [...linx.values()].filter((x) => x.qtd >= 1);

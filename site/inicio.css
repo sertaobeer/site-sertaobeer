@@ -194,7 +194,7 @@ body:not(.vd-pode) :is(.pn-vender, .pn-vd) { display: none !important; }
   body:not(.em-ajustes):has(.pn):not(:has(#modal)) .menu { bottom: calc(56px + env(safe-area-inset-bottom)); max-height: calc(100dvh - 72px); }
 }
 
-/* v2026.12.30zk: aplicativo no celular, sem cortar as pontas (pedido do Tálisson, 30/12).
+/* v2026.12.30zl: aplicativo no celular, sem cortar as pontas (pedido do Tálisson, 30/12).
    A página usa a tela toda (viewport-fit=cover no index.html) e o conteúdo fica longe dos cantos redondos,
    do recorte da câmera e da barrinha de baixo do iPhone. */
 @media (max-width: 1000px) {
