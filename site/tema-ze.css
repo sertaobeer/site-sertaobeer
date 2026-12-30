@@ -902,3 +902,26 @@ button.ch-na:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
 .lg-s.ld-lf { color: var(--sub); }
 @media (min-width: 1001px) { .ch-vz { width: 40px; } }
 @media (max-width: 600px) { .ld-cs .ch, .ch-na, .ch-vz { width: 42px; } .ld-cs .floco, .ld-cs .floco-na { width: 34px; } }
+
+/* v2026.12.31e: "Ativar nos 3" e "Desativar nos 3" embaixo das chavinhas; grupos com a Loja */
+.ld-dr { flex: none; display: grid; justify-items: end; gap: 5px; }
+.ld-n3 { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
+.ld-n3 > b { display: none; }
+.ld-n3 button { min-height: 30px; padding: 0 9px; border: 1px solid var(--line-strong); border-radius: 6px; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; font-weight: 650; line-height: 1.15; cursor: pointer; }
+.ld-n3 button[data-ld-faz="ligar"] { border-color: #0e0e10; background: #0e0e10; color: #fff; }
+:root[data-theme="dark"] .ld-n3 button[data-ld-faz="ligar"] { border-color: #f2f2f4; background: #f2f2f4; color: #0e0e10; }
+.ld-n3 button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.ld-bl.lj, .ld-lado .lj, .ld-bl.lx, .ld-lado .lx { --b: #0e0e10; }
+:root[data-theme="dark"] :is(.ld-bl, .ld-lado button):is(.lj, .lx) { --b: #d5d5db; }
+.ld-bl.fz, .ld-lado .fz { --b: var(--ze); }
+.ld-bl.fi, .ld-lado .fi { --b: var(--if); }
+@media (min-width: 1001px) { .ld-n3 button { min-height: 24px; padding: 0 8px; font-size: 12px; } .ld-n3 { max-width: 230px; } }
+@media (max-width: 600px) {
+  .ld-dr { display: contents; }
+  .ld-l > .lg-n { grid-row: 1 / span 2; }
+  .ld-n3 { grid-column: 2 / -1; padding-bottom: 8px; align-items: center; flex-wrap: nowrap; }
+  /* os dois botões cabem em uma linha: "Nos 3  Ativar  Desativar" */
+  .ld-n3.dois > b { display: inline; margin-right: auto; font-size: 12.5px; font-weight: 650; white-space: nowrap; }
+  .ld-n3.dois button { padding: 0 7px; font-size: 12px; }
+  .ld-n3.dois button span { display: none; }
+}

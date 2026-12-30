@@ -2437,6 +2437,18 @@
   // tocar abre embaixo o detalhe de sempre (nomes, quem pegou, entregues e retirados, corrigir a abertura)
   const pbTam = (tx) => (tx.length > 12 ? " p2" : tx.length > 9 ? " p1" : "");
   const dm2 = (q) => `${isoLocal(q).slice(8, 10)}/${isoLocal(q).slice(5, 7)}`;
+  // o leitor de planilhas (900 KB) só vem quando alguém envia uma planilha (v2026.12.31e)
+  let xlsxVem = null;
+  function comXlsx() {
+    if (window.XLSX) return Promise.resolve();
+    return (xlsxVem = xlsxVem || new Promise((ok, nao) => {
+      const s = document.createElement("script");
+      s.src = "xlsx.full.min.js";
+      s.onload = ok;
+      s.onerror = () => { xlsxVem = null; s.remove(); nao(new Error("não consegui abrir o leitor de planilhas, tente de novo")); };
+      document.head.appendChild(s);
+    }));
+  }
   /* v2026.12.29zb: uma tela só para produtos. A base é o estoque da loja (Linx); o Zé e o iFood entram na frente de cada produto. */
   const PG_EST = { em: 0, buscando: false, D: null, cz: null, falhou: false };
   // refaz a conta com o que já está aqui (depois de mudar um produto não precisa baixar o catálogo de novo)
@@ -2523,8 +2535,11 @@
     const todos = (D.ifoodTodos && D.ifoodTodos.itens) || [];
     const at = D.ifoodAtivos;
     const atNovo = at && (!D.ifoodTodos || String(at.quando) >= String(D.ifoodTodos.quando));
-    const ifood = new Map(todos.map((x) => [String(x[0]), { app: "ifood", id: String(x[0]), nome: x[1], ean: x[2], ativo: atNovo && at.completo !== false ? false : x[3] === true, preco: x[4] || "" }]));
-    for (const x of (at && at.itens) || []) { const a = ifood.get(String(x[0])); if (atNovo || !a) ifood.set(String(x[0]), { app: "ifood", id: String(x[0]), nome: x[1], ean: x[2] || (a || {}).ean, ativo: atNovo ? true : x[3] === true, preco: x[4] || (a || {}).preco || "" }); }
+    // v2026.12.31e: "lido" = até que hora a situação deste produto vale. A leitura do catálogo inteiro do iFood demora e só marca a hora em
+    // que acabou, então conta 1 hora antes; e a leitura "Em venda" pela metade não diz nada de quem não apareceu nela
+    const lidoTodos = (Date.parse((D.ifoodTodos && D.ifoodTodos.quando) || "") || 0) - 3600000, lidoAt = Date.parse((at && at.quando) || "") || 0;
+    const ifood = new Map(todos.map((x) => { const saiu = atNovo && at.completo !== false; return [String(x[0]), { app: "ifood", id: String(x[0]), nome: x[1], ean: x[2], ativo: saiu ? false : x[3] === true, lido: saiu ? lidoAt : lidoTodos, preco: x[4] || "" }]; }));
+    for (const x of (at && at.itens) || []) { const a = ifood.get(String(x[0])); if (atNovo || !a) ifood.set(String(x[0]), { app: "ifood", id: String(x[0]), nome: x[1], ean: x[2] || (a || {}).ean, ativo: atNovo ? true : x[3] === true, lido: lidoAt, preco: x[4] || (a || {}).preco || "" }); }
     const ze = new Map(((D.ze && D.ze.itens) || []).map((x) => [String(x[0]), { app: "ze", id: String(x[0]), nome: x[1], ean: x[3], ativo: x[2] === 1, par: Array.isArray(x[4]) ? x[4] : [], preco: x[5] || "" }]));
     const marca = atMarca(D);
     for (const [app, m] of [["ze", ze], ["ifood", ifood]]) for (const p of m.values()) { p.n = ldNorm(p.nome); marca(app, p); }
@@ -2549,7 +2564,11 @@
   function ldAtivo(p) {
     const u = ((LD.r && LD.r.pedidos) || []).find((x) => x.app === p.app && x.status === "feito" && x.alvos.some((y) => String(y.id) === p.id));
     if (u && ldIgnorarFeito) return p.ativo; // segura a linha no bloco de origem durante a confirmação
-    return u && !(LD.M.leitura[p.app] >= ldMs(u.atualizadoEm) + AT_FOLGA) ? u.acao === "ligar" : p.ativo;
+    const lido = p.lido === undefined ? LD.M.leitura[p.app] : p.lido;
+    if (u) return !(lido >= ldMs(u.atualizadoEm) + AT_FOLGA) ? u.acao === "ligar" : p.ativo;
+    // desativado pelo site há mais de um dia (a lista de pedidos só tem as últimas 24 h) e o app ainda não foi lido de novo
+    const off = p.ativo && !p.marcado && LD.des && LD.des.get(p.app + p.id);
+    return off && !(lido >= off + AT_FOLGA) ? false : p.ativo;
   }
   // pedido que ACABOU de terminar (mostra "Ativado"/"Desativado" por um instante)
   const ldRecemFeito = (x, app) => ((LD.r && LD.r.pedidos) || []).find((p) => (!app || p.app === app) && p.status === "feito" && !ldRuim(p) && Date.now() - ldMs(p.atualizadoEm) < CONFIRMA_MS && p.alvos.some((y) => ldDoAlvo(x, p.app, y)));
@@ -2596,6 +2615,7 @@
     LD.D = D;
     if (!LD.r || String(D.agora) > String(LD.r.agora)) LD.r = { pedidos: D.pedidos || [], loja: D.loja, agora: D.agora };
     LD.M = ldMontar(D);
+    LD.des = new Map((D.desativados || []).map((x) => [x.app + x.id, x.em]));
     const ids = (l) => (l && l.ids && l.ids.length ? new Set(l.ids.map(String)) : null);
     LD.port = { ze: ids(D.portfolioZe), ifood: ids(D.portfolioIfood) };
     const cz = PG_EST.cz;
@@ -2645,7 +2665,7 @@
   // produto do portfólio ideal do Zé e do portfólio do iFood (bolinha amarela e vermelha ao lado do nome)
   const ldPort = (x, app) => { const s = LD.port && LD.port[app]; return !!s && x[app].some((p) => s.has(p.id)); };
   // situação (LD.f, as abas), portfólio (LD.po) e categoria (LD.cat) somam. "Erro de cadastro" é marca, não situação
-  const ldNoFiltro = (x, c) => (!LD.po || ldPort(x, LD.po)) && (!LD.f || (LD.f === "erro" ? !!x.erro : LD.f === "loja" ? !!x.est && ldNaLoja(x) === false : (c || ldClasse(x)) === LD.f));
+  const ldNoFiltro = (x, c) => (!LD.po || ldPort(x, LD.po)) && (!LD.f || (LD.f === "erro" ? !!x.erro : LD.f === "loja" ? !!x.est && ldNaLoja(x) === false : LD.f === "lj" ? !!x.est && !!ldNaLoja(x) && ldClasse(x) === "off" : (c || ldClasse(x)) === LD.f));
   // os do portfólio que não têm estoque no Linx: não estão na lista da loja, mas contam no Seu Zé
   function ldPortFora(app) {
     const s = LD.port && LD.port[app];
@@ -2675,12 +2695,17 @@
   }
   // os blocos da lista, na ordem em que aparecem: primeiro o que precisa de alguém (pedido do Tálisson, 29/12)
   const LD_BLOCOS = [
-    ["off", "Desativados", "Têm estoque, mas não vendem no Zé nem no iFood"],
-    ["umi", "Ativados só no iFood", "Falta ativar no Zé"],
-    ["umz", "Ativados só no Zé", "Falta ativar no iFood"],
+    // v2026.12.31e: a Loja (página do cliente) entra na conta dos grupos (pedido do Tálisson, 30/12)
+    ["off", "Desativados nos 3", "Têm estoque, mas não vendem no Zé, no iFood nem na Loja"],
+    ["lj", "Ativados só na Loja", "Desativados no Zé e no iFood"],
+    ["fz", "Desativados só no Zé", "Ativados no iFood e na Loja"],
+    ["fi", "Desativados só no iFood", "Ativados no Zé e na Loja"],
+    ["umi", "Ativados só no iFood", "Desativados no Zé e na Loja"],
+    ["umz", "Ativados só no Zé", "Desativados no iFood e na Loja"],
+    ["lx", "Desativados só na Loja", "Vendem no Zé ou no iFood, mas o cliente da Loja não vê"],
     ["sem", "Ativados sem estoque", "Estão vendendo no app, mas não achei estoque no Linx. Confira antes de desativar"],
     ["gel", "Gelando", "Ativam sozinhos na hora marcada"],
-    ["on", "Ativados no Zé e no iFood", "Tudo certo"],
+    ["on", "Ativados nos 3", "Tudo certo. Cigarro e vasilhame nunca aparecem na Loja"],
     ["oni", "Ativados no iFood, não achei no Zé", "Toque em \"não achei\" para dizer qual é no Zé"],
     ["onz", "Ativados no Zé, não achei no iFood", "Toque em \"não achei\" para dizer qual é no iFood"],
     ["na", "Fora dos apps", "Têm estoque na loja, mas não achei no Zé nem no iFood, ou alguém marcou que não vende lá"],
@@ -2688,7 +2713,10 @@
   ];
   // o bloco também fica parado enquanto a pessoa mexe, como a ordem
   const ldBlocoCru = (x) => {
-    const c = ldClasse(x), a = ldSit(x.ze), b = ldSit(x.ifood);
+    const c = ldClasse(x), a = ldSit(x.ze), b = ldSit(x.ifood), lj = x.est ? ldNaLoja(x) : null;
+    if (x.est && c === "off" && lj) return "lj";
+    if (x.est && c === "um" && lj) return a ? "fi" : "fz";
+    if (x.est && c === "on" && lj === false) return "lx";
     return !x.est && c !== "sem" ? "fora" : c === "um" ? (a ? "umz" : "umi") : c === "on" && b === null ? "onz" : c === "on" && a === null ? "oni" : c;
   };
   function ldBloco(x) {
@@ -2739,10 +2767,11 @@
   // true/false = aparece ou não para o cliente do QR Code; null = produto que nunca aparece lá
   const ldNaLoja = (x) => (!LD.D || !LD.D.lojaNunca || new RegExp(LD.D.lojaNunca).test(String(x.nome).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()) ? null : !(LD.D.lojaFora || {})[semZero(x.cod) || x.cod]);
   async function ldLoja(x, ativo) {
-    if (LD.lojaIndo) return;
-    LD.lojaIndo = x.k; LD.erro = LD.erroK = ""; ldPintar();
+    LD.lojaIndo = LD.lojaIndo || new Set();
+    if (LD.lojaIndo.has(x.k)) return;
+    LD.lojaIndo.add(x.k); LD.erro = LD.erroK = ""; ldPintar();
     try { LD.D.lojaFora = (await api("POST", "/api/loja/produto", { cod: x.cod, nome: x.nome, ativo })).lojaFora; } catch (e) { LD.erro = `Não consegui mudar na Loja: ${e.message}`; LD.erroK = x.k; }
-    LD.lojaIndo = ""; ldPintar();
+    LD.lojaIndo.delete(x.k); ldPintar();
   }
   function ldHtmlLinha(x) {
     const nome = ldNome(x), adm = !!(S.usuario && S.usuario.admin);
@@ -2757,7 +2786,6 @@
     const cel = LD_CEL.matches;
     // uma chavinha para cada app, sempre na mesma coluna. Fora do estoque e sem par, a chavinha também procura no outro app
     const ch = (app) => (x[app].length || ps[app] ? chave(on(app), `${nome} no ${LG_NOME[app]}`, `data-ld-faz="${on(app) ? "desligar" : "ligar"}" data-ld-k="${esc(x.k)}"${!x.est && apps.length < 2 ? "" : ` data-ld-so="${app}"`}`, LG_NOME[app], !!ps[app] || indo(app)).replace('class="ch', `class="ch ch-${app}`) : x.est ? `<button class="ch-na" type="button" data-ld-ens="${app}" data-ld-k="${esc(x.k)}" aria-label="${esc(nome)}: dizer qual é no ${LG_NOME[app]}"><span>${LG_NOME[app]}</span><small>${x.nao[app] ? "não tem" : "não achei"}</small></button>` : `<span class="ch-na"><span>${LG_NOME[app]}</span><small>não achei</small></span>`);
-    const juntos = apps.length > 1 && !anda && on("ze") === on("ifood") ? `<button class="ld-dois" type="button" data-ld-faz="${on("ze") ? "desligar" : "ligar"}" data-ld-k="${esc(x.k)}" aria-label="${on("ze") ? "Desativar" : "Ativar"} ${esc(nome)} nos dois" title="${on("ze") ? "Desativar" : "Ativar"} no Zé e no iFood"><span>${on("ze") ? "Desativar" : "Ativar"} </span>nos dois</button>` : "";
     const floco = gel ? `<span class="floco on" role="img" aria-label="Gelando: ${ldGelou(gel)}% do tempo" title="Gelando: ${ldGelou(gel)}% do tempo" style="--gel:${ldGelou(gel)}%">${FLOCO}${FLOCO}</span>` : falta.length && !anda ? `<button class="floco" type="button" data-gel-k="${esc(x.k)}" aria-pressed="${!!(c && LD.conf.tipo === "gel")}" aria-label="Gelando: ${esc(nome)}" title="Gelando: ativar sozinho daqui a algumas horas">${FLOCO}</button>` : '<span class="floco-na"></span>';
     const marca = [...x.ze, ...x.ifood].filter((p) => p.marcado && ldAtivo(p)).map((p) => ((LD.D && LD.D.ativados) || []).find((m) => m.app === p.app && String(m.id) === p.id)).filter((m) => m && m.como !== "site");
     const link = (attr, tx) => `<button class="ld-lk" type="button" ${attr}>${tx}</button>`;
@@ -2789,17 +2817,25 @@
       if (u && ldNaoAchou(u)) return LD.busca && LD.busca.k === x.k ? "" : `<span class="lg-s lg-ruim">Não encontrei no ${LG_NOME[app]}. <button class="ld-lk" type="button" data-ld-ens="${app}" data-ld-k="${esc(x.k)}">Colar o nome que está lá</button></span>`;
       return u && ldRuim(u) ? `<span class="lg-s lg-ruim">${LG_NOME[app]}: não consegui ${u.acao === "ligar" ? "ativar" : "desativar"}, veja o motivo em "Precisa de você"</span>` : "";
     }).join("");
+    // o site desativou um cadastro, mas o app tem outro do mesmo produto ainda ativado: diz qual, senão parece que a mudança não pegou
+    const saiuPeloSite = (p) => !ldAtivo(p) && ((LD.des && LD.des.has(p.app + p.id)) || ((LD.r && LD.r.pedidos) || []).some((u) => u.app === p.app && u.status === "feito" && u.acao === "desligar" && u.alvos.some((y) => String(y.id) === p.id)));
+    const parte = anda ? "" : apps.map((app) => { const l = x[app].filter(ldAtivo); return l.length && x[app].some(saiuPeloSite) ? `<span class="lg-s ld-lf">O ${LG_NOME[app]} tem outro cadastro deste produto ainda ativado: ${l.map((p) => esc(ldBonito(p.nome))).join(", ")}</span>` : ""; }).join("");
     const pt = ["ze", "ifood"].filter((app) => ldPort(x, app)).map((app) => `<i class="ld-pi ${app}" role="img" aria-label="Portfólio do ${LG_NOME[app]}" title="Portfólio do ${LG_NOME[app]}"></i>`).join("");
     // v2026.12.31d: a Loja (página do cliente, QR Code) muda na hora, sem robô. Só existe para o que tem estoque; o que nunca aparece para o cliente (cigarro, vasilhame) fica sem chavinha
-    const lo = x.est && ldNaLoja(x), loCh = lo === false || lo === true ? chave(lo, `${nome} na Loja`, `data-ld-loja="${lo ? "0" : "1"}" data-ld-k="${esc(x.k)}"`, "Loja", LD.lojaIndo === x.k).replace('class="ch', 'class="ch ch-loja') : '<span class="ch-vz"></span>';
+    const lo = x.est && ldNaLoja(x), loCh = lo === false || lo === true ? chave(lo, `${nome} na Loja`, `data-ld-loja="${lo ? "0" : "1"}" data-ld-k="${esc(x.k)}"`, "Loja", !!LD.lojaIndo && LD.lojaIndo.has(x.k)).replace('class="ch', 'class="ch ch-loja') : '<span class="ch-vz"></span>';
+    // v2026.12.31e: muda tudo de uma vez e diz onde. Só aparece o que ainda falta: tudo desativado mostra Ativar, tudo ativado mostra Desativar
+    const alvos = [...apps, ...(lo === true || lo === false ? ["loja"] : [])], ligado = (a) => (a === "loja" ? lo : !!on(a));
+    const onde = `nos ${alvos.length}`, quais = alvos.map((a) => (a === "loja" ? "na Loja" : `no ${LG_NOME[a]}`)).join(", ").replace(/, ([^,]+)$/, " e $1");
+    const bt3 = (acao) => `<button type="button" data-ld-faz="${acao}" data-ld-tudo="1" data-ld-k="${esc(x.k)}" aria-label="${ldVerbo(acao)} ${esc(nome)} ${quais}" title="${ldVerbo(acao)} ${quais}">${ldVerbo(acao)}<span> ${onde}</span></button>`;
+    const n3 = alvos.length < 2 || anda || c ? "" : `<span class="ld-n3${alvos.some(ligado) && !alvos.every(ligado) ? " dois" : ""}"><b>${onde[0].toUpperCase() + onde.slice(1)}</b>${alvos.every(ligado) ? "" : bt3("ligar")}${alvos.some(ligado) ? bt3("desligar") : ""}</span>`;
     const nm = `<span class="ld-nm">${esc(ldBonito(nome))}</span>`, no2 = outro.map((n) => `<small>No iFood: ${esc(ldBonito(n))}</small>`).join("");
     // no celular (v2026.12.30c) a linha tem nome, estoque, floco e chavinhas; o resto abre ao tocar no nome
     const aberto = cel && LD.pts === x.k;
-    const mais = !aberto ? "" : `<div class="ld-mx">${juntos.replace('class="ld-dois"', 'class="ld-mb"')}${lks}${info}${ens}</div>`;
+    const mais = !aberto ? "" : `<div class="ld-mx">${lks}${info}${ens}</div>`;
     const esq = cel
       ? `<button class="lg-n ld-ab" type="button" data-ld-pts="${esc(x.k)}" aria-expanded="${aberto}">${nm}${no2}<small class="ld-sb">${est}${pt}${SETA}</small>${precoTx}</button>`
       : `<span class="lg-n">${nm}${pt}${no2}<span class="ld-lks"><small>${est}</small>${info}${lks}${ens}</span>${precoTx}</span>`;
-    return `<li class="ld-li${aberto ? " aberto" : ""}"><div class="ld-l">${esq}<span class="ld-cs">${cel ? "" : juntos}${floco}${ch("ze")}${ch("ifood")}${loCh}</span></div>${lo === false ? '<span class="lg-s ld-lf">Desativado na Loja, o cliente não vê</span>' : ""}${LD.erro && LD.erroK === x.k ? `<span class="lg-s lg-ruim" role="alert">${esc(LD.erro)}</span>` : ""}${mais}${gel ? ldHtmlGel(x, gel) : ""}${volta ? atAviso(volta.volta) : ""}${x.erro && !(c && LD.conf.tipo === "erro") ? `<span class="lg-s ld-err">Erro de cadastro no Linx${x.erro.obs ? `: ${esc(x.erro.obs)}` : ""}. <small>${esc(x.erro.por || "")}</small></span>` : ""}${sit}${LD.busca && LD.busca.k === x.k ? ldHtmlProcurar() : ""}${c ? (LD.conf.tipo === "gel" ? ldHtmlGelar(x) : LD.conf.tipo === "erro" ? ldHtmlErro(x) : LD.conf.tipo === "at" ? ldHtmlJa() : ldHtmlConf(x)) : ""}</li>`;
+    return `<li class="ld-li${aberto ? " aberto" : ""}"><div class="ld-l">${esq}<span class="ld-dr"><span class="ld-cs">${floco}${ch("ze")}${ch("ifood")}${loCh}</span>${n3}</span></div>${lo === false ? '<span class="lg-s ld-lf">Desativado na Loja, o cliente não vê</span>' : ""}${parte}${LD.erro && LD.erroK === x.k ? `<span class="lg-s lg-ruim" role="alert">${esc(LD.erro)}</span>` : ""}${mais}${gel ? ldHtmlGel(x, gel) : ""}${volta ? atAviso(volta.volta) : ""}${x.erro && !(c && LD.conf.tipo === "erro") ? `<span class="lg-s ld-err">Erro de cadastro no Linx${x.erro.obs ? `: ${esc(x.erro.obs)}` : ""}. <small>${esc(x.erro.por || "")}</small></span>` : ""}${sit}${LD.busca && LD.busca.k === x.k ? ldHtmlProcurar() : ""}${c ? (LD.conf.tipo === "gel" ? ldHtmlGelar(x) : LD.conf.tipo === "erro" ? ldHtmlErro(x) : LD.conf.tipo === "at" ? ldHtmlJa() : ldHtmlConf(x)) : ""}</li>`;
   }
   function ldHtmlGel(x, g) {
     const s = g.mao ? gelHora(g.liga_em) : g.liga_em;
@@ -2820,7 +2856,7 @@
     const { acao, marcado, so } = LD.conf;
     const l = [...x.ze, ...x.ifood, ...x.talvez].filter((p) => (!so || p.app === so) && ldAtivo(p) !== (acao === "ligar"));
     const onde = ["ze", "ifood"].filter((app) => l.some((p) => p.app === app && marcado.has(p.app + p.id)));
-    return `<div class="lg-conf"><p>${x.est ? "Tem mais de um cadastro no app. <b>Marque só o que é este produto.</b> Vou guardar a sua escolha." : x.como === "nome" ? "Liguei os dois só pelo nome. <b>É o mesmo produto?</b> Desmarque o que não for." : "O iFood tem outro cadastro parecido. <b>Marque só o que é o mesmo produto.</b>"}</p>${ldOps(l)}<div class="lg-bts"><button class="btn primary" type="button" data-ld-sim${onde.length ? "" : " disabled"}>${onde.length ? `${ldVerbo(acao)} ${ldNos(onde)}` : "Marque pelo menos um"}</button><button class="btn" type="button" data-ld-nao>Cancelar</button></div></div>`;
+    return `<div class="lg-conf"><p>${x.est ? "Tem mais de um cadastro no app. <b>Marque só o que é este produto.</b> Vou guardar a sua escolha." : x.como === "nome" ? "Liguei os dois só pelo nome. <b>É o mesmo produto?</b> Desmarque o que não for." : "O iFood tem outro cadastro parecido. <b>Marque só o que é o mesmo produto.</b>"}</p>${ldOps(l)}<div class="lg-bts"><button class="btn primary" type="button" data-ld-sim${onde.length ? "" : " disabled"}>${onde.length ? `${ldVerbo(acao)} ${LD.conf.loja && onde.length > 1 ? "nos 3" : ldNos(onde) + (LD.conf.loja ? " e na Loja" : "")}` : "Marque pelo menos um"}</button><button class="btn" type="button" data-ld-nao>Cancelar</button></div></div>`;
   }
   // "Ativar todos" leva só quem não tem dúvida: um cadastro só no app, sem pedido, sem gelar e sem ter sido desativado no site
   const ldLote = (app) => (LD.S || []).filter((x) => (!LD.cat || x.cat === LD.cat) && ldNoFiltro(x) && !x.oculto && x[app].length === 1 && ldSit(x[app]) === false && !ldPedidoDe(x, app) && !ldGel(x) && !((LD.D && LD.D.desativados) || []).some((d) => d.app === app && String(d.id) === x[app][0].id) && !((LD.r && LD.r.pedidos) || []).some((p) => p.app === app && p.acao === "desligar" && p.alvos.some((y) => String(y.id) === x[app][0].id)));
@@ -2833,7 +2869,7 @@
     return `<div class="lg-conf"><p><b>Ativar ${v[1].length === 1 ? "1 produto" : `${v[1].length} produtos`} no ${LG_NOME[v[0]]} de uma vez?</b> Todos têm estoque na loja.${fora ? ` ${fora === 1 ? "1 fica" : `${fora} ficam`} de fora, para ativar um por um: gelando, já pedido, desativado por alguém no site ou com mais de um cadastro no app.` : ""}</p><div class="lg-bts"><button class="btn primary" type="button" data-lg-todos-sim>Ativar ${v[1].length}</button><button class="btn" type="button" data-ld-nao>Cancelar</button></div></div>`;
   }
   const LD_ABAS = [["", "Todos"], ["off", "Desativados"], ["um", "Em um só"], ["on", "Ativos"]];
-  const LD_OUTROS = [["loja", "Desativados na Loja"], ["sem", "Ativos sem estoque"], ["gel", "Gelando"], ["erro", "Erro de cadastro"], ["na", "Fora dos apps"]];
+  const LD_OUTROS = [["lj", "Ativados só na Loja"], ["loja", "Desativados na Loja"], ["sem", "Ativos sem estoque"], ["gel", "Gelando"], ["erro", "Erro de cadastro"], ["na", "Fora dos apps"]];
   // os produtos da tela antes da aba: estoque da loja (ou o resultado da pesquisa) e, no filtro do portfólio, também os sem estoque, para a conta bater com a do app
   function ldBase(l) {
     const casa = l ? l.casa : [...ldOrdem().values()].flat();
@@ -3362,13 +3398,18 @@
     } else if (d.ldFaz) {
       const x = achaX(d.ldK);
       if (!x) return;
-      const acao = d.ldFaz, so = d.ldSo || "";
+      const acao = d.ldFaz, so = d.ldSo || "", liga = acao === "ligar";
+      const lojaMuda = !!d.ldTudo && !!x.est && ldNaLoja(x) === !liga;
       // só pergunta quando há dúvida: par feito pelo nome, ou outro cadastro parecido no iFood na situação contrária
       const muda = (app) => (so && so !== app ? 0 : x[app].filter((p) => ldAtivo(p) !== (acao === "ligar")).length);
       const duvida = x.est ? muda("ze") > 1 || muda("ifood") > 1 : so === "ze" ? false : (x.como === "nome" && ldFalta(x, acao).includes("ifood")) || x.talvez.some((p) => ldAtivo(p) !== (acao === "ligar"));
-      if (!duvida) return void ldPedir(x, acao, null, so);
+      if (!duvida) {
+        if (lojaMuda) ldLoja(x, liga);
+        if (!d.ldTudo || ldFalta(x, acao).length) ldPedir(x, acao, null, so);
+        return;
+      }
       // do estoque, só vem marcado o app que tem um cadastro só; nos outros a pessoa escolhe
-      conf({ k: x.k, acao, so, marcado: new Set(["ze", "ifood"].filter((app) => !x.est || muda(app) === 1).flatMap((app) => x[app].map((p) => p.app + p.id))) }, "[data-ld-sim]");
+      conf({ k: x.k, acao, so, loja: lojaMuda, marcado: new Set(["ze", "ifood"].filter((app) => !x.est || muda(app) === 1).flatMap((app) => x[app].map((p) => p.app + p.id))) }, "[data-ld-sim]");
     } else if (d.ldF !== undefined || d.ldCat !== undefined || d.ldPo !== undefined || d.ldLimpar !== undefined) {
       const muda = d.ldLimpar !== undefined ? { f: "", po: "", cat: "" } : d.ldF !== undefined ? { f: d.ldF } : d.ldCat !== undefined ? { cat: d.ldCat } : { po: d.ldPo };
       Object.assign(LD, muda, { lado: "", max: 80, ordem: null, conf: null, todos: "", pts: "" });
@@ -3456,7 +3497,9 @@
       navigator.clipboard.writeText(dceTexto()).then(() => (b.textContent = "Copiado"), () => (b.textContent = "Não copiou")).then(() => setTimeout(() => (b.textContent = "Copiar desativados"), 2500));
     } else if (d.ldSim !== undefined) {
       const x = achaX(LD.conf.k);
-      if (x) ldPedir(x, LD.conf.acao, LD.conf.marcado, LD.conf.so);
+      const cf = LD.conf;
+      if (x && cf.loja) ldLoja(x, cf.acao === "ligar");
+      if (x) ldPedir(x, cf.acao, cf.marcado, cf.so);
     } else if (d.ldNao !== undefined) {
       LD.todos = "";
       LD.conf = LD.busca = null;
@@ -3614,7 +3657,7 @@
   function htmlPainelAdm(dias) {
     setTimeout(pgBuscarVivo, 0);
     setTimeout(pgBuscarValor, 0);
-    setTimeout(pgBuscarEst, 1500); // depois do resto: a conta lê o catálogo inteiro
+    setTimeout(pgBuscarEst, 400); // depois do resto: a conta lê o catálogo inteiro
     const adm = !!(S.usuario && S.usuario.admin);
     PG_VD.html = adm ? htmlPgGrade(dias) : "";
     PG_VD.topo = htmlPb();
@@ -6720,6 +6763,7 @@
   async function dceImportar(file) {
     try {
       if (!file.size) throw new Error("o arquivo veio vazio (0 KB). Baixe de novo no Linx.");
+      await comXlsx();
       const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
       let lido = null;
       for (const nome of wb.SheetNames) {
@@ -7581,6 +7625,7 @@
   }
   async function importarCustos(file) {
     try {
+      await comXlsx();
       const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
       let itens = null;
       for (const nome of wb.SheetNames) {
@@ -7773,6 +7818,7 @@
       return stImp(`O arquivo <b>${esc(file.name)}</b> está <b>vazio</b> (0 KB): o download não terminou direito. No portal do iFood, em <b>Relatórios → Itens por pedido</b>, espere o relatório ficar pronto, baixe de novo e confira se o arquivo tem tamanho maior que 0 KB.`);
     stImp(`Lendo ${esc(file.name)}…`, true);
     try {
+      await comXlsx();
       const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true });
       let viuCabecalho = false;
       for (const nome of wb.SheetNames) {
@@ -9026,6 +9072,7 @@
     try {
       msg("Lendo " + esc(file.name) + "…", "info");
       const buf = await file.arrayBuffer();
+      await comXlsx();
       const wb = XLSX.read(buf, { cellDates: true });
       const ws = wb.Sheets[wb.SheetNames.find((n) => /pedido/i.test(n)) || wb.SheetNames[0]];
       const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null });

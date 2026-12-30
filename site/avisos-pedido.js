@@ -1,11 +1,11 @@
 /* Aviso de pedido novo do QR Code (v2026.12.31d, pedido do Tálisson, 30/12): só no computador, para quem pode vender.
    Mostra um quadro com o nome do cliente, toca o som e, ao clicar, abre o pedido no Vender. Com a permissão do navegador,
-   avisa também com o site atrás de outra janela. Quem abriu ou fechou o aviso fica guardado neste computador. */
+   o Windows também avisa, com o site atrás de outra janela ou fechado (v2026.12.31e: sw-pedido.js, enviado pelo _worker.js). Quem abriu ou fechou o aviso fica guardado neste computador. */
 (function () {
   "use strict";
   var temMouse = window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches;
   if (!temMouse && screen.width < 1001) return;
-  var K = "qr-aviso", som = new Audio("/sons/pedido.mp3"), mudo = false, aviso = "", lista = [], caixa = null, desenho = "", ocupado = false;
+  var K = "qr-aviso", som = new Audio("/sons/pedido.mp3"), mudo = false, aviso = "", lista = [], caixa = null, reg = null, inscrito = false, desenho = "", ocupado = false;
   som.preload = "auto";
   function esc(t) { return String(t || "").replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
   function brl(c) { return "R$\u00a0" + (c / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
@@ -28,6 +28,7 @@
     if (!window.venderAbrePedido || window.venderAbrePedido(id) === false) { aviso = "Termine ou cancele a venda aberta e clique de novo."; return pinta(); }
     aviso = ""; visto(id);
   }
+  function jaDisseNao() { try { return Date.now() - Number(localStorage.getItem("qr-aviso-nao") || 0) < 86400000; } catch (e) { return false; } }
   function pinta() {
     var g = le() || { vistos: [] }, l = lista.filter(function (p) { return g.vistos.indexOf(p.id) < 0; }), h = "";
     if (l.length) {
@@ -36,6 +37,8 @@
       }).join("") + (l.length > 3 ? '<p class="qa-m">Mais ' + (l.length - 3) + " esperando no Vender</p>" : "") +
         (aviso ? '<p class="qa-m">' + aviso + "</p>" : mudo ? '<p class="qa-m">O navegador segurou o som. Clique em qualquer lugar da página para ligar.</p>' : "");
     }
+    if (!h && permissao() === "default" && document.body.classList.contains("vd-pode") && !jaDisseNao())
+      h = '<div class="qa-c qa-p"><button type="button" class="qa-a" data-qa-liga><b>Avisar pedido novo no Windows</b><span>Aparece mesmo com você em outra página.</span><em>Ligar o aviso</em></button><button type="button" class="qa-x" data-qa-nao aria-label="Agora não"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>';
     if (h === desenho) return;
     desenho = h;
     if (!caixa) { caixa = document.createElement("div"); caixa.className = "qa"; caixa.setAttribute("role", "status"); document.documentElement.appendChild(caixa); caixa.addEventListener("click", clique); }
@@ -44,20 +47,66 @@
   function clique(ev) {
     var b = ev.target.closest("button");
     if (!b) return;
-    if (b.dataset.qa) abre(Number(b.dataset.qa)); else if (b.dataset.qaX) { aviso = ""; visto(Number(b.dataset.qaX)); }
+    if (b.dataset.qaNao !== undefined) { try { localStorage.setItem("qr-aviso-nao", Date.now()); } catch (e) { /* sem espaço */ } pinta(); }
+    else if (b.dataset.qa) abre(Number(b.dataset.qa)); else if (b.dataset.qaX) { aviso = ""; visto(Number(b.dataset.qaX)); }
   }
+  // a mesma notificação que chega pelo servidor: a etiqueta igual faz uma ficar no lugar da outra
   function foraDoSite(p) {
-    if (permissao() !== "granted" || (!document.hidden && document.hasFocus())) return;
-    try {
-      var n = new Notification("Chegou um pedido: " + p.cliente, { body: texto(p) + ". Clique para abrir.", icon: "/icones/icone-192.png", tag: "qr-" + p.id, requireInteraction: true, silent: true });
-      n.onclick = function () { window.focus(); n.close(); abre(p.id); };
-    } catch (e) { /* o navegador não deixou: fica o som e o quadro */ }
+    if (!reg || permissao() !== "granted" || (!document.hidden && document.hasFocus())) return;
+    reg.showNotification("Chegou um pedido: " + p.cliente, { body: texto(p) + ". Clique para abrir.", icon: "/icones/icone-192.png", tag: "qr-" + p.id, requireInteraction: true, silent: !mudo, data: { id: p.id } }).catch(function () {});
+  }
+  // fecha as notificações de pedido que alguém já abriu
+  function limpa() {
+    if (!reg || !reg.getNotifications) return;
+    var g = le() || { vistos: [] };
+    reg.getNotifications().then(function (l) {
+      l.forEach(function (n) { var id = (n.data || {}).id; if (id && (g.vistos.indexOf(id) >= 0 || (id <= g.ate && !lista.some(function (p) { return p.id === id; })))) n.close(); });
+    }).catch(function () {});
+  }
+  function pede(met, corpo, s) {
+    return fetch("/api/vender/avisos", { method: met, headers: { "X-Sessao": encodeURIComponent(s.t), "Content-Type": "application/json" }, body: corpo ? JSON.stringify(corpo) : undefined }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); });
+  }
+  // inscreve este computador; o servidor confere de novo uma vez por dia
+  function inscreve() {
+    var s = sessao(), dia = new Date().toDateString();
+    if (inscrito || !s || permissao() !== "granted" || !("serviceWorker" in navigator) || !("PushManager" in window) || !document.body.classList.contains("vd-pode")) return Promise.resolve(inscrito);
+    inscrito = true;
+    return navigator.serviceWorker.register("/sw-pedido.js", { scope: "/aviso-pedido/" }).then(function (r) {
+      reg = r;
+      return espera(r).then(function () { return r.pushManager.getSubscription(); });
+    }).then(function (sub) {
+      if (sub) return sub;
+      return pede("GET", null, s).then(function (r) {
+        var b = atob(r.chave.replace(/-/g, "+").replace(/_/g, "/")), k = new Uint8Array(b.length);
+        for (var i = 0; i < b.length; i++) k[i] = b.charCodeAt(i);
+        return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k });
+      });
+    }).then(function (sub) {
+      var marca = [sub.endpoint, s.u.nome, dia].join("|");
+      if (localStorage.getItem("qr-push") === marca) return true;
+      return pede("POST", { inscricao: sub.toJSON() }, s).then(function () { localStorage.setItem("qr-push", marca); return true; });
+    }).catch(function () { setTimeout(function () { inscrito = false; }, 5 * 60000); return false; }); // sem internet: tenta de novo em 5 min; enquanto isso vale a conferência de 10 s
+  }
+  function espera(r) {
+    var w = r.active || r.waiting || r.installing;
+    return !w || w.state === "activated" ? Promise.resolve() : new Promise(function (ok) { w.addEventListener("statechange", function () { if (w.state === "activated") ok(); }); });
+  }
+  // chegou pela notificação: toca já, sem esperar a conferência. Uma aba só toca, porque o último pedido tocado fica guardado
+  function chegou(p) {
+    var s = sessao(), g = le();
+    if (!s || !g || !document.body.classList.contains("vd-pode")) return Promise.resolve(false);
+    var x = { id: p.pedido, cliente: p.cliente, un: p.un, centavos: p.centavos };
+    if (!lista.some(function (y) { return y.id === x.id; })) lista = lista.concat([x]);
+    if (x.id <= g.ate) { pinta(); return Promise.resolve(!mudo); }
+    g.ate = x.id; grava(g); pinta();
+    return toca().then(function () { pinta(); return !mudo; });
   }
   function confere() {
     var s = sessao();
     if (!s || !document.body.classList.contains("vd-pode")) { lista = []; return pinta(); }
     if (ocupado) return;
     ocupado = true;
+    inscreve();
     fetch("/api/vender/novos", { headers: { "X-Sessao": encodeURIComponent(s.t) } }).then(function (r) { return r.ok ? r.json() : null; }).then(function (r) {
       ocupado = false;
       if (!r) return;
@@ -68,19 +117,34 @@
       var novos = lista.filter(function (p) { return p.id > g.ate; });
       if (novos.length) { g.ate = maior; grava(g); toca().then(function () { pinta(); }); novos.forEach(foraDoSite); }
       if (!lista.length) aviso = "";
-      pinta();
+      pinta(); limpa();
+      if (abrirAoChegar) { var q = abrirAoChegar; abrirAoChegar = 0; abre(q); }
     }, function () { ocupado = false; });
   }
+  // clicou na notificação com o site fechado: ele abre em /#pedido-123 e vai direto ao pedido
+  var m = /^#pedido-(\d+)$/.exec(location.hash), abrirAoChegar = m ? Number(m[1]) : 0;
+  if (m) history.replaceState(history.state, "", location.pathname + location.search);
+  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", function (e) {
+    var d = e.data || {};
+    if (d.abrirPedido) { window.focus(); abre(d.abrirPedido); }
+    if (d.chegouPedido) chegou(d.chegouPedido).then(function (ok) { if (e.ports[0]) e.ports[0].postMessage(ok); });
+  });
   window.pedidoVisto = visto;
   // linha na entrada do Vender: liga o aviso fora do site e serve para testar o som
   window.pedidoAviso = function () {
-    return '<button class="vd-link qa-l" type="button" data-qa-liga>' + (permissao() === "default" ? "Ligar o aviso de pedido novo neste computador" : "Ouvir o som do aviso de pedido") + "</button>";
+var p = permissao();
+    return p === "denied" ? '<p class="vd-link qa-l">O Chrome está bloqueando o aviso no Windows. Clique no cadeado ao lado do endereço do site, em Notificações, e escolha Permitir.</p>'
+      : '<button class="vd-link qa-l" type="button" data-qa-liga>' + (p === "default" ? "Ligar o aviso de pedido novo neste computador" : "Ouvir o som do aviso de pedido") + "</button>";
   };
   document.addEventListener("click", function (ev) {
     var b = ev.target.closest && ev.target.closest("[data-qa-liga]");
     if (b) {
       toca();
-      if (permissao() === "default") Notification.requestPermission().then(function (p) { b.textContent = p === "granted" ? "Aviso ligado. Clique para ouvir o som" : "O navegador não deixou avisar fora do site. O som e o quadro continuam"; });
+      if (permissao() === "default") Notification.requestPermission().then(function (p) {
+        if (b.classList.contains("qa-l")) b.textContent = p === "granted" ? "Aviso ligado. Clique para ouvir o som" : "O Chrome não deixou avisar no Windows. O som e o quadro continuam";
+        pinta();
+        if (p === "granted") inscreve().then(function () { if (reg) reg.showNotification("Aviso ligado neste computador", { body: "Quando chegar um pedido do QR Code, ele aparece aqui.", icon: "/icones/icone-192.png", tag: "qr-teste", silent: true }).catch(function () {}); });
+      });
     } else if (mudo) toca().then(pinta);
   });
   window.addEventListener("storage", function (e) { if (e.key === K) pinta(); });
@@ -92,6 +156,7 @@
     ".qa-a{display:grid;gap:2px;width:100%;padding:16px 56px 16px 18px;border:0;border-radius:14px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}" +
     ".qa-a small{font-size:14px;font-weight:600}.qa-a b{font-size:28px;font-weight:800;letter-spacing:-.04em;line-height:1.1;overflow-wrap:anywhere}.qa-a span{font-size:15px;font-variant-numeric:tabular-nums}" +
     ".qa-a em{justify-self:start;margin-top:10px;padding:9px 14px;border-radius:8px;background:#0e0e10;color:#fff;font-style:normal;font-size:14px;font-weight:700}.qa-a:hover em{background:#33333a}" +
+    ".qa-p .qa-a b{font-size:19px;letter-spacing:-.02em;line-height:1.2}p.qa-l{margin:0;text-align:left;text-decoration:none;cursor:default}" +
     ".qa-x{position:absolute;top:8px;right:8px;width:40px;height:40px;padding:0;border:0;border-radius:8px;background:none;color:inherit;cursor:pointer}.qa-x:hover{background:rgba(14,14,16,.12)}.qa-x svg{display:block;width:22px;margin:auto;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}" +
     ".qa button:focus-visible{outline:3px solid #0e0e10;outline-offset:2px}.qa-m{margin:0;padding:10px 14px;border-radius:10px;background:#0e0e10;color:#fff;font-size:14px;line-height:1.35}";
   document.head.appendChild(css);
