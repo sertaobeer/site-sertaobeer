@@ -723,7 +723,7 @@ button.ch-na:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
 #ld-res .ld-bl h4 span { margin: 0; color: var(--ink); opacity: 1; font-size: 15.5px; font-weight: 700; }
 .ld-cab + .ld-bl { margin-top: 6px; }
 .ld-bl:not(:has(.lg-ul)) + .ld-bl { margin-top: 8px; }
-.ld-cab:not(:has(~ .ld-bl .lg-ul)) { display: none; }
+.ld-cab:not(:has(~ .ld-bl .lg-ul), :has(~ .pb-lista)) { display: none; }
 .ld-bl h4 b { font-size: 15.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--sub); }
 .ld-bl h4 small { grid-column: 1 / 3; grid-row: 2; font-size: 12.5px; font-weight: 400; line-height: 1.3; color: var(--sub); opacity: 1; }
 .ld-bl h4 .ld-seta { grid-column: 3; grid-row: 1 / 3; width: 18px; height: 18px; margin: 0; transform: rotate(180deg); }
