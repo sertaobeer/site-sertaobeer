@@ -1035,6 +1035,12 @@ function ifoodCompletar(D, port) {
   D.ifoodTodos.itens.push(...(port.itens || []).filter((x) => x[1] && !tem.has(x[0])).map((x) => [x[0], x[1], x[2], false]));
   return D;
 }
+// nome de cada produto do iFood pelo código, com os do portfólio que ifoodCompletar mostra na tela: tudo que tem chavinha pode ser mudado (v2026.12.30k)
+async function ifoodNomes(db) {
+  const n = new Map(((await ifoodPortfolio(db)).itens || []).filter((x) => x[1]).map((x) => [String(x[0]), x[1]]));
+  for (const m of ["todos", "ativos"]) for (const x of ((await lerIfood(db, m)) || { itens: [] }).itens) n.set(String(x.id), x.nome);
+  return n;
+}
 const IFOOD_PEDACO = 1000; // itens por linha do banco (o D1 limita o tamanho de cada valor)
 async function roboIfoodReceber(db, env, req, dados) {
   await exigirRoboIfood(db, env, req);
@@ -2305,7 +2311,7 @@ async function ligarCriar(db, env, sessao, d, acao) {
     const z = await lerMeta(db, "ze_status");
     for (let i = 0; z && i < z.pedacos; i++) for (const x of (await lerMeta(db, `ze_status_${i}`)) || []) nomes.ze.set(String(x[0]), x[1]);
   }
-  if (lote.some((x) => limpos(x, "ifood").length)) for (const m of ["todos", "ativos"]) for (const x of ((await lerIfood(db, m)) || { itens: [] }).itens) nomes.ifood.set(String(x.id), x.nome);
+  if (lote.some((x) => limpos(x, "ifood").length)) nomes.ifood = await ifoodNomes(db);
   const pedidos = [];
   const cod = d.lote ? "" : String(d.cod || "").slice(0, 20);
   const chaveAlvo = (app, y) => app + (y.id || "n:" + y.nome);
@@ -2499,7 +2505,7 @@ async function gelarMarcar(db, sessao, d) {
   const nomes = { ze: new Map(), ifood: new Map() };
   const z = await lerMeta(db, "ze_status");
   for (let i = 0; z && i < z.pedacos; i++) for (const x of (await lerMeta(db, `ze_status_${i}`)) || []) nomes.ze.set(String(x[0]), x[1]);
-  for (const m of ["todos", "ativos"]) for (const x of ((await lerIfood(db, m)) || { itens: [] }).itens) nomes.ifood.set(String(x.id), x.nome);
+  nomes.ifood = await ifoodNomes(db);
   const alvos = (app) => [...new Set((Array.isArray(d[app]) ? d[app] : []).map(String))].slice(0, 8).filter((id) => nomes[app].has(id)).map((id) => ({ id, nome: nomes[app].get(id) }));
   const ze = alvos("ze"), ifood = alvos("ifood");
   if (!ze.length && !ifood.length) throw new Erro(400, "não achei esse produto na última leitura. Atualize a página e tente de novo");
