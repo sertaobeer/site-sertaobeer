@@ -36,7 +36,7 @@ async function quadro(p) {
     return "data:image/png;base64," + btoa(s);
   } catch (_) { return undefined; }
 }
-// aparece com outra tela na frente ou o site fechado. O pedido chega pelo Google e pela conferência da página: só o primeiro mostra
+// aparece sempre. O pedido chega pelo Google e pela conferência da página: só o primeiro mostra
 const indo = new Set();
 async function mostra(p, som) {
   const tag = "qr-" + p.pedido;
@@ -59,7 +59,7 @@ self.addEventListener("push", (e) => {
     if (!p || !p.pedido) return self.registration.showNotification("Chegou um pedido", { body: "Abra o Vender para ver.", icon: "/icones/icone-192.png" });
     const l = await janelas();
     const som = l.length ? await tocou(l[0], p) : false;
-    if (som && l[0].focused && !p.teste) return; // com o site na frente, o quadro amarelo dele já está na tela e tocou
+    // mostra SEMPRE, mesmo com o site na frente: o caixa tem dois monitores, e o site clicado em um não pode calar o aviso no outro (Tálisson, 30/12)
     return mostra(p, som);
   })());
 });

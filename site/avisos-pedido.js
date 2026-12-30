@@ -86,7 +86,7 @@
   }
   // a mesma notificação que chega pelo servidor: a etiqueta igual faz uma ficar no lugar da outra
   function foraDoSite(p) {
-    if (permissao() !== "granted" || (!document.hidden && document.hasFocus() && !mudo)) return;
+    if (permissao() !== "granted") return; // sempre, mesmo com o site na frente (dois monitores)
     var t = "Chegou um pedido: " + p.cliente, o = { body: texto(p) + ". Clique para abrir.", icon: "/icones/icone-192.png", tag: "qr-" + p.id, requireInteraction: true, silent: !mudo, data: { id: p.id } };
     function direto() { try { var n = new Notification(t, o); n.onclick = function () { n.close(); window.focus(); abre(p.id); }; } catch (e) { /* sem notificação neste navegador */ } }
     if (!reg || !reg.active) return direto();
