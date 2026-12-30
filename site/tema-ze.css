@@ -870,3 +870,9 @@ button.ch-na:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
 .ld-ats .ruim { color: var(--bad); font-weight: 600; }
 /* sugestões de nome parecido (v2026.12.30m) */
 #ld-corpo #ld-r2 .ld-parec { margin: 0; padding: 14px 0 4px; font-size: 14px; font-weight: 600; }
+/* v2026.12.30t: aviso para conectar o iFood (tela Ativar/desativar) */
+.ld-conect { margin: 0; }
+.ld-conect:empty { display: none; }
+.ld-conectar { display: flex; flex-direction: column; gap: 2px; background: #fdecea; border: 1px solid #f3b4ac; border-left: 4px solid #d64535; color: #7a241a; border-radius: 10px; padding: 9px 12px; margin: 8px 0; max-width: 640px; }
+.ld-conectar b { font-size: 14px; }
+.ld-conectar span { font-size: 12.5px; line-height: 1.35; color: #8a3a2f; }
