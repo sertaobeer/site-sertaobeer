@@ -2815,9 +2815,11 @@
   function ldHtmlConectar() {
     const c = LD.r && LD.r.conectar;
     if (!c || !c.fora) return "";
-    const fila = c.esperando ? ` ${c.esperando} ${c.esperando === 1 ? "mudança está guardada" : "mudanças estão guardadas"} e ${c.esperando === 1 ? "vai acontecer" : "vão acontecer"} sozinha${c.esperando === 1 ? "" : "s"} quando conectar.` : "";
-    const comoRe = c.saiu ? "O iFood saiu da conta no computador da loja." : "O computador da loja não está respondendo.";
-    return `<div class="ld-conectar" role="alert"><b>Conecte o iFood</b><span>${comoRe} No computador da loja, abra o Portal do Parceiro e entre (com o código que chega no e-mail, se pedir).${fila}</span></div>`;
+    const fila = c.esperando ? `<b class="ld-fila">${c.esperando} ${c.esperando === 1 ? "ativação guardada" : "ativações guardadas"}</b> — ${c.esperando === 1 ? "vai acontecer" : "vão acontecer"} sozinha${c.esperando === 1 ? "" : "s"} assim que reconectar.` : "";
+    if (c.saiu) {
+      return `<div class="ld-conectar" role="alert"><b>Reconecte o iFood</b><span>O iFood saiu da conta no computador da loja. ${fila}</span><ol class="ld-passos"><li>No computador da loja, abra o <b>iFood Parceiros</b> (a tela do iFood já abre sozinha).</li><li>Abra o <b>e-mail da loja</b> e copie o <b>código</b> que o iFood acabou de mandar.</li><li>Digite o código no iFood. Pronto.</li></ol><small>Não precisa clicar em "Acessar" nem digitar senha — a extensão faz isso. Só o código do e-mail.</small></div>`;
+    }
+    return `<div class="ld-conectar" role="alert"><b>Ligue o iFood</b><span>O computador da loja não está respondendo. ${fila}</span><ol class="ld-passos"><li>No computador da loja, deixe o <b>Chrome aberto</b>.</li><li>Abra o <b>site da loja</b> nesse Chrome, logado como administrador.</li></ol></div>`;
   }
   function ldHtmlBarras() {
     return ["ze", "ifood"].filter((app) => LD.port && LD.port[app]).map((app) => {
