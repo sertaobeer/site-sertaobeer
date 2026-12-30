@@ -876,3 +876,7 @@ button.ch-na:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
 .ld-conectar { display: flex; flex-direction: column; gap: 2px; background: #fdecea; border: 1px solid #f3b4ac; border-left: 4px solid #d64535; color: #7a241a; border-radius: 10px; padding: 9px 12px; margin: 8px 0; max-width: 640px; }
 .ld-conectar b { font-size: 14px; }
 .ld-conectar span { font-size: 12.5px; line-height: 1.35; color: #8a3a2f; }
+.ld-conectar ol.ld-passos{margin:8px 0 6px;padding-left:22px;display:flex;flex-direction:column;gap:5px}
+.ld-conectar ol.ld-passos li{line-height:1.35}
+.ld-conectar .ld-fila{display:inline-block;background:#fff;color:#b00020;border-radius:6px;padding:0 6px;font-weight:700}
+.ld-conectar small{display:block;margin-top:4px;opacity:.85}
