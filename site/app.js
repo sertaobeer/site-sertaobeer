@@ -2477,7 +2477,7 @@
     const n = (c) => L.filter((x) => ldClasse(x) === c).length;
     const parado = !D ? [] : [["Estoque", D.estoque && new Date(D.estoque.quando + "-03:00")], ["Zé", D.ze && new Date(D.ze.quando)], ["iFood", ldLei("ifood") && new Date(ldLei("ifood"))]].filter(([, q]) => !q || Date.now() - q > 36 * 3600000);
     const conta = !D ? (PG_EST.falhou ? "Não consegui ler o estoque agora" : "Conferindo o estoque da loja") : !L || !L.length ? "O estoque do Linx ainda não chegou" : `<b>${n("off")}</b> ${n("off") === 1 ? "desativado" : "desativados"}, <b>${n("um")}</b> em um app só`;
-    return `<section class="pn-p"><div class="pn-pt"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="10" rx="5" /><circle cx="16.5" cy="12" r="2.6" /></svg><div><h3>Ativar ou desativar produtos</h3><small>${conta}</small></div></div>${ldBarra("pb-q")}<button class="pn-todo" type="button" data-act="mudar-produtos">Ver todo o estoque</button><button class="pn-fx" type="button" data-pn-fx>Fechar</button>${pbResultados()}${parado.length || ruim ? `<p class="pn-av">${parado.map(([k, q]) => `<span>${k} ${q ? `lido pela última vez em ${dm2(q)}` : "ainda não lido"}</span>`).join("")}${ruim ? `<button class="pb-ruim" type="button" data-act="mudar-produtos">${ruim === 1 ? "1 produto não mudou" : `${ruim} produtos não mudaram`} como pedido. Ver</button>` : ""}</p>` : ""}</section>`;
+    return `<section class="pn-p"><div class="pn-pt"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="10" rx="5" /><circle cx="16.5" cy="12" r="2.6" /></svg><div><h3>Ativar ou desativar produtos</h3><small>${conta}</small></div></div>${ldBarra("pb-q").replace("Digite o produto", window.innerWidth <= 1000 ? "Ativar/desativar produto" : "Digite o produto")}<button class="pn-todo" type="button" data-act="mudar-produtos">Ver todo o estoque</button><button class="pn-fx" type="button" data-pn-fx>Fechar</button>${pbResultados()}${parado.length || ruim ? `<p class="pn-av">${parado.map(([k, q]) => `<span>${k} ${q ? `lido pela última vez em ${dm2(q)}` : "ainda não lido"}</span>`).join("")}${ruim ? `<button class="pb-ruim" type="button" data-act="mudar-produtos">${ruim === 1 ? "1 produto não mudou" : `${ruim} produtos não mudaram`} como pedido. Ver</button>` : ""}</p>` : ""}</section>`;
   }
   // resultados da busca direto no painel: digita o nome e já aparecem as chavinhas Zé/iFood/nos dois/Gelar (v2026.12.30ze)
   function pbResultados() {
@@ -3719,7 +3719,7 @@
     }
   });
   // girou a tela ou mudou o tamanho da janela: troca entre o menu ao lado e a barra de baixo
-  matchMedia("(max-width: 1000px)").addEventListener("change", () => $("#pg-grupos") && ($("#pg-grupos").innerHTML = htmlPgGrupos()));
+  matchMedia("(max-width: 1000px)").addEventListener("change", () => { if ($("#pg-grupos")) $("#pg-grupos").innerHTML = htmlPgGrupos(); pbPintar(); });
   // os cartões; quando chega leitura nova só esta parte é redesenhada
   function htmlPgGrade(dias) {
     const id = turnoAgora();
