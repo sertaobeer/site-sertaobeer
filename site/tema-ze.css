@@ -520,7 +520,7 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 @media (max-width: 375px) { .pb .s2.pb-b { padding: 12px 10px; } .pb .s2 .pb-v b { font-size: 17px; } .pb .s2 .pb-v b.p1 { font-size: 15px; } .pb .s2 .pb-v b.p2 { font-size: 13px; } .pb-moto strong { font-size: 14px; } }
 .pb-b b.pb-n { font-size: 46px; letter-spacing: -0.06em; line-height: 0.95; }
 /* v2026.12.29l: produtos na tela inicial, com o botão de copiar a lista */
-@media (min-width: 1001px) { .pb .pb-mes { grid-column: span 6; } }
+/* v2026.12.30a: no computador os dois meses cabem ao lado de contas, sangrias e despesas (o bloco do estoque fica na linha do caixa) */
 /* v2026.12.29m: ligar um produto por vez, no Zé ou no iFood */
 .lg h4 { margin: 18px 0 2px; font-size: 14px; font-weight: 650; }
 .lg h4 span { margin-left: 4px; opacity: 0.65; font-variant-numeric: tabular-nums; }
