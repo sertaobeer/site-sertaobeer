@@ -39,8 +39,19 @@
     if (x.pagos && !n.junto) { n.duas = x.pagos.map(function (p) { return p[0]; }); n.base = { i: 0, txt: num(x.pagos[0][1]) }; } else if (!x.pagos) n.forma = x.forma;
     v = n; vista = "montar"; erro = ""; mais = 0; certeza = 0; pinta("#vd-q");
   }
+  // venda já no Linx: muda só a forma de pagamento, com o total que foi para lá
+  function trocaPg(x) {
+    var n = nova(x.tipo);
+    n.paga = x;
+    if (x.pagos) { n.duas = x.pagos.map(function (p) { return p[0]; }); n.base = { i: 0, txt: num(x.pagos[0][1]) }; } else n.forma = x.forma;
+    if (x.recebido) n.deu = num(x.recebido);
+    v = n; vista = "montar"; erro = ""; mais = 0; certeza = 0; pinta('[data-vd-forma]');
+  }
+  function htmlPaga() {
+    return '<div class="vd-cols"><section class="vd-a vd-pagar"><h4>Vai pagar com</h4>' + htmlForma() + '<div class="vd-tot"><span>Total</span><b id="vd-total">' + brl(total()) + '</b></div><button class="btn primary g" type="button" data-vd-ok>Salvar pagamento</button><button class="btn" type="button" data-vd-inicio>Voltar</button></section><section class="vd-b"><h4>Produtos</h4><p class="vd-sub">' + htmlItensDe(v.paga) + '</p><p class="vd-sub">No Linx, a observação do pedido continua com a forma antiga. Na baixa, vale a forma nova.</p></section></div>';
+  }
   function htmlJunto() { return v.junto ? '<p class="vd-teste">A venda ' + v.junto.id + " já está no Linx, com " + brl(v.junto.centavos) + '. Ponha aqui só o que o cliente pediu a mais.<br><b>As duas juntas: <span id="vd-junto">' + brl(v.junto.centavos + total()) + "</span></b></p>" : v.troca ? '<p class="vd-sub">Mude o que precisar e lance. Esta fica no lugar da venda ' + v.troca + ".</p>" : ""; }
-  function total() { return v.itens.reduce(function (s, i) { return s + preco(i) * i.q; }, 0); }
+  function total() { return v.paga ? v.paga.centavos : v.itens.reduce(function (s, i) { return s + preco(i) * i.q; }, 0); }
   // cada unidade pode sair até 70 centavos mais barata ou mais cara que no Linx; i.aj guarda a diferença em centavos
   var LIMITE = 70;
   function preco(i) { var p = porCod[i.cod][3]; return p ? cent(p) + (i.aj || 0) : 0; }
@@ -138,10 +149,10 @@
     var ver = 'data-vd-ver="' + id + '"', ja = 'data-vd-fim="lancada" data-id="' + id + '"', lanca = d.pc && !reg && !indo(x);
     var alt = indo(x) ? "" : reg ? (pede(x) ? "Cliente quer mais" : "") : "Alterar";
     var bAlt = function (c) { return alt ? b(alt, 'data-vd-alt="' + id + '"').replace('class="btn', 'class="' + c + " btn") : ""; };
-    return '<li class="' + (ab ? "ab" : "") + '"><b class="vd-n">' + (x.tipo === "ifood" ? "iFood " + esc(x.pedido) : "Venda " + id) + '</b><span class="vd-it">' + htmlItensDe(x) + '</span><small class="vd-fp">' + esc(x.criado_em.slice(11, 16)) + ", " + esc(formas(x)) + (x.recebido && troco(x) ? ", troco " + brl(troco(x)) : "") + (x.envio && (!reg || x.envio_det) ? ' <em class="' + (reg ? "erro" : x.envio) + '">' + (reg ? (/^Na baixa|aumento/.test(x.envio_det) ? esc(x.envio_det) : "A baixa não terminou") : CURTO[x.envio]) + "</em>" : "") + '</small><b class="vd-vl">' + brl(x.centavos) + '</b><div class="vd-bt">' +
+    return '<li class="' + (ab ? "ab" : "") + '"><b class="vd-n">' + (x.tipo === "ifood" ? "iFood " + esc(x.pedido) : "Venda " + id) + '</b><span class="vd-it">' + htmlItensDe(x) + '</span><small class="vd-fp">' + esc(x.criado_em.slice(11, 16)) + ", " + esc(formas(x)) + (x.recebido && troco(x) ? ", troco " + brl(troco(x)) : "") + (x.envio && (!reg || x.envio_det) ? ' <em class="' + (reg ? "erro" : x.envio) + '">' + (reg ? (/^Na baixa|some R|use .*trocou|aumento/.test(x.envio_det) ? esc(x.envio_det.replace(/Na baixa, use .*$/, "Pagamento trocado")) : "A baixa não terminou") : CURTO[x.envio]) + "</em>" : "") + '</small><b class="vd-vl">' + brl(x.centavos) + '</b><div class="vd-bt">' +
       bAlt("vd-pc") + (indo(x) ? b("Acompanhar", ver) : (lanca ? b(x.envio ? "Lançar de novo" : "Lançar no Linx", 'data-vd-enviar="' + id + '"', 1) : podeBaixar(x) ? b("Recebi, dar baixa", 'data-vd-baixar="' + id + '"', 1) : reg ? b("Já dei baixa", ja) : b("Ver códigos", ver)) + b(ab ? "Fechar" : "Mais", 'data-vd-mais-de="' + (ab ? 0 : id) + '" aria-expanded="' + ab + '"')) + "</div>" +
       (ab && !indo(x) ? '<div class="vd-ac">' + (x.envio_det ? '<small class="r">' + esc(acento(x.envio_det)) + "</small>" : "") +
-        (certeza === id ? b("Sim, cancelar", 'data-vd-fim="cancelada" data-id="' + id + '"') + b("Voltar", 'data-vd-certeza="0"') : bAlt("vd-cel") + (lanca ? b("Ver códigos", ver) : "") + (podeBaixar(x) ? b("Já dei baixa", ja) : reg ? "" : b("Já lancei no caixa", ja)) + b("Cancelar venda", 'data-vd-certeza="' + id + '"')) + "</div>" : "") + "</li>";
+        (certeza === id ? b("Sim, cancelar", 'data-vd-fim="cancelada" data-id="' + id + '"') + b("Voltar", 'data-vd-certeza="0"') : bAlt("vd-cel") + (pede(x) ? b("Mudar pagamento", 'data-vd-pg="' + id + '"') : "") + (lanca ? b("Ver códigos", ver) : "") + (podeBaixar(x) ? b("Já dei baixa", ja) : reg ? "" : b("Já lancei no caixa", ja)) + b("Cancelar venda", 'data-vd-certeza="' + id + '"')) + "</div>" : "") + "</li>";
   }
   function htmlInicio() {
     var temPreco = d.produtos.some(function (p) { return p[3]; });
@@ -169,6 +180,7 @@
     }).join("") + "</ul>";
   }
   function htmlMontar() {
+    if (v.paga) return htmlPaga();
     return '<div class="vd-cols"><section class="vd-a">' + htmlJunto() + (v.tipo === "ifood" ? '<label>Número do pedido do iFood<input id="vd-ped" inputmode="numeric" autocomplete="off" maxlength="20" value="' + esc(v.pedido) + '"></label>' : "") +
       '<label>Produto<input id="vd-q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Nome ou código" value="' + esc(v.q) + '"></label><div id="vd-ach">' + htmlAchados() + "</div>" +
       (v.itens.length ? "<ul>" + v.itens.map(function (i) {
@@ -187,6 +199,7 @@
       (mao && d.pc ? '<button class="btn g vd-lanca" type="button" data-vd-enviar="' + feita.id + '">' + (feita.envio ? "Lançar de novo" : "Lançar no Linx") + "</button>" : "") +
       (podeBaixar(feita) ? '<button class="btn g vd-lanca" type="button" data-vd-baixar="' + feita.id + '">Recebi, dar baixa</button>' : "") +
       (mao || pede(feita) ? '<button class="btn" type="button" data-vd-alt="' + feita.id + '">' + (mao ? "Alterar a venda" : "Cliente quer mais") + "</button>" : "") +
+      (pede(feita) ? '<button class="btn" type="button" data-vd-pg="' + feita.id + '">Mudar pagamento</button>' : "") +
       (mao ? '<button class="btn" type="button" data-vd-inicio>Lançar depois</button>' : '<button class="btn primary g" type="button" data-vd-inicio>Nova venda</button>') + '</section><section class="vd-b">' +
       (mao && !d.pc ? codigos : "<h4>Produtos</h4>" + itens + (mao ? '<details class="vd-quem"><summary>Lançar à mão</summary>' + codigos + "</details>" : "")) + "</section></div>";
   }
@@ -224,7 +237,7 @@
   function pinta(foco) {
     var c = $("#vd-corpo");
     if (!c) return;
-    $("#vd-t").textContent = vista === "montar" ? (v.troca ? "Alterar venda " + v.troca : v.junto ? "Mais para a venda " + v.junto.id : NOME[v.tipo]) : vista === "feita" ? (feita.tipo === "ifood" ? "iFood " + feita.pedido : "Venda " + feita.id) : "Vender";
+    $("#vd-t").textContent = vista === "montar" ? (v.paga ? "Pagamento da venda " + v.paga.id : v.troca ? "Alterar venda " + v.troca : v.junto ? "Mais para a venda " + v.junto.id : NOME[v.tipo]) : vista === "feita" ? (feita.tipo === "ifood" ? "iFood " + feita.pedido : "Venda " + feita.id) : "Vender";
     c.innerHTML = '<div id="vd-erro" class="px-msg ruim" role="alert"' + (erro ? "" : " hidden") + ">" + esc(erro) + "</div>" + (!d ? (erro ? '<button class="btn" type="button" data-vd-denovo>Tentar de novo</button>' : '<p class="vd-sub">Carregando os produtos do Linx</p>') : vista === "montar" ? htmlMontar() : vista === "feita" ? htmlFeita() : htmlInicio());
     if (foco && $(foco)) $(foco).focus({ preventScroll: true });
   }
@@ -260,7 +273,7 @@
   function confirmar(lancar) {
     if (ocupado) return;
     if (v.tipo === "ifood" && !v.pedido.replace(/\D/g, "")) return falha("Digite o número do pedido do iFood.");
-    if (!v.itens.length) return falha("Coloque pelo menos um produto.");
+    if (!v.paga && !v.itens.length) return falha("Coloque pelo menos um produto.");
     var sem = v.itens.find(function (i) { return !porCod[i.cod][3]; });
     if (sem) return falha(porCod[sem.cod][1] + " está sem preço no Linx. Tire da venda ou leia os preços de novo.");
     var ruim = v.itens.find(function (i) { return i.ruim; });
@@ -273,7 +286,8 @@
     if (deu && deu < emDinheiro()) return falha(v.duas ? "O cliente deu menos que a parte em dinheiro." : "O cliente deu menos que o total.");
     ocupado = true;
     document.querySelectorAll("[data-vd-ok]").forEach(function (b) { b.disabled = true; });
-    api("POST", "/api/vender", { chave: v.chave, troca: v.troca || 0, tipo: v.tipo, pedido: v.pedido, forma: v.duas ? "" : v.forma, pagos: v.duas ? v.duas.map(function (f, i) { return [f, p[i]]; }) : null, centavos: total(), recebido: deu, itens: v.itens.map(function (i) { return [i.cod, i.q, i.aj || 0]; }) })
+    var pg = { forma: v.duas ? "" : v.forma, pagos: v.duas ? v.duas.map(function (f, i) { return [f, p[i]]; }) : null, recebido: deu };
+    (v.paga ? api("POST", "/api/vender/" + v.paga.id + "/pagamento", pg) : api("POST", "/api/vender", { chave: v.chave, troca: v.troca || 0, tipo: v.tipo, pedido: v.pedido, forma: pg.forma, pagos: pg.pagos, centavos: total(), recebido: deu, itens: v.itens.map(function (i) { return [i.cod, i.q, i.aj || 0]; }) }))
       .then(function (r) { feita = r.venda; v = null; vista = "feita"; erro = ""; pinta(); if (lancar) return enviar(feita.id).catch(function (e) { falha(frase(e)); }); },
         function (e) { var t = frase(e); if (e.status === 409) return buscar().catch(function () {}).then(function () { falha(t); }); falha(t); })
       .then(function () { ocupado = false; });
@@ -323,7 +337,7 @@
       erro = ""; pinta('[data-vd-forma="' + x.vdForma + '"]'); }
     else if (x.vdDeu) { v.deu = x.vdDeu; erro = ""; pinta('[data-vd-deu="' + x.vdDeu + '"]'); }
     else if (x.vdOk !== undefined) confirmar(x.vdOk === "lancar");
-    else if (x.vdAlt) { var alvo = feita && feita.id === Number(x.vdAlt) ? feita : d.esperando.find(function (y) { return y.id === Number(x.vdAlt); }); if (alvo) reabre(alvo); }
+    else if (x.vdAlt || x.vdPg) { var n = Number(x.vdAlt || x.vdPg), alvo = feita && feita.id === n ? feita : d.esperando.find(function (y) { return y.id === n; }); if (alvo) (x.vdPg ? trocaPg : reabre)(alvo); }
     else if (x.vdMaisDe) { mais = Number(x.vdMaisDe); certeza = 0; pinta(); }
     else if (x.vdCerteza) { certeza = Number(x.vdCerteza); pinta(); }
     else if (x.vdFim) {

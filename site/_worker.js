@@ -9231,6 +9231,20 @@ async function venderTabela(db) {
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_envio ON vendas_montadas(envio)").run();
   venderTabelaOk = true;
 }
+// forma de pagamento que veio da tela: uma só ou duas (só balcão), conferida
+function venderPagamento(d, tipo) {
+  const formas = VENDER_FORMAS[tipo], pagos = tipo === "balcao" && Array.isArray(d.pagos) ? d.pagos.map((p) => [String((p && p[0]) || ""), Number(p && p[1])]) : null;
+  if (pagos ? pagos.length !== 2 || pagos[0][0] === pagos[1][0] || !pagos.every((p) => formas.includes(p[0]) && Number.isInteger(p[1]) && p[1] > 0) : !formas.includes(d.forma)) throw new Erro(400, "escolha a forma de pagamento");
+  return { pagos, forma: pagos ? pagos.map((p) => p[0]).join(" + ") : d.forma };
+}
+// v2026.12.29zj: quanto o cliente deu em dinheiro (0 = não informado)
+function venderRecebido(d, pagos, forma, centavos) {
+  if (pagos && pagos[0][1] + pagos[1][1] !== centavos) throw new Erro(400, "as duas formas não somam o total");
+  const emDinheiro = venderEmDinheiro(pagos, forma, centavos), recebido = emDinheiro ? Number(d.recebido || 0) : 0;
+  if (!Number.isInteger(recebido) || recebido < 0 || recebido > 10000000) throw new Erro(400, "confira quanto o cliente deu");
+  if (recebido && recebido < emDinheiro) throw new Erro(400, "o valor que o cliente deu é menor que a parte em dinheiro");
+  return recebido;
+}
 // Programinha no computador do caixa: pega um pedido por vez e REGISTRA (guarda na aba Delivery). Baixa só quando alguém toca em "Recebi, dar baixa" (v9.5 ou mais nova): envio bfila, bmontando e, no fim, baixada.
 // Pedido que ninguém pegou em 5 min vence, para não ser montado depois de já lançado à mão. O que começou a ser montado nunca volta sozinho para a fila.
 const VENDER_VENCE = 5 * 60000, VENDER_MONTA = 6 * 60000;
@@ -9336,6 +9350,17 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
     if (!v) throw new Erro(409, "esse pedido já foi enviado ou saiu da lista");
     return { ok: true, venda: ler(v) };
   }
+  // v2026.12.30v: o cliente trocou a forma de pagamento com o pedido já no Linx. Muda só no site; a observação do Linx fica como estava, então o aviso vai junto para quem der baixa à mão
+  const mP = /^\/api\/vender\/(\d+)\/pagamento$/.exec(caminho);
+  if (metodo === "POST" && mP) {
+    const d = await corpo(), x = await db.prepare("SELECT * FROM vendas_montadas WHERE id=?").bind(Number(mP[1])).first();
+    if (!x || x.tipo !== "balcao") throw new Erro(404, "venda não encontrada");
+    const { pagos, forma } = venderPagamento(d, x.tipo), recebido = venderRecebido(d, pagos, forma, x.centavos), some = /[^.]*some R\$ [\d.,]*\d\.?/.exec(x.envio_det || "");
+    const det = (some ? some[0].trim() + " " : "") + `Na baixa, use ${forma}: o cliente trocou o pagamento.`;
+    const v = await db.prepare("UPDATE vendas_montadas SET forma=?, pagos=?, recebido=?, envio_det=?, mudou_em=?, mudou_por=? WHERE id=? AND status='esperando' AND envio='registrada' RETURNING *").bind(forma, pagos ? JSON.stringify(pagos) : null, recebido, det, agora(), sessao.nome, x.id).first();
+    if (!v) throw new Erro(409, "a baixa dessa venda já começou ou ela saiu da lista");
+    return { ok: true, venda: ler(v) };
+  }
   const mB = /^\/api\/vender\/(\d+)\/baixar$/.exec(caminho);
   if (metodo === "POST" && mB) {
     if (!(await pcLigado())) throw new Erro(409, "o programinha do caixa está desligado, abra ele no computador do caixa");
@@ -9358,9 +9383,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
     if (ja) return { ok: true, venda: ler(ja) };
     const formas = Object.hasOwn(VENDER_FORMAS, d.tipo) ? VENDER_FORMAS[d.tipo] : null;
     if (!formas) throw new Erro(400, "escolha balcão ou iFood");
-    const pagos = d.tipo === "balcao" && Array.isArray(d.pagos) ? d.pagos.map((p) => [String((p && p[0]) || ""), Number(p && p[1])]) : null;
-    if (pagos ? pagos.length !== 2 || pagos[0][0] === pagos[1][0] || !pagos.every((p) => formas.includes(p[0]) && Number.isInteger(p[1]) && p[1] > 0) : !formas.includes(d.forma)) throw new Erro(400, "escolha a forma de pagamento");
-    const forma = pagos ? pagos.map((p) => p[0]).join(" + ") : d.forma;
+    const { pagos, forma } = venderPagamento(d, d.tipo);
     const pedido = d.tipo === "ifood" ? String(d.pedido || "").replace(/\D/g, "").slice(0, 20) : "";
     if (d.tipo === "ifood" && !pedido) throw new Erro(400, "digite o número do pedido do iFood");
     const pede = Array.isArray(d.itens) ? d.itens : [];
@@ -9380,10 +9403,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
     }
     if (centavos !== Number(d.centavos)) throw new Erro(409, "o preço mudou no Linx, confira o total de novo");
     // v2026.12.29zj: quanto o cliente deu em dinheiro (0 = não informado)
-    if (pagos && pagos[0][1] + pagos[1][1] !== centavos) throw new Erro(400, "as duas formas não somam o total");
-    const emDinheiro = venderEmDinheiro(pagos, forma, centavos), recebido = emDinheiro ? Number(d.recebido || 0) : 0;
-    if (!Number.isInteger(recebido) || recebido < 0 || recebido > 10000000) throw new Erro(400, "confira quanto o cliente deu");
-    if (recebido && recebido < emDinheiro) throw new Erro(400, "o valor que o cliente deu é menor que a parte em dinheiro");
+    const recebido = venderRecebido(d, pagos, forma, centavos);
     // v2026.12.30t: alterar uma venda que ainda não entrou no Linx = grava a nova e cancela a antiga, juntas. Número novo, para o programinha não confundir com a antiga
     if (d.troca) {
       const velha = Number(d.troca), pode = "id=? AND status='esperando' AND envio IN ('','erro')";
