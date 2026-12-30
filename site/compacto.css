@@ -98,9 +98,6 @@
   .ld-pl { min-height: 30px; }
   .ld-pt, .ld-pb { font-size: 12.5px; }
   .ld-pb { min-height: 28px; }
-  /* título e pesquisa na mesma linha */
-  .modal-box.lg:has(#ld-corpo) > h3 { float: none; margin-bottom: -46px; min-height: 36px; display: flex; align-items: center; width: fit-content; }
-  #ld-corpo .ld-barra { margin-left: 300px; }
   .modal-box .ld-barra { max-width: 760px; }
   .modal > .modal-box.fs-box { max-width: 1180px !important; }
   .lg-l, .lg-op { min-height: 34px; }
@@ -132,8 +129,11 @@
   .ld-l .ld-dois { min-height: 26px; padding: 0 8px; border-radius: 6px; font-size: 12px; }
   .ld-l .ld-dois span { display: none; }
   .ld-l .ld-dois::first-letter { text-transform: uppercase; }
-  .ld-fi, .modal .lg-dois .ld-dois { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
-  .ld-fs { gap: 6px; margin: 6px 0; }
+  .modal .lg-dois .ld-dois { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
+  .ld-abas button { min-height: 34px; font-size: 13px; }
+  .ld-ft { min-height: 36px; font-size: 13px; }
+  .ld-bars { margin: 0 0 6px; }
+  .ld-cs .ch.indo[aria-checked] i::after { transform: translateX(7.5px); }
   .modal .lg-dois { margin: 2px 0 4px; }
   #ld-corpo .ld-barra .ld-q, #ld-corpo .ld-barra .ld-ir { min-height: 36px; font-size: 14px; }
   #ld-corpo .ld-barra { max-width: 560px; }
