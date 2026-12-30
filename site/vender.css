@@ -373,3 +373,6 @@ body:not(.vd-pode) .pb-vender { display: none; }
   .vd-ach .vd-esc { grid-column: 3; }
 }
 @media (max-width: 1000px) { .vd-vaga:not(:has(b)) { min-height: 66px; padding-block: 6px; } }
+/* quem pode dar a baixa, quando não é quem está logado */
+.vd-quembaixa { margin: 0; padding: 12px 14px; border: 2px solid #ffcf00; border-radius: 12px; background: #fff; font-size: 14px; line-height: 1.4; }
+.vd-quembaixa b { display: block; font-size: 16px; }
