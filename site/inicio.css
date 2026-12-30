@@ -213,3 +213,12 @@ body:not(.vd-pode) :is(.pn-vender, .pn-vd) { display: none !important; }
   /* no iPhone, campo com letra menor que 16px dá zoom ao tocar e a tela fica cortada dos lados */
   input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px !important; }
 }
+
+/* v2026.12.30zo: abrindo o aplicativo, já na tela principal, com traço cinza no lugar de cada número */
+html.abre .top { display: none; }
+html.abre body { background: #f3f4f6; }
+.abrindo { pointer-events: none; }
+.pn-os { display: inline-block; width: 92px; height: 0.72em; border-radius: 4px; background: #e6e9ec; }
+.pn-n small .pn-os { width: 64px; }
+.pn-l > span .pn-os { width: 118px; }
+.pn-l > b .pn-os { width: 58px; }
