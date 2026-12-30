@@ -2701,7 +2701,7 @@
       }
       const u = ((LD.r && LD.r.pedidos) || []).find((y) => y.app === app && y.alvos.some((z) => ldDoAlvo(x, app, z)));
       if (u && ldNaoAchou(u)) return LD.busca && LD.busca.k === x.k ? "" : `<span class="lg-s lg-ruim">Não encontrei no ${LG_NOME[app]}. <button class="ld-lk" type="button" data-ld-ens="${app}" data-ld-k="${esc(x.k)}">Colar o nome que está lá</button></span>`;
-      return u && ldRuim(u) ? `<span class="lg-s lg-ruim">${LG_NOME[app]}: não consegui ${u.acao === "ligar" ? "ativar" : "desativar"}, veja o motivo no alto da tela</span>` : "";
+      return u && ldRuim(u) ? `<span class="lg-s lg-ruim">${LG_NOME[app]}: não consegui ${u.acao === "ligar" ? "ativar" : "desativar"}, veja o motivo em "Precisa de você"</span>` : "";
     }).join("");
     const pt = ["ze", "ifood"].filter((app) => ldPort(x, app)).map((app) => `<i class="ld-pi ${app}" role="img" aria-label="Portfólio do ${LG_NOME[app]}" title="Portfólio do ${LG_NOME[app]}"></i>`).join("");
     const nm = `<span class="ld-nm">${esc(ldBonito(nome))}</span>`, no2 = outro.map((n) => `<small>No iFood: ${esc(ldBonito(n))}</small>`).join("");
@@ -2759,7 +2759,7 @@
     [LD.f, LD.po, LD.cat] = a;
     return n;
   };
-  const ldAtivosPort = (app) => { const l = [...LD.port[app]].map((id) => LD.M[app].get(id)).filter(Boolean); return [l.filter(ldAtivo).length, l.length]; };
+  const ldAtivosPort = (app) => { const l = [...LD.port[app]].map((id) => LD.M[app].get(id)).filter(Boolean); return [l.filter(ldAtivo).length, LD.port[app].size]; };
   // quanto do portfólio ideal está ativo agora; tocar mostra só os produtos dele
   function ldHtmlBarras() {
     return ["ze", "ifood"].filter((app) => LD.port && LD.port[app]).map((app) => {
@@ -2787,8 +2787,9 @@
     if (!total) return `<p class="foot">${busca && !b.todos.length ? "Nenhum produto com esse nome. Tente só uma palavra, por exemplo a marca." : "Nenhum produto com esse filtro."}</p>${b.todos.length ? '<button class="btn" type="button" data-ld-limpar>Limpar filtros</button>' : ""}`;
     const v = casa.slice(0, LD.max), v2 = fora.slice(0, Math.max(0, LD.max - v.length));
     const ul = (l) => (l.length ? `<ul class="lg-ul">${l.map(ldHtmlLinha).join("")}</ul>` : "");
+    const falta = LD.po && !LD.f && !LD.cat && !busca ? [...LD.port[LD.po]].filter((id) => !LD.M[LD.po].has(id)).length : 0;
     const na = v.filter((x) => ldClasse(x) === "na"), nos = na.length && LD.f !== "erro" ? v.filter((x) => !na.includes(x)) : v;
-    return `<div class="ld-cab" aria-hidden="true"><span>${LD.port && (LD.port.ze || LD.port.ifood) ? 'Portfólio: <i class="ld-pi ze"></i>Zé <i class="ld-pi ifood"></i>iFood' : ""}</span><span>Gelar</span><span>Zé</span><span>iFood</span></div>${ul(nos)}${nos !== v ? `<h4>Fora dos apps</h4><p class="foot">Têm estoque na loja, mas não achei no Zé nem no iFood, ou alguém marcou que não vende lá.</p>${ul(na)}` : ""}${v2.length ? `<h4>Sem estoque na loja</h4>${ul(v2)}` : ""}${total > LD.max ? `<button class="btn ld-mais" type="button" data-ld-mais>Mostrar mais ${Math.min(150, total - LD.max)} de ${total - LD.max}</button>` : ""}`;
+    return `<div class="ld-cab" aria-hidden="true"><span>${LD.port && (LD.port.ze || LD.port.ifood) ? 'Portfólio: <i class="ld-pi ze"></i>Zé <i class="ld-pi ifood"></i>iFood' : ""}</span><span>Gelar</span><span>Zé</span><span>iFood</span></div>${ul(nos)}${nos !== v ? `<h4>Fora dos apps</h4><p class="foot">Têm estoque na loja, mas não achei no Zé nem no iFood, ou alguém marcou que não vende lá.</p>${ul(na)}` : ""}${v2.length ? `<h4>Sem estoque na loja</h4>${ul(v2)}` : ""}${falta ? `<p class="foot">${falta === 1 ? "Mais 1 produto do portfólio não aparece" : `Mais ${falta} produtos do portfólio não aparecem`} na última leitura do ${LG_NOME[LD.po]}.</p>` : ""}${total > LD.max ? `<button class="btn ld-mais" type="button" data-ld-mais>Mostrar mais ${Math.min(150, total - LD.max)} de ${total - LD.max}</button>` : ""}`;
   }
   // pesquisa: primeiro o que tem na loja; embaixo, o que só existe nos apps
   function ldProcura() {
@@ -2851,7 +2852,7 @@
       denovo.length ? b(`data-ld-denovo="${ids(denovo)}"`, "Tentar de novo") : "",
       ruins.length ? b(`data-ld-resolvido="${ids(ruins)}"`, "Já resolvi") : "",
     ].join("");
-    return `<li class="ld-p"><div class="ld-pl"><b>${esc(g.nome)}</b><span class="ld-ps">${st}</span><small>${esc(g.por || "")}, ${atHora(ldMs(g.em)).replace(/^às /, "")}</small>${bts ? `<span class="ld-pbs">${bts}</span>` : ""}</div>${LD.busca && !LD.busca.k && semPar && LD.busca.id === semPar.id ? ldHtmlProcurar() : ""}</li>`;
+    return `<li class="ld-p"><div class="ld-pl"><b>${esc(ldBonito(g.nome))}</b><span class="ld-ps">${st}</span><small>${esc(g.por || "")}, ${atHora(ldMs(g.em)).replace(/^às /, "")}</small>${bts ? `<span class="ld-pbs">${bts}</span>` : ""}</div>${LD.busca && !LD.busca.k && semPar && LD.busca.id === semPar.id ? ldHtmlProcurar() : ""}</li>`;
   }
   // não achei o par: a pessoa mostra qual é, e da próxima vez o site já sabe
   function ldHtmlProcurar() {
@@ -2915,8 +2916,10 @@
     }
     const nR = G.filter((g) => g.l.some(ldRuim)).length, nA = G.length - nR;
     const loja = todosG.some((g) => g.l.some((p) => ldAndando(p) && p.app === "ifood")) ? lojaTexto(LD.r) : null;
-    const tit = [nA ? `Mudando agora (${nA})` : "", nR ? `Precisa de você (${nR})` : ""].filter(Boolean).join(" · ");
-    const ped = fila + (G.length ? `<h4>${tit}</h4>` : "") + (loja && loja.ruim ? `<p class="lg-ruim">${esc(loja.tx)}.</p>` : "") + (G.length ? `<ul class="ld-ul">${G.sort((x, y) => y.l.some(ldRuim) - x.l.some(ldRuim)).slice(0, 8).map(ldHtmlPedido).join("")}</ul>` : "");
+    // fica tudo em uma linha só, que abre ao tocar (v2026.12.30e)
+    const nFila = lote.length > 3 ? lote.length : 0, mud = nA + nFila;
+    const abre = LD.av || !!(LD.busca && !LD.busca.k);
+    const ped = !G.length && !fila ? "" : `<button class="ld-av${nR ? " ruim" : ""}" type="button" data-ld-av aria-expanded="${abre}">${nR ? `<b>${nR}</b><span>Precisa de você</span>` : ""}${mud ? `<small>${mud} ${nFila ? "na fila" : "mudando agora"}</small>` : ""}${SETA}</button>${abre ? `<div class="ld-avs">${fila}${loja && loja.ruim ? `<p class="lg-ruim">${esc(loja.tx)}.</p>` : ""}${G.length ? `<ul class="ld-ul">${G.sort((x, y) => y.l.some(ldRuim) - x.l.some(ldRuim)).slice(0, 30).map(ldHtmlPedido).join("")}</ul>` : ""}</div>` : ""}`;
     const velhos = Gv.length ? `<div class="lg"><h4>Mudados nas últimas 24 horas</h4><ul class="lg-ul">${Gv.slice(0, 15).map((g) => `<li><div class="lg-l"><span class="lg-n">${esc(g.nome)}<small>${esc(ldFrase(g).ok)}. ${esc(g.por || "")}, ${hhmm(g.em)}</small></span></div></li>`).join("")}</ul></div>` : "";
     if (a._h !== ped) {
       a.innerHTML = a._h = ped;
@@ -3094,11 +3097,11 @@
     if (corpo.par) { x.ze[0].ifs = corpo.par.ifood.map((i) => LD.M.ifood.get(i)); x.ze[0].como = "mao"; x.ze[0].talvez = []; }
     ldMandar(corpo);
   }
-  async function abrirMudar(q) {
+  async function abrirMudar(q, avisos) {
     fecharModal();
     const av = $("#ld-aviso");
     if (av) av.remove();
-    Object.assign(LD, { q: q || "", f: "", po: "", cat: "", folha: false, max: 80, pts: "", ordem: null, todos: "", conf: null, busca: null, erro: "", falhou: "" });
+    Object.assign(LD, { q: q || "", f: "", po: "", cat: "", folha: false, av: !!avisos, max: 80, pts: "", ordem: null, todos: "", conf: null, busca: null, erro: "", falhou: "" });
     const div = document.createElement("div");
     div.id = "modal";
     div.className = "modal";
@@ -3168,7 +3171,7 @@
     const d = b.dataset;
     if (d.act === "mudar-produtos" || b.id === "btn-mudar") {
       fecharMenu();
-      return void abrirMudar();
+      return void abrirMudar("", b.classList.contains("pb-ruim")); // veio de "não mudaram como pedido": já abre a lista deles
     }
     if (d.ldFechar !== undefined) return void $("#ld-aviso").remove();
     if (!$("#ld-corpo")) return;
@@ -3202,6 +3205,13 @@
       LD.folha = !LD.folha;
       ldPintar();
       const f = $(LD.folha ? "#ld-folha [aria-pressed]" : "#ld-ft");
+      if (f) f.focus({ preventScroll: true });
+    } else if (d.ldAv !== undefined) {
+      const abre = b.getAttribute("aria-expanded") !== "true";
+      LD.av = abre;
+      if (!abre && LD.busca && !LD.busca.k) LD.busca = null;
+      ldPintar();
+      const f = $("[data-ld-av]");
       if (f) f.focus({ preventScroll: true });
     } else if (d.ldPts) {
       LD.pts = LD.pts === d.ldPts ? "" : d.ldPts;
