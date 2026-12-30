@@ -39,7 +39,7 @@
     if (m) {
       if (vis(e = $("#ld-folha", m))) return { ir: clica(e) };
       // passo anterior dentro da própria página
-      e = ['[data-fs="voltar"]', "[data-px-nao]", "[data-cp-nao]", "[data-cp-aj-nao]", '[data-nf="voltar"]', "[data-vd-inicio]:not(.primary)", '[data-vd-certeza="0"]']
+      e = ['[data-fs="voltar"]', "[data-px-nao]", "[data-cp-nao]", "[data-cp-aj-nao]", '[data-nf="voltar"]', "[data-vd-volta]", "[data-vd-inicio]:not(.primary)", '[data-vd-certeza="0"]']
         .map(function (s) { return $(s, m); }).filter(function (b) { return vis(b) && !b.disabled; })[0];
       if (e) return { el: $(".modal-box", m), ir: clica(e) };
       var antes = atual && atual.el === m && atual.antes;

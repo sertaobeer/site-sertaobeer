@@ -131,3 +131,56 @@ body:not(.vd-pode) .pb-vender { display: none; }
 }
 .modal .vd .vd-esp .vd-pc { display: none; }
 @media (min-width: 1001px) { .modal .vd .vd-esp .vd-pc { display: inline-flex; } .modal .vd .vd-esp .vd-cel { display: none; } }
+
+/* v2026.12.30zs: venda em 3 passos, tudo menor. O total e os botões ficam sempre à vista embaixo (no computador, ao lado) */
+.modal .vd ol.vd-passos { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.vd-passos li { flex: 1; margin: 0; padding: 0; }
+.vd-passos button { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 34px; padding: 0 0 6px; border: 0; border-bottom: 3px solid var(--line); background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.vd-passos i { font-style: normal; font-weight: 700; }
+.vd-passos [aria-current] { border-color: #0e0e10; color: var(--ink); font-weight: 700; }
+.vd-passos .ok { border-color: #15803d; color: var(--ink); }
+.vd-link { justify-self: start; min-height: 32px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.modal .vd .vd-its li { padding: 6px 0; gap: 8px; }
+.vd .vd-its li > span:first-child { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; font-size: 14px; }
+.vd-its li > span:first-child::first-line { line-height: 1.25; }
+.vd-its .vd-mp { min-height: 30px; gap: 8px; font-size: 13px; font-weight: 600; }
+.vd-its .vd-mp u { font-size: 13px; }
+.vd-its .vd-sug { min-height: 26px; margin: 0; padding: 0 9px; border: 0; border-radius: 13px; font-size: 12px; }
+.vd-its .vd-q { gap: 2px; }
+.vd-its .vd-q button { width: 36px; height: 36px; border-radius: 8px; font-size: 18px; }
+.modal .vd .vd-its .vd-q input { width: 44px; min-height: 36px; height: 36px; padding: 0 !important; border-radius: 8px; }
+.modal .vd .vd-its .vd-pr .vd-q input { width: 68px; }
+.vd-pr label { font-size: 13px; }
+.vd-pr { padding: 8px 10px; }
+.modal .vd .vd-busca input { min-height: 44px; }
+.modal .vd .vd-ach li { padding: 4px 0; }
+.vd .vd-ach button:not(.vd-sug) { font-size: 14px; }
+.modal .vd .vd-ach .vd-sug { min-width: 72px; min-height: 34px; padding: 0 10px; border: 0; font-size: 13px; }
+.vd-soma { display: flex; align-items: baseline; justify-content: space-between; font-size: 14px; }
+.vd-soma b { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.vd-par { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
+.modal .vd .vd-pe .btn { min-height: 46px; margin: 0; justify-content: center; font-size: 15px; }
+.modal .vd .vd-pe > .btn { width: 100%; }
+.modal .vd .btn.vd-segue { background: #0e0e10; border-color: #0e0e10; color: #fff; font-weight: 700; }
+.modal .vd .btn.vd-segue:disabled { opacity: .35; }
+.vd-rt { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
+.modal .vd .vd-res li { justify-content: space-between; padding: 6px 0; font-size: 14px; }
+.vd .vd-res li > span:first-child { font-size: 14px; }
+.vd-res li b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vd-f button { min-height: 44px; }
+.modal .vd .vd-partes input { font-size: 16px; min-height: 44px; }
+.vd-din .vd-troco { padding: 8px 12px; font-size: 14px; }
+.vd-din .vd-troco b { font-size: 18px; }
+.vd-montando .pg-voltar { display: none !important; }
+@media (max-width: 1000px) {
+  .modal.vd-montando { padding-bottom: 0 !important; }
+  .modal.vd-montando > .modal-box { margin-bottom: 0; padding-bottom: 0 !important; }
+  .vd-pe { position: sticky; bottom: 0; z-index: 2; gap: 8px; padding: 10px 0 calc(12px + var(--sa-b, 0px)); border-top: 1px solid var(--line); background: var(--surface); }
+}
+@media (min-width: 1001px) {
+  .vd-pe { position: sticky; top: 12px; min-height: 0; }
+  .vd-passos button { font-size: 15px; }
+  .vd .vd-its li > span:first-child, .vd .vd-res li > span:first-child, .modal .vd .vd-res li { font-size: 15px; }
+  .modal .vd #vd-q { min-height: 48px; font-size: 16px; }
+  .vd-soma b { font-size: 30px; }
+}
