@@ -6283,7 +6283,10 @@ async function roboGelarIfoodPedidos(db, env, req) {
   const r = await db.prepare("SELECT id, nome, ifood FROM gelar WHERE ifood_res='ligar' AND status<>'nao_ligar' AND liga_em >= ? ORDER BY liga_em LIMIT 30").bind(fmtBrasilia(Date.now() - 86400000)).all(); // mais de 1 dia parado: não liga mais sozinho
   const visto = { em: agora(), versao: String(req.headers.get("x-extensao") || "").slice(0, 20) };
   const desliga = extDesliga(visto.versao);
-  await db.batch([sqlMeta(db, "gelar_ifood_visto", visto), ...(desliga ? [sqlMeta(db, "ifood_ext_desliga", visto)] : [])]);
+  // v2026.12.30t: a extensão 3.8 diz se o iFood está fora da conta (deslogado=1). Com isso o site mostra o aviso de conectar e não deixa a fila vencer.
+  const dl = new URL(req.url).searchParams.get("deslogado");
+  const metaDl = dl === null ? [] : [sqlMeta(db, "ifood_deslogado", { em: agora(), fora: dl === "1" })];
+  await db.batch([sqlMeta(db, "gelar_ifood_visto", visto), ...(desliga ? [sqlMeta(db, "ifood_ext_desliga", visto)] : []), ...metaDl]);
   await ligarVencer(db);
   // extensão antiga só sabe LIGAR: pedido de desativar nunca vai para ela
   const lg = await db.prepare(`SELECT id, nome, alvos, acao FROM ligar WHERE app='ifood' AND status IN ('pedido','ligando')${desliga ? "" : " AND acao='ligar'"} ORDER BY id LIMIT 10`).all();
@@ -6304,19 +6307,24 @@ async function roboGelarIfoodResultado(db, env, req, dados) {
   await exigirRoboIfood(db, env, req);
   const cmds = [];
   const lista = (Array.isArray(dados.itens) ? dados.itens : []).slice(0, 30);
+  if (lista.some((x) => /saiu da conta/.test(String((x && x.detalhe) || "")))) cmds.push(sqlMeta(db, "ifood_deslogado", { em: agora(), fora: true }));
   const des = new Set();
   if (lista.some((x) => Number(x && x.id) > LIGAR_BASE)) for (const x of (await db.prepare("SELECT id FROM ligar WHERE app='ifood' AND acao='desligar' AND status IN ('pedido','ligando')").all()).results || []) des.add(LIGAR_BASE + x.id);
   for (const x of lista) {
     const id = Number(x.id) || 0;
     if (!id) continue;
     const p = des.has(id) ? "desligado" : "ligado";
+    // v2026.12.30t: "saiu da conta" não é falha do pedido — fica guardado e tenta de novo quando o iFood voltar
+    const saiuDaConta = !x.ok && /saiu da conta/.test(String(x.detalhe || ""));
     const res = x.ok ? (x.jaEstava ? "já estava " + p : p + " " + agora().slice(11, 16)) : "erro: " + String(x.detalhe || `não consegui ${p === "ligado" ? "ligar" : "desligar"}`).slice(0, 250);
     if (id > LIGAR_BASE) {
+      if (saiuDaConta) { cmds.push(db.prepare("UPDATE ligar SET status='pedido', res=NULL, atualizado_em=? WHERE id=? AND app='ifood' AND status IN ('pedido','ligando')").bind(agora(), id - LIGAR_BASE)); continue; }
       await ligarAchou(db, id - LIGAR_BASE, "ifood", x.achou);
       cmds.push(sqlLigarFim(db, id - LIGAR_BASE, "ifood", !!x.ok, res));
       if (x.ok) cmds.push(...sqlLigarDepois(db, id - LIGAR_BASE, "ifood"));
       continue;
     }
+    if (saiuDaConta) continue; // deixa a bebida gelando como 'ligar' para tentar de novo
     cmds.push(db.prepare("UPDATE gelar SET ifood_res=?, atualizado_em=? WHERE id=? AND ifood_res='ligar'").bind(res, agora(), id));
   }
   if (cmds.length) await db.batch(cmds);
@@ -6394,17 +6402,43 @@ async function ensinarNome(db, cod, app, v) {
   await db.batch([sqlMeta(db, "produtos_nomes", m)]);
 }
 // O prazo conta da última resposta daquele app: no "Ativar todos" a fila anda aos poucos e não pode vencer no meio.
-// De qualquer jeito, pedido com mais de 2 horas nunca é ligado.
+// Zé: pedido com mais de 2 horas nunca é ligado. iFood: enquanto o computador da loja está fora do ar (extensão sem dar sinal
+// há mais de 7 min), o pedido ESPERA — não vence. Assim, o que a equipe ativou fica guardado e a extensão faz tudo quando alguém
+// abrir o iFood de novo. Só vence se a loja está respondendo e mesmo assim não agiu, ou se o pedido já tem mais de 2 dias.
+// Estado do iFood no computador da loja:
+//  saiu = a extensão (3.8) avisou que o iFood saiu da conta, ou um resultado veio com "saiu da conta".
+//  online = a extensão deu sinal nos últimos 7 min E não está deslogada.
+//  esperando = pedidos de ativar/desativar já guardados, aguardando o iFood voltar.
+// O aviso "Conecte o iFood" só aparece quando há motivo real de alguém ir conectar: saiu, ou há fila esperando e o iFood não está online.
+async function ifoodEstado(db) {
+  const [loja, dl] = await Promise.all([lojaVista(db), lerMeta(db, "ifood_deslogado")]);
+  const vistoMs = loja ? msDe(loja.em) : 0;
+  const saiu = !!(dl && dl.fora) && (Date.now() - msDe(dl.em)) / 60000 < 20;
+  const online = vistoMs > 0 && (Date.now() - vistoMs) / 60000 <= 7 && !saiu;
+  return { online, saiu, vistoMs };
+}
+async function ifoodFora(db) {
+  const { online, saiu } = await ifoodEstado(db);
+  const esperando = ((await db.prepare("SELECT COUNT(*) AS n FROM ligar WHERE app='ifood' AND status IN ('pedido','ligando')").first()) || {}).n || 0;
+  const fora = saiu || (esperando > 0 && !online);
+  return { fora, saiu, online, esperando };
+}
 async function ligarVencer(db) {
-  await db.batch(
-    ["ze", "ifood"].map((app) =>
-      db
-        .prepare(
-          "UPDATE ligar SET status='erro', res=?1, atualizado_em=?2 WHERE app=?3 AND status IN ('pedido','ligando') AND (criado_em < ?5 OR MAX(criado_em, COALESCE((SELECT MAX(l.atualizado_em) FROM ligar l WHERE l.app=?3 AND (l.status='ligando' OR (l.status IN ('feito','erro') AND l.alvos<>'[]' AND l.res NOT LIKE '%não respondeu%' AND l.res NOT LIKE '%versão 3.1%'))), '')) < ?4)",
-        )
-        .bind(app === "ze" ? "erro: o robô do Zé não respondeu a tempo" : "erro: o computador da loja não respondeu. O Chrome precisa estar aberto e logado no iFood", agora(), app, ligarLimite(app), fmtBrasilia(Date.now() - 2 * 3600000)),
-    ),
-  );
+  const { online } = await ifoodEstado(db);
+  const foraDoAr = !online; // enquanto o iFood não está confirmado online, a fila do iFood espera (não vence)
+  await db.batch([
+    db
+      .prepare(
+        "UPDATE ligar SET status='erro', res=?1, atualizado_em=?2 WHERE app='ze' AND status IN ('pedido','ligando') AND (criado_em < ?4 OR MAX(criado_em, COALESCE((SELECT MAX(l.atualizado_em) FROM ligar l WHERE l.app='ze' AND (l.status='ligando' OR (l.status IN ('feito','erro') AND l.alvos<>'[]' AND l.res NOT LIKE '%não respondeu%'))), '')) < ?3)",
+      )
+      .bind("erro: o robô do Zé não respondeu a tempo", agora(), ligarLimite("ze"), fmtBrasilia(Date.now() - 2 * 3600000)),
+    // iFood: a loja está respondendo mas não agiu em 40 min, OU o pedido já passou de 2 dias esperando
+    db
+      .prepare(
+        "UPDATE ligar SET status='erro', res=?1, atualizado_em=?2 WHERE app='ifood' AND status IN ('pedido','ligando') AND (criado_em < ?4 OR (?5=1 AND MAX(criado_em, COALESCE((SELECT MAX(l.atualizado_em) FROM ligar l WHERE l.app='ifood' AND (l.status='ligando' OR (l.status IN ('feito','erro') AND l.alvos<>'[]' AND l.res NOT LIKE '%não respondeu%' AND l.res NOT LIKE '%versão 3.1%'))), '')) < ?3))",
+      )
+      .bind("erro: o computador da loja não respondeu. O Chrome precisa estar aberto e logado no iFood", agora(), ligarLimite("ifood"), fmtBrasilia(Date.now() - 2 * 86400000), foraDoAr ? 0 : 1),
+  ]);
   // iFood: a extensão procura cada produto por 1 minuto e meio e conta assim que termina. 4 minutos sem nenhuma notícia: avisa
   await db.batch([db.prepare("UPDATE ligar SET status='erro', res=?1, atualizado_em=?2 WHERE app='ifood' AND status='ligando' AND MAX(atualizado_em, COALESCE((SELECT MAX(l.atualizado_em) FROM ligar l WHERE l.app='ifood' AND l.status IN ('feito','erro') AND l.res NOT LIKE '%não respondeu%' AND l.res NOT LIKE '%a tempo%'), '')) < ?3").bind("erro: " + LIGAR_DEMOROU, agora(), fmtBrasilia(Date.now() - 4 * 60000))]);
 }
@@ -6519,7 +6553,7 @@ async function ligarCriar(db, env, sessao, d, acao) {
 // /lista = os dois catálogos (a busca e o par Zé × iFood são feitos no navegador) · sem /lista = só o andamento.
 const MUDAR_MAX_PARES = 3000;
 async function mudarDados(db) {
-  return { pedidos: await ligarLista(db), atual: await atualVer(db), loja: await lojaVista(db), extDesliga: !!(await lerMeta(db, "ifood_ext_desliga")), agora: agora() };
+  return { pedidos: await ligarLista(db), atual: await atualVer(db), loja: await lojaVista(db), conectar: await ifoodFora(db), extDesliga: !!(await lerMeta(db, "ifood_ext_desliga")), agora: agora() };
 }
 async function mudarApi(db, env, sessao, metodo, caminho, corpo) {
   if (metodo === "GET" && caminho === "/api/mudar-produtos/lista") {
