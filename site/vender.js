@@ -49,7 +49,7 @@
   }
   function htmlVagas() {
     var l = d.esperando.slice().reverse().map(function (x) {
-      var s = x.envio === "registrada" ? (x.envio_det ? ["Veja o aviso", "r"] : ["Falta dar baixa", "g"]) : x.envio ? [CURTO[x.envio], x.envio === "erro" ? "r" : "g"] : ["Esperando no caixa", "y"];
+      var s = x.envio === "registrada" ? (x.envio_det ? ["Veja o aviso", "r"] : ["Falta dar baixa", "g"]) : x.envio ? [CURTO[x.envio], x.envio === "erro" ? "r" : "g"] : [x.por === "QR Code" ? "Pediu pelo QR Code" : "Esperando no caixa", "y"];
       return htmlVaga('data-vd-ver="' + x.id + '"', x.tipo === "ifood" ? "iFood " + x.pedido : x.cliente || "Venda " + x.id, x.itens.reduce(function (n, i) { return n + i[2]; }, 0), x.centavos, s[0], s[1]);
     }), livres = [];
     vagas.forEach(function (n, i) {
@@ -223,7 +223,7 @@
         (pessoas ? '<details class="vd-quem"' + (pessoas.aberta ? " open" : "") + "><summary>Quem pode vender</summary>" + pessoas.map(function (f) { return '<label><input type="checkbox" data-vd-pode="' + f.id + '"' + (f.pode ? " checked" : "") + ">" + esc(f.nome) + "</label>"; }).join("") + '<p class="vd-sub">Administrador sempre pode.</p></details>' : "") + "</details>");
   }
   function htmlPc() {
-    return '<button class="btn" type="button" data-vd-rel>Copiar relatório do programinha</button><button class="btn" type="button" data-vd-pc>' + (d.temPc ? "Gerar outro código" : "Gerar código do computador") + "</button>" +
+    return '<button class="btn" type="button" data-vd-rel>Copiar relatório do programinha</button><button class="btn" type="button" data-vd-pc>' + (d.temPc ? "Gerar outro código" : "Gerar código do computador") + '</button><button class="btn" type="button" data-vd-qr>' + (d.qr === false ? "Ligar" : "Desligar") + " os pedidos pelo QR Code</button>" +
       (codigo ? '<p class="vd-teste">Digite este código no programinha do caixa:<br><b class="vd-cod">' + codigo.replace(/(.{4})(?=.)/g, "$1 ") + "</b><br>Ele só aparece agora.</p>" : "");
   }
   function htmlAchados() {
@@ -462,6 +462,9 @@
       if (d.temPc && !b.dataset.certeza) { b.dataset.certeza = "1"; b.textContent = "Sim, gerar outro. O código antigo para de valer"; return; }
       b.disabled = true;
       api("POST", "/api/vender/ligar-pc", {}).then(function (r) { codigo = r.codigo; d.temPc = true; pinta(); }, function (e) { falha(frase(e)); });
+    } else if (x.vdQr !== undefined) {
+      b.disabled = true;
+      api("POST", "/api/vender/qr", { ligado: d.qr === false }).then(function (r) { d.qr = r.qr; ajustes = true; pinta(); }, function (e) { falha(frase(e)); });
     } else if (x.vdRel !== undefined) api("GET", "/api/vender/relatorio").then(function (r) {
       if (!r.relatorio) return falha("O programinha ainda não mandou relatório.");
       navigator.clipboard.writeText("Venda " + r.relatorio.id + ", " + r.relatorio.em + "\n" + r.relatorio.texto).then(function () { b.textContent = "Copiado. Cole na conversa com o Claude"; });
