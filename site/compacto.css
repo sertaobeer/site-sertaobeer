@@ -139,10 +139,9 @@
   .ld-info { min-width: 20px; min-height: 20px; }
   .ld-lk { min-height: 18px; font-size: 12px; }
   .ld-cs { gap: 8px; }
-  .ld-cs .ch, .ch-na { width: auto; min-height: 30px; flex-direction: row; gap: 5px; font-size: 12px; }
+  .ld-cs .ch, .ch-na { width: auto; min-height: 36px; flex-direction: column; gap: 2px; font-size: 11.5px; } /* 31d: nome em cima, para caber a Loja */
   .ld-cs .ch { min-width: 0; }
-  .ld-cs > :nth-last-child(2) { width: 54px; }
-  .ld-cs > :last-child { width: 74px; }
+  .ld-cs > :nth-last-child(-n + 3) { width: 40px; }
   .ld-cs .ch i { width: 34px; height: 19px; border-radius: 10px; }
   .ld-cs .ch i::after { top: 2px; left: 2px; width: 15px; height: 15px; }
   .ld-cs .ch[aria-checked="true"] i::after { transform: translateX(15px); }

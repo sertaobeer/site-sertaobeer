@@ -176,7 +176,8 @@ body:not(.vd-pode) .pb-vender { display: none; }
 }
 
 /* v2026.12.30zt: ao digitar, cada produto mostra os dois preços com nome e o botão Adicionar; o que já está na venda some até terminar a busca */
-.vd-a:has(#vd-ach:not(:empty)) .vd-cesta { display: none; }
+.vd-p1:has(#vd-ach:not(:empty)) #vd-grade { display: none; }
+@media (max-width: 1000px) { .vd-p1:has(#vd-ach:not(:empty)) .vd-cesta { display: none; } }
 #vd-ach:empty { display: none; }
 .modal .vd .vd-ach li { display: grid; gap: 6px; padding: 10px 0; }
 .vd-nm { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
@@ -287,7 +288,7 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd .vd-okt b { font-size: 20px; font-variant-numeric: tabular-nums; }
 .vd-guardou #vd-t, .vd-guardou .pg-topo { display: none; }
 
-/* v2026.12.31a: seis vagas de atendimento no balcão */
+/* v2026.12.31a: vagas de atendimento no balcão (31d: dez) */
 .vd-ini .vd-a:has(.vd-vagas) { grid-template-columns: minmax(0, 1fr); }
 .vd-vagas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .vd-vaga { display: grid; align-content: center; justify-items: center; gap: 0; min-width: 0; min-height: 104px; padding: 10px 12px; border: 2px dashed #b9b9c0; border-radius: 14px; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
@@ -307,9 +308,68 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-larga .vd-link { color: var(--muted); }
 .vd-vai { margin: 2px 0; font-size: 16px; }
 @media (min-width: 1001px) {
-  .vd-vagas { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .vd-vagas { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
   .vd-vaga { min-height: 120px; padding: 14px 18px; }
   .vd-vaga.on b { font-size: 20px; }
   .vd-if { justify-self: start; padding: 0 22px; }
   .modal .vd .vd-esp li { grid-template-columns: 140px minmax(0, 1fr) minmax(170px, 250px) 90px 348px; }
 }
+
+/* v2026.12.31d: a vitrine do cliente dentro do Vender, com estoque e os dois preços. No computador a venda fica ao lado; no celular, recolhida em cima */
+.vd-cesta { min-width: 0; }
+.vd-cesta summary { min-height: 40px; display: flex; align-items: center; font-size: 15px; font-weight: 700; cursor: pointer; }
+.vd .foto { position: relative; flex: none; display: grid; place-items: center; border-radius: 8px; background: #fff; }
+.vd .foto img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.vd .foto svg { width: 26px; height: 40px; fill: none; stroke: #b9b9c1; stroke-width: 1.6; stroke-linejoin: round; }
+.vd-tps { display: flex; gap: 4px; padding: 2px 0 8px; overflow-x: auto; scrollbar-width: none; }
+.vd-tps::-webkit-scrollbar { display: none; }
+.vd-tps button { flex: none; display: grid; justify-items: center; gap: 4px; width: 76px; padding: 2px 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 12px; font-weight: 600; line-height: 1.15; cursor: pointer; }
+.vd-tps i { position: relative; display: grid; place-items: center; width: 50px; height: 50px; border: 2px solid transparent; border-radius: 50%; background: #f1f1f3; color: #0e0e10; overflow: hidden; }
+.vd-tps img { width: 32px; height: 32px; object-fit: contain; mix-blend-mode: multiply; }
+.vd-tps svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.vd-tps [aria-pressed="true"] { font-weight: 800; }
+.vd-tps [aria-pressed="true"] i { border-color: var(--ink); background: #fff; }
+#vd-grade h4 { margin: 14px 0 8px; }
+#vd-grade h4:first-of-type { margin-top: 4px; }
+.modal .vd ul.vd-gr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.modal .vd ul.vd-gr li { display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; }
+.vd .vd-gr li > .foto { flex: none; width: 100%; height: 78px; }
+.vd .vd-gr li > .vd-nm { flex: 1; display: block; font-size: 13.5px; font-weight: 600; line-height: 1.25; }
+.vd .vd-gr .vd-nm small { margin-top: 2px; font-size: 12.5px; }
+.vd-gr li > b { font-size: 17px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.vd-gr li > b, .vd-gr li > small.r { display: flex; align-items: center; min-height: 40px; }
+.vd-gr .vd-dois { gap: 4px; }
+.vd .vd-gr .vd-dois button { flex: 1; min-width: 0; min-height: 40px; padding: 2px 6px; border-radius: 8px; font-size: 13px; letter-spacing: -0.02em; white-space: nowrap; }
+.vd-poe { min-height: 40px; border: 1px solid var(--ink); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.vd-poe:disabled { opacity: .35; cursor: default; }
+.vd-gr .vd-q { justify-content: space-between; }
+.vd-gr .vd-q button { width: 40px; height: 40px; border-radius: 8px; }
+.vd-gr .vd-q button:last-child { border-color: #0e0e10; background: #0e0e10; color: #fff; }
+.vd-gr .vd-q output { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
+/* resultado da pesquisa, agora com a foto */
+.modal .vd .vd-ach li { grid-template-columns: 44px minmax(0, 1fr); column-gap: 10px; }
+.vd-ach .foto { grid-row: 1 / span 2; width: 44px; height: 52px; }
+.vd-ach .vd-nm, .vd-ach .vd-esc { grid-column: 2; }
+.qa-l { margin-top: 2px; }
+@media (max-width: 1000px) {
+  .modal .vd .vd-ach li { grid-template-columns: 36px minmax(0, 1fr); gap: 2px 8px; padding: 5px 0; }
+  .vd-ach .foto { width: 36px; height: 50px; }
+  .vd .vd-ach li > .vd-nm { font-size: 13px; letter-spacing: -0.01em; }
+  .vd .vd-ach .vd-dois button { display: grid; gap: 0; min-width: 66px; padding: 1px 7px; line-height: 1.15; }
+  .vd .vd-ach .vd-dois button small { font-size: 10.5px; line-height: 1.1; }
+}
+@media (min-width: 1001px) {
+  .vd-p1 { grid-template-columns: minmax(0, 1fr) minmax(360px, 400px); grid-template-rows: auto 1fr; gap: 12px 28px; }
+  .vd-p1 > .vd-a:first-child { grid-area: 1 / 1; }
+  .vd-p1 > .vd-vit { grid-area: 2 / 1; }
+  .vd-p1 > .vd-pe { grid-area: 1 / 2; z-index: 1; background: var(--surface); }
+  .vd-p1 > .vd-cesta { grid-area: 2 / 2; position: sticky; top: 104px; align-self: start; box-sizing: border-box; max-height: calc(100vh / var(--z, 1) - 130px); overflow-y: auto; padding-left: 28px; border-left: 1px solid var(--line); }
+  .vd-cesta summary { list-style: none; pointer-events: none; }
+  .vd-cesta summary::-webkit-details-marker { display: none; }
+  .modal .vd ul.vd-gr { grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 10px; }
+  .vd .vd-gr li > .foto { height: 92px; }
+  .modal .vd .vd-ach li { grid-template-columns: 48px minmax(0, 1fr) auto; column-gap: 14px; }
+  .vd-ach .foto { grid-row: 1; width: 48px; height: 56px; }
+  .vd-ach .vd-esc { grid-column: 3; }
+}
+@media (max-width: 1000px) { .vd-vaga:not(:has(b)) { min-height: 66px; padding-block: 6px; } }

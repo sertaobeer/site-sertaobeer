@@ -5,7 +5,7 @@
   "use strict";
   var FORMAS = { balcao: ["Dinheiro", "Débito", "Crédito", "Pix"], ifood: ["Pago no app", "Dinheiro", "Débito", "Crédito", "Pix"] };
   var NOME = { balcao: "Venda balcão", ifood: "Pedido do iFood" };
-  var d = null, porCod = {}, vista = "inicio", v = null, feita = null, resumo = "", certeza = 0, mais = 0, ocupado = false, erro = "", leitura = "", pessoas = null, sessaoVista = "", relogio = 0, codigo = "", ajustes = false, vagas = [], olho = 0, larga = false, lista = false;
+  var d = null, porCod = {}, vista = "inicio", v = null, feita = null, resumo = "", certeza = 0, mais = 0, ocupado = false, erro = "", leitura = "", pessoas = null, sessaoVista = "", relogio = 0, codigo = "", ajustes = false, vagas = [], olho = 0, larga = false, lista = false, tipo = "", cesta = false, F = window.PRODUTO_FOTO;
   var CURTO = { fila: "Indo para o caixa", montando: "Montando no Linx", bfila: "Dando baixa", bmontando: "Dando baixa", erro: "Não foi para o Linx" };
 
   function $(s) { return document.querySelector(s); }
@@ -27,12 +27,12 @@
     crypto.getRandomValues(a);
     return { tipo: tipo, passo: 1, itens: [], escolha: {}, novo: "", forma: "", duas: null, base: { i: 0, txt: "" }, deu: "", pedido: "", cliente: "", q: "", chave: Array.from(a, function (x) { return x.toString(16).padStart(2, "0"); }).join("") };
   }
-  // v2026.12.31a: seis vagas no balcão. O pedido guardado fica aberto na vaga, em todos os aparelhos, até a baixa. O que ainda está sendo montado fica só neste aparelho (vagas)
+  // v2026.12.31a: vagas no balcão (31d: dez). O pedido guardado fica aberto na vaga, em todos os aparelhos, até a baixa. O que ainda está sendo montado fica só neste aparelho (vagas)
   function chaveVagas() { var s = sessao(); return s ? "vd-vagas-" + s.u.id : ""; }
   function leVagas() {
     var l = [];
     try { l = JSON.parse(localStorage.getItem(chaveVagas()) || "[]"); } catch (e) { /* começa vazio */ }
-    vagas = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(function (i) { var n = Array.isArray(l) ? l[i] : null; return n && Array.isArray(n.itens) && Date.now() - n.em < 12 * 3600000 ? n : null; });
+    vagas = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map(function (i) { var n = Array.isArray(l) ? l[i] : null; return n && Array.isArray(n.itens) && Date.now() - n.em < 12 * 3600000 ? n : null; });
   }
   function salvaVagas() {
     if (v && v.vaga !== undefined) { v.em = Date.now(); vagas[v.vaga] = v.cliente.trim() || v.itens.length ? v : null; }
@@ -57,8 +57,8 @@
       var un = 0, c = n.itens.reduce(function (s, y) { if (!porCod[y.cod]) return s; un += y.q; return s + preco(y) * y.q; }, 0);
       l.push(htmlVaga('data-vd-vaga="' + i + '"', n.cliente.trim() || "Sem nome", un, c, !un || n.passo < 2 ? "Escolhendo produtos" : n.passo === 2 ? "Falta o pagamento" : "Falta guardar", ""));
     });
-    // sempre sobra uma vaga livre, mesmo com mais de seis pedidos abertos
-    for (var n = Math.max(6 - l.length, 1); n && livres.length; n--) l.push('<button class="vd-vaga" type="button" data-vd-vaga="' + livres.shift() + '"><i aria-hidden="true">+</i><span>Novo cliente</span></button>');
+    // sempre sobra uma vaga livre, mesmo com mais de dez pedidos abertos
+    for (var n = Math.max(10 - l.length, 1); n && livres.length; n--) l.push('<button class="vd-vaga" type="button" data-vd-vaga="' + livres.shift() + '"><i aria-hidden="true">+</i><span>Novo cliente</span></button>');
     return '<div class="vd-vagas">' + l.join("") + "</div>";
   }
   // volta para a tela de montar com a venda pronta. No Linx ainda não: troca a venda. Já no Linx: abre outra só com o que o cliente pediu a mais
@@ -181,7 +181,7 @@
     if (!t) return [];
     if (/^\d{4,}$/.test(t)) { var c = d.produtos.filter(function (p) { return p[0].indexOf(t) === 0; }); if (c.length) return c.slice(0, 12); }
     var ps = t.split(/\s+/);
-    return d.produtos.filter(function (p) { var n = limpo(p[1]); return ps.every(function (x) { return n.indexOf(x) >= 0; }); })
+    return d.produtos.filter(function (p) { var n = p.f.acha; return ps.every(function (x) { return n.indexOf(x) >= 0; }); })
       .sort(function (a, b) { return (b[2] > 0) - (a[2] > 0) || a[1].localeCompare(b[1]); }).slice(0, 12);
   }
 
@@ -216,7 +216,7 @@
     return (d.pc ? "" : '<p class="vd-sub">Confirme a venda e o site mostra os códigos para digitar no Linx.</p>') +
       (temPreco ? "" : '<p class="vd-teste"><b>Os preços do Linx ainda não chegaram.</b> ' + (adm() ? "Toque em Ler preços do Linx e espere uns 3 minutos." : "Peça ao administrador para ler os preços.") + "</p>") +
       '<div class="vd-ini"><section class="vd-a"><h4>Pedidos abertos</h4>' + htmlVagas() +
-      '<button class="vd-if" type="button" data-vd-tipo="ifood">Lançar pedido do iFood</button></section><section class="vd-b">' + (!d.esperando.length ? (d.velho ? '<p class="vd-sub">Atualizando</p>' : "") : (deQuem() ? '<p class="vd-sub">' + esc(deQuem()) + "</p>" : "") + '<details class="vd-quem" data-vd-lista' + (lista ? " open" : "") + "><summary>Ver em lista</summary>" +
+      '<button class="vd-if" type="button" data-vd-tipo="ifood">Lançar pedido do iFood</button>' + (window.pedidoAviso ? window.pedidoAviso() : "") + '</section><section class="vd-b">' + (!d.esperando.length ? (d.velho ? '<p class="vd-sub">Atualizando</p>' : "") : (deQuem() ? '<p class="vd-sub">' + esc(deQuem()) + "</p>" : "") + '<details class="vd-quem" data-vd-lista' + (lista ? " open" : "") + "><summary>Ver em lista</summary>" +
       htmlGrupo("Na plataforma, falta lançar no Linx", d.esperando.filter(function (x) { return !noLinx(x); })) +
       htmlGrupo("No Linx, falta dar baixa", d.esperando.filter(noLinx)) + "</details>") + "</section></div>" +
       '<p class="vd-luz' + (d.pc ? " on" : "") + '"><i></i>' + (d.pc ? "Computador do caixa ligado" + (d.versaoPc ? ", versão " + Number(d.versaoPc).toFixed(1) : "") : "Computador do caixa desligado") + ". " + (d.quando ? "Preços do Linx lidos em " + lido() + "." : "A lista do Linx ainda não chegou.") + "</p>" + (!adm() ? "" : '<details class="vd-quem" data-vd-aj' + (ajustes || codigo || leitura || !temPreco ? " open" : "") + '><summary>Ajustes</summary><div class="vd-aj"><button class="btn" type="button" data-vd-ler>' + (leitura || "Ler preços do Linx") + "</button>" + htmlPc() + "</div>" +
@@ -232,26 +232,53 @@
     if (!l.length) return '<p class="vd-sub">Não achei esse produto no Linx.</p>';
     return '<ul class="vd-ach">' + l.map(function (p) {
       var c = esc(p[0]), ja = v.itens.find(function (i) { return i.cod === p[0]; }), s = sugestao({ cod: p[0] });
-      return '<li><span class="vd-nm">' + esc(p[1]) + "<small" + (p[2] > 0 ? "" : ' class="r"') + ">" + (p[2] > 0 ? "Estoque: " + String(p[2]).replace(".", ",") : "Sem estoque no Linx") + '</small></span><div class="vd-esc">' +
+      return "<li>" + F.html(p[0], p.f) + '<span class="vd-nm">' + esc(p.f.nome) + "<small" + (p[2] > 0 ? "" : ' class="r"') + ">" + (p[2] > 0 ? "Estoque: " + String(p[2]).replace(".", ",") : "Sem estoque no Linx") + '</small></span><div class="vd-esc">' +
         (!p[3] ? '<small class="r">Sem preço no Linx</small>' : ja ? '<span class="vd-ja">Já na venda: ' + ja.q + " x " + brl(preco(ja)) + "</span>" : s ? htmlPrecos(p[0], p[1], v.escolha[p[0]] ? 0 : 1, "esc") : "<b>" + brl(cent(p[3])) + "</b>") +
         '<button class="vd-mais1" type="button" data-vd-add="' + c + '"' + (p[3] ? "" : " disabled") + ' aria-label="' + (ja ? "Mais 1 de " : "Adicionar ") + esc(p[1]) + '">' + (ja ? "Mais 1" : "Adicionar") + "</button></div></li>";
     }).join("") + "</ul>";
   }
   // v2026.12.30zs: um passo de cada vez (pedido do Tálisson, 30/12): produtos, pagamento e só então lançar, guardar ou voltar
+  // v2026.12.31d: a mesma vitrine do cliente (tipos, foto e Adicionar), aqui com o estoque e os dois preços (Tálisson, 30/12)
+  function htmlCartao(p) {
+    var c = esc(p[0]), i = v.itens.find(function (y) { return y.cod === p[0]; }), s = sugestao({ cod: p[0] }), n = esc(p.f.nome);
+    return '<li data-c="' + c + '">' + F.html(p[0], p.f) + '<span class="vd-nm">' + n + "<small" + (p[2] > 0 ? "" : ' class="r"') + ">" + (p[2] > 0 ? "Estoque: " + String(p[2]).replace(".", ",") : "Sem estoque no Linx") + (p.off ? "<br>Desativado na Loja" : "") + "</small></span>" +
+      (!p[3] ? '<small class="r">Sem preço no Linx</small>' : i ? "<b>" + brl(preco(i)) + "</b>" : s ? htmlPrecos(p[0], p.f.nome, v.escolha[p[0]] ? 0 : 1, "esc") : "<b>" + brl(cent(p[3])) + "</b>") +
+      (i ? '<div class="vd-q"><button type="button" data-vd-qm="-1" data-cod="' + c + '" aria-label="' + (i.q === 1 ? "Tirar " : "Um a menos de ") + n + '">−</button><output>' + i.q + '</output><button type="button" data-vd-qm="1" data-cod="' + c + '" aria-label="Um a mais de ' + n + '">+</button></div>' :
+        '<button class="vd-poe" type="button" data-vd-qm="1" data-cod="' + c + '"' + (p[3] ? "" : " disabled") + ' aria-label="Adicionar ' + n + '">Adicionar</button>') + "</li>";
+  }
+  function htmlGrade() {
+    var todos = d.produtos.map(function (p) { return { cod: p[0], tipo: p.f.tipo, foto: p.f.foto && p[2] > 0 }; });
+    return '<div class="vd-tps">' + [["", "Todos"]].concat(F.TIPOS).map(function (t) { return '<button type="button" data-vd-tp="' + t[0] + '" aria-pressed="' + (tipo === t[0]) + '"><i>' + F.capa(t[0], todos) + "</i>" + t[1] + "</button>"; }).join("") + "</div>" +
+      F.TIPOS.filter(function (t) { return !tipo || t[0] === tipo; }).map(function (t) {
+        var l = d.produtos.filter(function (p) { return p.f.tipo === t[0]; }).sort(function (a, b) { return (b[2] > 0) - (a[2] > 0) || b.f.foto - a.f.foto || a.f.nome.localeCompare(b.f.nome, "pt-BR"); });
+        return l.length ? "<h4>" + t[1] + '</h4><ul class="vd-gr">' + l.map(htmlCartao).join("") + "</ul>" : "";
+      }).join("");
+  }
+  // mexeu num cartão: troca só ele, a lista da venda e o total, sem piscar a página nem perder o lugar
+  function refaz(cod, foco) {
+    var li = Array.prototype.find.call(document.querySelectorAll(".vd-gr li"), function (x) { return x.dataset.c === cod; });
+    if (li) { var t = document.createElement("ul"); t.innerHTML = htmlCartao(porCod[cod]); li.replaceWith(t.firstChild); }
+    $("#vd-cesta").innerHTML = htmlCesta();
+    var pg = $('.vd-pe [data-vd-passo="2"]'); if (pg) pg.disabled = !v.itens.length;
+    atualiza();
+    if (v.vaga !== undefined) salvaVagas();
+    var b = foco && $('.vd-gr ' + foco + '[data-cod="' + CSS.escape(cod) + '"]'); if (b) b.focus({ preventScroll: true });
+  }
   // apagar da venda: o link à vista e o botão vermelho que aparece ao arrastar a linha para a esquerda
   function htmlTira(i, nome, c) { return '<button class="' + c + '" type="button" data-vd-tira="' + esc(i.cod) + '"' + (c === "vd-apaga" ? ' tabindex="-1" aria-hidden="true"' : ' aria-label="Apagar ' + esc(nome) + ' da venda"') + ">Apagar</button>"; }
   function tira(i) {
     v.itens = v.itens.filter(function (y) { return y !== i; });
     erro = ""; pinta();
   }
+  function htmlCesta() {
+    return (v.itens.length ? '<details' + (cesta || matchMedia("(min-width: 1001px)").matches ? " open" : "") + ' data-vd-cesta><summary>Na venda: ' + v.itens.length + (v.itens.length === 1 ? " produto" : " produtos") + '</summary><ul class="vd-its">' + v.itens.slice().reverse().map(function (i) {
+        var p = porCod[i.cod];
+        return (i.cod === v.novo ? '<li class="novo">' : "<li>") + "<span>" + esc(p.f.nome) + (p[3] ? '<button class="vd-mp" type="button" data-vd-mp="' + esc(i.cod) + '" aria-expanded="' + !!i.abre + '" aria-label="Mudar o preço de ' + esc(p.f.nome) + '">' + brl(preco(i)) + "<u>" + (i.abre ? "Fechar" : "Mudar") + "</u></button>" + htmlTira(i, p.f.nome, "vd-link") : '<small class="r">Sem preço no Linx</small>' + htmlTira(i, p.f.nome, "vd-link")) + '</span><div class="vd-q"><button type="button" data-vd-mais="-1" data-cod="' + esc(i.cod) + '" aria-label="' + (i.q === 1 ? "Tirar " : "Um a menos de ") + esc(p.f.nome) + '">−</button><input inputmode="numeric" maxlength="3" data-vd-qtd="' + esc(i.cod) + '" value="' + i.q + '" aria-label="Quantidade de ' + esc(p.f.nome) + '"><button type="button" data-vd-mais="1" data-cod="' + esc(i.cod) + '" aria-label="Um a mais de ' + esc(p.f.nome) + '">+</button></div>' + (i.abre && p[3] ? htmlPreco(i, p.f.nome) : "") + htmlTira(i, p.f.nome, "vd-apaga") + "</li>";
+      }).join("") + "</ul></details>" : '<p class="vd-sub vd-vazio">Toque em Adicionar no produto, digite o nome ou passe o leitor de código de barras.</p>') + (v.vaga === undefined ? "" : '<div class="vd-larga"><button class="vd-link" type="button" data-vd-passo="0">Mudar o nome</button><button class="vd-link" type="button" data-vd-larga>' + (larga ? "Toque de novo para cancelar" : "Cancelar pedido") + "</button></div>");
+  }
   function htmlProdutos() {
     return htmlJunto() + (v.tipo === "ifood" ? '<label>Número do pedido do iFood<input id="vd-ped" inputmode="numeric" autocomplete="off" maxlength="20" value="' + esc(v.pedido) + '"></label>' : "") +
-      '<div class="vd-pq"><label class="vd-busca"><span>Adicionar produto</span><input id="vd-q" aria-label="Adicionar produto" type="search" autocomplete="off" enterkeyhint="search" placeholder="Digite o nome ou o código" value="' + esc(v.q) + '"></label><button class="vd-link" type="button" data-vd-limpa>Cancelar</button></div><div id="vd-ach">' + htmlAchados() + "</div>" +
-      (v.itens.length ? '<div class="vd-cesta"><h4>Na venda</h4><ul class="vd-its">' + v.itens.slice().reverse().map(function (i) {
-        var p = porCod[i.cod];
-        return (i.cod === v.novo ? '<li class="novo">' : "<li>") + "<span>" + esc(p[1]) + (p[3] ? '<button class="vd-mp" type="button" data-vd-mp="' + esc(i.cod) + '" aria-expanded="' + !!i.abre + '" aria-label="Mudar o preço de ' + esc(p[1]) + '">' + brl(preco(i)) + "<u>" + (i.abre ? "Fechar" : "Mudar") + "</u></button>" + htmlTira(i, p[1], "vd-link") : '<small class="r">Sem preço no Linx</small>' + htmlTira(i, p[1], "vd-link")) + '</span><div class="vd-q"><button type="button" data-vd-mais="-1" data-cod="' + esc(i.cod) + '" aria-label="' + (i.q === 1 ? "Tirar " : "Um a menos de ") + esc(p[1]) + '">−</button><input inputmode="numeric" maxlength="3" data-vd-qtd="' + esc(i.cod) + '" value="' + i.q + '" aria-label="Quantidade de ' + esc(p[1]) + '"><button type="button" data-vd-mais="1" data-cod="' + esc(i.cod) + '" aria-label="Um a mais de ' + esc(p[1]) + '">+</button></div>' + (i.abre && p[3] ? htmlPreco(i, p[1]) : "") + htmlTira(i, p[1], "vd-apaga") + "</li>";
-      }).join("") + "</ul></div>" : '<p class="vd-sub vd-vazio vd-cesta">Digite o nome e toque em Adicionar, ou passe o leitor de código de barras.</p>') +
-      (v.vaga === undefined ? "" : '<div class="vd-cesta vd-larga"><button class="vd-link" type="button" data-vd-passo="0">Mudar o nome</button><button class="vd-link" type="button" data-vd-larga>' + (larga ? "Toque de novo para cancelar" : "Cancelar pedido") + "</button></div>");
+      '<div class="vd-pq"><label class="vd-busca"><span>Adicionar produto</span><input id="vd-q" aria-label="Adicionar produto" type="search" autocomplete="off" enterkeyhint="search" placeholder="Digite o nome ou o código" value="' + esc(v.q) + '"></label><button class="vd-link" type="button" data-vd-limpa>Cancelar</button></div>';
   }
   function htmlCliente() {
     return '<label class="vd-cli">Qual é o primeiro nome do cliente?<input id="vd-cli" autocomplete="off" autocapitalize="words" enterkeyhint="next" maxlength="40" value="' + esc(v.cliente) + '"></label>';
@@ -274,7 +301,7 @@
     if (v.paga) return htmlPaga();
     var n = v.passo, trava = v.itens.length ? "" : " disabled";
     if (!n) return '<div class="vd-cols"><section class="vd-a">' + htmlCliente() + '</section><section class="vd-b vd-pe"><div class="vd-linha"><div class="vd-soma"></div>' + quadro("volta", "Voltar", "data-vd-inicio") + quadro("segue", "Continuar", 'data-vd-passo="1"', "preto") + "</div></section></div>";
-    return htmlPassos() + '<div class="vd-cols"><section class="vd-a">' + (n === 1 ? htmlProdutos() : n === 2 ? "<h4>Como o cliente vai pagar?</h4>" + htmlForma() : htmlResumo()) + '</section><section class="vd-b vd-pe"><div class="vd-linha"><div class="vd-soma"><span>Total</span><b id="vd-total">' + brl(total()) + "</b></div>" +
+    return htmlPassos() + '<div class="vd-cols' + (n === 1 ? " vd-p1" : "") + '"><section class="vd-a">' + (n === 1 ? htmlProdutos() + '</section><section class="vd-cesta" id="vd-cesta">' + htmlCesta() + '</section><section class="vd-a vd-vit"><div id="vd-ach">' + htmlAchados() + '</div><div id="vd-grade">' + htmlGrade() + "</div>" : n === 2 ? "<h4>Como o cliente vai pagar?</h4>" + htmlForma() : htmlResumo()) + '</section><section class="vd-b vd-pe"><div class="vd-linha"><div class="vd-soma"><span>Total</span><b id="vd-total">' + brl(total()) + "</b></div>" +
       (n === 1 ? quadro("volta", "Voltar", "data-vd-inicio") : quadro("volta", "Voltar", 'data-vd-volta data-vd-passo="' + (n - 1) + '"')) +
       (n === 1 ? quadro("cifrao", "Pagamento", 'data-vd-passo="2"' + trava, "preto") : n === 2 ? quadro("segue", "Continuar", 'data-vd-passo="3"' + trava, "preto") : quadro("guarda", "Guardar pedido", "data-vd-ok", "amarelo largo")) + "</div></section></div>";
   }
@@ -353,7 +380,7 @@
     if (v && v.vaga !== undefined) salvaVagas();
   }
   function falha(t) { erro = t; pinta(); var e = $("#vd-erro"); if (e) e.scrollIntoView({ block: "nearest" }); }
-  function poe(r) { d = r; porCod = {}; r.produtos.forEach(function (p) { porCod[p[0]] = p; }); }
+  function poe(r) { d = r; porCod = {}; r.produtos.forEach(function (p) { p.f = F.ficha(p[0], p[1]); p.off = (r.fora || []).indexOf(p[0].replace(/\D/g, "").replace(/^0+/, "") || p[0]) >= 0; porCod[p[0]] = p; }); }
   // v2026.12.30q: abre na hora com a última lista do Linx guardada neste aparelho; a lista nova chega por trás. O servidor confere o preço de novo na hora da venda
   function guardada() {
     try { var g = JSON.parse(localStorage.getItem("vd-lista") || "null"), s = sessao(); if (g && s && g.u === s.u.id && g.produtos.length) { g.esperando = []; g.velho = true; poe(g); } } catch (e) { d = null; }
@@ -385,15 +412,16 @@
     }, function (e) { if (vista === "inicio" || !d) falha(frase(e)); });
   }
   // produto novo entra com o preço sugerido, a não ser que a pessoa tenha marcado o da loja; o que já está na venda mantém o preço
+  function acrescenta(cod, loja) {
+    var i = { cod: cod, q: 1 }, s = porCod[cod][3] && !loja ? sugestao(i) : 0;
+    if (s) i.aj = s - cent(porCod[cod][3]);
+    v.itens.push(i);
+  }
   function por(cod, loja) {
     var i = v.itens.find(function (x) { return x.cod === cod; });
     if (i) i.q = Math.min(999, i.q + 1);
-    else {
-      v.itens.push(i = { cod: cod, q: 1 });
-      var s = porCod[cod][3] && !loja ? sugestao(i) : 0;
-      if (s) i.aj = s - cent(porCod[cod][3]);
-    }
-    v.q = ""; v.escolha = {}; erro = ""; v.novo = cod;
+    else acrescenta(cod, loja);
+    v.q = ""; v.escolha = {}; erro = ""; v.novo = cod; cesta = true;
     pinta("#vd-q");
     v.novo = "";
     var m = $("#modal"); if (m) m.scrollTop = 0;
@@ -455,7 +483,7 @@
       var lg = v.vaga; v = null; larga = false; vagas[lg] = null; salvaVagas(); vista = "inicio"; carregar();
     }
     else if (x.vdInicio !== undefined) { if (v && v.vaga !== undefined) { v.q = ""; salvaVagas(); } vista = "inicio"; v = null; feita = null; certeza = 0; carregar(); }
-    else if (x.vdVer) { feita = d.esperando.find(function (y) { return y.id === Number(x.vdVer); }); vista = "feita"; erro = ""; certeza = 0; pinta(); $("#modal").scrollTop = 0; seguir(); }
+    else if (x.vdVer) { if (window.pedidoVisto) window.pedidoVisto(Number(x.vdVer)); feita = d.esperando.find(function (y) { return y.id === Number(x.vdVer); }); vista = "feita"; erro = ""; certeza = 0; pinta(); $("#modal").scrollTop = 0; seguir(); }
     else if (x.vdBaixar) { b.disabled = true; baixar(x.vdBaixar).catch(function (e) { falha(frase(e)); }); }
     else if (x.vdEnviar) { b.disabled = true; enviar(x.vdEnviar).catch(function (e) { falha(frase(e)); }); }
     else if (x.vdPc !== undefined) {
@@ -473,13 +501,27 @@
     else if (x.vdTira) tira(v.itens.find(function (y) { return y.cod === x.vdTira; }));
     else if (x.vdLimpa !== undefined) { v.q = ""; v.escolha = {}; pinta(); }
     else if (x.vdAdd) por(x.vdAdd, v.escolha[x.vdAdd]);
+    else if (x.vdQm) {
+      var qi = v.itens.find(function (y) { return y.cod === x.cod; });
+      if (!qi) acrescenta(x.cod, v.escolha[x.cod]);
+      else if (qi.q + Number(x.vdQm) < 1) v.itens = v.itens.filter(function (y) { return y !== qi; });
+      else qi.q = Math.min(999, qi.q + Number(x.vdQm));
+      if (erro) { erro = ""; $("#vd-erro").hidden = true; }
+      refaz(x.cod, '[data-vd-qm="' + x.vdQm + '"]');
+    } else if (x.vdTp !== undefined) {
+      tipo = x.vdTp;
+      var tl = $(".vd-tps").scrollLeft; $("#vd-grade").innerHTML = htmlGrade(); $(".vd-tps").scrollLeft = tl;
+      $('[data-vd-tp="' + tipo + '"]').focus({ preventScroll: true });
+      var vt = $(".vd-vit").getBoundingClientRect().top; if (vt < 0) $("#modal").scrollTop += vt;
+    }
+    else if (x.vdEsc && b.closest(".vd-gr")) { v.escolha[x.cod] = x.vdEsc === "0"; refaz(x.cod, '[data-vd-esc="' + x.vdEsc + '"]'); }
     else if (x.vdEsc) { v.escolha[x.cod] = x.vdEsc === "0"; $("#vd-ach").innerHTML = htmlAchados(); var ec = $('[data-vd-esc="' + x.vdEsc + '"][data-cod="' + x.cod + '"]'); if (ec) ec.focus({ preventScroll: true }); }
     else if (x.vdMais) {
       var i = v.itens.find(function (y) { return y.cod === x.cod; });
       if (i.q + Number(x.vdMais) < 1) return tira(i);
       i.q = Math.min(999, i.q + Number(x.vdMais));
       erro = ""; pinta('[data-vd-mais="' + x.vdMais + '"][data-cod="' + x.cod + '"]');
-    } else if (x.vdMp) { var m = v.itens.find(function (y) { return y.cod === x.vdMp; }); if (m.abre && m.ruim) { m.ruim = false; m.aj = 0; } m.abre = !m.abre; erro = ""; pinta(m.abre ? '[data-vd-preco="' + x.vdMp + '"]' : '[data-vd-mp="' + x.vdMp + '"]'); }
+    } else if (x.vdMp) { var m = v.itens.find(function (y) { return y.cod === x.vdMp; }); if (m.abre && m.ruim) { m.ruim = false; m.aj = 0; } m.abre = !m.abre; erro = ""; cesta = true; pinta(m.abre ? '[data-vd-preco="' + x.vdMp + '"]' : '[data-vd-mp="' + x.vdMp + '"]'); }
     else if (x.vdCent) {
       var u = v.itens.find(function (y) { return y.cod === x.cod; }), fx = faixa(u);
       u.aj = Math.min(fx[1], Math.max(fx[0], preco(u) + Number(x.vdCent))) - cent(porCod[u.cod][3]); u.ruim = false;
@@ -554,12 +596,12 @@
     var s = sessao(), velho = $("#modal"), div = document.createElement("div");
     if (!s) return;
     if (velho) velho.remove();
-    d = null; guardada(); v = null; feita = null; vista = "inicio"; erro = ""; leitura = ""; certeza = 0; ocupado = false; codigo = ""; ajustes = false; larga = false; leVagas();
+    d = null; guardada(); v = null; feita = null; vista = "inicio"; erro = ""; leitura = ""; certeza = 0; ocupado = false; codigo = ""; ajustes = false; larga = false; tipo = ""; cesta = false; leVagas();
     div.id = "modal";
     div.className = "modal";
     div.innerHTML = '<div class="modal-box vd-box" role="dialog" aria-modal="true" aria-labelledby="vd-t"><h3 id="vd-t">Vender</h3><div id="vd-corpo" class="vd"></div></div>';
     div.addEventListener("click", clique);
-    div.addEventListener("toggle", function (ev) { if (!ev.target.isConnected) return; if (ev.target.dataset.vdAj !== undefined) ajustes = ev.target.open; else if (ev.target.dataset.vdLista !== undefined) lista = ev.target.open; }, true);
+    div.addEventListener("toggle", function (ev) { if (!ev.target.isConnected) return; if (ev.target.dataset.vdAj !== undefined) ajustes = ev.target.open; else if (ev.target.dataset.vdLista !== undefined) lista = ev.target.open; else if (ev.target.dataset.vdCesta !== undefined) cesta = ev.target.open; }, true);
     div.addEventListener("input", function (ev) {
       var t = ev.target;
       if (erro) { erro = ""; $("#vd-erro").hidden = true; }
@@ -574,7 +616,7 @@
         div.querySelector('[data-vd-av="' + i.cod + '"]').innerHTML = htmlAviso(i); div.querySelector('[data-vd-mp="' + i.cod + '"]').firstChild.textContent = brl(preco(i));
         atualiza();
       }
-      else if (t.dataset.vdQtd) { var n = parseInt(t.value, 10); if (n > 0) { v.itens.find(function (y) { return y.cod === t.dataset.vdQtd; }).q = n; atualiza(); } }
+      else if (t.dataset.vdQtd) { var n = parseInt(t.value, 10); if (n > 0) { v.itens.find(function (y) { return y.cod === t.dataset.vdQtd; }).q = n; atualiza(); var o = document.querySelector(".vd-gr li[data-c=\"" + CSS.escape(t.dataset.vdQtd) + "\"] output"); if (o) o.textContent = n; } }
       if (v && v.vaga !== undefined) salvaVagas();
     });
     div.addEventListener("focusout", function (ev) { var c = ev.target.dataset && ev.target.dataset.vdQtd, i = c && v && v.itens.find(function (y) { return y.cod === c; }); if (!i) return; if (/^\s*0+\s*$/.test(ev.target.value)) setTimeout(function () { if (v && v.itens.indexOf(i) >= 0) tira(i); }, 0); else ev.target.value = i.q; });
@@ -596,9 +638,21 @@
     });
     document.body.appendChild(div);
     clearInterval(olho); olho = setInterval(olhar, 12000);
-    carregar();
+    var pronto = carregar();
     pessoas = null;
     if (s.u.admin) lerPessoas();
+    return pronto;
   }
+  // v2026.12.31d: clique no aviso de pedido novo. false = tem uma venda aberta que se perderia
+  window.venderAbrePedido = function (id) {
+    if ($("#vd-corpo") && vista === "montar" && v && v.vaga === undefined && (v.itens.length || v.paga || v.troca || v.junto)) return false;
+    if ($("#vd-corpo") && v && v.vaga !== undefined) salvaVagas();
+    var p = abrir();
+    if (p) p.then(function () {
+      var x = d && vista === "inicio" && d.esperando.find(function (y) { return y.id === id; });
+      if (x) { feita = x; vista = "feita"; pinta(); $("#modal").scrollTop = 0; seguir(); }
+    });
+    return !!p;
+  };
   document.addEventListener("click", function (ev) { if (ev.target.closest && ev.target.closest("[data-vender]")) abrir(); });
 })();

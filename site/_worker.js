@@ -5527,6 +5527,8 @@ async function desligadosDados(db) {
     vendas: { dias: (dias && dias.n) || 0, de: dias && dias.de ? String(dias.de).slice(2) : null, itens: (v.results || []).map((r) => [r.p, r.q]) },
     gelando: await gelandoLista(db),
     ocultos: (await lerMeta(db, "desligados_ocultos")) || {},
+    lojaFora: await lojaFora(db),
+    lojaNunca: PEDIDO_FORA.source,
     ativados: await ativadoLista(db),
     pares: (await lerMeta(db, "produtos_pares")) || {},
     nomes: (await lerMeta(db, "produtos_nomes")) || {},
@@ -8209,6 +8211,7 @@ async function api(req, env, url) {
 
   if (caminho === "/api/ativado") return ativadoApi(db, sessao, metodo, corpo); // v2026.12.29r
   if (caminho === "/api/mudar-produtos" || caminho === "/api/mudar-produtos/lista" || caminho === "/api/mudar-produtos/atualizar") return mudarApi(db, env, sessao, metodo, caminho, corpo); // v2026.12.29t
+  if (metodo === "POST" && caminho === "/api/loja/produto") return lojaProduto(db, sessao, corpo); // v2026.12.31d
   if (caminho === "/api/ligar") return ligarApi(db, env, sessao, metodo, corpo); // v2026.12.29m
   if (caminho === "/api/gelar" || caminho.startsWith("/api/gelar/")) return gelar(db, sessao, metodo, caminho, corpo);
   if (caminho === "/api/estoque-valor" || caminho.startsWith("/api/estoque-valor/")) return estoqueValor(db, env, sessao, metodo, caminho); // v2026.12.23i
@@ -9296,12 +9299,28 @@ async function pedidoProdutos(db) {
   pedidoLista = { em: Date.now(), l };
   return l;
 }
+// v2026.12.31d: produto desativado na Loja (acabou ou está quente) some da página do cliente. Uma linha por produto na meta, para dois toques ao mesmo tempo não se apagarem
+const lojaCod = (c) => String(c || "").replace(/\D/g, "").replace(/^0+/, "") || String(c || "");
+async function lojaFora(db) {
+  const r = await db.prepare("SELECT chave, valor FROM meta WHERE chave >= 'loja_off:' AND chave < 'loja_off;'").all();
+  return Object.fromEntries((r.results || []).map((x) => [x.chave.slice(9), jsonOu(x.valor, {})]));
+}
+async function lojaProduto(db, sessao, corpo) {
+  const d = await corpo(), cod = lojaCod(String(d.cod || "").slice(0, 20)), nome = String(d.nome || "").slice(0, 160);
+  if (!cod || typeof d.ativo !== "boolean") throw new Erro(400, "falta o produto");
+  await db.batch([
+    d.ativo ? db.prepare("DELETE FROM meta WHERE chave=?").bind("loja_off:" + cod) : sqlMeta(db, "loja_off:" + cod, { por: sessao.nome, em: agora() }),
+    sqlRegistro(db, sessao.nome, null, d.ativo ? "ativou produto na loja" : "desativou produto na loja", { nome }),
+  ]);
+  return { ok: true, lojaFora: await lojaFora(db) };
+}
 async function pedidoCliente(db, env, req, metodo, corpo) {
   if (await lerMeta(db, "pedido_qr_off")) {
     if (metodo === "GET") return { aberto: false, produtos: [] };
     throw new Erro(409, "os pedidos pelo celular estão fechados agora, faça o pedido no caixa");
   }
-  if (metodo === "GET") return { aberto: true, produtos: (await pedidoProdutos(db)).map((x) => [x[0], x[1], pedidoPreco(x[3])]) };
+  const fora = await lojaFora(db), naLoja = (await pedidoProdutos(db)).filter((x) => !fora[lojaCod(x[0])]);
+  if (metodo === "GET") return { aberto: true, produtos: naLoja.map((x) => [x[0], x[1], pedidoPreco(x[3])]) };
   if (Number(req.headers.get("content-length") || 0) > 20000) throw new Erro(413, "pedido grande demais");
   const d = await corpo(), chave = String(d.chave || "");
   if (!/^[0-9a-f]{32}$/.test(chave)) throw new Erro(400, "pedido inválido, abra a página de novo");
@@ -9311,7 +9330,7 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
   const pede = Array.isArray(d.itens) ? d.itens : [];
   if (!pede.length) throw new Erro(400, "escolha pelo menos um produto");
   if (pede.length > 40) throw new Erro(400, "pedido com produtos demais, chame a equipe");
-  const lista = new Map((await pedidoProdutos(db)).map((x) => [x[0], x])), itens = [], vistos = new Set();
+  const lista = new Map(naLoja.map((x) => [x[0], x])), itens = [], vistos = new Set();
   let centavos = 0;
   for (const i of pede) {
     const cod = String((i && i[0]) || ""), q = Number(i && i[1]), x = lista.get(cod);
@@ -9424,6 +9443,11 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
     await db.batch([sqlMeta(db, "vender_pc", { resumo: await resumoCodigo(codigo), em: agora() }), sqlMeta(db, "vender_visto", 0), sqlRegistro(db, sessao.nome, null, "gerou código do programinha do Vender", {})]);
     return { codigo };
   }
+  // v2026.12.31d: pedidos do QR Code que ninguém abriu ainda, para o aviso com som no computador (avisos-pedido.js pergunta a cada 10 s)
+  if (metodo === "GET" && caminho === "/api/vender/novos") {
+    const l = await db.prepare("SELECT id, cliente, itens, centavos FROM vendas_montadas WHERE status='esperando' AND envio='' AND origem IS NOT NULL ORDER BY id LIMIT 30").all();
+    return { pedidos: (l.results || []).map((x) => ({ id: x.id, cliente: x.cliente, un: JSON.parse(x.itens).reduce((s, i) => s + i[2], 0), centavos: x.centavos })) };
+  }
   // v2026.12.31b: liga e desliga os pedidos do cliente pelo QR Code
   if (metodo === "POST" && caminho === "/api/vender/qr") {
     exigirAdmin(sessao);
@@ -9476,7 +9500,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
     const l = await db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, forma, pagos, itens, centavos, recebido, envio, envio_det FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 50").all();
     const pc = await pcLigado(), cx = await venderCaixa(db, sessao, pc);
     if (so) return { pc, caixa: { nome: cx.nome, eu: cx.eu }, esperando: (l.results || []).map(ler) };
-    return { pc, caixa: { nome: cx.nome, eu: cx.eu }, qr: !(await lerMeta(db, "pedido_qr_off")), temPc: !!(await lerMeta(db, "vender_pc")), versaoPc: (await lerMeta(db, "vender_versao")) || 0, quando: e.quando || null, produtos: (e.itens || []).map((x) => [x[0], x[1], x[2], x[3] || null]), esperando: (l.results || []).map(ler) };
+    return { pc, caixa: { nome: cx.nome, eu: cx.eu }, qr: !(await lerMeta(db, "pedido_qr_off")), temPc: !!(await lerMeta(db, "vender_pc")), versaoPc: (await lerMeta(db, "vender_versao")) || 0, quando: e.quando || null, fora: Object.keys(await lojaFora(db)), produtos: (e.itens || []).map((x) => [x[0], x[1], x[2], x[3] || null]), esperando: (l.results || []).map(ler) };
   }
   if (metodo === "POST" && caminho === "/api/vender") {
     const d = await corpo();
