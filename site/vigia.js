@@ -142,7 +142,7 @@
       if (b.dataset.vgCod === "2") {
         b.disabled = true;
         api("POST", "/api/vigia/codigo-ifood", {}).then(function (j) {
-          codIfood = '<p>No quadrinho da extensão do iFood, clique em <b>Configurar</b> e cole:</p>' +
+          codIfood = '<p>A extensão 3.7 se liga sozinha quando um administrador abre o site neste Chrome. Só se precisar: em chrome://extensions, abra <b>Detalhes › Opções da extensão</b> e cole:</p>' +
             '<label>Endereço do site<span><input readonly value="' + esc(location.origin) + '" /><button class="btn small" type="button" data-vg-copia="1">Copiar</button></span></label>' +
             '<label>Código do robô<span><input readonly value="' + esc(j.codigo) + '" /><button class="btn small" type="button" data-vg-copia="1">Copiar</button></span></label>' +
             "<p>Depois clique em <b>Salvar</b>. O código só aparece agora. Se perder, gere outro.</p>";

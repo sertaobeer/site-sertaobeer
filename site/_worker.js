@@ -505,7 +505,9 @@ async function exigirRoboIfood(db, env, req) {
   const veio = String(req.headers.get("x-robo-token") || "").trim();
   if (/^if-[A-Za-z0-9_-]{40,60}$/.test(veio)) {
     const g = await lerMeta(db, "ext_ifood_codigo");
-    if (g && g.resumo && iguais(await resumoCodigo(veio), g.resumo)) return;
+    const r = g ? await resumoCodigo(veio) : "";
+    // v2026.12.30r: a extensão 3.7 se liga sozinha quando um administrador abre o site; esses códigos ficam em "auto" (os 5 últimos)
+    if (g && [g.resumo, ...(g.auto || []).map((x) => x.resumo)].some((x) => x && iguais(r, x))) return;
   }
   exigirRobo(env, req);
 }
@@ -6286,11 +6288,15 @@ async function roboGelarIfoodPedidos(db, env, req) {
   // extensão antiga só sabe LIGAR: pedido de desativar nunca vai para ela
   const lg = await db.prepare(`SELECT id, nome, alvos, acao FROM ligar WHERE app='ifood' AND status IN ('pedido','ligando')${desliga ? "" : " AND acao='ligar'"} ORDER BY id LIMIT 10`).all();
   if ((lg.results || []).length) await db.batch(lg.results.map((x) => db.prepare("UPDATE ligar SET status='ligando', atualizado_em=? WHERE id=?").bind(agora(), x.id)));
+  // v2026.12.30n: vai junto o código de barras, que a extensão 3.6 usa para achar o produto de uma vez
+  const tem = (lg.results || []).length || (r.results || []).length;
+  const ean = new Map(tem ? [...ifoodBase(), ...((await ifoodPortfolio(db)).itens || [])].filter((x) => /^\d{8,14}$/.test(x[2] || "")).map((x) => [String(x[0]), x[2]]) : []);
+  const alvos = (t) => jsonOu(t, []).map((a) => (ean.has(String(a.id)) ? { ...a, ean: ean.get(String(a.id)) } : a));
   return {
     ok: true,
     pedidos: [
-      ...(lg.results || []).map((x) => ({ id: LIGAR_BASE + x.id, nome: x.nome, acao: x.acao, alvos: jsonOu(x.alvos, []) })),
-      ...(r.results || []).map((x) => ({ id: x.id, nome: x.nome, alvos: jsonOu(x.ifood, []) })),
+      ...(lg.results || []).map((x) => ({ id: LIGAR_BASE + x.id, nome: x.nome, acao: x.acao, alvos: alvos(x.alvos) })),
+      ...(r.results || []).map((x) => ({ id: x.id, nome: x.nome, alvos: alvos(x.ifood) })),
     ],
   };
 }
@@ -7405,8 +7411,12 @@ async function vigiaApi(db, env, sessao, metodo, caminho, corpo) {
   }
   if (metodo === "POST" && caminho === "/api/vigia/codigo-ifood") { // v2026.12.29j (vigiaApi já exige administrador)
     const codigo = "if-" + tokenNovo();
-    const g = { resumo: await resumoCodigo(codigo), em: agora(), por: sessao.nome };
-    await db.batch([sqlMeta(db, "ext_ifood_codigo", g), sqlRegistro(db, sessao.nome, null, "gerou código da extensão do iFood", {})]);
+    const n = { resumo: await resumoCodigo(codigo), em: agora(), por: sessao.nome };
+    // pedido pela própria extensão (sem ninguém digitar): soma aos que já valem. Gerado à mão: desliga todos os anteriores
+    const auto = (await corpo().catch(() => ({}))).auto === true;
+    const antes = auto ? (await lerMeta(db, "ext_ifood_codigo")) || {} : {};
+    const g = auto ? { ...antes, auto: [...(antes.auto || []), n].slice(-5) } : n;
+    await db.batch([sqlMeta(db, "ext_ifood_codigo", g), sqlRegistro(db, sessao.nome, null, auto ? "ligou a extensão do iFood ao site" : "gerou código da extensão do iFood", {})]);
     return { codigo };
   }
   if (metodo === "POST" && caminho === "/api/vigia/silenciar") {
