@@ -9242,10 +9242,11 @@ async function venderTabela(db) {
   if (venderTabelaOk) return;
   await db.prepare("CREATE TABLE IF NOT EXISTS vendas_montadas (id INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT UNIQUE NOT NULL, criado_em TEXT, por TEXT, tipo TEXT NOT NULL, pedido TEXT, forma TEXT NOT NULL, itens TEXT NOT NULL, centavos INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'esperando', mudou_em TEXT, mudou_por TEXT)").run();
   // v2026.12.29zf: envio ao Linx. '' = não enviada, fila, montando, registrada, erro
-  for (const col of ["envio TEXT NOT NULL DEFAULT ''", "envio_ms INTEGER NOT NULL DEFAULT 0", "envio_det TEXT", "recebido INTEGER NOT NULL DEFAULT 0", "envio_pct INTEGER NOT NULL DEFAULT 0", "envio_passo TEXT", "pagos TEXT"]) {
+  for (const col of ["envio TEXT NOT NULL DEFAULT ''", "envio_ms INTEGER NOT NULL DEFAULT 0", "envio_det TEXT", "recebido INTEGER NOT NULL DEFAULT 0", "envio_pct INTEGER NOT NULL DEFAULT 0", "envio_passo TEXT", "pagos TEXT", "cliente TEXT"]) {
     try { await db.prepare("ALTER TABLE vendas_montadas ADD COLUMN " + col).run(); } catch (e) { if (!/duplicate column/i.test(String((e && e.message) || e))) throw e; }
   }
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_envio ON vendas_montadas(envio)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS vendas_status ON vendas_montadas(status)").run();
   venderTabelaOk = true;
 }
 // forma de pagamento que veio da tela: uma só ou duas (só balcão), conferida
@@ -9358,7 +9359,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
   const mV = /^\/api\/vender\/(\d+)$/.exec(caminho);
   if (metodo === "GET" && mV) {
     await venderVencer(db);
-    const v = await db.prepare("SELECT id, criado_em, por, tipo, pedido, forma, pagos, itens, centavos, recebido, envio, envio_det, envio_pct, envio_passo, status FROM vendas_montadas WHERE id=?").bind(Number(mV[1])).first();
+    const v = await db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, forma, pagos, itens, centavos, recebido, envio, envio_det, envio_pct, envio_passo, status FROM vendas_montadas WHERE id=?").bind(Number(mV[1])).first();
     if (!v) throw new Erro(404, "venda não encontrada");
     return { venda: ler(v) };
   }
@@ -9392,11 +9393,13 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
     if (!v) throw new Erro(409, "a baixa dessa venda já começou ou ela saiu da lista");
     return { ok: true, venda: ler(v) };
   }
-  if (metodo === "GET" && caminho === "/api/vender") {
-    const e = (await lerMeta(db, "estoque_linx")) || {};
+  // v2026.12.31a: /lista é a mesma resposta sem os produtos, para a tela do caixa se atualizar sozinha gastando pouco
+  if (metodo === "GET" && (caminho === "/api/vender" || caminho === "/api/vender/lista")) {
+    const so = caminho !== "/api/vender", e = so ? {} : (await lerMeta(db, "estoque_linx")) || {};
     await venderVencer(db);
-    const l = await db.prepare("SELECT id, criado_em, por, tipo, pedido, forma, pagos, itens, centavos, recebido, envio, envio_det FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 50").all();
+    const l = await db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, forma, pagos, itens, centavos, recebido, envio, envio_det FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 50").all();
     const pc = await pcLigado(), cx = await venderCaixa(db, sessao, pc);
+    if (so) return { pc, caixa: { nome: cx.nome, eu: cx.eu }, esperando: (l.results || []).map(ler) };
     return { pc, caixa: { nome: cx.nome, eu: cx.eu }, temPc: !!(await lerMeta(db, "vender_pc")), versaoPc: (await lerMeta(db, "vender_versao")) || 0, quando: e.quando || null, produtos: (e.itens || []).map((x) => [x[0], x[1], x[2], x[3] || null]), esperando: (l.results || []).map(ler) };
   }
   if (metodo === "POST" && caminho === "/api/vender") {
@@ -9409,6 +9412,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
     if (!formas) throw new Erro(400, "escolha balcão ou iFood");
     const { pagos, forma } = venderPagamento(d, d.tipo);
     const pedido = d.tipo === "ifood" ? String(d.pedido || "").replace(/\D/g, "").slice(0, 20) : "";
+    const cliente = d.tipo === "balcao" ? String(d.cliente || "").replace(/[\x00-\x1f<>]/g, "").trim().slice(0, 40) : ""; // v2026.12.31a: o caixa acha o pedido pelo nome
     if (d.tipo === "ifood" && !pedido) throw new Erro(400, "digite o número do pedido do iFood");
     const pede = Array.isArray(d.itens) ? d.itens : [];
     if (!pede.length || pede.length > 100) throw new Erro(400, "coloque pelo menos um produto");
@@ -9433,7 +9437,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
     if (d.troca) {
       const velha = Number(d.troca), pode = "id=? AND status='esperando' AND envio IN ('','erro')";
       const [n] = await db.batch([
-        db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, pedido, forma, itens, centavos, recebido, pagos) SELECT ?,?,por,?,?,?,?,?,?,? FROM vendas_montadas WHERE " + pode + " RETURNING *").bind(chave, agora(), d.tipo, pedido || null, forma, JSON.stringify(itens), centavos, recebido, pagos ? JSON.stringify(pagos) : null, velha),
+        db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, pedido, forma, itens, centavos, recebido, pagos, cliente) SELECT ?,?,por,?,?,?,?,?,?,?,? FROM vendas_montadas WHERE " + pode + " RETURNING *").bind(chave, agora(), d.tipo, pedido || null, forma, JSON.stringify(itens), centavos, recebido, pagos ? JSON.stringify(pagos) : null, cliente || null, velha),
         db.prepare("UPDATE vendas_montadas SET status='cancelada', mudou_em=?, mudou_por=? WHERE " + pode).bind(agora(), sessao.nome, velha),
       ]);
       const v = (n.results || [])[0];
@@ -9441,8 +9445,8 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
       return { ok: true, venda: ler(v) };
     }
     const v = await db
-      .prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, pedido, forma, itens, centavos, recebido, pagos) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(chave) DO UPDATE SET chave=excluded.chave RETURNING *")
-      .bind(chave, agora(), sessao.nome, d.tipo, pedido || null, forma, JSON.stringify(itens), centavos, recebido, pagos ? JSON.stringify(pagos) : null)
+      .prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, pedido, forma, itens, centavos, recebido, pagos, cliente) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(chave) DO UPDATE SET chave=excluded.chave RETURNING *")
+      .bind(chave, agora(), sessao.nome, d.tipo, pedido || null, forma, JSON.stringify(itens), centavos, recebido, pagos ? JSON.stringify(pagos) : null, cliente || null)
       .first();
     return { ok: true, venda: ler(v) };
   }

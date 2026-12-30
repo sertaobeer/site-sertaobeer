@@ -286,3 +286,30 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-okt { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line, #e4e4e7); }
 .vd .vd-okt b { font-size: 20px; font-variant-numeric: tabular-nums; }
 .vd-guardou #vd-t, .vd-guardou .pg-topo { display: none; }
+
+/* v2026.12.31a: seis vagas de atendimento no balcão */
+.vd-ini .vd-a:has(.vd-vagas) { grid-template-columns: minmax(0, 1fr); }
+.vd-vagas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.vd-vaga { display: grid; align-content: center; justify-items: center; gap: 0; min-width: 0; min-height: 104px; padding: 10px 12px; border: 2px dashed #b9b9c0; border-radius: 14px; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.vd-vaga i { font-style: normal; font-size: 32px; font-weight: 300; line-height: 1.1; }
+.vd-vaga.on { justify-items: start; gap: 1px; border: 1px solid #b9b9c0; background: var(--surface); color: var(--ink); text-align: left; }
+.vd-vaga.on b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 800; }
+.vd-vaga.on strong { font-size: 15px; font-variant-numeric: tabular-nums; }
+.vd-vaga.on span { color: var(--muted); font-size: 12.5px; }
+.vd-vaga.on small { max-width: 100%; box-sizing: border-box; margin-top: 4px; padding: 2px 7px; border-radius: 6px; background: #ececef; color: #0e0e10; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vd-vaga.on small.y { background: #ffcc00; }
+.vd-vaga.on small.g { background: #0a7d3e; color: #fff; }
+.vd-vaga.on small.r { background: #c4170c; color: #fff; }
+.vd-if { min-height: 44px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.vd-cli { font-size: 17px; font-weight: 700; }
+.modal .vd .vd-cli input { min-height: 52px; margin-top: 8px; font-size: 20px; }
+.vd-larga { display: flex; justify-content: space-between; gap: 12px; }
+.vd-larga .vd-link { color: var(--muted); }
+.vd-vai { margin: 2px 0; font-size: 16px; }
+@media (min-width: 1001px) {
+  .vd-vagas { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .vd-vaga { min-height: 120px; padding: 14px 18px; }
+  .vd-vaga.on b { font-size: 20px; }
+  .vd-if { justify-self: start; padding: 0 22px; }
+  .modal .vd .vd-esp li { grid-template-columns: 140px minmax(0, 1fr) minmax(170px, 250px) 90px 348px; }
+}
