@@ -9435,7 +9435,7 @@ async function venderPrograma(db, req, caminho, d) {
     const pct = Math.round(Number(d.pct));
     if (!(pct >= 0 && pct <= 99)) throw new Erro(400, "andamento inválido");
     await db.prepare("UPDATE vendas_montadas SET envio_pct=?, envio_passo=? WHERE id=? AND envio IN ('montando','bmontando') AND envio_pct<?").bind(pct, String(d.passo || "").slice(0, 60), Number(d.id), pct).run();
-    // v2026.12.31j: alguém tocou em "Parar a baixa". O programinha 9.8 pergunta enquanto procura e mais uma vez antes de cobrar
+    // v2026.12.31k: alguém tocou em "Parar a baixa". O programinha 9.8 pergunta enquanto procura e mais uma vez antes de cobrar
     const x = await db.prepare("SELECT envio FROM vendas_montadas WHERE id=?").bind(Number(d.id)).first();
     return { ok: true, parar: !x || !/montando$/.test(x.envio) };
   }
@@ -9613,7 +9613,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
       .first();
     return { ok: true, venda: ler(v) };
   }
-  // v2026.12.31j: parar a baixa que ficou procurando (Tálisson, 30/12: já tinha dado baixa no Linx). Só antes de começar a cobrar (45%). ja = tira da lista como baixada
+  // v2026.12.31k: parar a baixa que ficou procurando (Tálisson, 30/12: já tinha dado baixa no Linx). Só antes de começar a cobrar (45%). ja = tira da lista como baixada
   const mS = /^\/api\/vender\/(\d+)\/parar-baixa$/.exec(caminho);
   if (metodo === "POST" && mS) {
     const id = Number(mS[1]), ja = (await corpo()).ja === true, x = await db.prepare("SELECT mudou_por FROM vendas_montadas WHERE id=?").bind(id).first();
