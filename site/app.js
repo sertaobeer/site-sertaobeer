@@ -2759,7 +2759,9 @@
     // preço em cada app, para a loja conferir se é o mesmo produto antes de ativar (v2026.12.30zc)
     const precoNum = (s) => { let t = String(s).replace(/[^\d.,]/g, ""); if (/,\d{1,2}$/.test(t)) t = t.replace(/\./g, "").replace(",", "."); return parseFloat(t) || 0; };
     const precoApp = (app) => { const p = (x[app] || []).find((q) => q.preco); const n = p ? precoNum(p.preco) : 0; return n ? brl(n) : ""; };
-    const precoLoja = x.est && x.preco ? brl(x.preco) : "";
+    const precoLinxEan = () => { if (!LD.precoLinx) return 0; for (const e of [x.cod, ...(x.ze || []).map((p) => p.ean), ...(x.ifood || []).map((p) => p.ean)]) { const v = e && LD.precoLinx.get(semZero(e)); if (v) return v; } return 0; };
+    const precoLojaN = x.preco || precoLinxEan();
+    const precoLoja = precoLojaN ? brl(precoLojaN) : "";
     const PZ_NOME = { ze: "Zé", ifood: "iFood", loja: "Loja" };
     const precos = [["ze", precoApp("ze")], ["ifood", precoApp("ifood")], ["loja", precoLoja]].filter(([, v]) => v);
     const precoTx = precos.length ? `<small class="ld-precos">${precos.map(([app, v]) => `<b class="ld-pz ${app}">${PZ_NOME[app]} ${esc(v)}</b>`).join("")}</small>` : "";
@@ -6549,6 +6551,9 @@
       if (!a.preco && Number(venda) > 0) a.preco = Number(venda); // preço de venda da loja (Linx), para mostrar ao lado do Zé/iFood
       linx.set(k, a);
     }
+    // preço de venda do Linx por código de barras, de TODOS os cadastros (mesmo sem estoque), para o selo "Loja" aparecer em qualquer produto pesquisado (v2026.12.30zm)
+    LD.precoLinx = new Map();
+    for (const a of linx.values()) if (a.preco) { const k = semZero(a.cod); if (k && !LD.precoLinx.has(k)) LD.precoLinx.set(k, a.preco); }
     const comEst = [...linx.values()].filter((x) => x.qtd >= 1);
     const lista = comEst.map((x) => [x.cod, dceNomeLinx(x.nome), x]); // formato que o ligaPorNome entende ([1] = nome)
     const porEan = new Map(comEst.map((x) => [semZero(x.cod), x]));
