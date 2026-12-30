@@ -645,6 +645,26 @@ button.ch-na:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
 .ld-cs .ch.indo[aria-checked] i::after { background: #fff; transform: translateX(11px); }
 #ld-corpo .ld-indo, #ld-corpo .ld-pt.indo, #ld-corpo .ld-ats .indo { background: var(--ac2); color: var(--ac); }
 #ld-corpo .ld-indo .ld-lk { color: inherit; }
+/* carregando (v2026.12.30l): a bolinha vira um círculo girando e uma barrinha corre embaixo do aviso */
+.ld-cs .ch.indo[aria-checked] { opacity: 1; }
+.ld-cs .ch.indo[aria-checked] i::after { left: 50%; margin-left: -9.5px; box-sizing: border-box; border: 3px solid rgb(255 255 255 / 0.3); border-top-color: #fff; background: transparent; box-shadow: none; transition: none; animation: ld-gira 0.8s linear infinite; }
+#ld-corpo .ld-indo { position: relative; overflow: hidden; padding-bottom: 6px; }
+#ld-corpo .ld-indo::after { content: ""; position: absolute; bottom: 0; left: 0; width: 38%; height: 3px; border-radius: 2px; background: currentColor; animation: ld-corre 1.3s ease-in-out infinite; }
+/* a cor de cada app: amarelo no Zé, vermelho no iFood */
+.ld-cs .ch-ze.indo[aria-checked] i, :root[data-theme="dark"] .ld-cs .ch-ze.indo[aria-checked] i { background: var(--ze); }
+.ld-cs .ch-ze.indo[aria-checked] i::after { border-color: rgb(60 42 0 / 0.22); border-top-color: #3c2a00; }
+.ld-cs .ch-ifood.indo[aria-checked] i, :root[data-theme="dark"] .ld-cs .ch-ifood.indo[aria-checked] i { background: var(--if); }
+#ld-corpo .ld-indo.ze, #ld-corpo .ld-indo.ifood { background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--ink); }
+#ld-corpo .ld-indo.ze { --c: var(--ze); }
+#ld-corpo .ld-indo.ifood { --c: var(--if); }
+#ld-corpo .ld-indo.ze::after, #ld-corpo .ld-indo.ifood::after { background: var(--c); }
+@keyframes ld-gira { from { transform: rotate(0); } to { transform: rotate(360deg); } }
+@keyframes ld-corre { from { transform: translateX(-100%); } to { transform: translateX(265%); } }
+@keyframes ld-pulsa { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  .ld-cs .ch.indo[aria-checked] i::after { transform: none !important; border-color: #fff !important; animation: ld-pulsa 1.6s ease-in-out infinite; }
+  #ld-corpo .ld-indo::after { width: 100%; animation: ld-pulsa 1.6s ease-in-out infinite; }
+}
 .ld-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; align-items: end; max-width: 640px; }
 .ld-bars:empty { display: none; }
 .ld-pb2 { min-width: 0; padding: 2px 0 6px; border: 0; background: none; color: var(--sub); font: inherit; font-size: 13.5px; line-height: 1.25; text-align: left; cursor: pointer; }
