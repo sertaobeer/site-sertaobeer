@@ -3,9 +3,7 @@
 (function () {
   "use strict";
   var FORMAS = ["Dinheiro", "Débito", "Crédito", "Pix"], MAX = 99;
-  var TIPOS = [["cervejas", "Cervejas"], ["drinks", "Ices e Beats"], ["destilados", "Destilados"], ["vinhos", "Vinhos"], ["refri", "Refrigerantes"], ["energeticos", "Energéticos"], ["agua", "Águas e sucos"], ["petiscos", "Petiscos"], ["outros", "Gelo e outros"]];
-  // produto novo, que ainda não está na lista de nomes: o tipo sai das palavras do nome do Linx
-  var PISTAS = [["energeticos", /energ|red bull|monster|\btnt\b/], ["agua", /\bagua\b(?!.*tonica)|suco|isot|gatorade|kapo|coco/], ["drinks", /\bice\b|beats|coquetel/], ["vinhos", /vinho|espumante|\bvh\b/], ["destilados", /vodka|whisk|\bgin\b|cachaca|\brum\b|licor|conhaque|tequila|aguardente|aperitivo/], ["refri", /refri|\bref\b|guarana|pepsi|coca|fanta|soda|tonica|sprite|h2oh/], ["petiscos", /salg|amend|batata|ruffles|doritos|cheetos|choc|bala|chiclet|biscoito|halls|trident/], ["cervejas", /cerv|chopp|brahma|skol|heineken|amstel|stella|corona|budweiser|spaten|original|bohemia|itaipava/]];
+  var F = window.PRODUTO_FOTO, TIPOS = F.TIPOS;
   var DES = { mais: "M12 5v14M5 12h14", menos: "M5 12h14", volta: "M19 12H5M12 19l-7-7 7-7", cesta: "M6 8h12l1 12H5zM9 8a3 3 0 0 1 6 0", guarda: "M5 13l4 4L19 7" };
   var produtos = [], porCod = {}, tipo = "", busca = "", vista = "lista", erro = "", mandando = false, rascunho = novo(), feito = null;
   var tela = document.getElementById("tela"), barra = document.getElementById("barra");
@@ -24,30 +22,22 @@
   function un(n) { return n + (n === 1 ? " item" : " itens"); }
 
   function arruma(l) {
-    var nomes = window.PEDIDO_NOMES || {};
     porCod = {};
     produtos = l.map(function (x) {
-      var puro = limpo(x[1]), n = nomes[x[0]];
-      // trava contra foto e nome trocados: o código tem de ser o mesmo e o nome do Linx tem de ter pelo menos uma palavra igual
-      if (n && !limpo(n[0]).split(/[^a-z0-9]+/).some(function (w) { return w.length > 1 && !/^(\d+(ml|g|l)?|cerveja|lata|long|neck|vinho|de|do|da|com|sem)$/.test(w) && puro.indexOf(w) >= 0; })) n = null;
-      var p = PISTAS.find(function (y) { return y[1].test(puro); });
-      var nome = n ? n[0] : x[1].toLowerCase().replace(/(^|\s)\S/g, function (c) { return c.toUpperCase(); }).replace(/(\d)\s?(Ml|Lt?|G|Kg)\b/g, function (_, q, u) { return q + (/^l/i.test(u) ? " L" : u.toLowerCase()); });
-      return (porCod[x[0]] = { cod: x[0], nome: nome, preco: x[2], tipo: n ? n[1] : p ? p[0] : "outros", foto: !!(n && n[2]), acha: limpo(nome) + " " + puro });
+      var f = F.ficha(x[0], x[1]);
+      return (porCod[x[0]] = { cod: x[0], nome: f.nome, preco: x[2], tipo: f.tipo, foto: f.foto, acha: f.acha });
     }).sort(function (a, b) { return b.foto - a.foto || a.nome.localeCompare(b.nome, "pt-BR"); });
   }
   function htmlQtd(p) {
     var q = rascunho.itens[p.cod] || 0, c = ' data-cod="' + esc(p.cod) + '"';
     return (q ? '<button type="button" data-mais="-1"' + c + ' aria-label="Um a menos de ' + esc(p.nome) + '">' + svg("menos") + "</button><output>" + q + "</output>" : "") + '<button type="button" data-mais="1"' + c + (q ? ' class="tem"' : ' class="poe"') + (q >= MAX ? " disabled" : "") + ' aria-label="' + (q ? "Mais um de " : "Adicionar ") + esc(p.nome) + '">' + (q || vista === "pedido" ? svg("mais") : "Adicionar") + "</button>";
   }
-  function htmlFoto(p) {
-    return '<span class="foto">' + (p.foto ? '<img src="/pedido-fotos/' + encodeURIComponent(p.cod) + '.webp" alt="" width="56" height="56" loading="lazy">' : '<svg viewBox="0 0 26 40" aria-hidden="true"><path d="' + (/petiscos|outros/.test(p.tipo) ? "M5 8h16v26H5zM5 13h16M5 29h16" : "M10 2h6v9c0 3 5 4 5 9v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V20c0-5 5-6 5-9z") + '"/></svg>') + "</span>";
-  }
   // cartão da lista: foto, nome, preço e Adicionar
   function htmlCartao(p) {
-    return "<li>" + htmlFoto(p) + '<span class="nome">' + esc(p.nome) + "</span><b>" + brl(p.preco) + '</b><span class="qtd" data-q="' + esc(p.cod) + '">' + htmlQtd(p) + "</span></li>";
+    return "<li>" + F.html(p.cod, p) + '<span class="nome">' + esc(p.nome) + "</span><b>" + brl(p.preco) + '</b><span class="qtd" data-q="' + esc(p.cod) + '">' + htmlQtd(p) + "</span></li>";
   }
   function htmlLinha(p) {
-    return "<li>" + htmlFoto(p) + '<span class="nome">' + esc(p.nome) + "<b>" + brl(p.preco) + '</b></span><span class="qtd" data-q="' + esc(p.cod) + '">' + htmlQtd(p) + "</span></li>";
+    return "<li>" + F.html(p.cod, p) + '<span class="nome">' + esc(p.nome) + "<b>" + brl(p.preco) + '</b></span><span class="qtd" data-q="' + esc(p.cod) + '">' + htmlQtd(p) + "</span></li>";
   }
   function htmlProdutos() {
     var ps = limpo(busca).trim().split(/\s+/).filter(Boolean);
@@ -58,13 +48,8 @@
       return d.length ? "<h2>" + t[1] + '</h2><ul class="grade">' + d.map(htmlCartao).join("") + "</ul>" : "";
     }).join("") + '<p class="lei">Bebida alcoólica: venda proibida para menores de 18 anos.</p>';
   }
-  // desenho de cada tipo: a foto de um produto dele que está à venda agora
-  function capa(t) {
-    var p = produtos.find(function (y) { return y.foto && (t ? y.tipo === t : y.tipo === "cervejas"); });
-    return t && p ? '<img src="/pedido-fotos/' + encodeURIComponent(p.cod) + '.webp" alt="">' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>';
-  }
   function htmlTipos() {
-    return [["", "Todos"]].concat(TIPOS.filter(function (t) { return produtos.some(function (p) { return p.tipo === t[0]; }); })).map(function (t) { return '<button type="button" data-tipo="' + t[0] + '" aria-pressed="' + (!busca.trim() && tipo === t[0]) + '"><i>' + capa(t[0]) + "</i>" + t[1] + "</button>"; }).join("");
+    return [["", "Todos"]].concat(TIPOS.filter(function (t) { return produtos.some(function (p) { return p.tipo === t[0]; }); })).map(function (t) { return '<button type="button" data-tipo="' + t[0] + '" aria-pressed="' + (!busca.trim() && tipo === t[0]) + '"><i>' + F.capa(t[0], produtos) + "</i>" + t[1] + "</button>"; }).join("");
   }
   function pintaBarra() {
     var n = unidades();
