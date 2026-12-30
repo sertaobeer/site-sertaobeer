@@ -2513,7 +2513,7 @@
   /* ---------- "Ativar/desativar produtos" (v2026.12.29v), para todos ----------
      A pessoa pesquisa e manda mudar no Zé e no iFood de uma vez. O par entre os dois apps vem, nesta ordem: do que alguém já
      confirmou aqui, do robô dos produtos, do código de barras e, por último, do nome (aí a tela pede para conferir). */
-  const LD = { D: null, M: null, S: null, ordem: null, f: "", cat: "", max: 80, r: null, q: "", conf: null, busca: null, erro: "", falhou: "", ocupado: false, t: 0, meus: new Set(), andou: new Set(), porNome: new Set(), html: "" };
+  const LD = { D: null, M: null, S: null, ordem: null, f: "", cat: "", max: 80, r: null, q: "", conf: null, busca: null, bl: null, semC: null, fecha: new Set(), erro: "", falhou: "", ocupado: false, t: 0, meus: new Set(), andou: new Set(), porNome: new Set(), html: "" };
   const ldNorm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/(\d)[,.](\d)/g, "$1.$2").replace(/(\d)\s+(ml|l|g|kg)\b/g, "$1$2");
   const ldMs = (s) => Date.parse(String(s || "") + "-03:00");
   const ldAndando = (p) => p.status === "pedido" || p.status === "ligando";
@@ -2601,6 +2601,7 @@
       return { k: "s" + l.cod, cod: l.cod, est: true, nome: l.nome, cat: ldCat(l.nome, l.art), qtd: l.qtd, vendeu: l.vendeu, oculto: !!(D.ocultos || {})[l.cod], gelL: l.gelL || [], nao: l.nao || {}, ens: l.ens || [], erro: l.erro || null, ze: pega("ze"), ifood: pega("ifood"), talvez: [], como: "" };
     });
     LD.ordem = null;
+    LD.semC = null;
   }
   // gelando de verdade: ainda falta tempo, ou a hora passou e o app ainda não mudou
   function ldGel(x) {
@@ -2646,15 +2647,49 @@
   const LD_CLASSES = [["off", "Desativados"], ["um", "Em um app só"], ["gel", "Gelando"], ["on", "Ativos"], ["na", "Fora dos apps"]];
   function ldClasse(x) {
     const a = ldSit(x.ze), b = ldSit(x.ifood);
+    if (!x.est && (a || b)) return "sem";
     if (x.oculto && !a && !b) return "na";
     if (a === null && b === null) return "na";
     if (a !== false && b !== false) return "on";
     if (ldGel(x)) return "gel";
     return a || b ? "um" : "off";
   }
+  // ativo no Zé ou no iFood, mas sem estoque no Linx (v2026.12.30h)
+  function ldSem() {
+    if (LD.semC) return LD.semC;
+    const loja = new Set(LD.S.flatMap((x) => [...x.ze, ...x.ifood].map((p) => p.app + p.id))), L = new Map();
+    const fica = (p, k) => ldAtivo(p) || (LD.bl && LD.bl.get(k) === "sem");
+    const poe = (x) => { if (!L.has(x.k) && ![...x.ze, ...x.ifood].some((p) => loja.has(p.app + p.id))) L.set(x.k, { ...x, cat: ldCat(ldNome(x)) }); };
+    for (const z of LD.M.ze.values()) if (fica(z, "z" + z.id)) poe(ldLinhaDe(z));
+    for (const f of LD.M.ifood.values()) if (fica(f, "i" + f.id)) { const d = LD.M.dono.get(f.id); poe(d ? ldLinhaDe(d) : { k: "i" + f.id, ze: [], ifood: [f], talvez: [], como: "" }); }
+    return (LD.semC = [...L.values()].sort((a, b) => ldNome(a).localeCompare(ldNome(b))));
+  }
+  // os blocos da lista, na ordem em que aparecem: primeiro o que precisa de alguém (pedido do Tálisson, 29/12)
+  const LD_BLOCOS = [
+    ["off", "Desativados", "Têm estoque, mas não vendem no Zé nem no iFood"],
+    ["umi", "Ativados só no iFood", "Falta ativar no Zé"],
+    ["umz", "Ativados só no Zé", "Falta ativar no iFood"],
+    ["sem", "Ativados sem estoque", "Estão vendendo no app, mas não achei estoque no Linx. Confira antes de desativar"],
+    ["gel", "Gelando", "Ativam sozinhos na hora marcada"],
+    ["on", "Ativados no Zé e no iFood", "Tudo certo"],
+    ["oni", "Ativados no iFood, não achei no Zé", "Toque em \"não achei\" para dizer qual é no Zé"],
+    ["onz", "Ativados no Zé, não achei no iFood", "Toque em \"não achei\" para dizer qual é no iFood"],
+    ["na", "Fora dos apps", "Têm estoque na loja, mas não achei no Zé nem no iFood, ou alguém marcou que não vende lá"],
+    ["fora", "Desativados e sem estoque", "Não têm estoque no Linx"],
+  ];
+  // o bloco também fica parado enquanto a pessoa mexe, como a ordem
+  function ldBloco(x) {
+    LD.bl = LD.bl || new Map();
+    if (LD.bl.has(x.k)) return LD.bl.get(x.k);
+    const c = ldClasse(x), a = ldSit(x.ze), b = ldSit(x.ifood);
+    const v = !x.est && c !== "sem" ? "fora" : c === "um" ? (a ? "umz" : "umi") : c === "on" && b === null ? "onz" : c === "on" && a === null ? "oni" : c;
+    LD.bl.set(x.k, v);
+    return v;
+  }
   // a ordem fica parada enquanto a pessoa mexe, para o produto não fugir do dedo
   function ldOrdem() {
     if (LD.ordem) return LD.ordem;
+    if (!LD.guarda) { LD.bl = new Map(); LD.semC = null; }
     const g = new Map(LD_CLASSES.map(([c]) => [c, []]));
     for (const x of LD.S) g.get(ldClasse(x)).push(x);
     // do maior estoque para o menor (pedido do Tálisson, 29/12)
@@ -2745,11 +2780,11 @@
     return `<div class="lg-conf"><p><b>Ativar ${v[1].length === 1 ? "1 produto" : `${v[1].length} produtos`} no ${LG_NOME[v[0]]} de uma vez?</b> Todos têm estoque na loja.${fora ? ` ${fora === 1 ? "1 fica" : `${fora} ficam`} de fora, para ativar um por um: gelando, já pedido, desativado por alguém no site ou com mais de um cadastro no app.` : ""}</p><div class="lg-bts"><button class="btn primary" type="button" data-lg-todos-sim>Ativar ${v[1].length}</button><button class="btn" type="button" data-ld-nao>Cancelar</button></div></div>`;
   }
   const LD_ABAS = [["", "Todos"], ["off", "Desativados"], ["um", "Em um só"], ["on", "Ativos"]];
-  const LD_OUTROS = [["gel", "Gelando"], ["erro", "Erro de cadastro"], ["na", "Fora dos apps"]];
+  const LD_OUTROS = [["sem", "Ativos sem estoque"], ["gel", "Gelando"], ["erro", "Erro de cadastro"], ["na", "Fora dos apps"]];
   // os produtos da tela antes da aba: estoque da loja (ou o resultado da pesquisa) e, no filtro do portfólio, também os sem estoque, para a conta bater com a do app
   function ldBase(l) {
     const casa = l ? l.casa : [...ldOrdem().values()].flat();
-    const fora = l ? l.fora.map((x) => ({ ...x, cat: ldCat(ldNome(x)) })) : LD.po ? ldPortFora(LD.po) : [];
+    const fora = l ? l.fora.map((x) => ({ ...x, cat: ldCat(ldNome(x)) })) : LD.po ? ldPortFora(LD.po) : ldSem();
     return { casa, fora, todos: [...casa, ...fora] };
   }
   const ldConta = (l, f, po, cat) => {
@@ -2791,11 +2826,19 @@
     const passa = (l) => l.filter((x) => (!LD.cat || x.cat === LD.cat) && ldNoFiltro(x));
     const casa = passa(b.casa), fora = passa(b.fora), total = casa.length + fora.length;
     if (!total) return `<p class="foot">${busca && !b.todos.length ? "Nenhum produto com esse nome. Tente só uma palavra, por exemplo a marca." : "Nenhum produto com esse filtro."}</p>${b.todos.length ? '<button class="btn" type="button" data-ld-limpar>Limpar filtros</button>' : ""}`;
-    const v = casa.slice(0, LD.max), v2 = fora.slice(0, Math.max(0, LD.max - v.length));
-    const ul = (l) => (l.length ? `<ul class="lg-ul">${l.map(ldHtmlLinha).join("")}</ul>` : "");
     const falta = LD.po && !LD.f && !LD.cat && !busca ? [...LD.port[LD.po]].filter((id) => !LD.M[LD.po].has(id)).length : 0;
-    const na = v.filter((x) => ldClasse(x) === "na"), nos = na.length && LD.f !== "erro" ? v.filter((x) => !na.includes(x)) : v;
-    return `<div class="ld-cab" aria-hidden="true"><span>${LD.port && (LD.port.ze || LD.port.ifood) ? 'Portfólio: <i class="ld-pi ze"></i>Zé <i class="ld-pi ifood"></i>iFood' : ""}</span><span>Gelar</span><span>Zé</span><span>iFood</span></div>${ul(nos)}${nos !== v ? `<h4>Fora dos apps</h4><p class="foot">Têm estoque na loja, mas não achei no Zé nem no iFood, ou alguém marcou que não vende lá.</p>${ul(na)}` : ""}${v2.length ? `<h4>Sem estoque na loja</h4>${ul(v2)}` : ""}${falta ? `<p class="foot">${falta === 1 ? "Mais 1 produto do portfólio não aparece" : `Mais ${falta} produtos do portfólio não aparecem`} na última leitura do ${LG_NOME[LD.po]}.</p>` : ""}${total > LD.max ? `<button class="btn ld-mais" type="button" data-ld-mais>Mostrar mais ${Math.min(150, total - LD.max)} de ${total - LD.max}</button>` : ""}`;
+    const g = new Map(LD_BLOCOS.map(([c]) => [c, []]));
+    for (const x of [...casa, ...fora]) g.get(ldBloco(x)).push(x);
+    let resta = LD.max, some = 0;
+    const blocos = LD_BLOCOS.map(([c, tit, sub]) => {
+      const l = g.get(c), fecha = LD.fecha.has(c);
+      if (!l.length) return "";
+      const v = fecha ? [] : l.slice(0, resta);
+      resta -= v.length;
+      if (!fecha) some += l.length - v.length;
+      return `<section class="ld-bl ${c}"><h4><button type="button" data-ld-bl="${c}" aria-expanded="${!fecha}"><span>${tit}</span><b>${l.length}</b><small>${sub}</small>${SETA}</button></h4>${v.length ? `<ul class="lg-ul">${v.map(ldHtmlLinha).join("")}</ul>` : ""}</section>`;
+    }).join("");
+    return `<div class="ld-cab" aria-hidden="true"><span>${LD.port && (LD.port.ze || LD.port.ifood) ? 'Portfólio: <i class="ld-pi ze"></i>Zé <i class="ld-pi ifood"></i>iFood' : ""}</span><span>Gelar</span><span>Zé</span><span>iFood</span></div>${blocos}${falta ? `<p class="foot">${falta === 1 ? "Mais 1 produto do portfólio não aparece" : `Mais ${falta} produtos do portfólio não aparecem`} na última leitura do ${LG_NOME[LD.po]}.</p>` : ""}${some ? `<button class="btn ld-mais" type="button" data-ld-mais>Mostrar mais ${Math.min(150, some)} de ${some}</button>` : ""}`;
   }
   // pesquisa: primeiro o que tem na loja; embaixo, o que só existe nos apps
   function ldProcura() {
@@ -3011,7 +3054,8 @@
   }
   function ldRefaz(salvar) {
     const pos = LD.ordem && [...LD.ordem].map(([c, l]) => [c, l.map((x) => x.k)]);
-    pgContarEst(salvar);
+    LD.guarda = !!pos;
+    try { pgContarEst(salvar); } finally { LD.guarda = false; }
     if (!pos) return;
     const m = new Map(LD.S.map((x) => [x.k, x]));
     LD.ordem = new Map(pos.map(([c, l]) => [c, l.map((k) => m.get(k)).filter(Boolean)]));
@@ -3182,7 +3226,7 @@
     }
     if (d.ldFechar !== undefined) return void $("#ld-aviso").remove();
     if (!$("#ld-corpo")) return;
-    const achaX = (k) => (LD.S || []).find((x) => x.k === k) || (ldAchar(LD.q) || []).find((x) => x.k === k) || (LD.po ? ldPortFora(LD.po).find((x) => x.k === k) : undefined);
+    const achaX = (k) => (LD.S || []).find((x) => x.k === k) || (ldAchar(LD.q) || []).find((x) => x.k === k) || (LD.po ? ldPortFora(LD.po) : ldSem()).find((x) => x.k === k);
     const conf = (c, foco) => {
       LD.conf = c;
       LD.erro = "";
@@ -3212,6 +3256,11 @@
       LD.folha = !LD.folha;
       ldPintar();
       const f = $(LD.folha ? "#ld-folha [aria-pressed]" : "#ld-ft");
+      if (f) f.focus({ preventScroll: true });
+    } else if (d.ldBl) {
+      LD.fecha.has(d.ldBl) ? LD.fecha.delete(d.ldBl) : LD.fecha.add(d.ldBl);
+      ldPintar();
+      const f = $(`[data-ld-bl="${d.ldBl}"]`);
       if (f) f.focus({ preventScroll: true });
     } else if (d.ldAv !== undefined) {
       const abre = b.getAttribute("aria-expanded") !== "true";
