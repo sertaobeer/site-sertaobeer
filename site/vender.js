@@ -207,14 +207,12 @@
   // apagar da venda: o link à vista e o botão vermelho que aparece ao arrastar a linha para a esquerda
   function htmlTira(i, nome, c) { return '<button class="' + c + '" type="button" data-vd-tira="' + esc(i.cod) + '"' + (c === "vd-apaga" ? ' tabindex="-1" aria-hidden="true"' : ' aria-label="Apagar ' + esc(nome) + ' da venda"') + ">Apagar</button>"; }
   function tira(i) {
-    v.tirado = { i: i, pos: v.itens.indexOf(i) };
     v.itens = v.itens.filter(function (y) { return y !== i; });
-    i.abre = false; erro = ""; pinta("[data-vd-desfaz]");
+    erro = ""; pinta();
   }
   function htmlProdutos() {
     return htmlJunto() + (v.tipo === "ifood" ? '<label>Número do pedido do iFood<input id="vd-ped" inputmode="numeric" autocomplete="off" maxlength="20" value="' + esc(v.pedido) + '"></label>' : "") +
-      '<label class="vd-busca">Adicionar produto<input id="vd-q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Digite o nome ou o código" value="' + esc(v.q) + '"></label><div id="vd-ach">' + htmlAchados() + "</div>" +
-      (v.tirado ? '<p class="vd-tirado vd-cesta" role="status"><span>' + esc(porCod[v.tirado.i.cod][1]) + ' saiu da venda.</span><button class="vd-link" type="button" data-vd-desfaz>Desfazer</button></p>' : "") +
+      '<div class="vd-pq"><label class="vd-busca"><span>Adicionar produto</span><input id="vd-q" aria-label="Adicionar produto" type="search" autocomplete="off" enterkeyhint="search" placeholder="Digite o nome ou o código" value="' + esc(v.q) + '"></label><button class="vd-link" type="button" data-vd-limpa>Cancelar</button></div><div id="vd-ach">' + htmlAchados() + "</div>" +
       (v.itens.length ? '<div class="vd-cesta"><h4>Na venda</h4><ul class="vd-its">' + v.itens.slice().reverse().map(function (i) {
         var p = porCod[i.cod];
         return (i.cod === v.novo ? '<li class="novo">' : "<li>") + "<span>" + esc(p[1]) + (p[3] ? '<button class="vd-mp" type="button" data-vd-mp="' + esc(i.cod) + '" aria-expanded="' + !!i.abre + '" aria-label="Mudar o preço de ' + esc(p[1]) + '">' + brl(preco(i)) + "<u>" + (i.abre ? "Fechar" : "Mudar") + "</u></button>" + htmlTira(i, p[1], "vd-link") : '<small class="r">Sem preço no Linx</small>' + htmlTira(i, p[1], "vd-link")) + '</span><div class="vd-q"><button type="button" data-vd-mais="-1" data-cod="' + esc(i.cod) + '" aria-label="' + (i.q === 1 ? "Tirar " : "Um a menos de ") + esc(p[1]) + '">−</button><input inputmode="numeric" maxlength="3" data-vd-qtd="' + esc(i.cod) + '" value="' + i.q + '" aria-label="Quantidade de ' + esc(p[1]) + '"><button type="button" data-vd-mais="1" data-cod="' + esc(i.cod) + '" aria-label="Um a mais de ' + esc(p[1]) + '">+</button></div>' + (i.abre && p[3] ? htmlPreco(i, p[1]) : "") + htmlTira(i, p[1], "vd-apaga") + "</li>";
@@ -287,10 +285,14 @@
   function baixar(id) {
     return api("POST", "/api/vender/" + id + "/baixar", {}).then(function (r) { feita = r.venda; feita.baixou = true; vista = "feita"; v = null; erro = ""; pinta(); seguir(); });
   }
+  function buscando() { $("#modal").classList.toggle("vd-buscando", vista === "montar" && !!v && v.passo === 1 && !!v.q.trim()); }
+  // altura do teclado do celular, para dar para rolar até o último produto da pesquisa
+  if (window.visualViewport) visualViewport.addEventListener("resize", function () { document.documentElement.style.setProperty("--tec", Math.max(0, Math.round(innerHeight - visualViewport.height)) + "px"); });
   function pinta(foco) {
     var c = $("#vd-corpo");
     if (!c) return;
     $("#modal").classList.toggle("vd-montando", !!d && vista === "montar" && !v.paga); // o Voltar de cima fecharia a venda; vale o de baixo, um passo por vez
+    buscando();
     $("#vd-t").textContent = vista === "montar" ? (v.paga ? "Pagamento da venda " + v.paga.id : v.troca ? "Alterar venda " + v.troca : v.junto ? "Mais para a venda " + v.junto.id : NOME[v.tipo]) : vista === "feita" ? (feita.tipo === "ifood" ? "iFood " + feita.pedido : "Venda " + feita.id) : "Vender";
     c.innerHTML = '<div id="vd-erro" class="px-msg ruim" role="alert"' + (erro ? "" : " hidden") + ">" + esc(erro) + "</div>" + (!d ? (erro ? '<button class="btn" type="button" data-vd-denovo>Tentar de novo</button>' : '<p class="vd-sub">Carregando os produtos do Linx</p>') : vista === "montar" ? htmlMontar() : vista === "feita" ? htmlFeita() : htmlInicio());
     if (foco && $(foco)) $(foco).focus({ preventScroll: true });
@@ -306,7 +308,7 @@
       poe(r);
       var s = sessao();
       try { if (s) localStorage.setItem("vd-lista", JSON.stringify({ u: s.u.id, pc: r.pc, temPc: r.temPc, versaoPc: r.versaoPc, quando: r.quando, produtos: r.produtos })); } catch (e) { /* sem espaço: só não abre na hora */ }
-      if (v) { v.itens = v.itens.filter(function (i) { return porCod[i.cod]; }); if (v.tirado && !porCod[v.tirado.i.cod]) v.tirado = null; }
+      if (v) v.itens = v.itens.filter(function (i) { return porCod[i.cod]; });
     });
   }
   function carregar() {
@@ -326,7 +328,7 @@
       var s = porCod[cod][3] && !loja ? sugestao(i) : 0;
       if (s) i.aj = s - cent(porCod[cod][3]);
     }
-    v.q = ""; v.escolha = {}; v.tirado = null; erro = ""; v.novo = cod;
+    v.q = ""; v.escolha = {}; erro = ""; v.novo = cod;
     pinta("#vd-q");
     v.novo = "";
     var m = $("#modal"); if (m) m.scrollTop = 0;
@@ -353,7 +355,7 @@
   function irPara(n) {
     var e = n > 1 ? erroProdutos() : "";
     if (e) v.passo = 1; else if (n > 2 && (e = erroPagamento())) v.passo = 2; else v.passo = n;
-    v.q = ""; v.tirado = null;
+    v.q = "";
     if (e) return falha(e);
     erro = ""; pinta(".vd-passos [aria-current]");
     var m = $("#modal"); if (m) m.scrollTop = 0;
@@ -393,7 +395,7 @@
     }).catch(function (e) { falha(frase(e)); });
     else if (x.vdCopia) navigator.clipboard.writeText(x.vdCopia).then(function () { b.classList.add("ok"); b.textContent = "Copiado"; setTimeout(function () { b.textContent = x.vdCopia; }, 1200); }, function () {});
     else if (x.vdTira) tira(v.itens.find(function (y) { return y.cod === x.vdTira; }));
-    else if (x.vdDesfaz !== undefined) { v.itens.splice(v.tirado.pos, 0, v.tirado.i); v.novo = v.tirado.i.cod; v.tirado = null; erro = ""; pinta('[data-vd-mp="' + v.novo + '"]'); v.novo = ""; }
+    else if (x.vdLimpa !== undefined) { v.q = ""; v.escolha = {}; pinta(); }
     else if (x.vdAdd) por(x.vdAdd, v.escolha[x.vdAdd]);
     else if (x.vdEsc) { v.escolha[x.cod] = x.vdEsc === "0"; $("#vd-ach").innerHTML = htmlAchados(); var ec = $('[data-vd-esc="' + x.vdEsc + '"][data-cod="' + x.cod + '"]'); if (ec) ec.focus({ preventScroll: true }); }
     else if (x.vdMais) {
@@ -488,7 +490,7 @@
       if (t.id === "vd-ped") v.pedido = t.value;
       else if (t.id === "vd-parte") { v.base = { i: 0, txt: t.value }; atualiza(); }
       else if (t.id === "vd-deu") { v.deu = t.value; $("#vd-troco").innerHTML = htmlTroco(); div.querySelectorAll("[data-vd-deu]").forEach(function (b) { b.setAttribute("aria-pressed", String(deuC() === b.dataset.vdDeu * 100)); }); }
-      else if (t.id === "vd-q") { v.q = t.value; $("#vd-ach").innerHTML = htmlAchados(); }
+      else if (t.id === "vd-q") { v.q = t.value; buscando(); $("#vd-ach").innerHTML = htmlAchados(); }
       else if (t.dataset.vdPreco) {
         var i = v.itens.find(function (y) { return y.cod === t.dataset.vdPreco; }), c = valorC(t.value), f = faixa(i);
         i.txt = t.value; i.ruim = !(c >= f[0] && c <= f[1]); i.aj = i.ruim ? 0 : c - cent(porCod[i.cod][3]);

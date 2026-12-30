@@ -228,8 +228,6 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-its > li.arr > .vd-apaga { visibility: visible; }
 .vd-its > li.arr > :not(.vd-apaga) { transform: translateX(var(--x, 0)); }
 .vd-its > li.solto > :not(.vd-apaga) { transition: transform .18s ease-out; }
-.modal .vd p.vd-tirado { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 12px; border-radius: 10px; background: var(--sunk); font-size: 13px; }
-.vd-tirado .vd-link { font-weight: 700; }
 
 /* v2026.12.30zw: botões quadrados com desenho; o total e os botões numa linha só */
 .modal .vd .btn { border-radius: 12px; }
@@ -252,4 +250,28 @@ body:not(.vd-pode) .pb-vender { display: none; }
   .vd-tile { width: 96px; min-height: 80px; font-size: 14px; }
   .vd-tile.largo { width: 124px; }
   .vd-tiles { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); }
+}
+
+/* v2026.12.30zy: pesquisa enxuta no celular, para ver 4 ou mais produtos com o teclado aberto */
+.vd-pq [data-vd-limpa] { display: none; }
+@media (max-width: 1000px) {
+  .modal.vd-buscando .vd ol.vd-passos, .vd-buscando #vd-t, .vd-buscando .pg-topo, .vd-buscando .vd-pe, .vd-buscando .vd-busca span { display: none; }
+  .modal.vd-buscando { padding-bottom: calc(12px + var(--tec, 0px)) !important; }
+  .modal.vd-buscando > .modal-box { padding-top: 10px; }
+  .vd-buscando .vd-pq { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+  .vd-buscando .vd-pq [data-vd-limpa] { display: block; min-height: 40px; font-size: 14px; }
+  .vd-buscando .vd-busca input { margin: 0; }
+  .vd-buscando .vd-a { gap: 4px; }
+  .modal .vd .vd-ach li { gap: 3px; padding: 6px 0; }
+  .vd .vd-ach li > .vd-nm { font-size: 13.5px; line-height: 1.2; }
+  .vd-esc { gap: 8px; }
+  .vd .vd-ach .vd-dois { gap: 5px; }
+  .vd .vd-ach .vd-dois button { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 34px; padding: 0 8px; border-radius: 8px; font-size: 13px; white-space: nowrap; }
+  .vd .vd-ach button.vd-mais1 { min-width: 0; min-height: 34px; padding: 0 11px; border-radius: 8px; font-size: 13px; }
+}
+@media (max-width: 380px) {
+  .vd-esc { gap: 5px; }
+  .vd .vd-ach .vd-dois { gap: 4px; }
+  .vd .vd-ach .vd-dois button { gap: 3px; padding: 0 6px; font-size: 12px; }
+  .vd .vd-ach button.vd-mais1 { padding: 0 9px; font-size: 12.5px; }
 }
