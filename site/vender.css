@@ -31,9 +31,6 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-tot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-radius: 12px; background: #0e0e10; color: #fff; }
 .vd-tot b { color: #ffcc00; font-size: 30px; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .vd .btn.g { width: 100%; min-height: 52px; font-size: 16px; justify-content: center; }
-.vd-esp li { flex-wrap: wrap; }
-.vd-esp .vd-ac { display: flex; gap: 8px; width: 100%; }
-.vd-esp .vd-ac .btn { min-height: 44px; }
 .vd button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 @media (min-width: 1001px) { .pb .pb-vender { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: flex-start; gap: 14px; } }
 .vd-env { display: grid; gap: 4px; padding: 16px; border-radius: 12px; background: var(--sunk); }
@@ -53,9 +50,6 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-troco b { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .modal .vd .btn.vd-lanca { background: #15803d; border-color: #15803d; color: #fff; }
 .vd details .vd-dig { margin-bottom: 12px; }
-.vd-esp .vd-ac { flex-wrap: wrap; }
-.vd-esp .vd-ac .btn { flex: 1 1 auto; width: auto; padding-inline: 10px; white-space: nowrap; }
-.vd-esp .vd-ac .vd-lanca { flex-basis: 100%; }
 .vd-env-t { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .vd-barra { height: 14px; margin: 6px 0; border-radius: 7px; background: var(--line, #d9d9de); overflow: hidden; }
 .vd-barra i { display: block; height: 100%; border-radius: 7px; background: #15803d; transition: width .6s ease-out; }
@@ -105,3 +99,30 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-sug { min-height: 36px; margin: 2px 0 6px; padding: 0 14px; border: 1px solid var(--ink); border-radius: 18px; background: #ffc800; color: #0d0d0f; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
 .vd-sug[aria-pressed="true"] { border-color: var(--line); background: var(--surface); color: var(--ink); font-weight: 500; }
 .modal .vd .vd-ach .vd-sug { flex: none; min-width: 84px; min-height: 40px; margin: 0; font-size: 15px; white-space: nowrap; }
+
+/* entrada do Vender: botões menores em cima e um pedido por linha embaixo */
+.vd-ini { display: grid; gap: 16px; }
+.vd-ini .vd-a { grid-template-columns: 1fr 1fr; gap: 10px; }
+.vd-ini .vd-b { gap: 6px; padding: 0; border: 0; min-height: 0; }
+.vd-ini .vd-tipo { padding: 12px 14px; align-content: start; }
+.vd-ini .vd-tipo b { font-size: 20px; }
+.vd-ini .vd-tipo span { font-size: 13px; }
+.vd-esp + h4 { margin-top: 14px; }
+.modal .vd .vd-esp li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "n v" "i i" "f b" "a a"; align-items: center; gap: 2px 12px; padding: 8px 0; }
+.vd-n { grid-area: n; font-size: 14px; }
+.vd-vl { grid-area: v; font-size: 15px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vd-it { grid-area: i; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vd li.ab .vd-it { white-space: normal; }
+.vd li .vd-fp { grid-area: f; font-size: 13px; }
+.vd-fp em { font-style: normal; font-weight: 700; }
+.vd-fp em.erro { color: var(--bad); }
+.vd-bt { grid-area: b; display: flex; gap: 6px; justify-content: flex-end; }
+.vd-esp .vd-ac { grid-area: a; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 0 4px; }
+.vd-esp .vd-ac small { flex-basis: 100%; }
+.modal .vd .vd-esp .btn { width: auto; min-height: 38px; padding: 0 12px; font-size: 13px; white-space: nowrap; }
+@media (min-width: 1001px) {
+  .modal .vd .vd-esp li { grid-template-columns: 96px minmax(0, 1fr) minmax(200px, 300px) 90px 208px; grid-template-areas: "n i f v b" ". a a a a"; gap: 0 16px; padding: 5px 0; }
+  .vd-esp .vd-ac { justify-content: flex-end; }
+  .vd-esp .vd-ac small { flex: 1; font-size: 13px; }
+  .modal .vd .vd-esp .btn { min-height: 34px; }
+}
