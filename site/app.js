@@ -10198,8 +10198,23 @@
   }
   // a extensão está instalada NESTE computador? então ela começa na hora, sem esperar a próxima checagem (até 30 s)
   window.addEventListener("message", (ev) => {
-    if (ev.source === window && ev.data && ev.data.sbIfoodAqui) S.ifoodAqui = String(ev.data.sbIfoodAqui);
+    if (ev.source !== window || !ev.data || !ev.data.sbIfoodAqui) return;
+    S.ifoodAqui = String(ev.data.sbIfoodAqui);
+    S.ifoodSemCodigo = !!ev.data.semCodigo;
+    ifoodLigarSozinho();
   });
+  // v2026.12.30r: extensão nova, sem código, e um administrador com o site aberto: o site cria o código e entrega, ninguém digita
+  async function ifoodLigarSozinho() {
+    if (!S.ifoodSemCodigo || S.ifoodLigando) return;
+    clearTimeout(S.ifoodLigarT);
+    if (!S.usuario || !S.usuario.admin) return void (S.ifoodLigarT = setTimeout(ifoodLigarSozinho, 10000)); // espera o administrador entrar
+    S.ifoodLigando = true;
+    try {
+      const j = await api("POST", "/api/vigia/codigo-ifood", { auto: true });
+      window.postMessage({ sbIfoodCodigo: j.codigo }, location.origin);
+      msg("A extensão do iFood foi ligada ao site neste computador.", "ok");
+    } catch (e) { S.ifoodLigando = false; }
+  }
   const bpChamaExtensao = () => window.postMessage({ sbIfoodAgora: true }, location.origin);
   function bpAvisoLogin(ligado) {
     if (!!S.ifoodLogin === !!ligado) return;
