@@ -2731,10 +2731,11 @@
     const volta = [...x.ze, ...x.ifood].find((p) => p.volta && !ldAtivo(p));
     const sit = apps.map((app) => {
       const p = ps[app];
+      if (!p && indo(app)) return `<span class="lg-s ld-indo ${app}">${LG_NOME[app]}: enviando</span>`;
       if (p) {
         const v = app === "ifood" ? lojaTexto(LD.r) : null;
         const q = p.acao === "ligar" ? "ativando" : "desativando";
-        return `<span class="lg-s ld-indo">${LG_NOME[app]}: ${q}${p.status === "ligando" ? " agora" : app === "ze" ? ", leva uns 3 minutos" : v.ruim ? ", esperando o computador da loja" : ", começa em menos de 1 minuto"}${ldPara(p) ? `<button class="ld-lk" type="button" data-ld-cancelar="${p.id}" aria-label="Parar: ${esc(nome)} no ${LG_NOME[app]}">Parar</button>` : ""}</span>`;
+        return `<span class="lg-s ld-indo ${app}">${LG_NOME[app]}: ${q}${p.status === "ligando" ? " agora" : app === "ze" ? ", leva uns 3 min" : v.ruim ? ", esperando o computador da loja" : ", começa em até 1 min"}${ldPara(p) ? `<button class="ld-lk" type="button" data-ld-cancelar="${p.id}" aria-label="Parar: ${esc(nome)} no ${LG_NOME[app]}">Parar</button>` : ""}</span>`;
       }
       const u = ((LD.r && LD.r.pedidos) || []).find((y) => y.app === app && y.alvos.some((z) => ldDoAlvo(x, app, z)));
       if (u && ldNaoAchou(u)) return LD.busca && LD.busca.k === x.k ? "" : `<span class="lg-s lg-ruim">Não encontrei no ${LG_NOME[app]}. <button class="ld-lk" type="button" data-ld-ens="${app}" data-ld-k="${esc(x.k)}">Colar o nome que está lá</button></span>`;
@@ -2892,7 +2893,7 @@
     const f = [];
     if (ok.length) f.push(`${v[0]} no ${ok.join(" e no ")}`);
     if (nao.length) f.push(`${ok.length ? "mas não" : "Não"} consegui ${v[1]} no ${nao.map((p) => LG_NOME[p.app]).join(" nem no ")}`);
-    const espera = vai.map((p) => `${v[2]} no ${LG_NOME[p.app]}${p.status === "ligando" ? "" : p.app === "ze" ? ", leva uns 3 minutos" : ", esperando o computador da loja"}`);
+    const espera = vai.map((p) => `${v[2]} no ${LG_NOME[p.app]}${p.status === "ligando" ? "" : p.app === "ze" ? ", leva uns 3 min" : ", esperando o computador da loja"}`);
     const motivos = nao.map((p) => (nao.length > 1 ? `${LG_NOME[p.app]}: ` : "") + ldMotivo(p));
     return { ok: f.join(", "), espera, motivos, ruim: nao.length > 0, fim: !vai.length };
   }
