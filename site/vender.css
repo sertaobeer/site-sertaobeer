@@ -219,3 +219,14 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-pg .vd-f button { min-height: 40px; padding: 2px; }
 .vd-pv input::placeholder { font-weight: 400; }
 @media (max-width: 1000px) { .vd-pg .vd-f button { font-size: 13px; } .vd-pg { gap: 6px; padding: 8px 10px 10px; } }
+
+/* v2026.12.30zv: apagar produto da venda, no link ou arrastando a linha para a esquerda */
+.vd-its > li { position: relative; }
+.vd-its .vd-link { min-height: 30px; color: var(--muted); }
+.vd-apaga { position: absolute; top: 0; right: 0; bottom: 0; width: 80px; border: 0; background: #c62828; color: #fff; font: inherit; font-size: 14px; font-weight: 700; visibility: hidden; cursor: pointer; }
+.vd-its > li.arr { overflow: hidden; }
+.vd-its > li.arr > .vd-apaga { visibility: visible; }
+.vd-its > li.arr > :not(.vd-apaga) { transform: translateX(var(--x, 0)); }
+.vd-its > li.solto > :not(.vd-apaga) { transition: transform .18s ease-out; }
+.modal .vd p.vd-tirado { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 12px; border-radius: 10px; background: var(--sunk); font-size: 13px; }
+.vd-tirado .vd-link { font-weight: 700; }

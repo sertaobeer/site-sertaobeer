@@ -195,12 +195,20 @@
     }).join("") + "</ul>";
   }
   // v2026.12.30zs: um passo de cada vez (pedido do Tálisson, 30/12): produtos, pagamento e só então lançar, guardar ou voltar
+  // apagar da venda: o link à vista e o botão vermelho que aparece ao arrastar a linha para a esquerda
+  function htmlTira(i, nome, c) { return '<button class="' + c + '" type="button" data-vd-tira="' + esc(i.cod) + '"' + (c === "vd-apaga" ? ' tabindex="-1" aria-hidden="true"' : ' aria-label="Apagar ' + esc(nome) + ' da venda"') + ">Apagar</button>"; }
+  function tira(i) {
+    v.tirado = { i: i, pos: v.itens.indexOf(i) };
+    v.itens = v.itens.filter(function (y) { return y !== i; });
+    i.abre = false; erro = ""; pinta("[data-vd-desfaz]");
+  }
   function htmlProdutos() {
     return htmlJunto() + (v.tipo === "ifood" ? '<label>Número do pedido do iFood<input id="vd-ped" inputmode="numeric" autocomplete="off" maxlength="20" value="' + esc(v.pedido) + '"></label>' : "") +
       '<label class="vd-busca">Adicionar produto<input id="vd-q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Digite o nome ou o código" value="' + esc(v.q) + '"></label><div id="vd-ach">' + htmlAchados() + "</div>" +
+      (v.tirado ? '<p class="vd-tirado vd-cesta" role="status"><span>' + esc(porCod[v.tirado.i.cod][1]) + ' saiu da venda.</span><button class="vd-link" type="button" data-vd-desfaz>Desfazer</button></p>' : "") +
       (v.itens.length ? '<div class="vd-cesta"><h4>Na venda</h4><ul class="vd-its">' + v.itens.slice().reverse().map(function (i) {
         var p = porCod[i.cod];
-        return (i.cod === v.novo ? '<li class="novo">' : "<li>") + "<span>" + esc(p[1]) + (p[3] ? '<button class="vd-mp" type="button" data-vd-mp="' + esc(i.cod) + '" aria-expanded="' + !!i.abre + '" aria-label="Mudar o preço de ' + esc(p[1]) + '">' + brl(preco(i)) + "<u>" + (i.abre ? "Fechar" : "Mudar") + "</u></button>" : '<small class="r">Sem preço no Linx</small>') + '</span><div class="vd-q"><button type="button" data-vd-mais="-1" data-cod="' + esc(i.cod) + '" aria-label="' + (i.q === 1 ? "Tirar " : "Um a menos de ") + esc(p[1]) + '">−</button><input inputmode="numeric" maxlength="3" data-vd-qtd="' + esc(i.cod) + '" value="' + i.q + '" aria-label="Quantidade de ' + esc(p[1]) + '"><button type="button" data-vd-mais="1" data-cod="' + esc(i.cod) + '" aria-label="Um a mais de ' + esc(p[1]) + '">+</button></div>' + (i.abre && p[3] ? htmlPreco(i, p[1]) : "") + "</li>";
+        return (i.cod === v.novo ? '<li class="novo">' : "<li>") + "<span>" + esc(p[1]) + (p[3] ? '<button class="vd-mp" type="button" data-vd-mp="' + esc(i.cod) + '" aria-expanded="' + !!i.abre + '" aria-label="Mudar o preço de ' + esc(p[1]) + '">' + brl(preco(i)) + "<u>" + (i.abre ? "Fechar" : "Mudar") + "</u></button>" + htmlTira(i, p[1], "vd-link") : '<small class="r">Sem preço no Linx</small>' + htmlTira(i, p[1], "vd-link")) + '</span><div class="vd-q"><button type="button" data-vd-mais="-1" data-cod="' + esc(i.cod) + '" aria-label="' + (i.q === 1 ? "Tirar " : "Um a menos de ") + esc(p[1]) + '">−</button><input inputmode="numeric" maxlength="3" data-vd-qtd="' + esc(i.cod) + '" value="' + i.q + '" aria-label="Quantidade de ' + esc(p[1]) + '"><button type="button" data-vd-mais="1" data-cod="' + esc(i.cod) + '" aria-label="Um a mais de ' + esc(p[1]) + '">+</button></div>' + (i.abre && p[3] ? htmlPreco(i, p[1]) : "") + htmlTira(i, p[1], "vd-apaga") + "</li>";
       }).join("") + "</ul></div>" : '<p class="vd-sub vd-vazio vd-cesta">Digite o nome e toque em Adicionar, ou passe o leitor de código de barras.</p>');
   }
   function htmlPassos() {
@@ -288,7 +296,7 @@
       poe(r);
       var s = sessao();
       try { if (s) localStorage.setItem("vd-lista", JSON.stringify({ u: s.u.id, pc: r.pc, temPc: r.temPc, versaoPc: r.versaoPc, quando: r.quando, produtos: r.produtos })); } catch (e) { /* sem espaço: só não abre na hora */ }
-      if (v) v.itens = v.itens.filter(function (i) { return porCod[i.cod]; });
+      if (v) { v.itens = v.itens.filter(function (i) { return porCod[i.cod]; }); if (v.tirado && !porCod[v.tirado.i.cod]) v.tirado = null; }
     });
   }
   function carregar() {
@@ -303,7 +311,7 @@
     var i = v.itens.find(function (x) { return x.cod === cod; });
     if (i) i.q = Math.min(999, i.q + 1); else v.itens.push(i = { cod: cod, q: 1 });
     if (fechado) { i.aj = sugestao(i) - cent(porCod[cod][3]); i.ruim = false; }
-    v.q = ""; v.escolha = {}; erro = ""; v.novo = cod;
+    v.q = ""; v.escolha = {}; v.tirado = null; erro = ""; v.novo = cod;
     pinta("#vd-q");
     v.novo = "";
     var m = $("#modal"); if (m) m.scrollTop = 0;
@@ -330,7 +338,7 @@
   function irPara(n) {
     var e = n > 1 ? erroProdutos() : "";
     if (e) v.passo = 1; else if (n > 2 && (e = erroPagamento())) v.passo = 2; else v.passo = n;
-    v.q = "";
+    v.q = ""; v.tirado = null;
     if (e) return falha(e);
     erro = ""; pinta(".vd-passos [aria-current]");
     var m = $("#modal"); if (m) m.scrollTop = 0;
@@ -369,12 +377,14 @@
       navigator.clipboard.writeText("Venda " + r.relatorio.id + ", " + r.relatorio.em + "\n" + r.relatorio.texto).then(function () { b.textContent = "Copiado. Cole na conversa com o Claude"; });
     }).catch(function (e) { falha(frase(e)); });
     else if (x.vdCopia) navigator.clipboard.writeText(x.vdCopia).then(function () { b.classList.add("ok"); b.textContent = "Copiado"; setTimeout(function () { b.textContent = x.vdCopia; }, 1200); }, function () {});
+    else if (x.vdTira) tira(v.itens.find(function (y) { return y.cod === x.vdTira; }));
+    else if (x.vdDesfaz !== undefined) { v.itens.splice(v.tirado.pos, 0, v.tirado.i); v.novo = v.tirado.i.cod; v.tirado = null; erro = ""; pinta('[data-vd-mp="' + v.novo + '"]'); v.novo = ""; }
     else if (x.vdAdd) por(x.vdAdd, v.escolha[x.vdAdd]);
     else if (x.vdEsc) { v.escolha[x.cod] = x.vdEsc === "1"; $("#vd-ach").innerHTML = htmlAchados(); var ec = $('[data-vd-esc="' + x.vdEsc + '"][data-cod="' + x.cod + '"]'); if (ec) ec.focus({ preventScroll: true }); }
     else if (x.vdMais) {
       var i = v.itens.find(function (y) { return y.cod === x.cod; });
+      if (i.q + Number(x.vdMais) < 1) return tira(i);
       i.q = Math.min(999, i.q + Number(x.vdMais));
-      if (i.q < 1) v.itens = v.itens.filter(function (y) { return y !== i; });
       erro = ""; pinta('[data-vd-mais="' + x.vdMais + '"][data-cod="' + x.cod + '"]');
     } else if (x.vdMp) { var m = v.itens.find(function (y) { return y.cod === x.vdMp; }); if (m.abre && m.ruim) { m.ruim = false; m.aj = 0; } m.abre = !m.abre; erro = ""; pinta(m.abre ? '[data-vd-preco="' + x.vdMp + '"]' : '[data-vd-mp="' + x.vdMp + '"]'); }
     else if (x.vdCent) {
@@ -407,6 +417,34 @@
       b.disabled = true;
       api("POST", "/api/estoque-valor/atualizar", {}).then(function () { leitura = "Lendo o Linx. Toque aqui em 3 minutos"; return carregar(); }, function (e) { falha(frase(e)); });
     }
+  }
+  // celular: arrastar o produto para a esquerda mostra Apagar; para a direita (ou tocar em outro lugar) esconde
+  function arrastar(div) {
+    var L = 88, a = null;
+    function poe(li, x, solto) { li.classList.toggle("arr", x < 0 || !solto); li.classList.toggle("solto", !!solto); li.style.setProperty("--x", x + "px"); }
+    function fecha(menos) { div.querySelectorAll(".vd-its li.arr").forEach(function (li) { if (li !== menos) poe(li, 0, true); }); }
+    div.addEventListener("touchstart", function (e) {
+      var t = e.touches[0], li = e.target.closest(".vd-its > li");
+      a = null;
+      if (!e.target.closest(".vd-apaga")) fecha(li);
+      if (!li || e.touches.length !== 1 || e.target.closest(".vd-apaga, .vd-pr")) return;
+      a = { li: li, x: t.clientX, y: t.clientY, de: li.classList.contains("arr") ? -L : 0, vai: false, dx: 0 };
+    }, { passive: true });
+    div.addEventListener("touchmove", function (e) {
+      if (!a) return;
+      var t = e.touches[0], dx = t.clientX - a.x, dy = t.clientY - a.y;
+      if (!a.vai) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        if (Math.abs(dy) > Math.abs(dx) || (dx > 0 && !a.de)) { a = null; return; }
+        a.vai = true;
+      }
+      if (e.cancelable) e.preventDefault();
+      a.dx = Math.max(-L - 24, Math.min(0, a.de + dx));
+      poe(a.li, a.dx, false);
+    }, { passive: false });
+    function solta() { if (a && a.vai) poe(a.li, a.dx < -L / 2 ? -L : 0, true); a = null; }
+    div.addEventListener("touchend", solta, { passive: true });
+    div.addEventListener("touchcancel", solta, { passive: true });
   }
   function lerPessoas() { api("GET", "/api/vender/quem").then(function (r) { pessoas = r.pessoas; if (d && vista === "inicio" && !erro) pinta(); }, function () {}); }
   // mostra o botão da tela inicial só para quem pode vender; confere de novo quando troca a pessoa
@@ -444,7 +482,8 @@
       }
       else if (t.dataset.vdQtd) { var n = parseInt(t.value, 10); if (n > 0) { v.itens.find(function (y) { return y.cod === t.dataset.vdQtd; }).q = n; atualiza(); } }
     });
-    div.addEventListener("focusout", function (ev) { var c = ev.target.dataset && ev.target.dataset.vdQtd, i = c && v && v.itens.find(function (y) { return y.cod === c; }); if (i) ev.target.value = i.q; });
+    div.addEventListener("focusout", function (ev) { var c = ev.target.dataset && ev.target.dataset.vdQtd, i = c && v && v.itens.find(function (y) { return y.cod === c; }); if (!i) return; if (/^\s*0+\s*$/.test(ev.target.value)) setTimeout(function () { if (v && v.itens.indexOf(i) >= 0) tira(i); }, 0); else ev.target.value = i.q; });
+    arrastar(div);
     // leitor de código de barras digita o número e manda Enter
     div.addEventListener("keydown", function (ev) {
       if (ev.key !== "Enter" || ev.target.id !== "vd-q") return;
