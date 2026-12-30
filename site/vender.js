@@ -140,8 +140,11 @@
   function acento(t) { return t.replace(/\bJa\b/g, "Já").replace(/\bNao\b/g, "Não").replace(/\bnao\b/g, "não").replace(/\bja\b/g, "já").replace(/e diferente/g, "é diferente").replace(/esta (livre|na tela)/g, "está $1").replace(/de baixa a mao/g, "dê baixa à mão"); }
   function noLinx(x) { return x.envio === "registrada" || baixando(x); }
   function baixando(x) { return x.envio === "bfila" || x.envio === "bmontando"; }
-  function podeBaixar(x) { return d.pc && d.versaoPc >= 9.5 && x.envio === "registrada"; }
-  function htmlGrupo(t, l) { return l.length ? "<h4>" + t + " (" + l.length + ')</h4><ul class="vd-esp">' + l.map(htmlLinha).join("") + "</ul>" : ""; }
+  function podeBaixar(x) { return d.pc && d.versaoPc >= 9.7 && x.envio === "registrada" && !!d.caixa && d.caixa.eu; }
+  // baixa é só de quem está com o caixa aberto no Linx. Sem saber quem é, "Já dei baixa" fica para todos, como antes
+  function podeJa() { return adm() || !d.caixa || !d.caixa.nome || d.caixa.eu; }
+  function deQuem() { return !d.pc || !(d.versaoPc >= 9.7) || !d.caixa ? "" : d.caixa.nome ? "Caixa aberto no Linx: " + d.caixa.nome + "." + (d.caixa.eu ? "" : " Só quem está com o caixa aberto dá baixa.") : "Não consegui ver no Linx de quem é o caixa. Deixe a tela em Caixa Livre."; }
+  function htmlGrupo(t, l, nota) { return l.length ? "<h4>" + t + " (" + l.length + ")</h4>" + (nota ? '<p class="vd-sub vd-dono">' + esc(nota) + "</p>" : "") + '<ul class="vd-esp">' + l.map(htmlLinha).join("") + "</ul>" : ""; }
   // um pedido por linha: o essencial e um botão só; o resto abre em "Mais"
   function htmlLinha(x) {
     var id = x.id, reg = x.envio === "registrada", ab = mais === id || certeza === id;
@@ -150,7 +153,7 @@
     var alt = indo(x) ? "" : reg ? (pede(x) ? "Cliente quer mais" : "") : "Alterar";
     var bAlt = function (c) { return alt ? b(alt, 'data-vd-alt="' + id + '"').replace('class="btn', 'class="' + c + " btn") : ""; };
     return '<li class="' + (ab ? "ab" : "") + '"><b class="vd-n">' + (x.tipo === "ifood" ? "iFood " + esc(x.pedido) : "Venda " + id) + '</b><span class="vd-it">' + htmlItensDe(x) + '</span><small class="vd-fp">' + esc(x.criado_em.slice(11, 16)) + ", " + esc(formas(x)) + (x.recebido && troco(x) ? ", troco " + brl(troco(x)) : "") + (x.envio && (!reg || x.envio_det) ? ' <em class="' + (reg ? "erro" : x.envio) + '">' + (reg ? (/^Na baixa|some R|use .*trocou|aumento/.test(x.envio_det) ? esc(x.envio_det.replace(/Na baixa, use .*$/, "Pagamento trocado")) : "A baixa não terminou") : CURTO[x.envio]) + "</em>" : "") + '</small><b class="vd-vl">' + brl(x.centavos) + '</b><div class="vd-bt">' +
-      bAlt("vd-pc") + (indo(x) ? b("Acompanhar", ver) : (lanca ? b(x.envio ? "Lançar de novo" : "Lançar no Linx", 'data-vd-enviar="' + id + '"', 1) : podeBaixar(x) ? b("Recebi, dar baixa", 'data-vd-baixar="' + id + '"', 1) : reg ? b("Já dei baixa", ja) : b("Ver códigos", ver)) + b(ab ? "Fechar" : "Mais", 'data-vd-mais-de="' + (ab ? 0 : id) + '" aria-expanded="' + ab + '"')) + "</div>" +
+      bAlt("vd-pc") + (indo(x) ? b("Acompanhar", ver) : (lanca ? b(x.envio ? "Lançar de novo" : "Lançar no Linx", 'data-vd-enviar="' + id + '"', 1) : podeBaixar(x) ? b("Recebi, dar baixa", 'data-vd-baixar="' + id + '"', 1) : reg ? (podeJa() ? b("Já dei baixa", ja) : "") : b("Ver códigos", ver)) + b(ab ? "Fechar" : "Mais", 'data-vd-mais-de="' + (ab ? 0 : id) + '" aria-expanded="' + ab + '"')) + "</div>" +
       (ab && !indo(x) ? '<div class="vd-ac">' + (x.envio_det ? '<small class="r">' + esc(acento(x.envio_det)) + "</small>" : "") +
         (certeza === id ? b("Sim, cancelar", 'data-vd-fim="cancelada" data-id="' + id + '"') + b("Voltar", 'data-vd-certeza="0"') : bAlt("vd-cel") + (pede(x) ? b("Mudar pagamento", 'data-vd-pg="' + id + '"') : "") + (lanca ? b("Ver códigos", ver) : "") + (podeBaixar(x) ? b("Já dei baixa", ja) : reg ? "" : b("Já lancei no caixa", ja)) + b("Cancelar venda", 'data-vd-certeza="' + id + '"')) + "</div>" : "") + "</li>";
   }
@@ -161,7 +164,7 @@
       '<div class="vd-ini"><section class="vd-a"><button class="vd-tipo y" type="button" data-vd-tipo="balcao"><b>Venda balcão</b><span>Cliente comprando na loja</span></button>' +
       '<button class="vd-tipo" type="button" data-vd-tipo="ifood"><b>iFood</b><span>Pedido que chegou pelo iFood</span></button></section><section class="vd-b">' +
       htmlGrupo("Falta lançar no Linx", d.esperando.filter(function (x) { return !noLinx(x); })) +
-      htmlGrupo("No Linx, falta dar baixa", d.esperando.filter(noLinx)) +
+      htmlGrupo("No Linx, falta dar baixa", d.esperando.filter(noLinx), deQuem()) +
       (d.esperando.length ? "" : '<p class="vd-sub">' + (d.velho ? "Atualizando" : "Nenhuma venda esperando.") + "</p>") + "</section></div>" +
       '<p class="vd-luz' + (d.pc ? " on" : "") + '"><i></i>' + (d.pc ? "Computador do caixa ligado" + (d.versaoPc ? ", versão " + Number(d.versaoPc).toFixed(1) : "") : "Computador do caixa desligado") + ". " + (d.quando ? "Preços do Linx lidos em " + lido() + "." : "A lista do Linx ainda não chegou.") + "</p>" + (!adm() ? "" : '<details class="vd-quem" data-vd-aj' + (ajustes || codigo || leitura || !temPreco ? " open" : "") + '><summary>Ajustes</summary><div class="vd-aj"><button class="btn" type="button" data-vd-ler>' + (leitura || "Ler preços do Linx") + "</button>" + htmlPc() + "</div>" +
         (pessoas ? '<details class="vd-quem"' + (pessoas.aberta ? " open" : "") + "><summary>Quem pode vender</summary>" + pessoas.map(function (f) { return '<label><input type="checkbox" data-vd-pode="' + f.id + '"' + (f.pode ? " checked" : "") + ">" + esc(f.nome) + "</label>"; }).join("") + '<p class="vd-sub">Administrador sempre pode.</p></details>' : "") + "</details>");
@@ -211,7 +214,7 @@
     var t = falhou ? "A baixa não terminou" : { fila: "Lançando no Linx", montando: "Lançando no Linx", bfila: "Dando baixa no Linx", bmontando: "Dando baixa no Linx", registrada: "Concluído", baixada: "Baixa feita", erro: "Não foi para o Linx" }[e];
     return '<div class="vd-env ' + (e === "baixada" ? "registrada" : e || "") + '"><div class="vd-env-t"><b role="status">' + t + "</b>" + (e === "erro" ? "" : '<b id="vd-pct">' + n + "%</b>") + "</div>" +
       (e === "erro" ? "" : '<div class="vd-barra" role="progressbar" aria-label="' + t + '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + n + '"><i style="width:' + n + '%"></i></div>') +
-      '<span id="vd-passo">' + esc(e === "erro" ? acento(feita.envio_det || "") : e === "baixada" ? "Venda finalizada no Linx, sem imprimir o comprovante." : e === "registrada" ? "O pedido está na aba Delivery. Já pode mexer no computador." + (podeBaixar(feita) ? " Quando receber, toque em Recebi, dar baixa." : " Falta dar baixa.") + (feita.envio_det ? " " + feita.envio_det : "") : passo()) + "</span></div>";
+      '<span id="vd-passo">' + esc(e === "erro" ? acento(feita.envio_det || "") : e === "baixada" ? "Venda finalizada no Linx, sem imprimir o comprovante." : e === "registrada" ? "O pedido está na aba Delivery. Já pode mexer no computador." + (podeBaixar(feita) ? " Quando receber, toque em Recebi, dar baixa." : d.caixa && d.caixa.nome && !d.caixa.eu ? " A baixa é com " + d.caixa.nome + ", que está com o caixa aberto." : " Falta dar baixa.") + (feita.envio_det ? " " + feita.envio_det : "") : passo()) + "</span></div>";
   }
   function andar() {
     var n = andou(), b = $(".vd-barra");
