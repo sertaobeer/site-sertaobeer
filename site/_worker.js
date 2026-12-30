@@ -6640,7 +6640,7 @@ async function roboLigar(db, env, req, metodo, corpo) {
     await ligarVencer(db);
     // robô antigo só sabe LIGAR: pedido de desativar só vai para quem diz que sabe desligar
     const sabe = new URL(req.url).searchParams.get("desliga") === "1";
-    const r = await db.prepare(`SELECT id, nome, alvos, acao FROM ligar WHERE app='ze' AND status IN ('pedido','ligando')${sabe ? "" : " AND acao='ligar'"} ORDER BY id LIMIT 30`).all();
+    const r = await db.prepare(`SELECT id, nome, alvos, acao FROM ligar WHERE app='ze' AND status IN ('pedido','ligando')${sabe ? "" : " AND acao='ligar'"} ORDER BY id LIMIT 60`).all();
     const l = r.results || [];
     if (l.length) await db.batch(l.map((x) => db.prepare("UPDATE ligar SET status='ligando', atualizado_em=? WHERE id=?").bind(agora(), x.id)));
     return { ok: true, pedidos: l.map((x) => ({ id: x.id, nome: x.nome, acao: x.acao, alvos: jsonOu(x.alvos, []) })) };
