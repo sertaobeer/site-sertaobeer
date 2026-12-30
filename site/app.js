@@ -3506,14 +3506,22 @@
     };
     return `<section class="pn-k"><h3>Para resolver${L.length ? `<em>${L.length}</em>` : ""}</h3>${L.length ? L.slice(0, 3).map(it).join("") : '<p class="pn-v">Nada agora. Caixa, notas e produtos em dia.</p>'}${L.length > 3 ? `<button class="pn-l pn-mais" type="button" data-act="falta-hoje"><span>${L.length === 4 ? "Ver mais 1" : `Ver os outros ${L.length - 3}`}</span>${PN_IR}</button>` : ""}</section>`;
   }
-  // só as metas que não batem ou estão quase no limite; batendo todas, o quadro não aparece
+  // o portfólio ativo agora fica sempre à vista (v2026.12.30zn, pedido do Tálisson); embaixo, só as metas que não batem ou estão quase no limite
   function pnMetas(v) {
-    const fora = pgFora(v), perto = pgPerto(v);
-    const semMetas = v && v.ligado && (!v.metas || Date.now() - v.metasEm > 2 * 3600000);
-    if (!fora.length && !perto.length && !semMetas) return "";
+    if (!v || !v.ligado) return "";
+    const fora = pgFora(v), perto = pgPerto(v), P = "idealPortfolioRate";
     const pos = (x, val) => Math.max(0, Math.min(100, x.pct ? val : val * 20));
-    const m = (x) => `<button class="pn-m" type="button" ${pnAb("vivo")}><span class="pn-mt"><span>${esc(x.nome)}<small>meta ${pgMetaTx(x, x.meta)}</small></span><b class="${fora.includes(x) ? "r" : "am"}">${pgMetaTx(x, x.valor)}</b></span><i style="--a:${pos(x, x.valor)}%;--t:${pos(x, x.meta)}%"></i>${x.id === "idealPortfolioRate" && v.portfolio ? `<small>Ativos agora: ${v.portfolio.ativos} de ${v.portfolio.total}</small>` : ""}</button>`;
-    return `<section class="pn-k"><h3>${fora.length || perto.length ? pgMetasTit(fora, perto) : "Metas do Zé"}</h3>${[...fora, ...perto].map(m).join("") || '<p class="pn-v">Ainda não consegui ler.</p>'}</section>`;
+    const m = (x, nome, sub, val, cor) => `<button class="pn-m" type="button" ${pnAb("vivo")}><span class="pn-mt"><span>${nome}<small>${sub}</small></span><b class="${cor}">${pgMetaTx(x, val)}</b></span><i style="--a:${pos(x, val)}%;--t:${x.meta == null ? -9 : pos(x, x.meta)}%"></i></button>`;
+    const ideal = (v.metas || []).find((x) => x.id === P) || { id: P, pct: true, meta: null, valor: null };
+    const temMeta = ideal.meta != null, p = v.portfolio;
+    const meta = temMeta ? `meta ${pgMetaTx(ideal, ideal.meta)}` : "";
+    const cuidar = [...fora, ...perto];
+    // sem a leitura de agora, mostra a média da semana, que é o número da meta
+    const topo = p
+      ? m(ideal, "Portfólio ativo agora", `${p.ativos} de ${p.total}${temMeta ? `, ${meta}` : ""}`, p.pct, temMeta && p.pct < ideal.meta ? "r" : "")
+      : ideal.valor != null && !cuidar.includes(ideal) ? m(ideal, "Portfólio ideal", `na semana${temMeta ? `, ${meta}` : ""}`, ideal.valor, "") : "";
+    const l = topo + cuidar.map((x) => m(x, esc(x.nome), `${x.id === P ? "na semana, " : ""}meta ${pgMetaTx(x, x.meta)}`, x.valor, fora.includes(x) ? "r" : "am")).join("");
+    return `<section class="pn-k"><h3>Metas do Zé</h3>${l || '<p class="pn-v">Ainda não consegui ler.</p>'}</section>`;
   }
   function pnMoto(v) {
     const leu = v && v.ligado && !v.velho;
