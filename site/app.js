@@ -2517,6 +2517,8 @@
   const ldNorm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/(\d)[,.](\d)/g, "$1.$2").replace(/(\d)\s+(ml|l|g|kg)\b/g, "$1$2");
   const ldMs = (s) => Date.parse(String(s || "") + "-03:00");
   const ldAndando = (p) => p.status === "pedido" || p.status === "ligando";
+  const CONFIRMA_MS = 4000; // mostra "Ativado"/"Desativado" por um instante antes da linha sair (v2026.12.30zd)
+  let ldIgnorarFeito = false; // true só enquanto calcula o bloco de origem, para segurar a linha no lugar
   const ldRuim = (p) => p.status === "erro" || (p.status === "feito" && p.conferido === "nao");
   // junta os dois catálogos com o que foi mudado depois da última leitura
   function ldMontar(D) {
@@ -2548,8 +2550,11 @@
   // situação de agora: vale a última mudança feita pelo site, até o app ser lido de novo
   function ldAtivo(p) {
     const u = ((LD.r && LD.r.pedidos) || []).find((x) => x.app === p.app && x.status === "feito" && x.alvos.some((y) => String(y.id) === p.id));
+    if (u && ldIgnorarFeito) return p.ativo; // segura a linha no bloco de origem durante a confirmação
     return u && !(LD.M.leitura[p.app] >= ldMs(u.atualizadoEm) + AT_FOLGA) ? u.acao === "ligar" : p.ativo;
   }
+  // pedido que ACABOU de terminar (mostra "Ativado"/"Desativado" por um instante)
+  const ldRecemFeito = (x, app) => ((LD.r && LD.r.pedidos) || []).find((p) => (!app || p.app === app) && p.status === "feito" && !ldRuim(p) && Date.now() - ldMs(p.atualizadoEm) < CONFIRMA_MS && p.alvos.some((y) => ldDoAlvo(x, p.app, y)));
   function ldLinhaDe(z) {
     if (z.ifs === null) {
       const f = (ligaPorNome(z.nome, LD.M.lista.ifood) || [])[2];
@@ -2684,11 +2689,31 @@
     ["fora", "Desativados e sem estoque", "Não têm estoque no Linx"],
   ];
   // o bloco também fica parado enquanto a pessoa mexe, como a ordem
+  const ldBlocoCru = (x) => {
+    const c = ldClasse(x), a = ldSit(x.ze), b = ldSit(x.ifood);
+    return !x.est && c !== "sem" ? "fora" : c === "um" ? (a ? "umz" : "umi") : c === "on" && b === null ? "onz" : c === "on" && a === null ? "oni" : c;
+  };
   function ldBloco(x) {
     LD.bl = LD.bl || new Map();
     if (LD.bl.has(x.k)) return LD.bl.get(x.k);
-    const c = ldClasse(x), a = ldSit(x.ze), b = ldSit(x.ifood);
-    const v = !x.est && c !== "sem" ? "fora" : c === "um" ? (a ? "umz" : "umi") : c === "on" && b === null ? "onz" : c === "on" && a === null ? "oni" : c;
+    LD.fb = LD.fb || new Map(); // linhas que acabaram de mudar: ficam no bloco de origem por um instante
+    const pin = LD.fb.get(x.k);
+    let v;
+    if (pin && Date.now() < pin.ate) v = pin.bloco;
+    else {
+      if (pin) LD.fb.delete(x.k);
+      v = ldBlocoCru(x);
+      if (!pin && ldRecemFeito(x)) {
+        ldIgnorarFeito = true;
+        const origem = ldBlocoCru(x); // o bloco onde estava antes de mudar
+        ldIgnorarFeito = false;
+        if (origem !== v) {
+          LD.fb.set(x.k, { bloco: origem, ate: Date.now() + CONFIRMA_MS });
+          v = origem;
+          setTimeout(() => { if ($("#ld-corpo")) ldPintar(); }, CONFIRMA_MS + 80); // depois deixa a linha sair
+        }
+      }
+    }
     LD.bl.set(x.k, v);
     return v;
   }
@@ -2747,6 +2772,8 @@
         const q = p.acao === "ligar" ? "ativando" : "desativando";
         return `<span class="lg-s ld-indo ${app}">${LG_NOME[app]}: ${q}${ldEspera(p, v)}${ldPara(p) ? `<button class="ld-lk" type="button" data-ld-cancelar="${p.id}" aria-label="Parar: ${esc(nome)} no ${LG_NOME[app]}">Parar</button>` : ""}</span>`;
       }
+      const feito = ldRecemFeito(x, app);
+      if (feito) return `<span class="lg-s ld-ok ${app}">${LG_NOME[app]}: ${feito.acao === "ligar" ? "Ativado" : "Desativado"}<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg></span>`;
       const u = ((LD.r && LD.r.pedidos) || []).find((y) => y.app === app && y.alvos.some((z) => ldDoAlvo(x, app, z)));
       if (u && ldNaoAchou(u)) return LD.busca && LD.busca.k === x.k ? "" : `<span class="lg-s lg-ruim">Não encontrei no ${LG_NOME[app]}. <button class="ld-lk" type="button" data-ld-ens="${app}" data-ld-k="${esc(x.k)}">Colar o nome que está lá</button></span>`;
       return u && ldRuim(u) ? `<span class="lg-s lg-ruim">${LG_NOME[app]}: não consegui ${u.acao === "ligar" ? "ativar" : "desativar"}, veja o motivo em "Precisa de você"</span>` : "";
