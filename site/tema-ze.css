@@ -567,11 +567,14 @@ body:not(.em-ajustes):has(.pb) #vigia-faixa, body:not(.em-ajustes):has(.pb) #lem
 /* v2026.12.29r: a aba "Turnos" só existe no computador (compacto.css) */
 .aba-turnos { display: none; }
 /* v2026.12.29x: floco de neve do Gelando */
-.floco { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line-strong); border-radius: 8px; background: transparent; color: #6d6d74; cursor: pointer; }
+.floco { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 8px; background: none; color: #8b939e; cursor: pointer; }
+.floco svg { stroke-width: 1.8; }
 :root[data-theme="dark"] .floco { color: #a9a9b2; }
 .floco:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
-.floco[aria-pressed="true"], .floco.on { border-color: #0b72d9; background: #0b72d9; color: #fff; }
-:root[data-theme="dark"] .floco[aria-pressed="true"], :root[data-theme="dark"] .floco.on { color: #fff; }
+/* sem quadrado (v2026.12.30d): só o floco, azul e mais forte quando está gelando */
+.floco[aria-pressed="true"], .floco.on { color: #0b72d9; }
+#ld-corpo .floco[aria-pressed="true"] svg, #ld-corpo .floco.on svg, .floco.on svg { stroke-width: 2; }
+:root[data-theme="dark"] .floco[aria-pressed="true"], :root[data-theme="dark"] .floco.on { color: #5aa9f7; }
 .floco.on { cursor: default; }
 .lg-gel .lg-l { flex-wrap: nowrap; }
 .lg-gel .lg-n { flex: 1 1 0; }
@@ -620,11 +623,12 @@ button.ch-na:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
 /* v2026.12.30c: lista com abas (layout escolhido pelo Tálisson). Zé é amarelo e iFood é vermelho na chavinha, na barra e na bolinha */
 #ld-corpo { --ac: #1d3557; --ac2: #eaf0f7; --no-ac: #fff; --ze: #f5b700; --if: #e3242f; --sub: #5f6b7a; }
 :root[data-theme="dark"] #ld-corpo { --ac: #a9c6ee; --ac2: #26303f; --no-ac: #10151c; --if: #f0444e; --sub: #a4adb9; }
+#ld-corpo svg:not(.floco svg) { stroke-width: 2; }
 /* a animação padrão das janelas deixa um transform, que prenderia a folha do filtro no fim da lista */
 .modal:has(#ld-corpo) { animation: ld-abre 0.2s ease; }
 .modal > .modal-box:has(#ld-corpo) { animation: none; transform: none; filter: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
 @keyframes ld-abre { from { opacity: 0; } }
-#ld-corpo svg { flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#ld-corpo svg { flex: none; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
 #ld-corpo button:focus-visible, #ld-corpo .ld-q:focus-visible { outline: 3px solid var(--ac); outline-offset: 1px; border-radius: 8px; }
 #ld-corpo .lg-conf { box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ld-pi { display: inline-block; flex: none; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: var(--ze); }
@@ -702,8 +706,10 @@ button.ch-na:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
   .modal .lg-ul > li.ld-li { padding: 0; }
   .ld-cs { display: contents; }
   .ld-cs .floco, .ld-cs .floco-na { width: 38px; height: 38px; }
-  .ld-cs .floco { border-color: transparent; }
-  .ld-cs .floco svg { width: 21px; height: 21px; }
+  .ld-cs .floco svg { width: 24px; height: 24px; }
+  /* o link no meio do aviso não abre espaço entre as linhas */
+  .ld-li .lg-s:not(.ld-indo) .ld-lk { min-height: 0; margin: -9px 0; padding: 9px 0; }
+  .ld-li .lg-s:not(.ld-indo) { line-height: 1.35; padding-bottom: 8px; }
   .ld-cs .ch, .ch-na { width: 44px; min-width: 0; min-height: 48px; font-size: 12px; }
   .ld-cs .ch > span, .ch-na > span { display: none; }
   .ld-cs .ch i { width: 40px; height: 23px; border-radius: 12px; }
