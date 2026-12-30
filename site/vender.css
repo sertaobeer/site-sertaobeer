@@ -91,8 +91,6 @@ body:not(.vd-pode) .pb-vender { display: none; }
 /* duas formas de pagamento na mesma venda */
 .vd-din { display: grid; gap: 12px; }
 .vd-din:empty { display: none; }
-.vd-partes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.modal .vd .vd-partes input { font-size: 20px; font-weight: 700; }
 .vd-cobra li { justify-content: space-between; }
 .vd-cobra li b { font-size: 22px; }
 /* sugestão de preço fechado */
@@ -161,7 +159,6 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd .vd-res li > span:first-child { font-size: 14px; }
 .vd-res li b { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .vd-f button { min-height: 44px; }
-.modal .vd .vd-partes input { font-size: 16px; min-height: 44px; }
 .vd-din .vd-troco { padding: 8px 12px; font-size: 14px; }
 .vd-din .vd-troco b { font-size: 18px; }
 .vd-montando .pg-voltar { display: none !important; }
@@ -204,3 +201,21 @@ body:not(.vd-pode) .pb-vender { display: none; }
   .vd .vd-ach li > .vd-nm { font-size: 15px; }
   .vd-esc { min-width: 290px; }
 }
+
+/* v2026.12.30zu: uma forma ou dividir em duas, com Pagamento 1 e Pagamento 2 separados */
+.vd-modo { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border-radius: 12px; background: var(--sunk); }
+.vd-modo button { min-height: 38px; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; }
+.vd-modo button[aria-pressed="true"] { background: var(--surface); box-shadow: 0 1px 3px rgba(14, 14, 16, .18); color: var(--ink); font-weight: 700; }
+.vd-pg { display: grid; gap: 8px; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.vd-pg h5 { margin: 0; font-size: 14px; font-weight: 700; }
+.vd-pg .vd-sub:empty { display: none; }
+.vd-f button:disabled { opacity: .35; cursor: default; }
+.vd-pv { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 40px; font-size: 14px; }
+.vd .vd-pv label { display: block; margin: 0; font-size: 14px; }
+.modal .vd .vd-pv input { min-height: 40px; height: 40px; margin: 0; font-weight: 700; }
+.vd-pv b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.vd-pv button { min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+.vd-pg .vd-f { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.vd-pg .vd-f button { min-height: 40px; padding: 2px; }
+.vd-pv input::placeholder { font-weight: 400; }
+@media (max-width: 1000px) { .vd-pg .vd-f button { font-size: 13px; } .vd-pg { gap: 6px; padding: 8px 10px 10px; } }

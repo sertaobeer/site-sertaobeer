@@ -80,30 +80,35 @@
   }
   function ajuste(x) { return x[4] ? ", " + (x[4] < 0 ? "desconto" : "acréscimo") + " de " + brl(Math.abs(x[4])) + (x[2] > 1 ? " em cada" : "") : ""; }
   // "10", "10,5", "10.50" e "1.000,00" viram centavos; vazio = 0; texto que não é valor = -1
-  // pagamento em duas formas: a pessoa digita o valor de uma e a outra fica com o resto. v.base diz qual foi digitada
+  // pagamento em duas formas: v.duas = [pagamento 1, pagamento 2] ("" = ainda não escolheu). A pessoa digita o valor do 1 e o 2 fica com o resto
   function partes() {
-    if (!v.duas || v.duas.length < 2) return null;
+    if (!v.duas) return null;
     var c = valorC(v.base.txt), t = total(), p = [0, 0];
     if (!(c > 0 && c < t)) return null;
     p[v.base.i] = c; p[1 - v.base.i] = t - c;
     return p;
   }
   function emDinheiro() { if (!v.duas) return v.forma === "Dinheiro" ? total() : 0; var i = v.duas.indexOf("Dinheiro"), p = partes(); return i < 0 || !p ? 0 : p[i]; }
+  function htmlFormas(n) {
+    return '<div class="vd-f">' + FORMAS[v.tipo].map(function (f) {
+      return '<button type="button" data-vd-forma="' + f + '" data-n="' + n + '" aria-pressed="' + (v.duas ? v.duas[n] === f : v.forma === f) + '"' + (n && v.duas[0] === f ? " disabled" : "") + ">" + f + "</button>";
+    }).join("") + "</div>";
+  }
   function htmlForma() {
-    var p = partes(), dois = v.duas && v.duas.length === 2;
-    return '<div class="vd-f">' + FORMAS[v.tipo].map(function (f) { return '<button type="button" data-vd-forma="' + f + '" aria-pressed="' + (v.duas ? v.duas.indexOf(f) >= 0 : v.forma === f) + '">' + f + "</button>"; }).join("") + "</div>" +
-      (v.tipo === "balcao" ? '<button class="vd-link" type="button" data-vd-duas>' + (v.duas ? "Pagar em uma forma só" : "Dividir em duas formas") + "</button>" : "") +
-      (v.duas && !dois ? '<p class="vd-sub">Escolha as duas formas.</p>' : "") +
-      (dois ? '<div class="vd-partes">' + v.duas.map(function (f, i) { return "<label>" + f + '<input inputmode="decimal" autocomplete="off" maxlength="10" placeholder="Valor" data-vd-parte="' + i + '" value="' + (i === v.base.i ? esc(v.base.txt) : p ? num(p[i]) : "") + '"></label>'; }).join("") + '</div><p class="vd-sub" id="vd-parte-av" role="status">' + avisoParte() + "</p>" : "") +
+    var modo = function (n, t) { return '<button type="button" data-vd-duas="' + n + '" aria-pressed="' + (!!v.duas === !!n) + '">' + t + "</button>"; };
+    return (v.tipo === "balcao" ? '<div class="vd-modo" role="group" aria-label="Quantas formas de pagamento">' + modo(0, "Uma forma") + modo(1, "Dividir em duas") + "</div>" : "") +
+      (!v.duas ? htmlFormas(0) :
+        '<section class="vd-pg"><h5>Pagamento 1</h5>' + htmlFormas(0) + '<div class="vd-pv"><label for="vd-parte">Valor</label><input id="vd-parte" inputmode="decimal" autocomplete="off" maxlength="10" placeholder="Quanto?" value="' + esc(v.base.txt) + '"><button type="button" data-vd-metade>Metade</button></div><p class="vd-sub" id="vd-parte-av" role="status">' + avisoParte() + "</p></section>" +
+        '<section class="vd-pg"><h5>Pagamento 2</h5>' + htmlFormas(1) + '<div class="vd-pv"><span>Valor</span><b id="vd-resto">' + resto() + "</b></div></section>") +
       '<div id="vd-din" class="vd-din">' + (emDinheiro() ? htmlDinheiro() : "") + "</div>";
   }
-  function avisoParte() { return partes() ? "As duas somam " + brl(total()) + "." : v.base.txt ? '<span class="r">O valor tem que ser menor que ' + brl(total()) + ".</span>" : "Digite o valor de uma. A outra fica com o resto."; }
+  function resto() { var p = partes(); return p ? brl(p[1]) : "O que faltar"; }
+  function avisoParte() { return v.base.txt && !partes() ? '<span class="r">O valor tem que ser menor que ' + brl(total()) + ".</span>" : ""; }
   // muda total, resto e troco sem redesenhar a tela inteira (a pessoa está digitando)
   function atualiza() {
     $("#vd-total").textContent = brl(total());
     if ($("#vd-junto")) $("#vd-junto").textContent = brl(v.junto.centavos + total());
-    var o = $('[data-vd-parte="' + (1 - v.base.i) + '"]'), p = partes();
-    if (o) { o.value = p ? num(p[1 - v.base.i]) : ""; $("#vd-parte-av").innerHTML = avisoParte(); }
+    if ($("#vd-resto")) { $("#vd-resto").textContent = resto(); $("#vd-parte-av").innerHTML = avisoParte(); }
     if ($("#vd-din")) $("#vd-din").innerHTML = emDinheiro() ? htmlDinheiro() : "";
   }
   // dinheiro que a venda leva: tudo, ou só a parte em dinheiro quando são duas formas
@@ -313,8 +318,10 @@
     return ruim ? "Confira o preço de " + porCod[ruim.cod][1] + ". Só pode mudar até 70 centavos." : "";
   }
   function erroPagamento() {
-    if (v.duas ? v.duas.length < 2 : !v.forma) return v.duas ? "Escolha as duas formas de pagamento." : "Escolha a forma de pagamento.";
-    if (v.duas && !partes()) return "Digite quanto o cliente vai pagar em " + v.duas[v.base.i] + ". Tem que ser menos que o total.";
+    if (!v.duas && !v.forma) return "Escolha a forma de pagamento.";
+    if (v.duas && !v.duas[0]) return "Escolha a forma do pagamento 1.";
+    if (v.duas && !partes()) return "Digite quanto o cliente vai pagar em " + v.duas[0] + ". Tem que ser menos que o total.";
+    if (v.duas && !v.duas[1]) return "Escolha a forma do pagamento 2.";
     var deu = emDinheiro() ? deuC() : 0;
     if (deu < 0) return "Confira quanto o cliente deu.";
     return deu && deu < emDinheiro() ? (v.duas ? "O cliente deu menos que a parte em dinheiro." : "O cliente deu menos que o total.") : "";
@@ -337,7 +344,7 @@
     var p = partes(), deu = emDinheiro() ? deuC() : 0;
     ocupado = true;
     document.querySelectorAll("[data-vd-ok]").forEach(function (b) { b.disabled = true; });
-    var pg = { forma: v.duas ? "" : v.forma, pagos: v.duas ? v.duas.map(function (f, i) { return [f, p[i]]; }) : null, recebido: deu };
+    var pg = { forma: v.duas ? "" : v.forma, pagos: v.duas ? v.duas.map(function (f, i) { return [f, p[i]]; }).sort(function (a, b) { return FORMAS[v.tipo].indexOf(a[0]) - FORMAS[v.tipo].indexOf(b[0]); }) : null, recebido: deu };
     (v.paga ? api("POST", "/api/vender/" + v.paga.id + "/pagamento", pg) : api("POST", "/api/vender", { chave: v.chave, troca: v.troca || 0, tipo: v.tipo, pedido: v.pedido, forma: pg.forma, pagos: pg.pagos, centavos: total(), recebido: deu, itens: v.itens.map(function (i) { return [i.cod, i.q, i.aj || 0]; }) }))
       .then(function (r) { feita = r.venda; v = null; vista = "feita"; erro = ""; pinta(); if (lancar) return enviar(feita.id).catch(function (e) { falha(frase(e)); }); },
         function (e) { var t = frase(e); if (e.status === 409) return buscar().catch(function () {}).then(function () { falha(t); }); falha(t); })
@@ -375,16 +382,17 @@
       u.aj = Math.min(fx[1], Math.max(fx[0], preco(u) + Number(x.vdCent))) - cent(porCod[u.cod][3]); u.ruim = false;
       erro = ""; pinta('[data-vd-cent="' + x.vdCent + '"][data-cod="' + x.cod + '"]');
     } else if (x.vdDuas !== undefined) {
-      if (v.duas) { v.forma = v.duas[0] || ""; v.duas = null; } else v.duas = v.forma ? [v.forma] : [];
-      v.base = { i: 0, txt: "" }; v.deu = ""; erro = ""; pinta("[data-vd-duas]");
-    } else if (x.vdForma) {
-      if (!v.duas) v.forma = x.vdForma;
-      else {
-        if (v.duas.indexOf(x.vdForma) >= 0) v.duas = v.duas.filter(function (f) { return f !== x.vdForma; }); else v.duas = v.duas.slice(-1).concat(x.vdForma);
-        v.duas.sort(function (a, b) { return FORMAS[v.tipo].indexOf(a) - FORMAS[v.tipo].indexOf(b); });
+      if ((x.vdDuas === "1") !== !!v.duas) {
+        if (v.duas) { v.forma = v.duas[0]; v.duas = null; } else v.duas = [v.forma, ""];
         v.base = { i: 0, txt: "" }; v.deu = "";
       }
-      erro = ""; pinta('[data-vd-forma="' + x.vdForma + '"]'); }
+      erro = ""; pinta('[data-vd-duas="' + x.vdDuas + '"]');
+    } else if (x.vdMetade !== undefined) { v.base.txt = num(Math.floor(total() / 2)); v.deu = ""; erro = ""; pinta("[data-vd-metade]");
+    } else if (x.vdForma) {
+      var pn = Number(x.n);
+      if (!v.duas) v.forma = x.vdForma;
+      else { v.duas[pn] = x.vdForma; if (v.duas[1 - pn] === x.vdForma) v.duas[1 - pn] = ""; if (v.duas.indexOf("Dinheiro") < 0) v.deu = ""; }
+      erro = ""; pinta('[data-vd-forma="' + x.vdForma + '"][data-n="' + pn + '"]'); }
     else if (x.vdPasso) irPara(Number(x.vdPasso));
     else if (x.vdUsa) { var us = v.itens.find(function (y) { return y.cod === x.cod; }); us.aj = x.vdUsa === "1" ? sugestao(us) - cent(porCod[us.cod][3]) : 0; us.ruim = false; us.abre = false; erro = ""; pinta('[data-vd-mp="' + x.cod + '"]'); }
     else if (x.vdDeu) { v.deu = x.vdDeu; erro = ""; pinta('[data-vd-deu="' + x.vdDeu + '"]'); }
@@ -425,7 +433,7 @@
       var t = ev.target;
       if (erro) { erro = ""; $("#vd-erro").hidden = true; }
       if (t.id === "vd-ped") v.pedido = t.value;
-      else if (t.dataset.vdParte) { v.base = { i: Number(t.dataset.vdParte), txt: t.value }; atualiza(); }
+      else if (t.id === "vd-parte") { v.base = { i: 0, txt: t.value }; atualiza(); }
       else if (t.id === "vd-deu") { v.deu = t.value; $("#vd-troco").innerHTML = htmlTroco(); div.querySelectorAll("[data-vd-deu]").forEach(function (b) { b.setAttribute("aria-pressed", String(deuC() === b.dataset.vdDeu * 100)); }); }
       else if (t.id === "vd-q") { v.q = t.value; $("#vd-ach").innerHTML = htmlAchados(); }
       else if (t.dataset.vdPreco) {
