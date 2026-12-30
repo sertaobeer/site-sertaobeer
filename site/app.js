@@ -2523,9 +2523,9 @@
     const todos = (D.ifoodTodos && D.ifoodTodos.itens) || [];
     const at = D.ifoodAtivos;
     const atNovo = at && (!D.ifoodTodos || String(at.quando) >= String(D.ifoodTodos.quando));
-    const ifood = new Map(todos.map((x) => [String(x[0]), { app: "ifood", id: String(x[0]), nome: x[1], ean: x[2], ativo: atNovo && at.completo !== false ? false : x[3] === true }]));
-    for (const x of (at && at.itens) || []) { const a = ifood.get(String(x[0])); if (atNovo || !a) ifood.set(String(x[0]), { app: "ifood", id: String(x[0]), nome: x[1], ean: x[2] || (a || {}).ean, ativo: atNovo ? true : x[3] === true }); }
-    const ze = new Map(((D.ze && D.ze.itens) || []).map((x) => [String(x[0]), { app: "ze", id: String(x[0]), nome: x[1], ean: x[3], ativo: x[2] === 1, par: x[4] || [] }]));
+    const ifood = new Map(todos.map((x) => [String(x[0]), { app: "ifood", id: String(x[0]), nome: x[1], ean: x[2], ativo: atNovo && at.completo !== false ? false : x[3] === true, preco: x[4] || "" }]));
+    for (const x of (at && at.itens) || []) { const a = ifood.get(String(x[0])); if (atNovo || !a) ifood.set(String(x[0]), { app: "ifood", id: String(x[0]), nome: x[1], ean: x[2] || (a || {}).ean, ativo: atNovo ? true : x[3] === true, preco: x[4] || (a || {}).preco || "" }); }
+    const ze = new Map(((D.ze && D.ze.itens) || []).map((x) => [String(x[0]), { app: "ze", id: String(x[0]), nome: x[1], ean: x[3], ativo: x[2] === 1, par: Array.isArray(x[4]) ? x[4] : [], preco: x[5] || "" }]));
     const marca = atMarca(D);
     for (const [app, m] of [["ze", ze], ["ifood", ifood]]) for (const p of m.values()) { p.n = ldNorm(p.nome); marca(app, p); }
     const porEan = new Map();
@@ -2734,6 +2734,10 @@
     const ens = c || anda || !x.est ? "" : x.ens.map((app) => link(`data-ld-ens="${app}" data-ld-k="${esc(x.k)}"`, `Trocar o nome do ${LG_NOME[app]}`)).join("");
     const info = x.est ? `<button class="ld-info${x.erro ? " on" : ""}" type="button" data-ld-erro="${esc(x.k)}" aria-label="${x.erro ? "Ver o erro de cadastro" : "Marcar erro de cadastro"}: ${esc(nome)}" title="Erro de cadastro no Linx"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7.2v.1"/></svg>${cel ? "Erro de cadastro" : ""}</button>` : "";
     const est = x.est ? `${ldNum(x.qtd)} un.${x.vendeu ? `, vendeu ${ldNum(x.vendeu)} no mês` : ""}` : "sem estoque no Linx";
+    // preço em cada app, para a loja conferir se é o mesmo produto antes de ativar (v2026.12.30zc)
+    const precoApp = (app) => { const p = (x[app] || []).find((q) => q.preco); return p ? String(p.preco) : ""; };
+    const precos = ["ze", "ifood"].map((app) => [app, precoApp(app)]).filter(([, v]) => v);
+    const precoTx = precos.length ? `<small class="ld-precos">${precos.map(([app, v]) => `<b class="ld-pz ${app}">${LG_NOME[app]} ${esc(v)}</b>`).join("")}</small>` : "";
     const volta = [...x.ze, ...x.ifood].find((p) => p.volta && !ldAtivo(p));
     const sit = apps.map((app) => {
       const p = ps[app];
@@ -2753,8 +2757,8 @@
     const aberto = cel && LD.pts === x.k;
     const mais = !aberto ? "" : `<div class="ld-mx">${juntos.replace('class="ld-dois"', 'class="ld-mb"')}${lks}${info}${ens}</div>`;
     const esq = cel
-      ? `<button class="lg-n ld-ab" type="button" data-ld-pts="${esc(x.k)}" aria-expanded="${aberto}">${nm}${no2}<small class="ld-sb">${est}${pt}${SETA}</small></button>`
-      : `<span class="lg-n">${nm}${pt}${no2}<span class="ld-lks"><small>${est}</small>${info}${lks}${ens}</span></span>`;
+      ? `<button class="lg-n ld-ab" type="button" data-ld-pts="${esc(x.k)}" aria-expanded="${aberto}">${nm}${no2}<small class="ld-sb">${est}${pt}${SETA}</small>${precoTx}</button>`
+      : `<span class="lg-n">${nm}${pt}${no2}<span class="ld-lks"><small>${est}</small>${info}${lks}${ens}</span>${precoTx}</span>`;
     return `<li class="ld-li${aberto ? " aberto" : ""}"><div class="ld-l">${esq}<span class="ld-cs">${cel ? "" : juntos}${floco}${ch("ze")}${ch("ifood")}</span></div>${LD.erro && LD.erroK === x.k ? `<span class="lg-s lg-ruim" role="alert">${esc(LD.erro)}</span>` : ""}${mais}${gel ? ldHtmlGel(x, gel) : ""}${volta ? atAviso(volta.volta) : ""}${x.erro && !(c && LD.conf.tipo === "erro") ? `<span class="lg-s ld-err">Erro de cadastro no Linx${x.erro.obs ? `: ${esc(x.erro.obs)}` : ""}. <small>${esc(x.erro.por || "")}</small></span>` : ""}${sit}${LD.busca && LD.busca.k === x.k ? ldHtmlProcurar() : ""}${c ? (LD.conf.tipo === "gel" ? ldHtmlGelar(x) : LD.conf.tipo === "erro" ? ldHtmlErro(x) : LD.conf.tipo === "at" ? ldHtmlJa() : ldHtmlConf(x)) : ""}</li>`;
   }
   function ldHtmlGel(x, g) {
