@@ -5487,7 +5487,8 @@ async function roboZeStatus(db, env, req, dados) {
     String((x && x[1]) || "").slice(0, 120),
     x && x[2] === 1 ? 1 : x && x[2] === 0 ? 0 : null,
     String((x && x[3]) || "").replace(/\D/g, "").slice(0, 20),
-    ...(Array.isArray(x && x[4]) && x[4].length ? [x[4].slice(0, 8).map((y) => String(y).slice(0, 60))] : []), // v2026.12.29u: códigos do mesmo produto no iFood
+    Array.isArray(x && x[4]) ? x[4].slice(0, 8).map((y) => String(y).slice(0, 60)) : [], // v2026.12.29u: códigos do mesmo produto no iFood
+    String((x && x[5]) || "").slice(0, 16), // v2026.12.30zc: preço do produto no Zé
   ]);
   if (!itens.length) throw new Erro(400, "lista do Zé vazia");
   const pedacos = [];
