@@ -2513,7 +2513,7 @@
   /* ---------- "Ativar/desativar produtos" (v2026.12.29v), para todos ----------
      A pessoa pesquisa e manda mudar no Zé e no iFood de uma vez. O par entre os dois apps vem, nesta ordem: do que alguém já
      confirmou aqui, do robô dos produtos, do código de barras e, por último, do nome (aí a tela pede para conferir). */
-  const LD = { D: null, M: null, S: null, ordem: null, f: "", cat: "", max: 80, r: null, q: "", conf: null, busca: null, bl: null, semC: null, troca: new Set(), erro: "", falhou: "", ocupado: false, t: 0, meus: new Set(), andou: new Set(), porNome: new Set(), html: "" };
+  const LD = { D: null, M: null, S: null, ordem: null, f: "", cat: "", max: 80, r: null, q: "", conf: null, busca: null, bl: null, semC: null, troca: new Set(), lado: "", erro: "", falhou: "", ocupado: false, t: 0, meus: new Set(), andou: new Set(), porNome: new Set(), html: "" };
   const ldNorm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/(\d)[,.](\d)/g, "$1.$2").replace(/(\d)\s+(ml|l|g|kg)\b/g, "$1$2");
   const ldMs = (s) => Date.parse(String(s || "") + "-03:00");
   const ldAndando = (p) => p.status === "pedido" || p.status === "ligando";
@@ -2702,7 +2702,8 @@
   const ldVerbo = (acao) => (acao === "ligar" ? "Ativar" : "Desativar");
   const ldNum = (n) => String(n).replace(".", ",");
   const LD_CEL = matchMedia("(max-width: 600px)");
-  LD_CEL.addEventListener("change", () => { if ($("#ld-corpo")) ldPintar(); });
+  const LD_PC = matchMedia("(min-width: 1001px)"); // no computador as situações ficam de lado (v2026.12.30j)
+  for (const m of [LD_CEL, LD_PC]) m.addEventListener("change", () => { if ($("#ld-corpo")) ldPintar(); });
   const SETA = '<svg class="ld-seta" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
   // o Linx manda tudo em maiúsculas: "CERV HEINEKEN LN 330ML" vira "Cerv Heineken LN 330ml"
   const ldBonito = (t) => (/[a-z]/.test(t) ? t : t.toLowerCase().replace(/[a-zà-ÿ]+/g, (w, i, o) => (/^(ln|lt|pet|ow|kg)$/.test(w) && !/\d/.test(o[i - 1] || "") ? w.toUpperCase() : /\d/.test(o[i - 1] || "") ? (w === "l" ? "L" : w) : /^(de|da|do|das|dos|e|com)$/.test(w) && i ? w : w[0].toUpperCase() + w.slice(1))));
@@ -2831,17 +2832,23 @@
     for (const x of [...casa, ...fora]) g.get(ldBloco(x)).push(x);
     const puro = !busca && !LD.f && !LD.po && !LD.cat;
     let resta = LD.max, some = 0;
+    const mexe = (l) => l.some((x) => (LD.conf && LD.conf.k === x.k) || (LD.busca && LD.busca.k === x.k));
+    // computador: a pessoa escolhe a situação à esquerda e os produtos aparecem à direita. Com pesquisa ou filtro, aparecem todos até escolher uma
+    const pc = LD_PC.matches, tem = LD_BLOCOS.filter(([c]) => g.get(c).length);
+    const sel = !pc ? "" : g.get(LD.lado) && g.get(LD.lado).length ? LD.lado : puro ? tem[0][0] : "";
+    const lado = !pc ? "" : `<nav class="ld-lado" aria-label="Situação dos produtos">${tem.map(([c, tit]) => `<button class="${c}" type="button" data-ld-lado="${c}" aria-pressed="${sel === c}"><span>${tit}</span><b>${g.get(c).length}</b></button>`).join("")}</nav>`;
     const blocos = LD_BLOCOS.map(([c, tit, sub]) => {
       const l = g.get(c), ch = (puro ? "+" : "-") + c;
       // sem filtro os blocos vêm fechados (pedido do Tálisson, 29/12); com pesquisa ou filtro, abertos. O que a pessoa está mexendo nunca some
-      const fecha = LD.troca.has(ch) !== puro && !l.some((x) => (LD.conf && LD.conf.k === x.k) || (LD.busca && LD.busca.k === x.k));
-      if (!l.length) return "";
+      const fecha = (pc ? !!sel && sel !== c : LD.troca.has(ch) !== puro) && !mexe(l);
+      if (!l.length || (pc && fecha)) return "";
       const v = fecha ? [] : l.slice(0, resta);
       resta -= v.length;
       if (!fecha) some += l.length - v.length;
+      if (pc) return `<section class="ld-bl ${c}"><h4><span>${tit}</span><b>${l.length}</b><small>${sub}</small></h4>${v.length ? `<ul class="lg-ul">${v.map(ldHtmlLinha).join("")}</ul>` : ""}</section>`;
       return `<section class="ld-bl ${c}"><h4><button type="button" data-ld-bl="${ch}" aria-expanded="${!fecha}"><span>${tit}</span><b>${l.length}</b><small>${sub}</small>${SETA}</button></h4>${v.length ? `<ul class="lg-ul">${v.map(ldHtmlLinha).join("")}</ul>` : ""}</section>`;
     }).join("");
-    return `<div class="ld-cab" aria-hidden="true"><span>${LD.port && (LD.port.ze || LD.port.ifood) ? 'Portfólio: <i class="ld-pi ze"></i>Zé <i class="ld-pi ifood"></i>iFood' : ""}</span><span>Gelar</span><span>Zé</span><span>iFood</span></div>${blocos}${falta ? `<p class="foot">${falta === 1 ? "Mais 1 produto do portfólio não aparece" : `Mais ${falta} produtos do portfólio não aparecem`} na última leitura do ${LG_NOME[LD.po]}.</p>` : ""}${some ? `<button class="btn ld-mais" type="button" data-ld-mais>Mostrar mais ${Math.min(150, some)} de ${some}</button>` : ""}`;
+    return `${lado}${pc ? '<div class="ld-dir">' : ""}<div class="ld-cab" aria-hidden="true"><span>${LD.port && (LD.port.ze || LD.port.ifood) ? 'Portfólio: <i class="ld-pi ze"></i>Zé <i class="ld-pi ifood"></i>iFood' : ""}</span><span>Gelar</span><span>Zé</span><span>iFood</span></div>${blocos}${falta ? `<p class="foot">${falta === 1 ? "Mais 1 produto do portfólio não aparece" : `Mais ${falta} produtos do portfólio não aparecem`} na última leitura do ${LG_NOME[LD.po]}.</p>` : ""}${some ? `<button class="btn ld-mais" type="button" data-ld-mais>Mostrar mais ${Math.min(150, some)} de ${some}</button>` : ""}${pc ? "</div>" : ""}`;
   }
   // pesquisa: primeiro o que tem na loja; embaixo, o que só existe nos apps
   function ldProcura() {
@@ -3155,7 +3162,7 @@
     fecharModal();
     const av = $("#ld-aviso");
     if (av) av.remove();
-    Object.assign(LD, { troca: new Set(), q: q || "", f: "", po: "", cat: "", folha: false, av: !!avisos, max: 80, pts: "", ordem: null, todos: "", conf: null, busca: null, erro: "", falhou: "" });
+    Object.assign(LD, { lado: "", troca: new Set(), q: q || "", f: "", po: "", cat: "", folha: false, av: !!avisos, max: 80, pts: "", ordem: null, todos: "", conf: null, busca: null, erro: "", falhou: "" });
     const div = document.createElement("div");
     div.id = "modal";
     div.className = "modal";
@@ -3178,6 +3185,7 @@
     const id = ev.target && ev.target.id;
     if (id === "ld-q") {
       LD.q = ev.target.value;
+      LD.lado = "";
       LD.conf = null;
       LD.erro = "";
       clearTimeout(LD.tq);
@@ -3250,7 +3258,7 @@
       conf({ k: x.k, acao, so, marcado: new Set(["ze", "ifood"].filter((app) => !x.est || muda(app) === 1).flatMap((app) => x[app].map((p) => p.app + p.id))) }, "[data-ld-sim]");
     } else if (d.ldF !== undefined || d.ldCat !== undefined || d.ldPo !== undefined || d.ldLimpar !== undefined) {
       const muda = d.ldLimpar !== undefined ? { f: "", po: "", cat: "" } : d.ldF !== undefined ? { f: d.ldF } : d.ldCat !== undefined ? { cat: d.ldCat } : { po: d.ldPo };
-      Object.assign(LD, muda, { max: 80, ordem: null, conf: null, todos: "", pts: "" });
+      Object.assign(LD, muda, { lado: "", max: 80, ordem: null, conf: null, todos: "", pts: "" });
       ldPintar();
       // rolou a lista e trocou o filtro: volta para o começo dela
       const m = $("#modal"), t = m && m.querySelector(".ld-topo"), res = $("#ld-res");
@@ -3260,6 +3268,14 @@
       ldPintar();
       const f = $(LD.folha ? "#ld-folha [aria-pressed]" : "#ld-ft");
       if (f) f.focus({ preventScroll: true });
+    } else if (d.ldLado) {
+      LD.lado = LD.lado === d.ldLado && (LD.q || LD.f || LD.po || LD.cat) ? "" : d.ldLado;
+      LD.max = 80;
+      LD.conf = LD.busca = null;
+      ldPintar();
+      const m = $("#modal"), t = $(".ld-dir"), f = $(`[data-ld-lado="${d.ldLado}"]`);
+      if (f) f.focus({ preventScroll: true });
+      if (m && t && t.getBoundingClientRect().top < m.getBoundingClientRect().top) m.scrollTop += t.getBoundingClientRect().top - m.getBoundingClientRect().top - 12;
     } else if (d.ldBl) {
       LD.troca.has(d.ldBl) ? LD.troca.delete(d.ldBl) : LD.troca.add(d.ldBl);
       ldPintar();
