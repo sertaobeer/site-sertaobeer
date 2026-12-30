@@ -52,7 +52,6 @@
     return '<div class="vd-pr"><label for="vd-p-' + c + '">Preço da unidade</label><div class="vd-q"><button type="button" data-vd-cent="-10" data-cod="' + c + '" aria-label="10 centavos a menos em ' + esc(nome) + '">−</button><input id="vd-p-' + c + '" inputmode="decimal" autocomplete="off" maxlength="7" data-vd-preco="' + c + '" value="' + (i.ruim ? esc(i.txt) : num(preco(i))) + '"><button type="button" data-vd-cent="10" data-cod="' + c + '" aria-label="10 centavos a mais em ' + esc(nome) + '">+</button></div><small data-vd-av="' + c + '" role="status">' + htmlAviso(i) + "</small></div>";
   }
   function ajuste(x) { return x[4] ? ", " + (x[4] < 0 ? "desconto" : "acréscimo") + " de " + brl(Math.abs(x[4])) + (x[2] > 1 ? " em cada" : "") : ""; }
-  function acrescimo(x) { return x.itens.reduce(function (s, i) { return s + Math.max(0, i[4] || 0) * i[2]; }, 0); }
   // "10", "10,5", "10.50" e "1.000,00" viram centavos; vazio = 0; texto que não é valor = -1
   // pagamento em duas formas: a pessoa digita o valor de uma e a outra fica com o resto. v.base diz qual foi digitada
   function partes() {
@@ -165,7 +164,7 @@
     var e = feita.envio, t = { fila: "Lançando no Linx", montando: "Lançando no Linx", registrada: "Concluído", erro: "Não foi para o Linx" }[e], n = andou();
     return '<div class="vd-env ' + (e || "") + '"><div class="vd-env-t"><b role="status">' + t + "</b>" + (e === "erro" ? "" : '<b id="vd-pct">' + n + "%</b>") + "</div>" +
       (e === "erro" ? "" : '<div class="vd-barra" role="progressbar" aria-label="Lançando no Linx" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + n + '"><i style="width:' + n + '%"></i></div>') +
-      '<span id="vd-passo">' + esc(e === "erro" ? feita.envio_det || "" : e === "registrada" ? "O pedido está na aba Delivery. Já pode mexer no computador e dar baixa." + (acrescimo(feita) ? " Na baixa, ponha o acréscimo de " + brl(acrescimo(feita)) + "." : "") : passo()) + "</span></div>";
+      '<span id="vd-passo">' + esc(e === "erro" ? feita.envio_det || "" : e === "registrada" ? "O pedido está na aba Delivery. Já pode mexer no computador e dar baixa." + (feita.envio_det ? " " + feita.envio_det : "") : passo()) + "</span></div>";
   }
   function andar() {
     var n = andou(), b = $(".vd-barra");
