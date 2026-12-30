@@ -228,17 +228,19 @@ html.abre body { background: #f3f4f6; }
 .pn-fx { display: none; }
 @media (max-width: 1000px) {
   .pb-tela { --barra: 58px; }
-  body:not(.em-ajustes):has(.pn) .layout { padding-bottom: calc(var(--sa-b) + 236px); }
+  body:not(.em-ajustes):has(.pn) .layout { padding-bottom: calc(var(--sa-b) + 134px); }
   .pn-p { position: fixed; z-index: 19; left: 0; right: 0; bottom: calc(var(--barra) + var(--sa-b)); border-radius: 14px 14px 0 0 !important; padding-left: max(14px, var(--sa-l)) !important; padding-right: max(14px, var(--sa-r)) !important; }
-  .pn-p:has(.ld-q:focus), .pn-p:has(#pb-r) { z-index: 23; top: 0; bottom: 0; align-content: start; grid-template-rows: auto auto minmax(0, 1fr); border-radius: 0 !important; padding-top: calc(10px + var(--sa-t)); padding-bottom: calc(10px + var(--sa-b)); }
-  .pn-p:has(.ld-q:focus) .pn-av, .pn-p:has(#pb-r) .pn-av, .pn-p:has(.ld-q:focus) .pn-todo, .pn-p:has(#pb-r) .pn-todo { display: none; }
+  .pn-p:has(.ld-q:focus), .pn-p:has(#pb-r) { z-index: 23; top: 0; bottom: 0; align-content: start; grid-template-rows: auto auto; border-radius: 0 !important; padding-top: calc(10px + var(--sa-t)); padding-bottom: calc(10px + var(--sa-b)); }
+  /* v2026.12.30zr: fechado é uma linha só (pesquisa e botão). Título, contagem e avisos aparecem ao abrir;
+     o estoque inteiro está no botão Produtos, e o que não mudou, em "Para resolver" */
+  .pn-p .pn-todo, .pn-p:has(#pb-r) .pn-av, .pn-p:not(:has(.ld-q:focus), :has(#pb-r)) :is(.pn-pt, .pn-av) { display: none; }
+  .pn-p:not(:has(.ld-q:focus), :has(#pb-r)) { padding-top: 7px; padding-bottom: 7px; border-radius: 12px 12px 0 0 !important; }
   .pn-p:has(.ld-q:focus) .pn-fx, .pn-p:has(#pb-r) .pn-fx { display: block; grid-column: 2; grid-row: 1; min-height: 40px; padding: 0 2px 0 14px; border: 0; background: none; color: #fff; font-size: 15px; font-weight: 600; }
   .pn-p:has(#pb-r) .pn-pt, .pn-p:has(.ld-q:focus) .pn-pt { grid-column: 1; }
-  .pn-p .pb-r { align-self: start; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+  .pn-p .pb-r { align-self: start; max-height: calc(100dvh - 128px - var(--sa-t) - var(--sa-b)); overflow-y: auto; overscroll-behavior: contain; }
   .pn-p:has(.ld-q:focus) .pb-r { padding-bottom: 45vh; }
 }
 @media (max-width: 700px) {
   .pb-tela { --barra: 50px; }
-  body:not(.em-ajustes):has(.pn) .layout { padding-bottom: calc(var(--sa-b) + 152px); }
-  body:not(.em-ajustes):has(.pn-av) .layout { padding-bottom: calc(var(--sa-b) + 178px); }
+  body:not(.em-ajustes):has(.pn) .layout { padding-bottom: calc(var(--sa-b) + 108px); }
 }
