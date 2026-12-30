@@ -193,9 +193,9 @@
   function noLinx(x) { return x.envio === "registrada" || baixando(x); }
   function baixando(x) { return x.envio === "bfila" || x.envio === "bmontando"; }
   function podeBaixar(x) { return d.pc && d.versaoPc >= 9.7 && x.envio === "registrada" && !!d.caixa && d.caixa.eu; }
-  // baixa é só de quem está com o caixa aberto no Linx. Sem saber quem é, "Já dei baixa" fica para todos, como antes
+  // baixa é só da Juliana e do Tallyson, no caixa de um ou do outro. Sem saber quem é, "Já dei baixa" fica para todos, como antes
   function podeJa() { return adm() || !d.caixa || !d.caixa.nome || d.caixa.eu; }
-  function deQuem() { return !d.pc || !(d.versaoPc >= 9.7) || !d.caixa ? "" : d.caixa.nome ? "Caixa aberto no Linx: " + d.caixa.nome + "." + (d.caixa.eu ? "" : " Só quem está com o caixa aberto dá baixa.") : "Não consegui ver no Linx de quem é o caixa. Deixe a tela em Caixa Livre."; }
+  function deQuem() { return !d.pc || !(d.versaoPc >= 9.7) || !d.caixa ? "" : d.caixa.nome ? "Caixa aberto no Linx: " + d.caixa.nome + "." + (d.caixa.eu ? "" : " Só Juliana e Tallyson dão baixa.") : "Não consegui ver no Linx de quem é o caixa. Deixe a tela em Caixa Livre."; }
   function htmlGrupo(t, l, nota) { return l.length ? "<h4>" + t + " (" + l.length + ")</h4>" + (nota ? '<p class="vd-sub vd-dono">' + esc(nota) + "</p>" : "") + '<ul class="vd-esp">' + l.map(htmlLinha).join("") + "</ul>" : ""; }
   // um pedido por linha: o essencial e um botão só; o resto abre em "Mais"
   // quem fez a venda, para a equipe saber de quem é
@@ -324,7 +324,7 @@
         return '<li><button type="button" data-vd-copia="' + esc(i[0]) + '" aria-label="Copiar o código ' + esc(i[0]) + '">' + esc(i[0]) + "</button><b>" + i[2] + " un.</b><span>" + esc(i[1]) + (i[4] ? "<small><b>" + ajuste(i).slice(2) + "</b></small>" : "") + "</span></li>";
       }).join("") + '</ul><button class="btn primary g" type="button" data-vd-fim="lancada" data-id="' + feita.id + '">Já lancei no caixa</button>';
     return '<div class="vd-cols"><section class="vd-a">' + (feita.envio ? htmlEnvio() : "") + '<div class="vd-tot"><span>' + (feita.forma === "Pago no app" ? "Pago no app" : feita.pagos ? "Total" : "Cobrar: " + esc(feita.forma)) + "</span><b>" + brl(feita.centavos) + "</b></div>" + (feita.pagos ? '<ul class="vd-cobra">' + feita.pagos.map(function (p) { return "<li><span>Cobrar em " + esc(p[0]) + "</span><b>" + brl(p[1]) + "</b></li>"; }).join("") + "</ul>" : "") + (feita.recebido ? '<div class="vd-troco"><span>Deu ' + brl(feita.recebido) + ", troco</span><b>" + brl(troco(feita)) + "</b></div>" : "") +
-      (mao ? '<p class="vd-sub">' + (d.pc ? "Confira com o cliente e lance no Linx." : "O computador do caixa está desligado. Lance depois ou digite os códigos no Linx.") + "</p>" : "") + (feita.envio === "registrada" && d.pc && d.caixa && d.caixa.nome && !d.caixa.eu ? '<p class="vd-quembaixa"><b>Quem dá a baixa agora: ' + esc(d.caixa.nome) + "</b>É quem está com o caixa aberto no Linx. O botão Recebi, dar baixa aparece quando essa pessoa entra no site com o próprio acesso.</p>" : "") + '<div class="vd-tiles">' +
+      (mao ? '<p class="vd-sub">' + (d.pc ? "Confira com o cliente e lance no Linx." : "O computador do caixa está desligado. Lance depois ou digite os códigos no Linx.") + "</p>" : "") + (feita.envio === "registrada" && d.pc && d.caixa && d.caixa.nome && !d.caixa.eu ? '<p class="vd-quembaixa"><b>Quem dá a baixa: Juliana ou Tallyson</b>' + (d.caixa.deles ? "O botão Recebi, dar baixa aparece quando um dos dois entra no site com o próprio acesso." : "O caixa do Linx está no nome de " + esc(d.caixa.nome) + ". O botão só aparece com o caixa no nome de um dos dois.") + "</p>" : "") + '<div class="vd-tiles">' +
       (mao && d.pc ? quadro("lanca", feita.envio ? "Lançar de novo" : "Lançar no Linx", 'data-vd-enviar="' + feita.id + '"', "verde") : "") +
       (podeBaixar(feita) ? quadro("certo", "Recebi, dar baixa", 'data-vd-baixar="' + feita.id + '"', "verde") : "") +
       (mao || pede(feita) ? quadro(mao ? "lapis" : "mais", mao ? "Alterar a venda" : "Cliente quer mais", 'data-vd-alt="' + feita.id + '"') : "") +
