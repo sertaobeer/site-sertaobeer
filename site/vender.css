@@ -110,7 +110,8 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-ini .vd-tipo span { font-size: 13px; }
 .vd-esp + h4 { margin-top: 14px; }
 .modal .vd .vd-esp li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "n v" "i i" "f b" "a a"; align-items: center; gap: 2px 12px; padding: 8px 0; }
-.vd-n { grid-area: n; font-size: 14px; }
+.vd-n { grid-area: n; font-size: 14px; min-width: 0; }
+.vd-quemfez { margin-left: 6px; color: var(--muted); font-size: 13px; font-weight: 500; }
 .vd-vl { grid-area: v; font-size: 15px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .vd-it { grid-area: i; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vd li.ab .vd-it { white-space: normal; }
@@ -122,6 +123,7 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-esp .vd-ac small { flex-basis: 100%; }
 .modal .vd .vd-esp .btn { width: auto; min-height: 38px; padding: 0 12px; font-size: 13px; white-space: nowrap; }
 @media (min-width: 1001px) {
+  .vd-quemfez { display: block; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .modal .vd .vd-esp li { grid-template-columns: 96px minmax(0, 1fr) minmax(180px, 270px) 90px 348px; grid-template-areas: "n i f v b" ". a a a a"; gap: 0 16px; padding: 5px 0; }
   .vd-esp .vd-ac { justify-content: flex-end; }
   .vd-esp .vd-ac small { flex: 1; font-size: 13px; }
