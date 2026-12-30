@@ -2705,7 +2705,7 @@
     ["lx", "Desativados só na Loja", "Vendem no Zé ou no iFood, mas o cliente da Loja não vê"],
     ["sem", "Ativados sem estoque", "Estão vendendo no app, mas não achei estoque no Linx. Confira antes de desativar"],
     ["gel", "Gelando", "Ativam sozinhos na hora marcada"],
-    ["on", "Ativados nos 3", "Tudo certo. Cigarro e vasilhame nunca aparecem na Loja"],
+    ["on", "Ativados nos 3", "Tudo certo. Cigarro, casco vazio e carne por quilo nunca aparecem na Loja"],
     ["oni", "Ativados no iFood, não achei no Zé", "Toque em \"não achei\" para dizer qual é no Zé"],
     ["onz", "Ativados no Zé, não achei no iFood", "Toque em \"não achei\" para dizer qual é no iFood"],
     ["na", "Fora dos apps", "Têm estoque na loja, mas não achei no Zé nem no iFood, ou alguém marcou que não vende lá"],

@@ -440,15 +440,29 @@ window.PEDIDO_NOMES = {
 "7891991001380":["Refrigerante Soda Diet Antarctica 2 L","refri"],
 "7894900611014":["Suco Del Valle Uva 100% Integral 1 L","agua",1],
 "7892840817107":["Torcida Pimenta Mexicana 100 g","petiscos",1],
-"7892840822507":["Torcida Pimenta Mexicana 35 g","petiscos",1]
+"7892840822507":["Torcida Pimenta Mexicana 35 g","petiscos",1],
+"7891991297554":["Spaten 600ml com Vasilhame Incluso","cervejas",1],
+"7891991295239":["Stella Artois 600ml com Vasilhame Incluso","cervejas",1],
+"78947467":["Cigarro Dunhill of London","tabacaria"],
+"78947535":["Cigarro Dunhill Red","tabacaria"],
+"78944343":["Cigarro Lucky Strike Double Fresh Ice","tabacaria",1],
+"78944329":["Cigarro Lucky Strike Fresh Wild","tabacaria",1],
+"78946392":["Cigarro Lucky Strike Red","tabacaria",1],
+"78944237":["Cigarro Rothmans Global","tabacaria",1],
+"78944510":["Cigarro Rothmans of London Blue","tabacaria"],
+"78946354":["Cigarro Rothmans Tropical Boost","tabacaria"],
+"070330662575":["Isqueiro BIC","tabacaria"],
+"3057069223502":["Seda OCB Caixa Mista","tabacaria"],
+"7892840815394":["Ovinhos de Amendoim Elma Chips 40 g","petiscos"],
+"7790717151104":["Vinho Branco Dante Chardonnay 750ml","vinhos"]
 };
 
 /* Usado na página do cliente (pedido.js) e no Vender (vender.js): nome, tipo e foto de cada produto. */
 (function () {
   "use strict";
-  var TIPOS = [["cervejas", "Cervejas"], ["drinks", "Ices e Beats"], ["destilados", "Destilados"], ["vinhos", "Vinhos"], ["refri", "Refrigerantes"], ["energeticos", "Energéticos"], ["agua", "Águas e sucos"], ["petiscos", "Petiscos"], ["outros", "Gelo e outros"]];
+  var TIPOS = [["cervejas", "Cervejas"], ["drinks", "Ices e Beats"], ["destilados", "Destilados"], ["vinhos", "Vinhos"], ["refri", "Refrigerantes"], ["energeticos", "Energéticos"], ["agua", "Águas e sucos"], ["petiscos", "Petiscos"], ["tabacaria", "Tabacaria"], ["outros", "Gelo e outros"]];
   // produto novo, que ainda não está na lista de nomes: o tipo sai das palavras do nome do Linx
-  var PISTAS = [["energeticos", /energ|red bull|monster|\btnt\b/], ["agua", /\bagua\b(?!.*tonica)|suco|isot|gatorade|kapo|coco/], ["drinks", /\bice\b|beats|coquetel/], ["vinhos", /vinho|espumante|\bvh\b/], ["destilados", /vodka|whisk|\bgin\b|cachaca|\brum\b|licor|conhaque|tequila|aguardente|aperitivo/], ["refri", /refri|\bref\b|guarana|pepsi|coca|fanta|soda|tonica|sprite|h2oh/], ["petiscos", /salg|amend|batata|ruffles|doritos|cheetos|choc|bala|chiclet|biscoito|halls|trident/], ["cervejas", /cerv|chopp|brahma|skol|heineken|amstel|stella|corona|budweiser|spaten|original|bohemia|itaipava/]];
+  var PISTAS = [["tabacaria", /cigarro|isqueiro|\bseda\b|palheiro|charuto|tabaco/], ["petiscos", /ovinhos/], ["energeticos", /energ|red bull|monster|\btnt\b/], ["agua", /\bagua\b(?!.*tonica)|suco|isot|gatorade|kapo|coco/], ["drinks", /\bice\b|beats|coquetel/], ["vinhos", /vinho|espumante|\bvh\b/], ["destilados", /vodka|whisk|\bgin\b|cachaca|\brum\b|licor|conhaque|tequila|aguardente|aperitivo/], ["refri", /refri|\bref\b|guarana|pepsi|coca|fanta|soda|tonica|sprite|h2oh/], ["petiscos", /salg|amend|batata|ruffles|doritos|cheetos|choc|bala|chiclet|biscoito|halls|trident/], ["cervejas", /cerv|chopp|brahma|skol|heineken|amstel|stella|corona|budweiser|spaten|original|bohemia|itaipava/]];
   function limpo(s) { return String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
   function ficha(cod, linx) {
@@ -463,7 +477,7 @@ window.PEDIDO_NOMES = {
   window.PRODUTO_FOTO = {
     TIPOS: TIPOS, ficha: ficha,
     html: function (cod, f) {
-      return '<span class="foto">' + (f.foto ? img(cod) : '<svg viewBox="0 0 26 40" aria-hidden="true"><path d="' + (/petiscos|outros/.test(f.tipo) ? "M5 8h16v26H5zM5 13h16M5 29h16" : "M10 2h6v9c0 3 5 4 5 9v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V20c0-5 5-6 5-9z") + '"/></svg>') + "</span>";
+      return '<span class="foto">' + (f.foto ? img(cod) : '<svg viewBox="0 0 26 40" aria-hidden="true"><path d="' + (/petiscos|tabacaria|outros/.test(f.tipo) ? "M5 8h16v26H5zM5 13h16M5 29h16" : "M10 2h6v9c0 3 5 4 5 9v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V20c0-5 5-6 5-9z") + '"/></svg>') + "</span>";
     },
     // desenho de cada tipo: a foto de um produto dele. l = [{ cod, tipo, foto }]
     capa: function (t, l) {
