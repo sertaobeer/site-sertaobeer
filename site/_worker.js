@@ -5509,7 +5509,7 @@ async function desligadosDados(db) {
     ze.itens = [];
     for (let i = 0; i < ze.pedacos; i++) ze.itens.push(...((await lerMeta(db, `ze_status_${i}`)) || []));
   }
-  const so = (l) => (l ? { quando: l.quando, completo: l.completo, itens: l.itens.map((x) => [x.id, x.nome, x.ean, x.ativo]) } : null);
+  const so = (l) => (l ? { quando: l.quando, completo: l.completo, itens: l.itens.map((x) => [x.id, x.nome, x.ean, x.ativo, x.preco]) } : null);
   // vendas dos últimos 30 turnos, somadas por produto dentro do próprio banco (sem abrir cada turno aqui)
   const d = new Date(Date.now() - 3 * 3600000 - 30 * 86400000).toISOString().slice(0, 10);
   const v = await db
@@ -6565,7 +6565,7 @@ async function mudarApi(db, env, sessao, metodo, caminho, corpo) {
     const ze = await lerMeta(db, "ze_status");
     const itens = [];
     for (let i = 0; ze && i < ze.pedacos; i++) itens.push(...((await lerMeta(db, `ze_status_${i}`)) || []));
-    const so = (l) => (l ? { quando: l.quando, completo: l.completo, itens: l.itens.map((x) => [x.id, x.nome, x.ean, x.ativo]) } : null);
+    const so = (l) => (l ? { quando: l.quando, completo: l.completo, itens: l.itens.map((x) => [x.id, x.nome, x.ean, x.ativo, x.preco]) } : null);
     return ifoodCompletar({
       ze: ze && { quando: ze.quando, itens },
       ifoodTodos: so(await lerIfood(db, "todos")),
