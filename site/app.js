@@ -467,6 +467,7 @@
   /* ---------- render ---------- */
   function render() {
     renderBase();
+    document.documentElement.classList.remove("abre"); // v2026.12.30zo: a partir daqui a tela certa já está montada
     atualizaFontes();
     pintaMarcas();
     atualizaFC();
@@ -535,7 +536,7 @@
     if (!ids.length && S.usuario && !S.carregado) {
       m.innerHTML = S.falhou
         ? `<div class="pg"><section class="pg-card pg-espera"><p>Não consegui carregar o painel. Confira a internet.</p><button class="btn primary" type="button" data-pg-denovo>Tentar de novo</button></section></div>`
-        : `<div class="pg pb-tela" aria-busy="true"><div class="ini-topo pg-tit"><h2>${adm ? "Painel" : "Início"}</h2><p class="lead">Olá, ${esc(S.usuario.nome || "")}</p></div><p class="pg-nota" role="status">Carregando…</p>${'<div class="pg-card pg-osso"></div>'.repeat(3)}</div>`;
+        : htmlAbrindo(adm);
       return;
     }
     if (!ids.length) {
@@ -2476,7 +2477,7 @@
     const n = (c) => L.filter((x) => ldClasse(x) === c).length;
     const parado = !D ? [] : [["Estoque", D.estoque && new Date(D.estoque.quando + "-03:00")], ["Zé", D.ze && new Date(D.ze.quando)], ["iFood", ldLei("ifood") && new Date(ldLei("ifood"))]].filter(([, q]) => !q || Date.now() - q > 36 * 3600000);
     const conta = !D ? (PG_EST.falhou ? "Não consegui ler o estoque agora" : "Conferindo o estoque da loja") : !L || !L.length ? "O estoque do Linx ainda não chegou" : `<b>${n("off")}</b> ${n("off") === 1 ? "desativado" : "desativados"}, <b>${n("um")}</b> em um app só`;
-    return `<section class="pn-p"><div class="pn-pt"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="10" rx="5" /><circle cx="16.5" cy="12" r="2.6" /></svg><div><h3>Ativar ou desativar produtos</h3><small>${conta}</small></div></div>${ldBarra("pb-q")}<button class="pn-todo" type="button" data-act="mudar-produtos">Ver todo o estoque</button>${pbResultados()}${parado.length || ruim ? `<p class="pn-av">${parado.map(([k, q]) => `<span>${k} ${q ? `lido pela última vez em ${dm2(q)}` : "ainda não lido"}</span>`).join("")}${ruim ? `<button class="pb-ruim" type="button" data-act="mudar-produtos">${ruim === 1 ? "1 produto não mudou" : `${ruim} produtos não mudaram`} como pedido. Ver</button>` : ""}</p>` : ""}</section>`;
+    return `<section class="pn-p"><div class="pn-pt"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="10" rx="5" /><circle cx="16.5" cy="12" r="2.6" /></svg><div><h3>Ativar ou desativar produtos</h3><small>${conta}</small></div></div>${ldBarra("pb-q")}<button class="pn-todo" type="button" data-act="mudar-produtos">Ver todo o estoque</button><button class="pn-fx" type="button" data-pn-fx>Fechar</button>${pbResultados()}${parado.length || ruim ? `<p class="pn-av">${parado.map(([k, q]) => `<span>${k} ${q ? `lido pela última vez em ${dm2(q)}` : "ainda não lido"}</span>`).join("")}${ruim ? `<button class="pb-ruim" type="button" data-act="mudar-produtos">${ruim === 1 ? "1 produto não mudou" : `${ruim} produtos não mudaram`} como pedido. Ver</button>` : ""}</p>` : ""}</section>`;
   }
   // resultados da busca direto no painel: digita o nome e já aparecem as chavinhas Zé/iFood/nos dois/Gelar (v2026.12.30ze)
   function pbResultados() {
@@ -2484,7 +2485,7 @@
     if (q.replace(/\s/g, "").length < 2) return "";
     if (!LD.M || !LD.S) return '<div class="pb-r" id="pb-r"><p class="foot">Carregando o estoque…</p></div>';
     const l = ldAchar(q) || [];
-    if (!l.length) return '<div class="pb-r" id="pb-r"><p class="foot">Não achei esse produto no estoque. Toque em "Ver todo o estoque".</p></div>';
+    if (!l.length) return '<div class="pb-r" id="pb-r"><p class="foot">Não achei esse produto no estoque.</p><button class="pb-todo" type="button" data-act="mudar-produtos">Ver todo o estoque</button></div>';
     return `<div class="pb-r" id="pb-r"><ul class="lg-ul pb-lista">${l.slice(0, 15).map(ldHtmlLinha).join("")}</ul>${l.length > 15 ? `<button class="pb-todo" type="button" data-act="mudar-produtos">Ver todos os ${l.length}</button>` : ""}</div>`;
   }
   /* ---------- ligar um produto no Zé ou no iFood (v2026.12.29m) ---------- */
@@ -3537,14 +3538,31 @@
       ${det("vivo", htmlPgVivo)}
       <div class="pn-d">${pnFalta()}${pnMetas(v)}${pnDinheiro(id)}<section class="pn-k"><h3>Mensagens do caixa</h3>${pnLin('data-act="abrir-caixa"', "Abertura", x.abEnv || x.semWpp ? "" : x.subAbr, x.abEnv ? `Enviada às ${x.abEnv}` : x.semWpp ? "Copiar" : "Automática")}${pnLin(`data-act="copiar-resumo" data-t="${id}"`, "Fechamento", x.envFech || x.semWpp ? "" : "sai ao fechar o turno", x.envFech ? `Enviada às ${x.envFech}` : x.semWpp ? "Copiar" : "Automática")}</section></div>${det("saidas", () => pnSaidas(id))}`;
   }
+  // v2026.12.29zd: Vender fica escondido até o vender.js confirmar que a pessoa pode vender
+  const pnTopo = (L) => `<div class="pn-h"><span class="pn-logo">sertão beer</span><h2>${{ dom: "Domingo", seg: "Segunda", ter: "Terça", qua: "Quarta", qui: "Quinta", sex: "Sexta", sáb: "Sábado" }[L.wd]}, ${L.curto}</h2><button class="pn-vender" type="button" data-vender>Vender</button></div>${htmlPbMudar()}`;
+  // v2026.12.30zo: o aplicativo já abre na tela principal; os números entram quando chegam (pedido do Tálisson).
+  // Nunca mostra número guardado: no lugar dele fica um traço cinza. O index.html repete esta mesma tela antes de o app.js chegar.
+  function htmlAbrindo(adm) {
+    const L = dLabel(turnoAgora());
+    const os = '<i class="pn-os"></i>';
+    const num = (t) => `<div class="pn-n"><span>${t}</span><b>${os}</b><small>${os}</small></div>`;
+    const quadro = (t, n) => `<section class="pn-k"><h3>${t}</h3>${`<div class="pn-l"><span>${os}</span><b>${os}</b></div>`.repeat(n)}</section>`;
+    const mes = new Date().toLocaleDateString("pt-BR", { month: "long" });
+    const nums = adm ? ["Vendas de hoje", "Caixa abriu", "Motoqueiros", mes[0].toUpperCase() + mes.slice(1)] : [`Caixa de ${L.wd} ${L.curto}`, "Pedidos", "Motoqueiros", "Puxar do Linx"];
+    const h = `<div class="pg pb-tela abrindo" aria-busy="true"><div class="pn">${pnTopo(L)}<div class="pn-s">${nums.map(num).join("")}</div>
+      <div class="pn-d">${quadro("Para resolver", 4)}${quadro("Metas do Zé", 4)}${quadro("Dinheiro", adm ? 4 : 3)}${adm ? "" : quadro("Mensagens do caixa", 2)}</div></div><div>${htmlPgGrupos()}</div></div>`;
+    try {
+      localStorage.setItem("conf-abertura", JSON.stringify({ q: S.usuario.nome + "|" + adm, cel: window.innerWidth <= 1000, dia: new Date().toDateString(), h }));
+    } catch (_) {}
+    return h;
+  }
   function htmlPb() {
     const id = turnoAgora();
     const det = (k, html) => (PG_ADM.ab === k ? `<div class="pb-det" id="pb-det">${html()}</div>` : "");
     const v = PG_ADM.vivo;
     const L = dLabel(id);
     const dia = (k) => `${dLabel(k).wd} ${dLabel(k).curto}`;
-    // v2026.12.29zd: Vender fica escondido até o vender.js confirmar que a pessoa pode vender
-    const topo = `<div class="pn-h"><span class="pn-logo">sertão beer</span><h2>${{ dom: "Domingo", seg: "Segunda", ter: "Terça", qua: "Quarta", qui: "Quinta", sex: "Sexta", sáb: "Sábado" }[L.wd]}, ${L.curto}</h2><button class="pn-vender" type="button" data-vender>Vender</button></div>${htmlPbMudar()}`;
+    const topo = pnTopo(L);
     if (!(S.usuario && S.usuario.admin)) return topo + htmlPbEquipe(id, det, v);
     const q = pgVendas(id);
     const chegou = q.ze.em || q.ifd.em || q.temLinx;
@@ -3654,6 +3672,14 @@
       $("[data-pg-hist]").focus({ preventScroll: true });
       if (PG_ADM.hist) $("#pg-res").scrollIntoView({ block: "start", behavior: "smooth" });
       return;
+    }
+    // v2026.12.30zp: no celular a pesquisa de produtos abre em tela cheia; Fechar limpa e volta ao início
+    if (ev.target.closest && ev.target.closest("[data-pn-fx]")) {
+      const q = $("#pb-q");
+      LD.pbq = "";
+      LD.conf = LD.busca = null;
+      if (q) { q.value = ""; q.blur(); }
+      return pbPintar();
     }
     // v2026.12.30zh: menu ao lado (computador) e barra de baixo (celular)
     const pn = ev.target.closest && ev.target.closest("[data-pn-inicio], [data-pn-menu], [data-pn-turnos], [data-pn-fecha], .pn-folha .pg-gi");

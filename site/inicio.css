@@ -213,3 +213,32 @@ body:not(.vd-pode) :is(.pn-vender, .pn-vd) { display: none !important; }
   /* no iPhone, campo com letra menor que 16px dá zoom ao tocar e a tela fica cortada dos lados */
   input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px !important; }
 }
+
+/* v2026.12.30zo: abrindo o aplicativo, já na tela principal, com traço cinza no lugar de cada número */
+html.abre .top { display: none; }
+html.abre body { background: #f3f4f6; }
+.abrindo { pointer-events: none; }
+.pn-os { display: inline-block; width: 92px; height: 0.72em; border-radius: 4px; background: #e6e9ec; }
+.pn-n small .pn-os { width: 64px; }
+.pn-l > span .pn-os { width: 118px; }
+.pn-l > b .pn-os { width: 58px; }
+
+/* v2026.12.30zp: no celular o Ativar/desativar fica embaixo, em cima dos botões, perto do dedo (pedido do Tálisson).
+   Ao tocar na pesquisa ele vira tela cheia: campo no alto, produtos embaixo, nada atrás do teclado. */
+.pn-fx { display: none; }
+@media (max-width: 1000px) {
+  .pb-tela { --barra: 58px; }
+  body:not(.em-ajustes):has(.pn) .layout { padding-bottom: calc(var(--sa-b) + 236px); }
+  .pn-p { position: fixed; z-index: 19; left: 0; right: 0; bottom: calc(var(--barra) + var(--sa-b)); border-radius: 14px 14px 0 0 !important; padding-left: max(14px, var(--sa-l)) !important; padding-right: max(14px, var(--sa-r)) !important; }
+  .pn-p:has(.ld-q:focus), .pn-p:has(#pb-r) { z-index: 23; top: 0; bottom: 0; align-content: start; grid-template-rows: auto auto minmax(0, 1fr); border-radius: 0 !important; padding-top: calc(10px + var(--sa-t)); padding-bottom: calc(10px + var(--sa-b)); }
+  .pn-p:has(.ld-q:focus) .pn-av, .pn-p:has(#pb-r) .pn-av, .pn-p:has(.ld-q:focus) .pn-todo, .pn-p:has(#pb-r) .pn-todo { display: none; }
+  .pn-p:has(.ld-q:focus) .pn-fx, .pn-p:has(#pb-r) .pn-fx { display: block; grid-column: 2; grid-row: 1; min-height: 40px; padding: 0 2px 0 14px; border: 0; background: none; color: #fff; font-size: 15px; font-weight: 600; }
+  .pn-p:has(#pb-r) .pn-pt, .pn-p:has(.ld-q:focus) .pn-pt { grid-column: 1; }
+  .pn-p .pb-r { align-self: start; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+  .pn-p:has(.ld-q:focus) .pb-r { padding-bottom: 45vh; }
+}
+@media (max-width: 700px) {
+  .pb-tela { --barra: 50px; }
+  body:not(.em-ajustes):has(.pn) .layout { padding-bottom: calc(var(--sa-b) + 152px); }
+  body:not(.em-ajustes):has(.pn-av) .layout { padding-bottom: calc(var(--sa-b) + 178px); }
+}
