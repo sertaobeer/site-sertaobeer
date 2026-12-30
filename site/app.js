@@ -2494,10 +2494,10 @@
   function pbResultados() {
     const q = (LD.pbq || "").trim();
     if (q.replace(/\s/g, "").length < 2) return "";
-    if (!LD.M || !LD.S) return '<div class="pb-r"><p class="foot">Carregando o estoque…</p></div>';
+    if (!LD.M || !LD.S) return '<div class="pb-r" id="pb-r"><p class="foot">Carregando o estoque…</p></div>';
     const l = ldAchar(q) || [];
-    if (!l.length) return '<div class="pb-r"><p class="foot">Não achei esse produto no estoque. Toque em "Ver todo o estoque".</p></div>';
-    return `<div class="pb-r"><ul class="lg-ul pb-lista">${l.slice(0, 15).map(ldHtmlLinha).join("")}</ul>${l.length > 15 ? `<button class="pb-todo" type="button" data-act="mudar-produtos">Ver todos os ${l.length}</button>` : ""}</div>`;
+    if (!l.length) return '<div class="pb-r" id="pb-r"><p class="foot">Não achei esse produto no estoque. Toque em "Ver todo o estoque".</p></div>';
+    return `<div class="pb-r" id="pb-r"><ul class="lg-ul pb-lista">${l.slice(0, 15).map(ldHtmlLinha).join("")}</ul>${l.length > 15 ? `<button class="pb-todo" type="button" data-act="mudar-produtos">Ver todos os ${l.length}</button>` : ""}</div>`;
   }
   /* ---------- ligar um produto no Zé ou no iFood (v2026.12.29m) ---------- */
   const LG_NOME = { ze: "Zé", ifood: "iFood" };
