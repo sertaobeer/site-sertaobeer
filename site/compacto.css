@@ -109,6 +109,21 @@
   .modal .lg-ul > li.ld-li { padding: 6px 0; }
   /* "Já ativei" e "Não vende" sem sublinhado, mais discretos; o sublinhado volta ao passar o mouse */
   .ld-lks .ld-lk:not(:hover) { text-decoration: none; opacity: 0.75; }
+  /* situações à esquerda, produtos à direita (v2026.12.30j) */
+  #ld-res:has(> .ld-lado) { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 0 26px; align-items: start; }
+  #ld-res:has(> .ld-lado) > * { grid-column: 1 / -1; }
+  #ld-res > .ld-lado { grid-column: 1; position: sticky; top: 0; display: grid; gap: 5px; padding: 12px 0; }
+  #ld-res > .ld-dir { grid-column: 2; min-width: 0; padding-bottom: 8px; }
+  .ld-lado button { --b: #8a94a3; display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 5px 12px; border: 0; border-left: 4px solid var(--b); border-radius: 4px 9px 9px 4px; background: color-mix(in srgb, var(--b) 9%, transparent); color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 550; line-height: 1.25; text-align: left; cursor: pointer; }
+  .ld-lado .umi, .ld-lado .oni { --b: var(--if); }
+  .ld-lado .umz, .ld-lado .onz { --b: var(--ze); }
+  .ld-lado .sem { --b: #e07b1a; }
+  .ld-lado .gel { --b: #2f7fd6; }
+  .ld-lado .on { --b: #2e9d5b; }
+  .ld-lado button:hover { background: color-mix(in srgb, var(--b) 18%, transparent); }
+  .ld-lado b { margin-left: auto; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .ld-lado [aria-pressed="true"] { background: color-mix(in srgb, var(--b) 26%, transparent); font-weight: 700; }
+  #ld-res .ld-dir .ld-bl h4 { display: flex; align-items: baseline; gap: 9px; padding: 0 0 6px; border-bottom: 2px solid var(--b); }
   .ld-bl { margin-top: 14px; }
   .ld-bl h4 button { grid-template-columns: auto auto 1fr auto; min-height: 36px; padding: 5px 12px; gap: 0 10px; }
   #ld-res .ld-bl h4 span, .ld-bl h4 b { font-size: 14.5px; }
