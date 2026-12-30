@@ -55,6 +55,7 @@
       else { var b = $('[data-act="voltar-inicio"]', e); if (b && vis(e)) b.click(); }
     } };
     if (vis(e = $("[data-pn-fecha]"))) return { ir: clica(e) };
+    if (vis(e = $("[data-pn-fx]"))) return { ir: clica(e) }; // pesquisa de produtos aberta
     if (vis($(".pn"))) return null; // já está no início
     e = $("#turnos [data-painel]");
     return e ? { el: $("#main"), ir: function () { e.click(); window.scrollTo(0, 0); } } : null;
