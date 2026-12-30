@@ -9218,7 +9218,7 @@ const venderPode = (quem, f) => !!f.admin || (Array.isArray(quem) ? quem.include
 const venderEmDinheiro = (pagos, forma, centavos) => pagos ? (pagos.find((p) => p[0] === "Dinheiro") || [0, 0])[1] : forma === "Dinheiro" ? centavos : 0;
 const venderReais = (c) => (c / 100).toFixed(2).replace(".", ",");
 // v2026.12.29zl: quem vende pode mudar o preço de cada unidade em até 70 centavos (Tálisson, 29/12). Item = [código, nome, quantidade, preço do Linx, ajuste em centavos]
-const VENDER_AJUSTE = 70, VENDER_ACRESCIMO = 9;
+const VENDER_AJUSTE = 70, VENDER_ACRESCIMO = 9, VENDER_BAIXA = 9.5;
 const venderAjustes = (itens) => itens.reduce((s, x) => { const a = (x[4] || 0) * x[2]; if (a < 0) s.desconto -= a; else s.acrescimo += a; return s; }, { desconto: 0, acrescimo: 0 });
 let venderTabelaOk = false;
 async function venderTabela(db) {
@@ -9231,7 +9231,21 @@ async function venderTabela(db) {
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_envio ON vendas_montadas(envio)").run();
   venderTabelaOk = true;
 }
-// Programinha no computador do caixa: pega um pedido por vez e só REGISTRA (guarda na aba Delivery). Quem dá baixa é a equipe.
+// forma de pagamento que veio da tela: uma só ou duas (só balcão), conferida
+function venderPagamento(d, tipo) {
+  const formas = VENDER_FORMAS[tipo], pagos = tipo === "balcao" && Array.isArray(d.pagos) ? d.pagos.map((p) => [String((p && p[0]) || ""), Number(p && p[1])]) : null;
+  if (pagos ? pagos.length !== 2 || pagos[0][0] === pagos[1][0] || !pagos.every((p) => formas.includes(p[0]) && Number.isInteger(p[1]) && p[1] > 0) : !formas.includes(d.forma)) throw new Erro(400, "escolha a forma de pagamento");
+  return { pagos, forma: pagos ? pagos.map((p) => p[0]).join(" + ") : d.forma };
+}
+// v2026.12.29zj: quanto o cliente deu em dinheiro (0 = não informado)
+function venderRecebido(d, pagos, forma, centavos) {
+  if (pagos && pagos[0][1] + pagos[1][1] !== centavos) throw new Erro(400, "as duas formas não somam o total");
+  const emDinheiro = venderEmDinheiro(pagos, forma, centavos), recebido = emDinheiro ? Number(d.recebido || 0) : 0;
+  if (!Number.isInteger(recebido) || recebido < 0 || recebido > 10000000) throw new Erro(400, "confira quanto o cliente deu");
+  if (recebido && recebido < emDinheiro) throw new Erro(400, "o valor que o cliente deu é menor que a parte em dinheiro");
+  return recebido;
+}
+// Programinha no computador do caixa: pega um pedido por vez e REGISTRA (guarda na aba Delivery). Baixa só quando alguém toca em "Recebi, dar baixa" (v9.5 ou mais nova): envio bfila, bmontando e, no fim, baixada.
 // Pedido que ninguém pegou em 5 min vence, para não ser montado depois de já lançado à mão. O que começou a ser montado nunca volta sozinho para a fila.
 const VENDER_VENCE = 5 * 60000, VENDER_MONTA = 6 * 60000;
 async function venderVencer(db) {
@@ -9239,6 +9253,8 @@ async function venderVencer(db) {
   await db.batch([
     db.prepare("UPDATE vendas_montadas SET envio='erro', envio_det='O computador do caixa não pegou o pedido em 5 minutos.' WHERE envio='fila' AND envio_ms<?").bind(t - VENDER_VENCE),
     db.prepare("UPDATE vendas_montadas SET envio='erro', envio_det='O programinha não respondeu. Veja na aba Delivery do Linx se o pedido já está lá antes de enviar de novo.' WHERE envio='montando' AND envio_ms<?").bind(t - VENDER_MONTA),
+    db.prepare("UPDATE vendas_montadas SET envio='registrada', envio_det='O computador do caixa não pegou a baixa em 5 minutos.' WHERE envio='bfila' AND envio_ms<?").bind(t - VENDER_VENCE),
+    db.prepare("UPDATE vendas_montadas SET envio='registrada', envio_det='O programinha não respondeu. Veja no Linx se a baixa foi feita.' WHERE envio='bmontando' AND envio_ms<?").bind(t - VENDER_MONTA),
   ]);
 }
 async function venderPrograma(db, req, caminho, d) {
@@ -9252,11 +9268,12 @@ async function venderPrograma(db, req, caminho, d) {
     if (versao !== (await lerMeta(db, "vender_versao"))) await db.batch([sqlMeta(db, "vender_versao", versao)]);
     await venderVencer(db);
     // v2026.12.30q: a partir da v9.0 o programinha fica esperando na linha até 8 segundos, então o pedido sai na hora e com menos chamadas no dia
-    const esperar = d.espera === true;
-    for (let i = 0; esperar && i < 14 && !(await db.prepare("SELECT id FROM vendas_montadas WHERE envio='fila' AND status='esperando' LIMIT 1").first()); i++) await new Promise((ok) => setTimeout(ok, 600));
-    const v = await db.prepare("UPDATE vendas_montadas SET envio='montando', envio_ms=?, envio_det=NULL, envio_pct=10, envio_passo=NULL WHERE id=(SELECT id FROM vendas_montadas WHERE envio='fila' AND status='esperando' ORDER BY envio_ms LIMIT 1) AND envio='fila' RETURNING *").bind(Date.now()).first();
+    const esperar = d.espera === true, filas = versao >= VENDER_BAIXA ? "('fila','bfila')" : "('fila')";
+    for (let i = 0; esperar && i < 14 && !(await db.prepare(`SELECT id FROM vendas_montadas WHERE envio IN ${filas} AND status='esperando' LIMIT 1`).first()); i++) await new Promise((ok) => setTimeout(ok, 600));
+    const v = await db.prepare(`UPDATE vendas_montadas SET envio=CASE envio WHEN 'bfila' THEN 'bmontando' ELSE 'montando' END, envio_ms=?, envio_det=NULL, envio_pct=10, envio_passo=NULL WHERE id=(SELECT id FROM vendas_montadas WHERE envio IN ${filas} AND status='esperando' ORDER BY envio_ms LIMIT 1) AND envio IN ${filas} RETURNING *`).bind(Date.now()).first();
     if (!v) return { venda: null, esperou: esperar };
     const puro = (s) => String(s).normalize("NFD").replace(/[^\x20-\x7e]/g, "");
+    if (v.envio === "bmontando") return { venda: { id: v.id, baixa: true, centavos: v.centavos, forma: puro(v.pagos ? JSON.parse(v.pagos).map((p) => `${p[0]} ${venderReais(p[1])}`).join(" + ") : v.forma), itens: [] } };
     // desconto e acréscimo vão no campo Desconto $ do Linx (acréscimo com menos na frente). Programinha antes da v9.0 não sabe pôr acréscimo: aí vai como recado para a hora da baixa
     const itens = JSON.parse(v.itens), sabe = versao >= VENDER_ACRESCIMO, aj = sabe ? { acrescimo: 0 } : venderAjustes(itens), pagos = v.pagos ? JSON.parse(v.pagos) : null;
     const troco = v.recebido ? ` ${pagos ? "deu " : ""}${venderReais(v.recebido)} troco ${venderReais(v.recebido - venderEmDinheiro(pagos, v.forma, v.centavos))}` : "";
@@ -9267,12 +9284,18 @@ async function venderPrograma(db, req, caminho, d) {
   if (caminho === "/api/robo/vender/andamento") {
     const pct = Math.round(Number(d.pct));
     if (!(pct >= 0 && pct <= 99)) throw new Erro(400, "andamento inválido");
-    await db.prepare("UPDATE vendas_montadas SET envio_pct=?, envio_passo=? WHERE id=? AND envio='montando' AND envio_pct<?").bind(pct, String(d.passo || "").slice(0, 60), Number(d.id), pct).run();
+    await db.prepare("UPDATE vendas_montadas SET envio_pct=?, envio_passo=? WHERE id=? AND envio IN ('montando','bmontando') AND envio_pct<?").bind(pct, String(d.passo || "").slice(0, 60), Number(d.id), pct).run();
     return { ok: true };
   }
   if (caminho === "/api/robo/vender/resultado") {
     const id = Number(d.id), ok = d.registrada === true;
     let det = String(d.det || "").slice(0, 300);
+    if (d.baixa === true) {
+      // deu certo: sai da lista. Não deu: volta para "falta dar baixa" com o motivo
+      const r = await db.prepare(ok ? "UPDATE vendas_montadas SET status='lancada', envio='baixada', envio_det=NULL, envio_ms=?, mudou_em=? WHERE id=? AND status='esperando' AND envio IN ('bmontando','registrada') RETURNING id" : "UPDATE vendas_montadas SET envio='registrada', envio_ms=?, envio_det=? WHERE id=? AND envio IN ('bmontando','registrada') RETURNING id").bind(Date.now(), ok ? agora() : det || "A baixa não terminou. Veja no Linx.", id).first();
+      await db.batch([sqlMeta(db, "vender_relatorio", { em: agora(), id, texto: String(d.relatorio || "").slice(0, 60000) })]);
+      return { ok: !!r };
+    }
     if (ok && !det && ((await lerMeta(db, "vender_versao")) || 0) < VENDER_ACRESCIMO) {
       const v = await db.prepare("SELECT itens FROM vendas_montadas WHERE id=?").bind(id).first(), a = v ? venderAjustes(JSON.parse(v.itens)).acrescimo : 0;
       if (a) det = `Na baixa, some R$ ${venderReais(a)}.`;
@@ -9327,6 +9350,25 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
     if (!v) throw new Erro(409, "esse pedido já foi enviado ou saiu da lista");
     return { ok: true, venda: ler(v) };
   }
+  // v2026.12.30v: o cliente trocou a forma de pagamento com o pedido já no Linx. Muda só no site; a observação do Linx fica como estava, então o aviso vai junto para quem der baixa à mão
+  const mP = /^\/api\/vender\/(\d+)\/pagamento$/.exec(caminho);
+  if (metodo === "POST" && mP) {
+    const d = await corpo(), x = await db.prepare("SELECT * FROM vendas_montadas WHERE id=?").bind(Number(mP[1])).first();
+    if (!x || x.tipo !== "balcao") throw new Erro(404, "venda não encontrada");
+    const { pagos, forma } = venderPagamento(d, x.tipo), recebido = venderRecebido(d, pagos, forma, x.centavos), some = /[^.]*some R\$ [\d.,]*\d\.?/.exec(x.envio_det || "");
+    const det = (some ? some[0].trim() + " " : "") + `Na baixa, use ${forma}: o cliente trocou o pagamento.`;
+    const v = await db.prepare("UPDATE vendas_montadas SET forma=?, pagos=?, recebido=?, envio_det=?, mudou_em=?, mudou_por=? WHERE id=? AND status='esperando' AND envio='registrada' RETURNING *").bind(forma, pagos ? JSON.stringify(pagos) : null, recebido, det, agora(), sessao.nome, x.id).first();
+    if (!v) throw new Erro(409, "a baixa dessa venda já começou ou ela saiu da lista");
+    return { ok: true, venda: ler(v) };
+  }
+  const mB = /^\/api\/vender\/(\d+)\/baixar$/.exec(caminho);
+  if (metodo === "POST" && mB) {
+    if (!(await pcLigado())) throw new Erro(409, "o programinha do caixa está desligado, abra ele no computador do caixa");
+    if (((await lerMeta(db, "vender_versao")) || 0) < VENDER_BAIXA) throw new Erro(409, "para dar baixa por aqui, abra a versão 9.5 do programinha no computador do caixa");
+    const v = await db.prepare("UPDATE vendas_montadas SET envio='bfila', envio_ms=?, envio_det=NULL, envio_pct=0, envio_passo=NULL, mudou_por=? WHERE id=? AND status='esperando' AND envio='registrada' RETURNING *").bind(Date.now(), sessao.nome, Number(mB[1])).first();
+    if (!v) throw new Erro(409, "a baixa dessa venda já começou ou ela saiu da lista");
+    return { ok: true, venda: ler(v) };
+  }
   if (metodo === "GET" && caminho === "/api/vender") {
     const e = (await lerMeta(db, "estoque_linx")) || {};
     await venderVencer(db);
@@ -9341,9 +9383,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
     if (ja) return { ok: true, venda: ler(ja) };
     const formas = Object.hasOwn(VENDER_FORMAS, d.tipo) ? VENDER_FORMAS[d.tipo] : null;
     if (!formas) throw new Erro(400, "escolha balcão ou iFood");
-    const pagos = d.tipo === "balcao" && Array.isArray(d.pagos) ? d.pagos.map((p) => [String((p && p[0]) || ""), Number(p && p[1])]) : null;
-    if (pagos ? pagos.length !== 2 || pagos[0][0] === pagos[1][0] || !pagos.every((p) => formas.includes(p[0]) && Number.isInteger(p[1]) && p[1] > 0) : !formas.includes(d.forma)) throw new Erro(400, "escolha a forma de pagamento");
-    const forma = pagos ? pagos.map((p) => p[0]).join(" + ") : d.forma;
+    const { pagos, forma } = venderPagamento(d, d.tipo);
     const pedido = d.tipo === "ifood" ? String(d.pedido || "").replace(/\D/g, "").slice(0, 20) : "";
     if (d.tipo === "ifood" && !pedido) throw new Erro(400, "digite o número do pedido do iFood");
     const pede = Array.isArray(d.itens) ? d.itens : [];
@@ -9363,10 +9403,18 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
     }
     if (centavos !== Number(d.centavos)) throw new Erro(409, "o preço mudou no Linx, confira o total de novo");
     // v2026.12.29zj: quanto o cliente deu em dinheiro (0 = não informado)
-    if (pagos && pagos[0][1] + pagos[1][1] !== centavos) throw new Erro(400, "as duas formas não somam o total");
-    const emDinheiro = venderEmDinheiro(pagos, forma, centavos), recebido = emDinheiro ? Number(d.recebido || 0) : 0;
-    if (!Number.isInteger(recebido) || recebido < 0 || recebido > 10000000) throw new Erro(400, "confira quanto o cliente deu");
-    if (recebido && recebido < emDinheiro) throw new Erro(400, "o valor que o cliente deu é menor que a parte em dinheiro");
+    const recebido = venderRecebido(d, pagos, forma, centavos);
+    // v2026.12.30t: alterar uma venda que ainda não entrou no Linx = grava a nova e cancela a antiga, juntas. Número novo, para o programinha não confundir com a antiga
+    if (d.troca) {
+      const velha = Number(d.troca), pode = "id=? AND status='esperando' AND envio IN ('','erro')";
+      const [n] = await db.batch([
+        db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, pedido, forma, itens, centavos, recebido, pagos) SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM vendas_montadas WHERE " + pode + ") RETURNING *").bind(chave, agora(), sessao.nome, d.tipo, pedido || null, forma, JSON.stringify(itens), centavos, recebido, pagos ? JSON.stringify(pagos) : null, velha),
+        db.prepare("UPDATE vendas_montadas SET status='cancelada', mudou_em=?, mudou_por=? WHERE " + pode).bind(agora(), sessao.nome, velha),
+      ]);
+      const v = (n.results || [])[0];
+      if (!v) throw new Erro(409, "essa venda já foi para o Linx ou saiu da lista, volte e confira");
+      return { ok: true, venda: ler(v) };
+    }
     const v = await db
       .prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, pedido, forma, itens, centavos, recebido, pagos) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(chave) DO UPDATE SET chave=excluded.chave RETURNING *")
       .bind(chave, agora(), sessao.nome, d.tipo, pedido || null, forma, JSON.stringify(itens), centavos, recebido, pagos ? JSON.stringify(pagos) : null)
@@ -9375,7 +9423,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo) {
   }
   const m = /^\/api\/vender\/(\d+)\/(lancada|cancelada)$/.exec(caminho);
   if (metodo === "POST" && m) {
-    const r = await db.prepare("UPDATE vendas_montadas SET status=?, mudou_em=?, mudou_por=? WHERE id=? AND status='esperando' AND envio NOT IN ('fila','montando') RETURNING id").bind(m[2], agora(), sessao.nome, Number(m[1])).first();
+    const r = await db.prepare("UPDATE vendas_montadas SET status=?, mudou_em=?, mudou_por=? WHERE id=? AND status='esperando' AND envio NOT IN ('fila','montando','bfila','bmontando') RETURNING id").bind(m[2], agora(), sessao.nome, Number(m[1])).first();
     if (!r) throw new Erro(409, "essa venda está indo para o Linx ou já saiu da lista");
     return { ok: true };
   }
