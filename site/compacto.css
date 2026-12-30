@@ -136,7 +136,19 @@
   .ld-cs .ch.indo[aria-checked] i::after { transform: translateX(7.5px); }
   .modal .lg-dois { margin: 2px 0 4px; }
   #ld-corpo .ld-barra .ld-q, #ld-corpo .ld-barra .ld-ir { min-height: 36px; font-size: 14px; }
-  #ld-corpo .ld-barra { max-width: 560px; }
+  #ld-corpo .ld-barra { max-width: none; }
+  /* tudo em duas faixas: título e atualização; portfólio à esquerda, pesquisa e filtro à direita (v2026.12.30g) */
+  .modal > .modal-box:has(#ld-corpo) { position: relative; display: flex; flex-flow: row wrap; align-items: center; gap: 8px 14px; }
+  .modal-box:has(#ld-corpo) > h3 { flex: 1; margin: 0; }
+  .modal-box:has(#ld-corpo) > #ld-corpo, .modal-box:has(#ld-corpo) > .actions { flex: 0 0 100%; min-width: 0; }
+  #ld-corpo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 36px; align-items: end; }
+  #ld-corpo > * { grid-column: 1 / -1; min-width: 0; }
+  #ld-corpo > .ld-bars { grid-column: 1; max-width: none; margin: 0; }
+  #ld-corpo > .ld-bars:not(:empty) + .ld-topo { grid-column: 2; }
+  #ld-corpo > .ld-atual { position: absolute; top: 12px; right: 22px; margin: 0; font-size: 13px; }
+  #ld-corpo .ld-at { min-height: 34px; padding: 0 12px; font-size: 13px; }
+  .ld-folha:not([hidden]) { place-items: start end; }
+  .ld-fbox { width: 400px; max-height: calc(100% - 110px); margin: 84px 22px 0 0; }
   .ld-li .lg-s { padding-bottom: 2px; font-size: 12.5px; }
 
   /* tela inicial em blocos */
