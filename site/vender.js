@@ -70,10 +70,11 @@
     if (v.tipo !== "balcao" || !p || p % 50 === 0) return 0;
     return [100, 50, 10].map(function (n) { return Math.ceil(p / n) * n; }).find(function (c) { return c > p && c - p <= 30; }) || 0;
   }
-  // os dois preços lado a lado, com nome: o da loja (Linx) e o sugerido. ligado = 0 loja, 1 sugerido, -1 nenhum
+  // os dois preços lado a lado, com nome: primeiro o sugerido, que já vem marcado (pedido do Tálisson, 30/12), depois o da loja (Linx). ligado = 0 loja, 1 sugerido, -1 nenhum
   function htmlPrecos(cod, nome, ligado, onde) {
     var i = { cod: cod };
-    return '<div class="vd-dois" role="group" aria-label="Preço de ' + esc(nome) + '">' + [["Loja", cent(porCod[cod][3])], ["Sugerido", sugestao(i)]].map(function (p, n) {
+    return '<div class="vd-dois" role="group" aria-label="Preço de ' + esc(nome) + '">' + [["Sugerido", sugestao(i), 1], ["Loja", cent(porCod[cod][3]), 0]].map(function (p) {
+      var n = p[2];
       return '<button type="button" data-vd-' + onde + '="' + n + '" data-cod="' + esc(cod) + '" aria-pressed="' + (ligado === n) + '"><small>' + p[0] + "</small>" + brl(p[1]) + "</button>";
     }).join("") + "</div>";
   }
@@ -198,7 +199,7 @@
     return '<ul class="vd-ach">' + l.map(function (p) {
       var c = esc(p[0]), ja = v.itens.find(function (i) { return i.cod === p[0]; }), s = sugestao({ cod: p[0] });
       return '<li><span class="vd-nm">' + esc(p[1]) + "<small" + (p[2] > 0 ? "" : ' class="r"') + ">" + (p[2] > 0 ? "Estoque: " + String(p[2]).replace(".", ",") : "Sem estoque no Linx") + '</small></span><div class="vd-esc">' +
-        (!p[3] ? '<small class="r">Sem preço no Linx</small>' : ja ? '<span class="vd-ja">Já na venda: ' + ja.q + " x " + brl(preco(ja)) + "</span>" : s ? htmlPrecos(p[0], p[1], v.escolha[p[0]] ? 1 : 0, "esc") : "<b>" + brl(cent(p[3])) + "</b>") +
+        (!p[3] ? '<small class="r">Sem preço no Linx</small>' : ja ? '<span class="vd-ja">Já na venda: ' + ja.q + " x " + brl(preco(ja)) + "</span>" : s ? htmlPrecos(p[0], p[1], v.escolha[p[0]] ? 0 : 1, "esc") : "<b>" + brl(cent(p[3])) + "</b>") +
         '<button class="vd-mais1" type="button" data-vd-add="' + c + '"' + (p[3] ? "" : " disabled") + ' aria-label="' + (ja ? "Mais 1 de " : "Adicionar ") + esc(p[1]) + '">' + (ja ? "Mais 1" : "Adicionar") + "</button></div></li>";
     }).join("") + "</ul>";
   }
@@ -316,10 +317,15 @@
       else if (vista === "montar" && $("#vd-total") && $("#vd-total").textContent !== brl(total())) pinta("#vd-q");
     }, function (e) { if (vista === "inicio" || !d) falha(frase(e)); });
   }
-  function por(cod, fechado) {
+  // produto novo entra com o preço sugerido, a não ser que a pessoa tenha marcado o da loja; o que já está na venda mantém o preço
+  function por(cod, loja) {
     var i = v.itens.find(function (x) { return x.cod === cod; });
-    if (i) i.q = Math.min(999, i.q + 1); else v.itens.push(i = { cod: cod, q: 1 });
-    if (fechado) { i.aj = sugestao(i) - cent(porCod[cod][3]); i.ruim = false; }
+    if (i) i.q = Math.min(999, i.q + 1);
+    else {
+      v.itens.push(i = { cod: cod, q: 1 });
+      var s = porCod[cod][3] && !loja ? sugestao(i) : 0;
+      if (s) i.aj = s - cent(porCod[cod][3]);
+    }
     v.q = ""; v.escolha = {}; v.tirado = null; erro = ""; v.novo = cod;
     pinta("#vd-q");
     v.novo = "";
@@ -389,7 +395,7 @@
     else if (x.vdTira) tira(v.itens.find(function (y) { return y.cod === x.vdTira; }));
     else if (x.vdDesfaz !== undefined) { v.itens.splice(v.tirado.pos, 0, v.tirado.i); v.novo = v.tirado.i.cod; v.tirado = null; erro = ""; pinta('[data-vd-mp="' + v.novo + '"]'); v.novo = ""; }
     else if (x.vdAdd) por(x.vdAdd, v.escolha[x.vdAdd]);
-    else if (x.vdEsc) { v.escolha[x.cod] = x.vdEsc === "1"; $("#vd-ach").innerHTML = htmlAchados(); var ec = $('[data-vd-esc="' + x.vdEsc + '"][data-cod="' + x.cod + '"]'); if (ec) ec.focus({ preventScroll: true }); }
+    else if (x.vdEsc) { v.escolha[x.cod] = x.vdEsc === "0"; $("#vd-ach").innerHTML = htmlAchados(); var ec = $('[data-vd-esc="' + x.vdEsc + '"][data-cod="' + x.cod + '"]'); if (ec) ec.focus({ preventScroll: true }); }
     else if (x.vdMais) {
       var i = v.itens.find(function (y) { return y.cod === x.cod; });
       if (i.q + Number(x.vdMais) < 1) return tira(i);
@@ -498,7 +504,7 @@
       if (ev.key !== "Enter" || ev.target.id !== "vd-q") return;
       ev.preventDefault();
       var t = v.q.trim(), l = achar(t);
-      if (porCod[t]) por(t); else if (l.length === 1 && l[0][3]) por(l[0][0], v.escolha[l[0][0]]);
+      if (porCod[t]) por(t, v.escolha[t]); else if (l.length === 1 && l[0][3]) por(l[0][0], v.escolha[l[0][0]]);
     });
     div.addEventListener("change", function (ev) {
       var id = Number(ev.target.dataset.vdPode);
