@@ -9425,7 +9425,7 @@ async function venderPrograma(db, req, caminho, d) {
     const v = await db.prepare(`UPDATE vendas_montadas SET envio=CASE envio WHEN 'bfila' THEN 'bmontando' ELSE 'montando' END, envio_ms=?, envio_det=NULL, envio_pct=10, envio_passo=NULL WHERE id=(SELECT id FROM vendas_montadas WHERE envio IN ${filas} AND status='esperando' ORDER BY envio_ms LIMIT 1) AND envio IN ${filas} RETURNING *`).bind(Date.now()).first();
     if (!v) return { venda: null, esperou: esperar };
     const puro = (s) => String(s).normalize("NFD").replace(/[^\x20-\x7e]/g, "");
-    if (v.envio === "bmontando") return { venda: { id: v.id, baixa: true, caixa: ((await lerMeta(db, "vender_caixa")) || {}).nome || "", centavos: v.centavos, forma: puro(v.pagos ? JSON.parse(v.pagos).map((p) => `${p[0]} ${venderReais(p[1])}`).join(" + ") : v.forma), itens: [] } };
+    if (v.envio === "bmontando") return { venda: { id: v.id, baixa: true, imprimir: v.tipo === "balcao", caixa: ((await lerMeta(db, "vender_caixa")) || {}).nome || "", centavos: v.centavos, forma: puro(v.pagos ? JSON.parse(v.pagos).map((p) => `${p[0]} ${venderReais(p[1])}`).join(" + ") : v.forma), itens: [] } };
     // desconto e acréscimo vão no campo Desconto $ do Linx (acréscimo com menos na frente). Programinha antes da v9.0 não sabe pôr acréscimo: aí vai como recado para a hora da baixa
     const itens = JSON.parse(v.itens), sabe = versao >= VENDER_ACRESCIMO, aj = sabe ? { acrescimo: 0 } : venderAjustes(itens), pagos = v.pagos ? JSON.parse(v.pagos) : null;
     const troco = v.recebido ? ` ${pagos ? "deu " : ""}${venderReais(v.recebido)} troco ${venderReais(v.recebido - venderEmDinheiro(pagos, v.forma, v.centavos))}` : "";

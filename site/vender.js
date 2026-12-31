@@ -193,6 +193,9 @@
   function noLinx(x) { return x.envio === "registrada" || baixando(x); }
   function baixando(x) { return x.envio === "bfila" || x.envio === "bmontando"; }
   function podeBaixar(x) { return d.pc && d.versaoPc >= 9.7 && x.envio === "registrada" && !!d.caixa && d.caixa.eu; }
+  // versão do programinha que dá a baixa completa. Com uma mais velha no caixa, a tela avisa
+  var PC_NOVO = 10.1;
+  function velho() { return d.pc && d.versaoPc && d.versaoPc < PC_NOVO ? '<p class="vd-teste"><b>Falta abrir a versão ' + PC_NOVO.toFixed(1) + " no computador do caixa.</b> Está ligada a " + Number(d.versaoPc).toFixed(1) + ", que pode pedir para finalizar no Linx.</p>" : ""; }
   // baixa é só da Juliana e do Tallyson, no caixa de um ou do outro. Sem saber quem é, "Já dei baixa" fica para todos, como antes
   function podeJa() { return adm() || !d.caixa || !d.caixa.nome || d.caixa.eu; }
   function deQuem() { return !d.pc || !(d.versaoPc >= 9.7) || !d.caixa ? "" : d.caixa.nome ? "Caixa aberto no Linx: " + d.caixa.nome + "." + (d.caixa.eu ? "" : " Só Juliana e Tallyson dão baixa.") : "Não consegui ver no Linx de quem é o caixa. Deixe a tela em Caixa Livre."; }
@@ -213,7 +216,7 @@
   }
   function htmlInicio() {
     var temPreco = d.produtos.some(function (p) { return p[3]; });
-    return (d.pc ? "" : '<p class="vd-sub">Confirme a venda e o site mostra os códigos para digitar no Linx.</p>') +
+    return velho() + (d.pc ? "" : '<p class="vd-sub">Confirme a venda e o site mostra os códigos para digitar no Linx.</p>') +
       (temPreco ? "" : '<p class="vd-teste"><b>Os preços do Linx ainda não chegaram.</b> ' + (adm() ? "Toque em Ler preços do Linx e espere uns 3 minutos." : "Peça ao administrador para ler os preços.") + "</p>") +
       '<div class="vd-ini"><section class="vd-a"><h4>Pedidos abertos</h4>' + htmlVagas() +
       '<button class="vd-if" type="button" data-vd-tipo="ifood">Lançar pedido do iFood</button>' + (window.pedidoAviso ? window.pedidoAviso() : "") + '</section><section class="vd-b">' + (!d.esperando.length ? (d.velho ? '<p class="vd-sub">Atualizando</p>' : "") : (deQuem() ? '<p class="vd-sub">' + esc(deQuem()) + "</p>" : "") + '<details class="vd-quem" data-vd-lista' + (lista ? " open" : "") + "><summary>Ver em lista</summary>" +
@@ -323,7 +326,7 @@
     var itens = "<ul>" + feita.itens.map(function (i) { return "<li><span>" + esc(i[1]) + (i[4] ? "<small>" + ajuste(i).slice(2) + "</small>" : "") + "</span><b>" + i[2] + "</b></li>"; }).join("") + "</ul>", codigos = "<h4>Lance no Linx como " + (feita.tipo === "ifood" ? "DELIVERY" : "BALCAO") + '</h4><p class="vd-sub">Toque no código para copiar.</p><ul class="vd-dig">' + feita.itens.map(function (i) {
         return '<li><button type="button" data-vd-copia="' + esc(i[0]) + '" aria-label="Copiar o código ' + esc(i[0]) + '">' + esc(i[0]) + "</button><b>" + i[2] + " un.</b><span>" + esc(i[1]) + (i[4] ? "<small><b>" + ajuste(i).slice(2) + "</b></small>" : "") + "</span></li>";
       }).join("") + '</ul><button class="btn primary g" type="button" data-vd-fim="lancada" data-id="' + feita.id + '">Já lancei no caixa</button>';
-    return '<div class="vd-cols"><section class="vd-a">' + (feita.envio ? htmlEnvio() : "") + '<div class="vd-tot"><span>' + (feita.forma === "Pago no app" ? "Pago no app" : feita.pagos ? "Total" : "Cobrar: " + esc(feita.forma)) + "</span><b>" + brl(feita.centavos) + "</b></div>" + (feita.pagos ? '<ul class="vd-cobra">' + feita.pagos.map(function (p) { return "<li><span>Cobrar em " + esc(p[0]) + "</span><b>" + brl(p[1]) + "</b></li>"; }).join("") + "</ul>" : "") + (feita.recebido ? '<div class="vd-troco"><span>Deu ' + brl(feita.recebido) + ", troco</span><b>" + brl(troco(feita)) + "</b></div>" : "") +
+    return '<div class="vd-cols"><section class="vd-a">' + (feita.envio ? htmlEnvio() : "") + (feita.envio && feita.envio !== "baixada" ? velho() : "") + '<div class="vd-tot"><span>' + (feita.forma === "Pago no app" ? "Pago no app" : feita.pagos ? "Total" : "Cobrar: " + esc(feita.forma)) + "</span><b>" + brl(feita.centavos) + "</b></div>" + (feita.pagos ? '<ul class="vd-cobra">' + feita.pagos.map(function (p) { return "<li><span>Cobrar em " + esc(p[0]) + "</span><b>" + brl(p[1]) + "</b></li>"; }).join("") + "</ul>" : "") + (feita.recebido ? '<div class="vd-troco"><span>Deu ' + brl(feita.recebido) + ", troco</span><b>" + brl(troco(feita)) + "</b></div>" : "") +
       (mao ? '<p class="vd-sub">' + (d.pc ? "Confira com o cliente e lance no Linx." : "O computador do caixa está desligado. Lance depois ou digite os códigos no Linx.") + "</p>" : "") + (feita.envio === "registrada" && d.pc && d.caixa && d.caixa.nome && !d.caixa.eu ? '<p class="vd-quembaixa"><b>Quem dá a baixa: Juliana ou Tallyson</b>' + (d.caixa.deles ? "O botão Recebi, dar baixa aparece quando um dos dois entra no site com o próprio acesso." : "O caixa do Linx está no nome de " + esc(d.caixa.nome) + ". O botão só aparece com o caixa no nome de um dos dois.") + "</p>" : "") + '<div class="vd-tiles">' +
       (mao && d.pc ? quadro("lanca", feita.envio ? "Lançar de novo" : "Lançar no Linx", 'data-vd-enviar="' + feita.id + '"', "verde") : "") +
       (podeParar() ? '<div class="vd-parar">' + quadro("certo", "Já dei baixa no Linx", 'data-vd-parar="ja"') + quadro("fecha", "Parar a baixa", 'data-vd-parar="so"') + "</div>" : "") +
