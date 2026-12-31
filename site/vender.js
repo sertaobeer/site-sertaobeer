@@ -194,7 +194,7 @@
   function baixando(x) { return x.envio === "bfila" || x.envio === "bmontando"; }
   function podeBaixar(x) { return d.pc && d.versaoPc >= 9.7 && x.envio === "registrada" && !!d.caixa && d.caixa.eu; }
   // versão do programinha que dá a baixa completa. Com uma mais velha no caixa, a tela avisa
-  var PC_NOVO = 10.1;
+  var PC_NOVO = 10.2;
   function velho() { return d.pc && d.versaoPc && d.versaoPc < PC_NOVO ? '<p class="vd-teste"><b>Falta abrir a versão ' + PC_NOVO.toFixed(1) + " no computador do caixa.</b> Está ligada a " + Number(d.versaoPc).toFixed(1) + ", que pode pedir para finalizar no Linx.</p>" : ""; }
   // baixa é só da Juliana e do Tallyson, no caixa de um ou do outro. Sem saber quem é, "Já dei baixa" fica para todos, como antes
   function podeJa() { return adm() || !d.caixa || !d.caixa.nome || d.caixa.eu; }
