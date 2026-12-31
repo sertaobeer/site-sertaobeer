@@ -68,6 +68,11 @@ self.addEventListener("push", (e) => {
   let p = null;
   try { p = e.data.json(); } catch (_) {}
   e.waitUntil((async () => {
+    // v2026.12.31zl: conta ou Pix que o administrador acabou de pagar
+    if (p && p.pago) {
+      (await janelas()).forEach((c) => c.postMessage({ pagoNovo: p.pago }));
+      return self.registration.showNotification(p.titulo, { body: p.texto, icon: "/icones/icone-192.png", data: { pago: p.pago } });
+    }
     if (!p || (!p.pedido && !p.teste)) return self.registration.showNotification("Chegou um pedido", { body: "Abra o Vender para ver.", icon: "/icones/icone-192.png" });
     const l = await janelas();
     if (p.teste) { l.forEach((c) => c.postMessage({ testeChegou: p.teste })); return testa(p.teste); }
@@ -83,11 +88,12 @@ self.addEventListener("message", (e) => {
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  const { id, teste } = e.notification.data || {};
+  const { id, teste, pago } = e.notification.data || {};
   if (teste) return;
   e.waitUntil((async () => {
     const c = (await janelas())[0];
-    if (!c) return self.clients.openWindow("/#pedido-" + (id || 0));
+    if (!c) return self.clients.openWindow(pago ? "/#pagos" : "/#pedido-" + (id || 0));
+    if (pago) c.postMessage({ abrir: "pagos" });
     if (id) c.postMessage({ abrirPedido: id });
     return c.focus();
   })());

@@ -6,6 +6,8 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (_) {}
+  // site aberto: o quadro de "pago" aparece na hora, sem esperar a conferência de 3 em 3 minutos
+  if (d.pago) e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((l) => l.forEach((c) => c.postMessage({ pagoNovo: d.pago }))));
   e.waitUntil(self.registration.showNotification(d.titulo || "Contas a pagar", {
     body: d.texto || "Abra o painel para ver.",
     icon: "/icones/icone-192.png",
@@ -18,7 +20,7 @@ self.addEventListener("notificationclick", (e) => {
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((l) => {
     const c = l.find((x) => new URL(x.url).origin === self.location.origin);
     if (!c) return self.clients.openWindow(url);
-    c.postMessage({ abrir: url.endsWith("#contas") ? "contas" : "pix" });
+    c.postMessage({ abrir: url.split("#")[1] || "pix" });
     return c.focus();
   }));
 });

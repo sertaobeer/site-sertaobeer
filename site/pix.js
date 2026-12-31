@@ -334,11 +334,11 @@
     if (!sessao()) return;
     pagando = null;
     aberta = 0;
-    pagina("Contas a pagar", (admin() ? '<div id="px-avisos"></div>' : "") + '<div id="px-corpo" style="display:grid;gap:14px"></div>', true);
+    pagina("Contas a pagar", '<div id="px-avisos"></div>' + '<div id="px-corpo" style="display:grid;gap:14px"></div>', true);
     if (texto) diz(texto, cls);
     pinta();
     carregar();
-    if (admin()) lerAvisos();
+    lerAvisos();
   }
   function carregar() {
     var qual = aba, qt = tipo;
@@ -444,7 +444,8 @@
     return navigator.serviceWorker.getRegistration().then(function (r) { return r ? r.pushManager.getSubscription() : null; }).catch(function () { return null; });
   }
   // v2026.12.31x: tela Notificações (menu Ajustes). Ligar e desligar vale só para o aparelho em que a pessoa está
-  var EVENTOS = [["conta", "Conta a pagar nova", "Quando alguém cadastra ou muda uma conta"], ["pix", "Pix a pagar novo", "Quando alguém cadastra ou muda um Pix"], ["vence", "Conta vencendo hoje", "Um aviso por dia, de manhã, com as de hoje e as atrasadas"]];
+  var EVENTOS = [["conta", "Conta a pagar nova", "Quando alguém cadastra ou muda uma conta"], ["pix", "Pix a pagar novo", "Quando alguém cadastra ou muda um Pix"], ["vence", "Conta vencendo hoje", "Um aviso por dia, de manhã, com as de hoje e as atrasadas"], ["pago", "Conta ou Pix pago", "Quando o administrador marca como pago"]];
+  function eventos() { return admin() ? EVENTOS : EVENTOS.slice(3); } // a equipe só recebe o de pagamento feito
   function naoSalvo() { try { return JSON.parse(localStorage.getItem("avisos-nao") || "[]"); } catch (e) { return []; } }
   function lerAvisos() {
     return Promise.all([api("GET", "/api/pix/avisos"), inscricao()]).then(function (r) {
@@ -463,7 +464,7 @@
   }
   function pintaAvisos() {
     var at = $("#px-avisos"), el = $("#av-corpo"), on = avisos.aqui;
-    if (at) at.innerHTML = '<button class="av-atalho" type="button" data-av-abre><span>' + (on ? "Notificações ligadas neste aparelho" : "Receber notificação de conta e Pix") + "</span><b>" + (on ? "Ajustar" : "Ligar") + "</b></button>";
+    if (at) at.innerHTML = '<button class="av-atalho" type="button" data-av-abre><span>' + (on ? "Notificações ligadas neste aparelho" : admin() ? "Receber notificação de conta e Pix" : "Receber aviso quando for pago") + "</span><b>" + (on ? "Ajustar" : "Ligar") + "</b></button>";
     if (!el) return;
     var ios = /iPhone|iPad/.test(navigator.userAgent), falta = "";
     if (!podePush()) falta = ios && !navigator.standalone ? "No iPhone só funciona pelo ícone do painel. No Safari, toque em Compartilhar e em Adicionar à Tela de Início. Depois abra por esse ícone e volte aqui." : "Este navegador não aceita notificações.";
@@ -471,15 +472,15 @@
     var zap = avisos.whats && avisos.whatsLigado, za = $("#av-zap") && $("#av-zap").open;
     el.innerHTML = '<div class="av-cx">' + chavinha(on, "data-av-liga", "Notificações neste aparelho", on ? "Ligadas" : "Desligadas", !!falta) + "</div>" +
       (falta ? '<p class="px-msg atencao">' + falta + "</p>" : "") +
-      '<div class="av-cx' + (on ? "" : " off") + '">' + EVENTOS.map(function (e) { return chavinha(avisos.nao.indexOf(e[0]) < 0, 'data-av-ev="' + e[0] + '"', e[1], e[2], !on); }).join("") + "</div>" +
+      '<div class="av-cx' + (on ? "" : " off") + '">' + eventos().map(function (e) { return chavinha(avisos.nao.indexOf(e[0]) < 0, 'data-av-ev="' + e[0] + '"', e[1], e[2], !on); }).join("") + "</div>" +
       (on ? '<div><button class="btn" type="button" data-px-testa="aparelho">Mandar um teste</button></div>' : "") +
-      '<details class="px-avisos" id="av-zap"' + (za ? " open" : "") + "><summary>Também por WhatsApp: " + (zap ? "ligado" : "desligado") + '</summary><div class="px-avisos-corpo"><div class="field"><label for="px-zap">Conta e Pix novos chegam neste número. Para desligar, apague e salve.</label>' +
+      (!admin() ? "" : '<details class="px-avisos" id="av-zap"' + (za ? " open" : "") + "><summary>Também por WhatsApp: " + (zap ? "ligado" : "desligado") + '</summary><div class="px-avisos-corpo"><div class="field"><label for="px-zap">Conta e Pix novos chegam neste número. Para desligar, apague e salve.</label>' +
       (avisos.whatsLigado ? "" : "<p>O WhatsApp do site ainda não está configurado no Cloudflare.</p>") +
       '<div class="px-lado"><input id="px-zap" type="tel" inputmode="tel" placeholder="DDD e número" value="' + esc(avisos.whats.replace(/^55/, "")) + '"><button class="btn small" type="button" data-px-zap>Salvar</button></div>' +
-      (zap ? '<div class="px-bts"><button class="btn small" type="button" data-px-testa="whats">Testar</button></div>' : "") + "</div></div></details>";
+      (zap ? '<div class="px-bts"><button class="btn small" type="button" data-px-testa="whats">Testar</button></div>' : "") + "</div></div></details>");
   }
   function abrirAvisos() {
-    if (!admin()) return;
+    if (!sessao()) return;
     form = null;
     pagina("Notificações", '<div id="av-corpo" class="av"><p class="px-vazio">Carregando…</p></div>');
     lerAvisos();
@@ -493,13 +494,18 @@
       var s = avisos.chave.replace(/-/g, "+").replace(/_/g, "/"), b = atob(s), k = new Uint8Array(b.length);
       for (var i = 0; i < b.length; i++) k[i] = b.charCodeAt(i);
       return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k });
-    }).then(function (sub) { return api("POST", "/api/pix/avisos/aparelho", { inscricao: sub.toJSON(), nao: avisos.nao }); });
+    }).then(function (sub) { return api("POST", "/api/pix/avisos/aparelho", { inscricao: sub.toJSON(), nao: avisos.nao }); }).then(function () { marcaOff(false); });
+  }
+  // o computador do caixa também recebe pelo aviso de pedidos: avisa aquele lado que aqui ligou ou desligou
+  function marcaOff(sim) {
+    try { if (sim) localStorage.setItem("avisos-off", "1"); else localStorage.removeItem("avisos-off"); } catch (e) { /* sem espaço */ }
+    if (window.pedidoRefaz) window.pedidoRefaz();
   }
   // sai primeiro do servidor: se a internet falhar no meio, a chavinha continua mostrando ligada
   function desligarPush() {
     return inscricao().then(function (s) {
       return s && api("POST", "/api/pix/avisos/aparelho/remover", { endpoint: s.endpoint }).then(function () { return s.unsubscribe().catch(function () {}); });
-    });
+    }).then(function () { marcaOff(true); });
   }
   function mudarAviso(b, promessa, texto) {
     if (ocupado) return;
@@ -571,7 +577,7 @@
     if (d.pxCopia) return copiar(b, d.pxCopia === "chave" ? p.chave : num(p.centavos).replace(/\./g, ""));
     if ("pxPagar" in d) { pagando = { id: p.id, arquivos: [] }; return pinta(); }
     if ("pxNao" in d) { pagando = null; return pinta(); }
-    if ("pxConfirma" in d) return acao(b, function () { return api("POST", "/api/pix/" + p.id + "/pagar", { rev: p.rev, arquivos: pagando.arquivos }); }, function (r) { return (p.tipo === "conta" ? "Conta paga" : "Pix pago") + ". Já está em Pagos, e a equipe consegue ver." + (r.proxima ? " A do mês seguinte já está na lista: vence em " + r.proxima.slice(8) + "/" + r.proxima.slice(5, 7) + "." : ""); });
+    if ("pxConfirma" in d) return acao(b, function () { var arqs = pagando.arquivos; return inscricao().then(function (s) { return api("POST", "/api/pix/" + p.id + "/pagar", { rev: p.rev, arquivos: arqs, aparelho: s ? s.endpoint : "" }); }); }, function (r) { return (p.tipo === "conta" ? "Conta paga" : "Pix pago") + ". Já está em Pagos, e a equipe foi avisada." + (r.proxima ? " A do mês seguinte já está na lista: vence em " + r.proxima.slice(8) + "/" + r.proxima.slice(5, 7) + "." : ""); });
     if ("pxComp" in d) return escolher(function (l) { acao(b, function () { return api("POST", "/api/pix/" + p.id + "/arquivos", { tipo: "comprovante", arquivos: l }); }, "Comprovante anexado."); });
     if ("pxEdita" in d) return abrirForm(p);
     if ("pxCancela" in d || "pxDesfaz" in d) {
@@ -590,7 +596,7 @@
     if (alvo.dataset.act === "avisos") return abrirAvisos();
     irPara("conta");
   });
-  function irPara(t) { tipo = t; aba = "pendente"; lista = null; abrir(); }
+  function irPara(t) { if (t === "pagos") aba = "pago"; else { tipo = t; aba = "pendente"; } lista = null; abrir(); }
 
   /* ---------- contagem na tela inicial e no menu ---------- */
   window.pixCartao = function () {
@@ -600,8 +606,43 @@
     return { sub: n ? (n === 1 ? "1 pagamento" : n + " pagamentos") + " · " + brl(resumo.centavos) : resumo ? "Nada pendente" : "Cadastrar e ver comprovantes", cls: n && admin() ? "destaque" : "" };
   };
   window.pixResumo = function () { return resumo; };
+  /* ---------- v2026.12.31zl: quadro amarelo quando uma conta ou Pix é pago (para todos, com o site aberto) ---------- */
+  var KP = "pago-visto", caixaPago = null;
+  function lePago() { try { return JSON.parse(localStorage.getItem(KP) || "null"); } catch (e) { return null; } }
+  function gravaPago(g) { try { localStorage.setItem(KP, JSON.stringify(g)); } catch (e) { /* sem espaço */ } }
+  // desde = quando este aparelho começou a olhar: o que foi pago antes não é novidade; ids = quadros já fechados
+  function pintaPagos() {
+    var g = lePago(), s = sessao(), l = [];
+    if (resumo && resumo.pagos && s) {
+      if (!g) gravaPago(g = { desde: resumo.agora, ids: [] });
+      l = resumo.pagos.filter(function (p) { return p.pago_em > g.desde && p.pago_por !== s.u.nome && g.ids.indexOf(p.id + p.pago_em) < 0; });
+    }
+    if (!caixaPago) {
+      if (!l.length) return;
+      caixaPago = document.createElement("div");
+      caixaPago.className = "pg-aviso";
+      caixaPago.setAttribute("role", "status");
+      document.documentElement.appendChild(caixaPago);
+      caixaPago.addEventListener("click", function (ev) {
+        var b = ev.target.closest("button");
+        if (!b) return;
+        var q = lePago() || { desde: "", ids: [] };
+        q.ids = q.ids.concat(b.dataset.pago.split(",")).slice(-60);
+        gravaPago(q);
+        pintaPagos();
+        if (b.dataset.ver) irPara("pagos");
+      });
+    }
+    var X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>', k = function (p) { return esc(p.id + p.pago_em); };
+    var h = l.slice(0, 2).map(function (p) {
+      return '<div><button type="button" data-ver="1" data-pago="' + k(p) + '"><small>' + (p.tipo === "conta" ? "Conta paga" : "Pix pago") + "</small><b>" + esc(p.empresa) + "</b><span>" + brl(p.centavos) + ", por " + esc(p.pago_por) + '</span></button><button type="button" class="x" data-pago="' + k(p) + '" aria-label="Fechar o aviso de ' + esc(p.empresa) + '">' + X + "</button></div>";
+    }).join("") + (l.length > 2 ? '<div><button type="button" data-ver="1" data-pago="' + l.map(k).join(",") + '"><span>Mais ' + (l.length - 2) + (l.length > 3 ? " pagos" : " pago") + ". Ver todos</span></button></div>" : "");
+    if (caixaPago.innerHTML !== h) caixaPago.innerHTML = h;
+  }
+  window.addEventListener("storage", function (e) { if (e.key === KP) pintaPagos(); });
   function contar(r) {
     resumo = r;
+    pintaPagos();
     document.dispatchEvent(new Event("pix-resumo")); // a tela inicial redesenha as contas de hoje
     var c = window.pixCartao();
     document.querySelectorAll('.sx-card[data-act="pix"]').forEach(function (el) {
@@ -613,9 +654,10 @@
   function ciclo() {
     var s = sessao(), b = $("#btn-pix");
     if (b) b.hidden = !s;
-    if ($("#btn-avisos")) $("#btn-avisos").hidden = !admin();
-    if (!s) { sessaoVista = ""; resumo = null; form = null; rascunho = {}; fotos = {}; return; }
+    if ($("#btn-avisos")) $("#btn-avisos").hidden = !s;
+    if (!s) { sessaoVista = ""; resumo = null; pintaPagos(); form = null; rascunho = {}; fotos = {}; return; }
     if (location.hash === "#notificacoes") { history.replaceState(null, "", location.pathname + location.search); abrirAvisos(); }
+    if (location.hash === "#pagos") { history.replaceState(null, "", location.pathname + location.search); irPara("pagos"); }
     if (location.hash === "#pix" || location.hash === "#contas") { var h = location.hash; history.replaceState(null, "", location.pathname + location.search); irPara(h === "#pix" ? "pix" : "conta"); }
     if (document.hidden || (s.t === sessaoVista && Date.now() - ultima < CADA)) return;
     sessaoVista = s.t;
@@ -625,7 +667,7 @@
   setInterval(ciclo, 2000);
   window.addEventListener("hashchange", ciclo);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) { ultima = 0; ciclo(); } });
-  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", function (e) { if (e.data && (e.data.abrir === "pix" || e.data.abrir === "contas")) irPara(e.data.abrir === "pix" ? "pix" : "conta"); });
+  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", function (e) { if (e.data && e.data.pagoNovo) { ultima = 0; ciclo(); } if (e.data && e.data.abrir === "pagos") irPara("pagos"); if (e.data && (e.data.abrir === "pix" || e.data.abrir === "contas")) irPara(e.data.abrir === "pix" ? "pix" : "conta"); });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ciclo);
   else ciclo();
   // v2026.12.31z: ícone de atualizar no alto da página

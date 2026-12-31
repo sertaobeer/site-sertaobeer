@@ -81,7 +81,7 @@ const r2 = (v) => Math.round(Number(v) * 100) / 100;
 let iniciado = false;
 // número do "esquema" do banco: as tabelas e índices só são (re)criados quando este número muda
 // (antes eram ~30 comandos CREATE toda vez que o servidor acordava)
-const ESQUEMA = "2026.12.31zf";
+const ESQUEMA = "2026.12.31zl";
 async function iniciarBanco(db) {
   if (iniciado) return;
   try {
@@ -9727,7 +9727,7 @@ async function venderTabela(db) {
   if (venderTabelaOk) return;
   // v2026.12.31e: já está tudo criado? Então não repete a criação a cada vez que o servidor acorda
   try {
-    await db.batch([db.prepare("SELECT origem FROM vendas_montadas LIMIT 1"), db.prepare("SELECT id FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em>'9' LIMIT 1"), db.prepare("SELECT endpoint FROM pedido_push LIMIT 1")]);
+    await db.batch([db.prepare("SELECT origem FROM vendas_montadas LIMIT 1"), db.prepare("SELECT id FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em>'9' LIMIT 1"), db.prepare("SELECT pago FROM pedido_push LIMIT 1")]);
     venderTabelaOk = true;
     return;
   } catch { /* falta alguma coisa: cria abaixo */ }
@@ -9741,6 +9741,8 @@ async function venderTabela(db) {
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_status ON vendas_montadas(status)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_mudou ON vendas_montadas(mudou_em)").run(); // v2026.12.31y: pedidos finalizados, por dia
   await db.prepare("CREATE TABLE IF NOT EXISTS pedido_push (endpoint TEXT PRIMARY KEY, func_id INTEGER NOT NULL, nome TEXT, p256dh TEXT NOT NULL, auth TEXT NOT NULL, criado_em TEXT)").run();
+  // v2026.12.31zl: 1 = este computador também avisa conta e Pix pagos (só depois de baixar o sw-pedido.js que sabe mostrar isso)
+  try { await db.prepare("ALTER TABLE pedido_push ADD COLUMN pago INTEGER NOT NULL DEFAULT 0").run(); } catch (e) { if (!/duplicate column/i.test(String((e && e.message) || e))) throw e; }
   venderTabelaOk = true;
 }
 // forma de pagamento que veio da tela: uma só ou duas (só balcão), conferida
@@ -9971,7 +9973,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
       const s = c.inscricao || {}, k = s.keys || {};
       if (!pixPushEndereco(s.endpoint)) throw new Erro(400, "este navegador não é aceito para notificações");
       if (!/^[\w-]{80,100}$/.test(k.p256dh || "") || !/^[\w-]{16,40}$/.test(k.auth || "")) throw new Erro(400, "o navegador mandou uma inscrição inválida");
-      await db.prepare("INSERT OR REPLACE INTO pedido_push (endpoint, func_id, nome, p256dh, auth, criado_em) VALUES (?,?,?,?,?,?)").bind(s.endpoint, sessao.id || 0, sessao.nome, k.p256dh, k.auth, agora()).run();
+      await db.prepare("INSERT OR REPLACE INTO pedido_push (endpoint, func_id, nome, p256dh, auth, criado_em, pago) VALUES (?,?,?,?,?,?,?)").bind(s.endpoint, sessao.id || 0, sessao.nome, k.p256dh, k.auth, agora(), c.pago === true ? 1 : 0).run();
       return { ok: true };
     }
   }
@@ -10131,6 +10133,7 @@ function sqlPixTabelas(db) {
     db.prepare("CREATE INDEX IF NOT EXISTS pix_status ON pix_pagar(status, criado_em)"),
     db.prepare("CREATE TABLE IF NOT EXISTS pix_arquivos (id TEXT PRIMARY KEY, pix_id INTEGER NOT NULL, tipo TEXT NOT NULL, nome TEXT, mime TEXT, por TEXT, criado_em TEXT, dados TEXT NOT NULL)"),
     db.prepare("CREATE INDEX IF NOT EXISTS pix_arq ON pix_arquivos(pix_id)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS pix_pago ON pix_pagar(status, pago_em)"), // v2026.12.31zl: pagos agora há pouco
     db.prepare("CREATE TABLE IF NOT EXISTS pix_push (endpoint TEXT PRIMARY KEY, func_id INTEGER, nome TEXT, p256dh TEXT, auth TEXT, criado_em TEXT, nao TEXT NOT NULL DEFAULT '')"),
   ];
 }
@@ -10264,7 +10267,7 @@ function pixPushEndereco(s) {
   }
 }
 // v2026.12.31x: cada aparelho escolhe o que quer receber; "nao" guarda os eventos desligados (vazio = recebe tudo)
-const PIX_EVENTOS = ["conta", "pix", "vence"];
+const PIX_EVENTOS = ["conta", "pix", "vence", "pago"];
 const pixNao = (v) => PIX_EVENTOS.filter((e) => Array.isArray(v) && v.includes(e)).join(",");
 // manda para o WhatsApp e para os aparelhos; nunca dá erro: devolve o que conseguiu
 // evento: só vai para os aparelhos que não o desligaram; endpoint: só para esse aparelho (teste)
@@ -10285,7 +10288,7 @@ async function pixAvisar(db, env, origem, titulo, linhas, soPara, onde = "pix", 
   if (soPara !== "whats") {
     // só para quem AINDA é administrador ativo (func_id 0 = Administrador principal)
     const todos = await db
-      .prepare("SELECT p.* FROM pix_push p LEFT JOIN funcionarios f ON f.id=p.func_id WHERE p.func_id=0 OR (f.ativo=1 AND f.admin=1)")
+      .prepare(`SELECT p.* FROM pix_push p LEFT JOIN funcionarios f ON f.id=p.func_id WHERE p.func_id=0 OR (f.ativo=1 AND ${endpoint ? "1" : "f.admin=1"})`) // o teste vale para qualquer pessoa
       .all();
     const results = todos.results.filter((s) => (endpoint ? s.endpoint === endpoint : !String(s.nao || "").split(",").includes(evento)));
     if (results.length) {
@@ -10309,6 +10312,28 @@ async function pixAvisar(db, env, origem, titulo, linhas, soPara, onde = "pix", 
 }
 const pixLinhas = (p, por) =>
   [`${pixBrl(p.centavos)} para ${p.empresa}`, p.vence ? `Vence em ${p.vence.slice(8, 10)}/${p.vence.slice(5, 7)}` : null, p.nota ? `Nota fiscal: ${p.nota}` : null, `Cadastrado por ${por}`, p.produtos ? `Produtos: ${p.produtos.replace(/\s*\n\s*/g, ", ").slice(0, 300)}` : null].filter(Boolean);
+
+// v2026.12.31zl: conta ou Pix pago avisa a equipe inteira (pedido do Tálisson, 31/12). Vai para os aparelhos ligados em Notificações
+// e para os computadores que já recebem o aviso de pedido do QR Code; "menos" é o aparelho de quem acabou de pagar
+async function pagoAvisar(db, origem, p) {
+  const titulo = `${p.conta ? "Conta paga" : "Pix pago"}: ${p.empresa}`,
+    texto = `${pixBrl(p.centavos)}, pago por ${p.por}`;
+  const [a, b] = await Promise.all([
+    db.prepare("SELECT p.* FROM pix_push p LEFT JOIN funcionarios f ON f.id=p.func_id WHERE p.func_id=0 OR f.ativo=1").all(),
+    // tabela ou coluna ainda não criada (ninguém abriu o site novo): fica só com a primeira lista
+    db.prepare("SELECT p.* FROM pedido_push p LEFT JOIN funcionarios f ON f.id=p.func_id WHERE p.pago=1 AND (p.func_id=0 OR f.ativo=1)").all().catch(() => ({ results: [] })),
+  ]);
+  const vao = [
+    ...a.results.filter((s) => s.endpoint !== p.menos && !String(s.nao || "").split(",").includes("pago")).map((s) => ["pix_push", s, { titulo, texto, url: "/#pagos", pago: p.id }]),
+    ...b.results.map((s) => ["pedido_push", s, { pago: p.id, titulo, texto }]),
+  ];
+  if (!vao.length) return;
+  const chaves = await pixChavesPush(db);
+  await Promise.allSettled(vao.map(async ([tab, s, aviso]) => {
+    const r = await pixPushUm(chaves, origem, s, aviso);
+    if (r.status === 404 || r.status === 410) await db.prepare(`DELETE FROM ${tab} WHERE endpoint=?`).bind(s.endpoint).run();
+  }));
+}
 
 // v2026.12.31x: um aviso por dia, de manhã, com as contas que vencem hoje e as que já passaram
 let pixVencDia = "",
@@ -10350,7 +10375,9 @@ async function pixResumo(db) {
   const hoje = conta.urgentes
     ? (await db.prepare("SELECT empresa, centavos, vence FROM pix_pagar WHERE status='pendente' AND tipo='conta' AND vence<=? ORDER BY vence, id LIMIT 30").bind(agora().slice(0, 10)).all()).results
     : [];
-  return { n: conta.n + pix.n, centavos: conta.centavos + pix.centavos, conta, pix, hoje };
+  // v2026.12.31zl: pagos nas últimas 12 h, para o quadro amarelo que aparece no site aberto
+  const pagos = (await db.prepare("SELECT id, tipo, empresa, centavos, pago_em, pago_por FROM pix_pagar WHERE status='pago' AND pago_em>=? ORDER BY pago_em DESC LIMIT 10").bind(depoisDe(-12 * 3600000)).all()).results;
+  return { n: conta.n + pix.n, centavos: conta.centavos + pix.centavos, conta, pix, hoje, pagos, agora: agora() };
 }
 // v2026.12.29h: conta mensal. "mensal" guarda o dia do vencimento (31 continua 31 depois de passar por fevereiro)
 function mesSeguinte(vence, dia) {
@@ -10411,16 +10438,17 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
     return { ok: true, id: novo.id, aviso: await pixAvisar(db, env, url.origin, conta ? "Nova conta a pagar" : "Novo Pix a pagar", pixLinhas(c, usuario), null, conta ? "contas" : "pix") };
   }
 
-  // avisos (só administrador)
+  // avisos: a equipe liga e desliga no próprio aparelho (só recebe o de pagamento feito); WhatsApp é do administrador
   if (caminho.startsWith("/api/pix/avisos")) {
-    exigirAdmin(sessao);
     if (metodo === "GET" && caminho === "/api/pix/avisos") {
+      if (!sessao.admin) return { whats: "", whatsLigado: false, chave: (await pixChavesPush(db)).pub };
       const cfg = (await lerMeta(db, "pix_avisos")) || {};
       const n = await db.prepare("SELECT COUNT(*) AS n FROM pix_push").first();
       return { whats: cfg.whats || "", whatsLigado: cxWhatsLigado(env), aparelhos: n.n, chave: (await pixChavesPush(db)).pub };
     }
     const d = await corpo();
     if (metodo === "POST" && caminho === "/api/pix/avisos/whats") {
+      exigirAdmin(sessao);
       let num = String(d.numero || "").replace(/\D/g, "");
       if (num.length === 10 || num.length === 11) num = "55" + num;
       if (num && !/^55\d{10,11}$/.test(num)) throw new Erro(400, "confira o número: DDD e celular, só números");
@@ -10452,6 +10480,7 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
       await db.prepare("DELETE FROM pix_push WHERE endpoint=?").bind(String(d.endpoint || "")).run();
       return { ok: true };
     }
+    if (d.onde === "whats") exigirAdmin(sessao);
     if (metodo === "POST" && caminho === "/api/pix/avisos/teste")
       return { ok: true, aviso: await pixAvisar(db, env, url.origin, "Teste do Contas a pagar", ["Se você recebeu isto, o aviso está funcionando."], d.onde === "whats" ? "whats" : "aparelho", "contas", { endpoint: String(d.endpoint || "") }) };
   }
@@ -10494,7 +10523,7 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
       mudou(r[1]);
     } else mudou(await pagar.run());
     await db.batch([...arqs.map((a) => sqlPixArquivo(db, id, "comprovante", a, usuario)), sqlRegistro(db, usuario, null, conta ? "marcou conta como paga" : "marcou Pix como pago", { id, empresa: atual.empresa, chave: atual.chave, valor: atual.centavos / 100, proxima: proxima || undefined })]);
-    return { ok: true, proxima };
+    return { ok: true, proxima, _pago: { id, conta, empresa: atual.empresa, centavos: atual.centavos, por: usuario, menos: String(d.aparelho || "") } };
   }
   if (metodo === "POST" && m[2] === "desfazer") {
     exigirAdmin(sessao);
@@ -10575,6 +10604,11 @@ export default {
       if (r && r._aviso) {
         const aviso = pedidoAvisar(env.DB, url.origin, r._aviso).catch(() => {});
         delete r._aviso;
+        if (ctx && ctx.waitUntil) ctx.waitUntil(aviso);
+      }
+      if (r && r._pago) {
+        const aviso = pagoAvisar(env.DB, url.origin, r._pago).catch(() => {});
+        delete r._pago;
         if (ctx && ctx.waitUntil) ctx.waitUntil(aviso);
       }
       // v2026.12.14v vigia: robô falou com o site e deu certo → marca a hora (sem atrasar a resposta)
