@@ -9133,11 +9133,27 @@ async function mbPixLancado(db, de, ate) {
   }
   return out;
 }
-const mbSaidaPix = async (db, doc) => ({ ...mbSaida(doc), pixDia: await mbPixLancado(db, doc.segunda, mbMais(doc.segunda, 6)) });
+// v2026.12.31zk: presente de ano novo (Tálisson, 31/12): R$ 50,00 para cada um destes seis, junto com o pagamento do dia.
+// Acha pelo nome cadastrado na tela ou pelo login do Zé; cada pessoa recebe uma vez só, mesmo sem entrega no dia. Fora da meta.
+const MB_PRESENTE = { "2026-12-31": { valor: 50, quem: [/pietro/, /raimundo/, /fell?ipe/, /pedro henrique/, /vic?tor|vitin/, /erivaldo/] } };
+function mbPresenteDia(doc, dia, pix) {
+  const p = MB_PRESENTE[dia], out = {};
+  if (!p) return out;
+  const texto = (k) => `${(pix[k] || {}).nome || ""} ${k.split("@")[0]}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ");
+  // quem está cadastrado vem primeiro, para a escolha não mudar durante o dia
+  const ks = [...new Set([...Object.keys(pix).sort(), ...Object.keys({ ...mbZeDoDia(doc, dia), ...(doc.ifoodPorDia || {})[dia] }).sort()])];
+  for (const q of p.quem) {
+    const k = ks.find((x) => q.test(texto(x)));
+    if (k) out[k] = p.valor;
+  }
+  return out;
+}
+const mbPresentes = (doc, pix) => Object.fromEntries(mbDias(doc.segunda).filter((d) => MB_PRESENTE[d]).map((d) => [d, mbPresenteDia(doc, d, pix)]));
+const mbSaidaPix = async (db, doc) => ({ ...mbSaida(doc), pixDia: await mbPixLancado(db, doc.segunda, mbMais(doc.segunda, 6)), presente: mbPresentes(doc, (await lerMeta(db, MB_PIX)) || {}) });
 // quanto o motoboy tem a receber no dia: fixo e extra do Zé, o fixo do iFood e o adicional digitado em reais
-function mbDevido(doc, dia, k) {
-  const ze = mbZeDoDia(doc, dia)[k] || 0, ifood = ((doc.ifoodPorDia || {})[dia] || {})[k] || 0, adicional = ((doc.adicPorDia || {})[dia] || {})[k] || 0, v = mbValorDia(dia);
-  return { ze, ifood, adicional, valor: Math.round((ze * (v.fixo + v.extra) + ifood * v.ifood + adicional) * 100) / 100 };
+function mbDevido(doc, dia, k, pix) {
+  const ze = mbZeDoDia(doc, dia)[k] || 0, ifood = ((doc.ifoodPorDia || {})[dia] || {})[k] || 0, adicional = ((doc.adicPorDia || {})[dia] || {})[k] || 0, presente = mbPresenteDia(doc, dia, pix)[k] || 0, v = mbValorDia(dia);
+  return { ze, ifood, adicional, presente, valor: Math.round((ze * (v.fixo + v.extra) + ifood * v.ifood + adicional + presente) * 100) / 100 };
 }
 async function motoboys(db, env, sessao, metodo, caminho, corpo, origem) {
   if (!(await mbPode(db, sessao))) throw new Erro(403, "peça ao administrador para liberar as Entregas Motoboy para você");
@@ -9157,7 +9173,8 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo, origem) {
     semanas.sort((x, y) => (x.segunda < y.segunda ? 1 : -1));
     const lancado = await mbPixLancado(db, semanas[semanas.length - 1].segunda, mbMais(atual, 6));
     const doPix = (seg) => Object.fromEntries(mbDias(seg).filter((x) => lancado[x]).map((x) => [x, lancado[x]]));
-    return { semanas: semanas.map((x) => ({ ...mbSaida(x), pixDia: doPix(x.segunda) })), anterior, atual, hoje: mbHojeAs6(), extra: MB_EXTRA, pix: (await lerMeta(db, MB_PIX)) || {} };
+    const pix = (await lerMeta(db, MB_PIX)) || {};
+    return { semanas: semanas.map((x) => ({ ...mbSaida(x), pixDia: doPix(x.segunda), presente: mbPresentes(x, pix) })), anterior, atual, hoje: mbHojeAs6(), extra: MB_EXTRA, pix };
   }
   if (metodo === "POST" && caminho === "/api/motoboys/pix") {
     const d = await corpo();
@@ -9248,14 +9265,14 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo, origem) {
     // lança (ou acerta) o Pix do que falta pagar; a chave e o valor saem do servidor, não da tela
     if (caminho === "/api/motoboys/dia-pix") {
       const l = await db.prepare("SELECT valor FROM meta WHERE chave=?").bind(mbChave(seg)).first();
-      const ant = lida(l && JSON.parse(l.valor)), c = mbDevido(ant, dia, k), px = await doPix(), ja = ((ant.pagos || {})[dia] || {})[k];
-      const quem = ((await lerMeta(db, MB_PIX)) || {})[k] || {}, nome = quem.nome || k.split("@")[0];
+      const ant = lida(l && JSON.parse(l.valor)), pix = (await lerMeta(db, MB_PIX)) || {}, c = mbDevido(ant, dia, k, pix), px = await doPix(), ja = ((ant.pagos || {})[dia] || {})[k];
+      const quem = pix[k] || {}, nome = quem.nome || k.split("@")[0];
       if (!quem.chave) throw new Erro(400, "falta cadastrar a chave Pix dele; peça ao administrador");
       const jaPago = Math.round(((ja ? ja.valor : 0) + px.pago) * 100) / 100, falta = Math.round((c.valor - jaPago) * 100) / 100;
       if (Math.abs(c.valor - Number(d.valor)) > 0.001 || Math.abs(jaPago - (Number(d.jaPago) || 0)) > 0.001) throw new Erro(409, "o valor mudou; atualize e confira de novo");
       if (!(falta > 0)) throw new Erro(409, "não falta pagar nada a ele nesse dia");
       if (px.pend && px.pend.valor === falta) throw new Erro(409, `${px.pend.por} já lançou este Pix às ${px.pend.em.slice(11, 16)}`);
-      const centavos = Math.round(falta * 100), detalhe = `Entregas de ${dia.slice(8)}/${dia.slice(5, 7)}: ${c.ze} Zé${c.ifood ? ` + ${c.ifood} iFood` : ""}${c.adicional ? ` + ${pixBrl(Math.round(c.adicional * 100))} de adicional` : ""}${jaPago ? ` (só a diferença, já recebeu ${pixBrl(Math.round(jaPago * 100))})` : ""}`;
+      const centavos = Math.round(falta * 100), detalhe = `Entregas de ${dia.slice(8)}/${dia.slice(5, 7)}: ${c.ze} Zé${c.ifood ? ` + ${c.ifood} iFood` : ""}${c.adicional ? ` + ${pixBrl(Math.round(c.adicional * 100))} de adicional` : ""}${c.presente ? ` + ${pixBrl(c.presente * 100)} de ano novo` : ""}${jaPago ? ` (só a diferença, já recebeu ${pixBrl(Math.round(jaPago * 100))})` : ""}`;
       // só grava se as entregas e os pagamentos do dia continuam como foram lidos aqui em cima
       let r = null;
       try {
@@ -9275,14 +9292,14 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo, origem) {
       const ant = lida(x), doDia = { ...((ant.pagos || {})[dia] || {}) };
       if (d.desfazer) delete doDia[k];
       else {
-        const { ze, ifood, adicional, valor: total } = mbDevido(ant, dia, k), ja = doDia[k], px = await doPix();
+        const { ze, ifood, adicional, presente, valor: total } = mbDevido(ant, dia, k, (await lerMeta(db, MB_PIX)) || {}), ja = doDia[k], px = await doPix();
         if (px.pend) throw new Erro(409, `este pagamento já está no contas a pagar, lançado por ${px.pend.por}`);
         const antes = Math.round(((ja ? ja.valor : 0) + px.pago) * 100) / 100;
         valor = Math.round((total - px.pago) * 100) / 100; // a parte que não foi pelo Pix lançado
         if (ja && antes === total) throw new Erro(409, `${ja.por} já marcou este pagamento às ${ja.em.slice(11, 16)}`);
         // só marca o mesmo valor (e o mesmo já pago) que estava na tela
         if (Math.abs(total - Number(d.valor)) > 0.001 || Math.abs(antes - (Number(d.jaPago) || 0)) > 0.001 || valor <= 0) throw new Erro(409, "o valor mudou; atualize e confira de novo");
-        doDia[k] = { ze, ifood, ...(adicional ? { adicional } : {}), valor, forma: "dinheiro", em: agora(), por: sessao.nome };
+        doDia[k] = { ze, ifood, ...(adicional ? { adicional } : {}), ...(presente ? { presente } : {}), valor, forma: "dinheiro", em: agora(), por: sessao.nome };
       }
       return { ...ant, pagos: { ...ant.pagos, [dia]: doDia } };
     }, d.desfazer ? "" : mbPixRef(dia, k));

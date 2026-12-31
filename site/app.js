@@ -6256,6 +6256,7 @@
   const mbZeDia = (s, dia) => (s.zeDias || {})[dia] || ((s.zeParcial || {})[dia] || {}).por || null;
   const mbIfDia = (s, dia) => (s.ifoodPorDia || {})[dia] || {};
   const mbAdDia = (s, dia) => (s.adicPorDia || {})[dia] || {}; // adicional em reais
+  const mbPrDia = (s, dia) => (s.presente || {})[dia] || {}; // v2026.12.31zk: presente de ano novo, em reais
   const mbPagosDia = (s, dia) => (s.pagos || {})[dia] || {};
   const mbCada = (s, dia) => s.valorDia[dia].fixo + s.valorDia[dia].extra;
   // o que passa dos R$ 5,50 é o extra do dia; em alguns dias o extra fica para a segunda e só vale batendo a meta
@@ -6301,16 +6302,16 @@
     if (S.mb.aba === "dia" && $("#mb-res")) mbdDesenhar();
   }
   function mbdConta(s, dia, k) {
-    const z = (mbZeDia(s, dia) || {})[k] || 0, i = mbIfDia(s, dia)[k] || 0, ad = mbAdDia(s, dia)[k] || 0, mao = mbPagosDia(s, dia)[k], px = ((s.pixDia || {})[dia] || {})[k] || {};
+    const z = (mbZeDia(s, dia) || {})[k] || 0, i = mbIfDia(s, dia)[k] || 0, ad = mbAdDia(s, dia)[k] || 0, pr = mbPrDia(s, dia)[k] || 0, mao = mbPagosDia(s, dia)[k], px = ((s.pixDia || {})[dia] || {})[k] || {};
     // v2026.12.31zf: pago = o que foi marcado aqui mais o Pix que o administrador já pagou em Contas a pagar
     const pg = mao || px.pago ? { ...(mao || { em: px.em, por: px.por }), valor: mbR2((mao ? mao.valor : 0) + (px.pago || 0)), pix: !mao } : null;
-    const valor = mbR2(z * mbCada(s, dia) + i * s.valorDia[dia].ifood + ad);
-    return { z, i, ad, n: z + i, valor, pago: pg ? pg.valor : 0, falta: mbR2(valor - (pg ? pg.valor : 0)), pg, pend: px.pend };
+    const valor = mbR2(z * mbCada(s, dia) + i * s.valorDia[dia].ifood + ad + pr);
+    return { z, i, ad, pr, n: z + i, valor, pago: pg ? pg.valor : 0, falta: mbR2(valor - (pg ? pg.valor : 0)), pg, pend: px.pend };
   }
   const mbdNovos = (dia) => ((S.mb.novosDia = S.mb.novosDia || {})[dia] = S.mb.novosDia[dia] || []);
   function mbdChaves(s, dia) {
     const ze = mbZeDia(s, dia) || {}, rua = ((s.zeParcial || {})[dia] || {}).rua || {};
-    const ks = [...new Set([...Object.keys(ze), ...Object.keys(rua), ...Object.keys(mbIfDia(s, dia)), ...Object.keys(mbAdDia(s, dia)), ...Object.keys(mbPagosDia(s, dia)), ...Object.keys((s.pixDia || {})[dia] || {})])];
+    const ks = [...new Set([...Object.keys(ze), ...Object.keys(rua), ...Object.keys(mbIfDia(s, dia)), ...Object.keys(mbAdDia(s, dia)), ...Object.keys(mbPrDia(s, dia)), ...Object.keys(mbPagosDia(s, dia)), ...Object.keys((s.pixDia || {})[dia] || {})])];
     ks.sort((a, b) => (ze[b] || 0) - (ze[a] || 0) || mbApelido(a).localeCompare(mbApelido(b)));
     return [...ks, ...mbdNovos(dia).filter((k) => !ks.includes(k))];
   }
@@ -6332,7 +6333,7 @@
       ? c.pg.pix ? "" : `<button class="link" type="button" data-mbd-desfaz>Desfazer</button>`
       : c.valor ? `${lancar}<button class="btn small primary" type="button" data-mbd-pago>Pago em dinheiro</button>` : "";
     return `<li class="mbd-li${quitado ? " pago" : ""}" data-mb-k="${esc(k)}">
-      <div class="mbd-nome"><b>${nome}</b>${sub ? `<small class="${pend || (rua && !c.pg) || (c.pg && !quitado) ? "alerta" : ""}">${sub}</small>` : ""}</div>
+      <div class="mbd-nome"><b>${nome}</b>${c.pr ? `<span class="mbd-pr">+ R$ ${c.pr} ano novo</span>` : ""}${sub ? `<small class="${pend || (rua && !c.pg) || (c.pg && !quitado) ? "alerta" : ""}">${sub}</small>` : ""}</div>
       <div class="mbd-n"><small>Zé</small><b>${c.z}</b></div>
       <label class="mbd-n"><small>iFood</small><input data-mbd-if inputmode="numeric" maxlength="3" value="${c.i || ""}" placeholder="0" aria-label="Entregas iFood de ${nome}"></label>
       <label class="mbd-n"><small>Adicional</small><input data-mbd-ad inputmode="decimal" maxlength="7" value="${c.ad ? mbNum(c.ad).replace(",00", "") : ""}" placeholder="R$" aria-label="Adicional em reais de ${nome}"></label>
@@ -6356,8 +6357,8 @@
       return;
     }
     const v = s.valorDia[dia], ks = mbdChaves(s, dia), em = ((s.zeParcial || {})[dia] || {}).em;
-    const ex = mbExtraDia(s, dia), exSeg = mbExtraSeg(s, dia);
-    const conta = `Zé: <b>${brl(mbCada(s, dia))}</b> por entrega (${brl(MB_FIXO)} fixo${ex ? ` + ${brl(ex)} extra` : exSeg ? `; o extra de ${brl(exSeg)} é pago na segunda se bater a meta` : ""})<br>iFood: <b>${brl(v.ifood)}</b> (fixo, sem extra)`;
+    const ex = mbExtraDia(s, dia), exSeg = mbExtraSeg(s, dia), prs = Object.values(mbPrDia(s, dia));
+    const conta = `Zé: <b>${brl(mbCada(s, dia))}</b> por entrega (${brl(MB_FIXO)} fixo${ex ? ` + ${brl(ex)} extra` : exSeg ? `; o extra de ${brl(exSeg)} é pago na segunda se bater a meta` : ""})<br>iFood: <b>${brl(v.ifood)}</b> (fixo, sem extra)${prs.length ? `<br>Ano novo: <b>${brl(prs[0])}</b> a mais para ${prs.length} motoboys, já somado` : ""}`;
     const livres = Object.keys(S.mb.pix || {}).filter((k) => !ks.includes(k));
     el.innerHTML = `${chips}${falhou}
       <div class="mbd-topo"><span><small>Falta pagar</small><b id="mbd-falta"></b></span><span><small>Entregas</small><b id="mbd-ent"></b></span><span><small>Já pago</small><b id="mbd-pago"></b></span></div>
@@ -6462,7 +6463,7 @@
     const ls = mbdChaves(s, dia).map((k) => ({ k, c: mbdConta(s, dia, k) })).filter((x) => x.c.valor).map(({ k, c }) => {
       n += c.n;
       v += c.valor;
-      return `• ${mbApelido(k)}: ${c.z} Zé${c.i ? ` + ${c.i} iFood` : ""} = ${c.n}${c.ad ? ` + ${brl(c.ad)} adicional` : ""} → ${brl(c.valor)}`;
+      return `• ${mbApelido(k)}: ${c.z} Zé${c.i ? ` + ${c.i} iFood` : ""} = ${c.n}${c.ad ? ` + ${brl(c.ad)} adicional` : ""}${c.pr ? ` + ${brl(c.pr)} ano novo` : ""} → ${brl(c.valor)}`;
     });
     return [`*Motoboys · ${mbSem3(dia)} ${MB_DM(dia)}*`, `Por entrega: Zé ${brl(mbCada(s, dia))} · iFood ${brl(s.valorDia[dia].ifood)}`, "", ...ls, "", `*Total do dia: ${brl(v)}* (${mbN(n)})`].join("\n");
   }
@@ -6470,7 +6471,7 @@
   setInterval(async () => {
     const parada = () => $("#mb-res") && S.mb.semanas && S.mb.aba === "dia" && !document.hidden && !S.mb.lendoDia && !(document.activeElement && document.activeElement.matches("#mb-res input"));
     if (!parada()) return;
-    const seg = mbSegDe(S.mb.dia), junto = (s) => JSON.stringify([s.pagos, s.pixDia, s.adicPorDia, s.ifoodPorDia, s.zeParcial, s.zeDias]);
+    const seg = mbSegDe(S.mb.dia), junto = (s) => JSON.stringify([s.pagos, s.pixDia, s.adicPorDia, s.presente, s.ifoodPorDia, s.zeParcial, s.zeDias]);
     try {
       await mbdEnvia(async () => {
         const nova = (await api("GET", "/api/motoboys")).semanas.find((s) => s.segunda === seg);
@@ -6494,7 +6495,7 @@
     return `<div class="tablewrap mbd-quadro"><table><thead><tr><th>Dia</th><th class="r">Fixo</th><th class="r">Extra</th><th class="r">Entregas</th><th class="r">Total</th>${algumaPaga ? '<th class="r">Pago</th>' : ""}</tr></thead><tbody>${linhas
       .map((l) => `<tr><td>${l.d === S.mb.hoje ? "hoje" : mbSem3(l.d)} ${l.d.slice(8)}</td><td class="r num">${mbNum(MB_FIXO)}</td><td class="r num">${extra(l.d)}</td><td class="r num">${l.vazio ? "–" : l.n}</td><td class="r num">${l.vazio ? "–" : mbNum(l.v)}</td>${algumaPaga ? `<td class="r num">${l.pago ? `<b class="${l.falta ? "" : "d-ok"}">${mbNum(l.pago)}</b>${l.falta ? `<br><small class="d-bad">falta ${mbNum(l.falta)}</small>` : ""}` : "–"}</td>` : ""}</tr>`)
       .join("")}</tbody><tfoot><tr><td><b>Total</b></td><td></td><td></td><td class="r num"><b>${tot("n")}</b></td><td class="r num"><b>${mbNum(tot("v"))}</b></td>${algumaPaga ? `<td class="r num"><b>${mbNum(tot("pago"))}</b></td>` : ""}</tr></tfoot></table></div>
-      <p class="foot">Valores em R$. Fixo e extra são por entrega.${temSeg ? " *Extra pago na segunda, só se bater a meta." : ""} iFood: fixo de ${mbNum(MB_FIXO)}, sem extra.${Object.values(s.adicPorDia || {}).some((o) => Object.keys(o).length) ? " O adicional já está no total." : ""} A meta (+${mbNum(S.mb.extra)} por entrega) é à parte, na segunda.</p>`;
+      <p class="foot">Valores em R$. Fixo e extra são por entrega.${temSeg ? " *Extra pago na segunda, só se bater a meta." : ""} iFood: fixo de ${mbNum(MB_FIXO)}, sem extra.${Object.values(s.adicPorDia || {}).some((o) => Object.keys(o).length) ? " O adicional já está no total." : ""}${Object.values(s.presente || {}).some((o) => Object.keys(o).length) ? " O presente de ano novo já está no total." : ""} A meta (+${mbNum(S.mb.extra)} por entrega) é à parte, na segunda.</p>`;
   }
   const mbDiasSem = (seg) => [0, 1, 2, 3, 4, 5, 6].map((i) => mbMais(seg, i));
   /* ----- Semana atual: só acompanhar; nada é pago aqui ----- */
@@ -6780,6 +6781,7 @@
       const c = mbConta(tr.dataset.mbK, partes, ifood, bateu);
       // o adicional foi pago no dia: entra só na conferência, nunca no que falta pagar
       c.pago += Object.values(s.adicPorDia || {}).reduce((t, o) => t + (o[tr.dataset.mbK] || 0), 0);
+      c.pago += Object.values(s.presente || {}).reduce((t, o) => t + (o[tr.dataset.mbK] || 0), 0);
       tz += c.z;
       ti += c.i;
       pagar += c.pagar;
