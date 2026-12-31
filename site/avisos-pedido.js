@@ -5,7 +5,8 @@
   "use strict";
   var temMouse = window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches;
   if (!temMouse && screen.width < 1001) return;
-  var K = "qr-aviso", som = new Audio("/sons/pedido-3x.mp3"), mudo = false, aviso = "", lista = [], caixa = null, reg = null, inscrito = false, desenho = "", ocupado = false;
+  // v2026.12.31zn: o arquivo começa com 1 s quase mudo, para a caixa de som acordar e não engolir o primeiro dos 3 toques
+  var K = "qr-aviso", som = new Audio("/sons/pedido-3x.mp3?v=zn"), mudo = false, aviso = "", lista = [], caixa = null, reg = null, inscrito = false, desenho = "", ocupado = false;
   som.preload = "auto";
   function esc(t) { return String(t || "").replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
   function brl(c) { return "R$\u00a0" + (c / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }

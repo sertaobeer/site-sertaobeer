@@ -636,7 +636,7 @@
     }
     var X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>', k = function (p) { return esc(p.id + p.pago_em); };
     var h = l.slice(0, 2).map(function (p) {
-      return '<div><button type="button" data-ver="1" data-pago="' + k(p) + '"><i>' + OK + '</i><span class="t"><b>' + esc(p.empresa) + "</b><small>" + (p.tipo === "conta" ? "Conta paga" : "Pix pago") + " por " + esc(p.pago_por) + '</small><span class="v"><strong>' + brl(p.centavos) + "</strong>" + SELO + '</span></span></button><button type="button" class="x" data-pago="' + k(p) + '" aria-label="Fechar o aviso de ' + esc(p.empresa) + '">' + X + "</button></div>";
+      return '<div><button type="button" data-ver="1" data-pago="' + k(p) + '"><i>' + OK + '</i><span class="t"><b>' + esc(p.empresa) + "</b><small>" + (p.tipo === "conta" ? "Conta" : "Pix") + ", por " + esc(p.pago_por) + '</small></span><span class="v"><strong>' + brl(p.centavos) + '</strong><em>Pago</em></span></button><button type="button" class="x" data-pago="' + k(p) + '" aria-label="Fechar o aviso de ' + esc(p.empresa) + '">' + X + "</button></div>";
     }).join("") + (l.length > 2 ? '<div><button type="button" data-ver="1" data-pago="' + l.map(k).join(",") + '"><span class="t">Mais ' + (l.length - 2) + (l.length > 3 ? " pagos" : " pago") + ". Ver todos</span></button></div>" : "");
     if (caixaPago.innerHTML !== h) caixaPago.innerHTML = h;
   }
