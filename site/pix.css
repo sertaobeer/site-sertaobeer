@@ -127,19 +127,21 @@ body:has(#modal .px-topo) #main { visibility: hidden; }
 .px-selo { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px 2px 6px; border-radius: 999px; background: #dff5e6; color: #0a6b35; font-size: 12.5px; font-style: normal; font-weight: 700; line-height: 18px; white-space: nowrap; }
 .px-selo svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .px-dir { flex: none; display: grid; justify-items: end; gap: 2px; }
-.pg-aviso { position: fixed; top: calc(12px + env(safe-area-inset-top)); right: 12px; z-index: 2147482000; display: grid; gap: 8px; width: min(360px, calc(100vw - 24px)); font-family: Inter, system-ui, sans-serif; }
+/* v2026.12.31zn: o aviso vira uma faixa fina (layout 2, escolhido em 31/12) */
+.pg-aviso { position: fixed; top: calc(12px + env(safe-area-inset-top)); right: 12px; z-index: 2147482000; display: grid; gap: 6px; width: min(390px, calc(100vw - 24px)); font-family: Inter, system-ui, sans-serif; }
 .pg-aviso:empty { display: none; }
-.pg-aviso div { position: relative; border: 1px solid #e3e3e7; border-radius: 18px; background: #fff; color: #0e0e10; box-shadow: 0 14px 38px rgba(14, 14, 16, 0.2); animation: pago-entra 0.28s ease-out; }
+.pg-aviso div { display: flex; align-items: center; border-radius: 16px; background: #0e0e10; color: #fff; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 12px 30px rgba(14, 14, 16, 0.3); animation: pago-entra 0.28s ease-out; }
 @keyframes pago-entra { from { transform: translateY(-14px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .pg-aviso div { animation: none; } }
-.pg-aviso button { display: flex; align-items: center; gap: 13px; width: 100%; min-height: 48px; padding: 13px 48px 13px 14px; border: 0; border-radius: 18px; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
-.pg-aviso i { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #0b8a43; color: #fff; }
-.pg-aviso i svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
-.pg-aviso .t { min-width: 0; display: grid; gap: 1px; }
-.pg-aviso b { font-size: 16.5px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.25; overflow-wrap: anywhere; }
-.pg-aviso small { font-size: 13px; color: #5f5f68; }
-.pg-aviso .v { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; margin-top: 4px; }
-.pg-aviso strong { font-size: 19px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.pg-aviso .x { position: absolute; top: 2px; right: 2px; display: block; width: 44px; height: 44px; min-height: 0; padding: 0; color: #5f5f68; }
-.pg-aviso .x svg { display: block; width: 18px; margin: auto; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
-.pg-aviso button:focus-visible { outline: 3px solid #0e0e10; outline-offset: -3px; }
+.pg-aviso button { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; min-height: 44px; padding: 10px 0 10px 11px; border: 0; border-radius: 16px; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.pg-aviso i { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: #12a150; }
+.pg-aviso i svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.pg-aviso .t { flex: 1; min-width: 0; display: grid; }
+.pg-aviso b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 15.5px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.pg-aviso small { overflow: hidden; font-size: 12.5px; line-height: 1.35; color: #b9b9c1; text-overflow: ellipsis; white-space: nowrap; }
+.pg-aviso .v { flex: none; display: grid; justify-items: end; }
+.pg-aviso strong { font-size: 16.5px; font-weight: 800; line-height: 1.25; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pg-aviso em { font-size: 12.5px; font-style: normal; font-weight: 700; line-height: 1.35; color: #4ade80; }
+.pg-aviso .x { flex: none; display: grid; place-items: center; width: 42px; height: 44px; padding: 0; color: #b9b9c1; }
+.pg-aviso .x svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.pg-aviso button:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
