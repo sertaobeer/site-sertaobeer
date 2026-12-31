@@ -443,40 +443,70 @@
     if (!podePush()) return Promise.resolve(null);
     return navigator.serviceWorker.getRegistration().then(function (r) { return r ? r.pushManager.getSubscription() : null; }).catch(function () { return null; });
   }
+  // v2026.12.31x: tela Notificações (menu Ajustes). Ligar e desligar vale só para o aparelho em que a pessoa está
+  var EVENTOS = [["conta", "Conta a pagar nova", "Quando alguém cadastra ou muda uma conta"], ["pix", "Pix a pagar novo", "Quando alguém cadastra ou muda um Pix"], ["vence", "Conta vencendo hoje", "Um aviso por dia, de manhã, com as de hoje e as atrasadas"]];
+  function naoSalvo() { try { return JSON.parse(localStorage.getItem("avisos-nao") || "[]"); } catch (e) { return []; } }
   function lerAvisos() {
     return Promise.all([api("GET", "/api/pix/avisos"), inscricao()]).then(function (r) {
-      var abertoAntes = $("#px-avisos details") && $("#px-avisos details").open;
-      avisos = r[0];
-      avisos.aqui = !!r[1];
-      var el = $("#px-avisos");
-      if (!el) return;
-      var zap = avisos.whats && avisos.whatsLigado, tem = zap || avisos.aparelhos > 0;
-      var iphone = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone;
-      var push = avisos.aqui
-        ? '<p>Ligada neste aparelho.</p><div class="px-bts"><button class="btn small" type="button" data-px-testa="aparelho">Testar</button><button class="btn small" type="button" data-px-desliga>Desligar</button></div>'
-        : podePush() ? '<p>Aparece na tela mesmo com o painel fechado.</p><div class="px-bts"><button class="btn small" type="button" data-px-liga>Ativar neste aparelho</button></div>'
-        : "<p>" + (iphone ? "No iPhone, primeiro instale o painel: no Safari, toque em Compartilhar e em Adicionar à Tela de Início. Depois abra por lá e volte aqui." : "Este navegador não aceita notificações.") + "</p>";
-      el.innerHTML = '<details class="px-avisos ' + (tem ? "" : "falta") + '"' + (abertoAntes || !tem ? " open" : "") + "><summary>" +
-        (tem ? "Avisos ligados: " + [zap ? "WhatsApp" : "", avisos.aparelhos ? "notificação" : ""].filter(Boolean).join(" e ") : "Escolha onde receber o aviso de conta ou Pix novo") + "</summary>" +
-        '<div class="px-avisos-corpo"><div class="field"><label for="px-zap">WhatsApp</label>' +
-        (avisos.whatsLigado ? "" : "<p>O WhatsApp do site ainda não está configurado no Cloudflare.</p>") +
-        '<div class="px-lado"><input id="px-zap" type="tel" inputmode="tel" placeholder="DDD e número" value="' + esc(avisos.whats.replace(/^55/, "")) + '"><button class="btn small" type="button" data-px-zap>Salvar</button></div>' +
-        (zap ? '<div class="px-bts"><button class="btn small" type="button" data-px-testa="whats">Testar</button></div>' : "") +
-        '</div><div class="field"><label>Notificação</label>' + push + "</div></div></details>";
-    }).catch(function (e) { diz("Não consegui ler os avisos: " + e.message, "ruim"); });
+      var s = r[1];
+      return (s ? api("POST", "/api/pix/avisos/aparelho/este", { endpoint: s.endpoint }) : Promise.resolve({ ligado: false })).then(function (e) {
+        avisos = r[0];
+        avisos.aqui = e.ligado && Notification.permission === "granted";
+        avisos.nao = e.ligado ? e.nao : naoSalvo();
+        avisos.endpoint = s ? s.endpoint : "";
+        pintaAvisos();
+      });
+    }).catch(function (e) { diz("Não consegui ler as notificações: " + e.message, "ruim"); });
+  }
+  function chavinha(on, attr, tit, sub, para) {
+    return '<button class="av-lin" type="button" role="switch" aria-checked="' + !!on + '" ' + attr + (para ? " disabled" : "") + "><span><b>" + tit + "</b><small>" + sub + "</small></span><i></i></button>";
+  }
+  function pintaAvisos() {
+    var at = $("#px-avisos"), el = $("#av-corpo"), on = avisos.aqui;
+    if (at) at.innerHTML = '<button class="av-atalho" type="button" data-av-abre><span>' + (on ? "Notificações ligadas neste aparelho" : "Receber notificação de conta e Pix") + "</span><b>" + (on ? "Ajustar" : "Ligar") + "</b></button>";
+    if (!el) return;
+    var ios = /iPhone|iPad/.test(navigator.userAgent), falta = "";
+    if (!podePush()) falta = ios && !navigator.standalone ? "No iPhone só funciona pelo ícone do painel. No Safari, toque em Compartilhar e em Adicionar à Tela de Início. Depois abra por esse ícone e volte aqui." : "Este navegador não aceita notificações.";
+    else if (Notification.permission === "denied") falta = ios ? "As notificações estão bloqueadas. No iPhone, abra Ajustes, Notificações, Sertão Beer e permita." : "As notificações estão bloqueadas neste navegador. Clique no ícone ao lado do endereço do site e permita as notificações.";
+    var zap = avisos.whats && avisos.whatsLigado, za = $("#av-zap") && $("#av-zap").open;
+    el.innerHTML = '<div class="av-cx">' + chavinha(on, "data-av-liga", "Notificações neste aparelho", on ? "Ligadas" : "Desligadas", !!falta) + "</div>" +
+      (falta ? '<p class="px-msg atencao">' + falta + "</p>" : "") +
+      '<div class="av-cx' + (on ? "" : " off") + '">' + EVENTOS.map(function (e) { return chavinha(avisos.nao.indexOf(e[0]) < 0, 'data-av-ev="' + e[0] + '"', e[1], e[2], !on); }).join("") + "</div>" +
+      (on ? '<div><button class="btn" type="button" data-px-testa="aparelho">Mandar um teste</button></div>' : "") +
+      '<details class="px-avisos" id="av-zap"' + (za ? " open" : "") + "><summary>Também por WhatsApp: " + (zap ? "ligado" : "desligado") + '</summary><div class="px-avisos-corpo"><div class="field"><label for="px-zap">Conta e Pix novos chegam neste número. Para desligar, apague e salve.</label>' +
+      (avisos.whatsLigado ? "" : "<p>O WhatsApp do site ainda não está configurado no Cloudflare.</p>") +
+      '<div class="px-lado"><input id="px-zap" type="tel" inputmode="tel" placeholder="DDD e número" value="' + esc(avisos.whats.replace(/^55/, "")) + '"><button class="btn small" type="button" data-px-zap>Salvar</button></div>' +
+      (zap ? '<div class="px-bts"><button class="btn small" type="button" data-px-testa="whats">Testar</button></div>' : "") + "</div></div></details>";
+  }
+  function abrirAvisos() {
+    if (!admin()) return;
+    form = null;
+    pagina("Notificações", '<div id="av-corpo" class="av"><p class="px-vazio">Carregando…</p></div>');
+    lerAvisos();
   }
   function ligarPush() {
     // a permissão precisa ser pedida direto no toque (exigência do iPhone)
-    Notification.requestPermission().then(function (p) {
-      if (p !== "granted") throw new Error("a permissão foi negada. Libere as notificações deste site nas configurações do aparelho");
+    return Notification.requestPermission().then(function (p) {
+      if (p !== "granted") throw new Error("a permissão não foi dada. Toque de novo e escolha Permitir");
       return navigator.serviceWorker.register("/sw.js").then(function () { return navigator.serviceWorker.ready; });
     }).then(function (reg) {
       var s = avisos.chave.replace(/-/g, "+").replace(/_/g, "/"), b = atob(s), k = new Uint8Array(b.length);
       for (var i = 0; i < b.length; i++) k[i] = b.charCodeAt(i);
       return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k });
-    }).then(function (sub) { return api("POST", "/api/pix/avisos/aparelho", { inscricao: sub.toJSON() }); })
-      .then(function () { diz("Notificação ativada neste aparelho."); return lerAvisos(); })
-      .catch(function (e) { diz("Não ativou: " + e.message, "ruim"); });
+    }).then(function (sub) { return api("POST", "/api/pix/avisos/aparelho", { inscricao: sub.toJSON(), nao: avisos.nao }); });
+  }
+  // sai primeiro do servidor: se a internet falhar no meio, a chavinha continua mostrando ligada
+  function desligarPush() {
+    return inscricao().then(function (s) {
+      return s && api("POST", "/api/pix/avisos/aparelho/remover", { endpoint: s.endpoint }).then(function () { return s.unsubscribe().catch(function () {}); });
+    });
+  }
+  function mudarAviso(b, promessa, texto) {
+    if (ocupado) return;
+    ocupado = true;
+    b.disabled = true;
+    b.setAttribute("aria-checked", String(b.getAttribute("aria-checked") !== "true"));
+    promessa().then(function () { diz(texto); }, function (e) { diz("Não mudou: " + e.message, "ruim"); }).then(lerAvisos).then(function () { ocupado = false; });
   }
 
   /* ---------- cliques ---------- */
@@ -497,6 +527,13 @@
     var b = ev.target.closest("button");
     if (!b) return;
     var d = b.dataset, art = b.closest(".px-item"), p = art && lista && lista.find(function (x) { return x.id === Number(art.dataset.id); });
+    if ("avAbre" in d) return abrirAvisos();
+    if ("avLiga" in d) return avisos.aqui ? mudarAviso(b, desligarPush, "Notificações desligadas neste aparelho.") : mudarAviso(b, ligarPush, "Notificações ligadas neste aparelho.");
+    if (d.avEv) {
+      var nao = avisos.nao.filter(function (x) { return x !== d.avEv; });
+      if (nao.length === avisos.nao.length) nao.push(d.avEv);
+      return mudarAviso(b, function () { return api("POST", "/api/pix/avisos/aparelho/escolher", { endpoint: avisos.endpoint, nao: nao }).then(function () { try { localStorage.setItem("avisos-nao", JSON.stringify(nao)); } catch (e) {} }); }, "");
+    }
     if ("pxNovo" in d) return abrirForm(null);
     if (d.pxSug) { form.empresa = $("#px-empresa").value = d.pxSug; return; }
     if (d.pxForma) { form.forma = d.pxForma; diz(""); return formaDaConta(); }
@@ -516,13 +553,11 @@
     if ("pxZap" in d) return api("POST", "/api/pix/avisos/whats", { numero: $("#px-zap").value }).then(function (r) { diz(r.whats ? "Número salvo. Toque em Testar para conferir." : "Aviso por WhatsApp desligado."); return lerAvisos(); }).catch(function (e) { diz(e.message, "ruim"); });
     if (d.pxTesta) {
       b.disabled = true;
-      return api("POST", "/api/pix/avisos/teste", { onde: d.pxTesta }).then(function (r) {
+      return api("POST", "/api/pix/avisos/teste", { onde: d.pxTesta, endpoint: avisos.endpoint }).then(function (r) {
         var ok = d.pxTesta === "whats" ? r.aviso.whats === "enviado" : r.aviso.aparelhos > 0;
         diz(ok ? "Teste enviado. Veja se chegou." : "O teste não saiu. " + (r.aviso.erro || "Desligue e ative de novo."), ok ? "" : "ruim");
       }).catch(function (e) { diz(e.message, "ruim"); }).then(function () { b.disabled = false; });
     }
-    if ("pxLiga" in d) return ligarPush();
-    if ("pxDesliga" in d) return inscricao().then(function (s) { return s && api("POST", "/api/pix/avisos/aparelho/remover", { endpoint: s.endpoint }).then(function () { return s.unsubscribe(); }); }).then(function () { diz("Notificação desligada neste aparelho."); return lerAvisos(); }).catch(function (e) { diz(e.message, "ruim"); });
     if (!p) return;
     if ("pxAbre" in d) {
       var ja = aberta === p.id;
@@ -548,9 +583,11 @@
   }
   // cartão da tela inicial e item do menu (os dois têm data-act="pix")
   document.addEventListener("click", function (ev) {
-    if (!ev.target.closest || !ev.target.closest('[data-act="pix"]')) return;
+    var alvo = ev.target.closest && ev.target.closest('[data-act="pix"],[data-act="avisos"]');
+    if (!alvo) return;
     var f = $("#btn-menu-fechar"), m = $("#menu");
     if (f && m && m.classList.contains("aberto")) f.click();
+    if (alvo.dataset.act === "avisos") return abrirAvisos();
     irPara("conta");
   });
   function irPara(t) { tipo = t; aba = "pendente"; lista = null; abrir(); }
@@ -576,7 +613,9 @@
   function ciclo() {
     var s = sessao(), b = $("#btn-pix");
     if (b) b.hidden = !s;
+    if ($("#btn-avisos")) $("#btn-avisos").hidden = !admin();
     if (!s) { sessaoVista = ""; resumo = null; form = null; rascunho = {}; fotos = {}; return; }
+    if (location.hash === "#notificacoes") { history.replaceState(null, "", location.pathname + location.search); abrirAvisos(); }
     if (location.hash === "#pix" || location.hash === "#contas") { var h = location.hash; history.replaceState(null, "", location.pathname + location.search); irPara(h === "#pix" ? "pix" : "conta"); }
     if (document.hidden || (s.t === sessaoVista && Date.now() - ultima < CADA)) return;
     sessaoVista = s.t;

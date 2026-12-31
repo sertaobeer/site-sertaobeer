@@ -81,7 +81,7 @@ const r2 = (v) => Math.round(Number(v) * 100) / 100;
 let iniciado = false;
 // número do "esquema" do banco: as tabelas e índices só são (re)criados quando este número muda
 // (antes eram ~30 comandos CREATE toda vez que o servidor acordava)
-const ESQUEMA = "2026.12.29v";
+const ESQUEMA = "2026.12.31x";
 async function iniciarBanco(db) {
   if (iniciado) return;
   try {
@@ -133,7 +133,7 @@ async function iniciarBanco(db) {
   ]);
   // v2026.12.28t: contas a pagar usam a mesma tabela do Pix, com mais duas colunas
   // v2026.12.29u: a fila do Ligar também desliga
-  for (const col of ["pix_pagar ADD COLUMN tipo TEXT NOT NULL DEFAULT 'pix'", "pix_pagar ADD COLUMN vence TEXT", "pix_pagar ADD COLUMN mensal INTEGER", "pix_pagar ADD COLUMN origem INTEGER", "ligar ADD COLUMN acao TEXT NOT NULL DEFAULT 'ligar'", "ligar ADD COLUMN conferido TEXT"]) {
+  for (const col of ["pix_pagar ADD COLUMN tipo TEXT NOT NULL DEFAULT 'pix'", "pix_pagar ADD COLUMN vence TEXT", "pix_pagar ADD COLUMN mensal INTEGER", "pix_pagar ADD COLUMN origem INTEGER", "ligar ADD COLUMN acao TEXT NOT NULL DEFAULT 'ligar'", "ligar ADD COLUMN conferido TEXT", "pix_push ADD COLUMN nao TEXT NOT NULL DEFAULT ''"]) {
     try {
       await db.prepare("ALTER TABLE " + col).run();
     } catch (e) {
@@ -9746,7 +9746,7 @@ function sqlPixTabelas(db) {
     db.prepare("CREATE INDEX IF NOT EXISTS pix_status ON pix_pagar(status, criado_em)"),
     db.prepare("CREATE TABLE IF NOT EXISTS pix_arquivos (id TEXT PRIMARY KEY, pix_id INTEGER NOT NULL, tipo TEXT NOT NULL, nome TEXT, mime TEXT, por TEXT, criado_em TEXT, dados TEXT NOT NULL)"),
     db.prepare("CREATE INDEX IF NOT EXISTS pix_arq ON pix_arquivos(pix_id)"),
-    db.prepare("CREATE TABLE IF NOT EXISTS pix_push (endpoint TEXT PRIMARY KEY, func_id INTEGER, nome TEXT, p256dh TEXT, auth TEXT, criado_em TEXT)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS pix_push (endpoint TEXT PRIMARY KEY, func_id INTEGER, nome TEXT, p256dh TEXT, auth TEXT, criado_em TEXT, nao TEXT NOT NULL DEFAULT '')"),
   ];
 }
 // "1.250,00", "1250,5", "1250.50" e "1.250" (ponto de milhar) → centavos
@@ -9878,8 +9878,12 @@ function pixPushEndereco(s) {
     return false;
   }
 }
+// v2026.12.31x: cada aparelho escolhe o que quer receber; "nao" guarda os eventos desligados (vazio = recebe tudo)
+const PIX_EVENTOS = ["conta", "pix", "vence"];
+const pixNao = (v) => PIX_EVENTOS.filter((e) => Array.isArray(v) && v.includes(e)).join(",");
 // manda para o WhatsApp e para os aparelhos; nunca dá erro: devolve o que conseguiu
-async function pixAvisar(db, env, origem, titulo, linhas, soPara, onde = "pix") {
+// evento: só vai para os aparelhos que não o desligaram; endpoint: só para esse aparelho (teste)
+async function pixAvisar(db, env, origem, titulo, linhas, soPara, onde = "pix", { evento = onde === "contas" ? "conta" : "pix", endpoint = "" } = {}) {
   const res = { whats: "desligado", aparelhos: 0, falhas: 0 };
   const cfg = (await lerMeta(db, "pix_avisos")) || {};
   const tarefas = [];
@@ -9895,9 +9899,10 @@ async function pixAvisar(db, env, origem, titulo, linhas, soPara, onde = "pix") 
     );
   if (soPara !== "whats") {
     // só para quem AINDA é administrador ativo (func_id 0 = Administrador principal)
-    const { results } = await db
+    const todos = await db
       .prepare("SELECT p.* FROM pix_push p LEFT JOIN funcionarios f ON f.id=p.func_id WHERE p.func_id=0 OR (f.ativo=1 AND f.admin=1)")
       .all();
+    const results = todos.results.filter((s) => (endpoint ? s.endpoint === endpoint : !String(s.nao || "").split(",").includes(evento)));
     if (results.length) {
       const chaves = await pixChavesPush(db);
       for (const s of results)
@@ -9919,6 +9924,31 @@ async function pixAvisar(db, env, origem, titulo, linhas, soPara, onde = "pix") 
 }
 const pixLinhas = (p, por) =>
   [`${pixBrl(p.centavos)} para ${p.empresa}`, p.vence ? `Vence em ${p.vence.slice(8, 10)}/${p.vence.slice(5, 7)}` : null, p.nota ? `Nota fiscal: ${p.nota}` : null, `Cadastrado por ${por}`, p.produtos ? `Produtos: ${p.produtos.replace(/\s*\n\s*/g, ", ").slice(0, 300)}` : null].filter(Boolean);
+
+// v2026.12.31x: um aviso por dia, de manhã, com as contas que vencem hoje e as que já passaram
+let pixVencDia = "",
+  pixVencChecado = 0;
+async function pixVencendo(env, origem) {
+  try {
+    pixVencChecado = Date.now();
+    const a = agora(),
+      dia = a.slice(0, 10),
+      h = Number(a.slice(11, 13));
+    const db = env.DB;
+    if (!db || h < 8 || h >= 20 || pixVencDia === dia) return;
+    // só o primeiro que chega no dia grava a data e manda
+    const g = await db.prepare("INSERT INTO meta (chave, valor) VALUES ('pix_venc_dia', ?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor WHERE valor<>excluded.valor").bind(JSON.stringify(dia)).run();
+    pixVencDia = dia;
+    if (!g.meta || !g.meta.changes) return;
+    const { results: l } = await db.prepare("SELECT empresa, centavos, vence FROM pix_pagar WHERE status='pendente' AND tipo='conta' AND vence<=? ORDER BY vence DESC, id LIMIT 30").bind(dia).all();
+    if (!l.length) return;
+    const hoje = l.filter((x) => x.vence === dia).length,
+      antes = l.length - hoje;
+    const titulo = [hoje ? (hoje === 1 ? "1 conta vence hoje" : hoje + " contas vencem hoje") : "", antes ? (hoje ? antes + (antes === 1 ? " atrasada" : " atrasadas") : antes === 1 ? "1 conta atrasada" : antes + " contas atrasadas") : ""].filter(Boolean).join(" e ");
+    const linhas = l.map((x) => `${x.empresa}: ${pixBrl(x.centavos)}`);
+    await pixAvisar(db, env, origem, titulo, linhas.length > 3 ? [...linhas.slice(0, 2), `e mais ${linhas.length - 2}`] : linhas, "aparelho", "contas", { evento: "vence" });
+  } catch (e) {}
+}
 
 async function pixResumo(db) {
   const { results } = await db
@@ -10016,9 +10046,19 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
       if (!pixPushEndereco(s.endpoint)) throw new Erro(400, "este navegador não é aceito para notificações");
       if (!/^[\w-]{80,100}$/.test(k.p256dh || "") || !/^[\w-]{16,40}$/.test(k.auth || "")) throw new Erro(400, "o navegador mandou uma inscrição inválida");
       await db
-        .prepare("INSERT OR REPLACE INTO pix_push (endpoint, func_id, nome, p256dh, auth, criado_em) VALUES (?,?,?,?,?,?)")
-        .bind(s.endpoint, sessao.id || 0, usuario, k.p256dh, k.auth, agora())
+        .prepare("INSERT OR REPLACE INTO pix_push (endpoint, func_id, nome, p256dh, auth, criado_em, nao) VALUES (?,?,?,?,?,?,?)")
+        .bind(s.endpoint, sessao.id || 0, usuario, k.p256dh, k.auth, agora(), pixNao(d.nao))
         .run();
+      return { ok: true };
+    }
+    // este aparelho ainda está na lista? (o navegador pode ter apagado a inscrição ou o servidor ter tirado)
+    if (metodo === "POST" && caminho === "/api/pix/avisos/aparelho/este") {
+      const s = await db.prepare("SELECT func_id, nao FROM pix_push WHERE endpoint=?").bind(String(d.endpoint || "")).first();
+      return { ligado: !!s && s.func_id === (sessao.id || 0), nao: s ? String(s.nao || "").split(",").filter(Boolean) : [] };
+    }
+    if (metodo === "POST" && caminho === "/api/pix/avisos/aparelho/escolher") {
+      const u = await db.prepare("UPDATE pix_push SET nao=? WHERE endpoint=?").bind(pixNao(d.nao), String(d.endpoint || "")).run();
+      if (!u.meta.changes) throw new Erro(404, "a notificação não está mais ligada neste aparelho: ligue de novo");
       return { ok: true };
     }
     if (metodo === "POST" && caminho === "/api/pix/avisos/aparelho/remover") {
@@ -10026,7 +10066,7 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
       return { ok: true };
     }
     if (metodo === "POST" && caminho === "/api/pix/avisos/teste")
-      return { ok: true, aviso: await pixAvisar(db, env, url.origin, "Teste do Contas a pagar", ["Se você recebeu isto, o aviso está funcionando."], d.onde === "whats" ? "whats" : "aparelho") };
+      return { ok: true, aviso: await pixAvisar(db, env, url.origin, "Teste do Contas a pagar", ["Se você recebeu isto, o aviso está funcionando."], d.onde === "whats" ? "whats" : "aparelho", "contas", { endpoint: String(d.endpoint || "") }) };
   }
 
   const mA = /^\/api\/pix\/arquivo\/([a-f0-9]{32})$/.exec(caminho);
@@ -10154,6 +10194,7 @@ export default {
       if (ctx && ctx.waitUntil && Date.now() - cxLxChecado >= 3 * 60000) ctx.waitUntil(cxAberturaLinx(env)); // v2026.12.29g com quanto o caixa abriu
       if (ctx && ctx.waitUntil && Date.now() - dcChecado >= 60000) ctx.waitUntil(dcPorTras(env)); // v2026.12.29o o turno se enche durante o dia
       if (ctx && ctx.waitUntil && Date.now() - estChecado >= 2 * 60000) ctx.waitUntil(estPorTras(env)); // v2026.12.29t estoque sozinho
+      if (ctx && ctx.waitUntil && Date.now() - pixVencChecado >= 5 * 60000) ctx.waitUntil(pixVencendo(env, url.origin)); // v2026.12.31x contas que vencem hoje
       if (ctx && ctx.waitUntil && Date.now() - gelChecado >= 60000) ctx.waitUntil(gelarNaHora(env)); // v2026.12.29u "Gelando" marcado à mão
       if (ctx && ctx.waitUntil && url.pathname !== "/api/ze/vivo" && Date.now() - zvFundo >= 3 * 60000) ctx.waitUntil(zvPorTras(env)); // v2026.12.24c
       return new Response(JSON.stringify(r), {
