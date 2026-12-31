@@ -3177,7 +3177,7 @@
     if (nao) ldAbrirEns(nao, nao.app, null), (LD.busca.cod = (ldDono(nao) || {}).cod || "");
     ldPintar();
     if (antes && !LD.meus.size) fhBuscar(true);
-    if (LD.meus.size || ($("#ld-corpo") && ldLendo()) || ldGrupos().some((g) => g.l.some(ldAndando))) LD.t = setTimeout(ldBuscar, $("#ld-corpo") ? 8000 : 20000);
+    if (LD.meus.size || ($("#ld-corpo") && ldLendo()) || ldGrupos().some((g) => g.l.some(ldAndando))) LD.t = setTimeout(ldBuscar, Date.now() - (LD.mandou || 0) < 45000 ? 2000 : $("#ld-corpo") ? 8000 : 20000); // acabou de pedir: olha de 2 em 2 s
   }
   // a loja ensinou um nome: junta de novo, sem mexer na ordem da tela
   function ldAprendeu(nomes) {
@@ -3233,6 +3233,7 @@
       if (r.nomes) ldAprendeu(r.nomes);
       if (!k || !LD.conf || LD.conf.k === k) LD.conf = null;
       if (!k || !LD.busca || LD.busca.k === k) LD.busca = null;
+      LD.mandou = Date.now();
       // se o site está aberto no computador da loja, a extensão já começa
       window.postMessage({ sbIfoodAgora: 1 }, location.origin);
     } catch (e) {
@@ -3245,7 +3246,7 @@
     pbPintar();
     if (LD.vez.length) return void ldMandar(...LD.vez.shift());
     clearTimeout(LD.t);
-    LD.t = setTimeout(ldBuscar, 6000);
+    LD.t = setTimeout(ldBuscar, 2500);
   }
   // o que muda a lista sem ser um pedido novo: gelando, já ativei, não vende e ativar todos. A ordem na tela não mexe
   async function ldGravar(bt, rota, corpo, depois) {

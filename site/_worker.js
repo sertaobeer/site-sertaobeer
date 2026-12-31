@@ -6676,6 +6676,18 @@ async function roboLigar(db, env, req, metodo, corpo) {
   if (resta && !(await zeExtViva(db))) await chamarRobo(env, "ligar.yml", {}).catch(() => {});
   return { ok: true };
 }
+// v2026.12.31s: as extensões deixam esta pergunta aberta e ela volta na hora em que alguém pede para ligar/desligar.
+// Só lê (uma linha por vez) e dura no máximo 20 s. desde = último pedido que a extensão já viu.
+async function roboLigarEspera(db, env, req) {
+  await exigirRoboIfood(db, env, req);
+  const q = new URL(req.url).searchParams, app = q.get("app") === "ze" ? "ze" : "ifood", desde = Number(q.get("desde")) || 0;
+  for (let i = 0; i < 20; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 1000));
+    const x = await db.prepare("SELECT MAX(id) AS id FROM ligar WHERE status='pedido' AND app=? AND id>?").bind(app, desde).first();
+    if (x && x.id) return { id: x.id };
+  }
+  return { id: 0 };
+}
 // v2026.12.29u: "Gelando" marcado à mão na tela "Desligados com estoque" (chave 'mao:código'). A pessoa escolhe 3, 5 ou 8 horas
 // e, na hora, gelarNaHora põe o produto na mesma fila do botão Ativar. O robô das notas não mexe nestas linhas.
 const GELAR_OPCOES = [3, 5, 8];
@@ -8076,6 +8088,7 @@ async function api(req, env, url) {
   if (metodo === "POST" && caminho === "/api/robo/gelar/chegadas") return roboGelarChegadas(db, env, req, await corpo());
   if (metodo === "GET" && caminho === "/api/robo/gelar") return roboGelarLer(db, env, req);
   if (caminho === "/api/robo/ligar" && (metodo === "GET" || metodo === "POST")) return roboLigar(db, env, req, metodo, corpo); // v2026.12.29m
+  if (metodo === "GET" && caminho === "/api/robo/ligar/espera") return roboLigarEspera(db, env, req);
   if (metodo === "POST" && caminho === "/api/robo/gelar") return roboGelarGravar(db, env, req, await corpo());
   if (metodo === "GET" && caminho === "/api/robo/gelar/ifood") return roboGelarIfoodPedidos(db, env, req);
   if (metodo === "POST" && caminho === "/api/robo/gelar/ifood") return roboGelarIfoodResultado(db, env, req, await corpo());
