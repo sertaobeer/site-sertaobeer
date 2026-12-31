@@ -8929,7 +8929,7 @@ function mbNumero(seg) {
 // v2026.12.31zc: pagamento no fim do dia. O que se paga na hora é o fixo mais o extra que não ficou para a segunda.
 function mbValorDia(dia) {
   const { fixo = MB_FIXO, extra = 0, naSegunda = false } = MB_DIAS[dia] || {};
-  return { fixo, extra: naSegunda ? 0 : extra };
+  return { fixo, extra: naSegunda ? 0 : extra, ifood: MB_FIXO }; // entrega do iFood não tem extra
 }
 // entregas do Zé de um dia: a leitura definitiva (dia terminado) ou a última feita durante o próprio dia
 const mbZeDoDia = (doc, dia) => (doc.zeDias || {})[dia] || ((doc.zeParcial || {})[dia] || {}).por || null;
@@ -9169,7 +9169,7 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo) {
     if (d.desfazer) delete doDia[k];
     else {
       const ze = mbZeDoDia(ant, dia)[k] || 0, ifood = (((ant.ifoodPorDia || {})[dia] || {})[k]) || 0, v = mbValorDia(dia);
-      valor = Math.round((ze + ifood) * (v.fixo + v.extra) * 100) / 100;
+      valor = Math.round((ze * (v.fixo + v.extra) + ifood * v.ifood) * 100) / 100;
       // só marca o mesmo valor que estava na tela
       if (Math.abs(valor - Number(d.valor)) > 0.001) throw new Erro(409, "o valor mudou; atualize e confira de novo");
       doDia[k] = { ze, ifood, valor, em: agora(), por: sessao.nome };
