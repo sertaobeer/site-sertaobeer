@@ -145,3 +145,22 @@ body:has(#modal .px-topo) #main { visibility: hidden; }
 .pg-aviso .x { flex: none; display: grid; place-items: center; width: 42px; height: 44px; padding: 0; color: #b9b9c1; }
 .pg-aviso .x svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 .pg-aviso button:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
+/* v2026.12.31zo: no computador o aviso tem o tamanho e o canto do aviso de pedido (.qa); com os dois juntos, o de pago sobe (--qa-h vem do avisos-pedido.js) */
+@media (min-width: 1001px) {
+  .pg-aviso { top: auto; bottom: calc(22px + var(--qa-h, 0px)); right: 22px; gap: 10px; width: 330px; }
+  .pg-aviso div { position: relative; border-radius: 14px; animation-name: pago-lado; }
+  .pg-aviso button { border-radius: 14px; }
+  .pg-aviso button[data-ver]:not(:only-child) { flex-wrap: wrap; align-content: center; gap: 12px; min-height: 151px; padding: 16px 18px; }
+  .pg-aviso button[data-ver]:only-child { padding: 10px 18px; }
+  .pg-aviso i { width: 48px; height: 48px; }
+  .pg-aviso i svg { width: 28px; height: 28px; }
+  .pg-aviso .t { padding-right: 34px; gap: 2px; }
+  .pg-aviso b { font-size: 24px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.12; }
+  .pg-aviso small { font-size: 14px; }
+  .pg-aviso .v { width: 100%; display: flex; align-items: center; justify-content: space-between; }
+  .pg-aviso strong { font-size: 26px; letter-spacing: -0.035em; }
+  .pg-aviso em { padding: 8px 14px; border-radius: 8px; background: #12803f; color: #fff; font-size: 14px; }
+  .pg-aviso .x { position: absolute; top: 8px; right: 8px; width: 40px; height: 40px; min-height: 0; border-radius: 8px; }
+  .pg-aviso .x svg { width: 22px; height: 22px; }
+}
+@keyframes pago-lado { from { transform: translateX(40px); opacity: 0; } }
