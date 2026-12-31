@@ -5,7 +5,7 @@
   "use strict";
   var temMouse = window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches;
   if (!temMouse && screen.width < 1001) return;
-  var K = "qr-aviso", som = new Audio("/sons/pedido.mp3"), mudo = false, aviso = "", lista = [], caixa = null, reg = null, inscrito = false, desenho = "", ocupado = false;
+  var K = "qr-aviso", som = new Audio("/sons/pedido-3x.mp3"), mudo = false, aviso = "", lista = [], caixa = null, reg = null, inscrito = false, desenho = "", ocupado = false;
   som.preload = "auto";
   function esc(t) { return String(t || "").replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
   function brl(c) { return "R$\u00a0" + (c / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
@@ -50,16 +50,27 @@
   function quadro(t, s, b) { return '<div class="qa-c qa-p"><button type="button" class="qa-a" data-qa-teste><b>' + t + "</b><span>" + s + "</span><em>" + b + '</em></button><button type="button" class="qa-x" data-qa-fim aria-label="Agora não"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>'; }
   // teste de verdade: o pedido sai do servidor, passa pelo Google e volta para este computador. Assim dá para saber onde parou
   var teste = null, relogio = 0;
-  var WINDOWS = "<span>Não viu no canto da tela? O Windows está segurando:</span><ol><li>Aperte as teclas <b>Windows</b> e <b>I</b>.</li><li>Entre em <b>Sistema</b> e depois em <b>Notificações</b>.</li><li>Ligue <b>Notificações</b> e, na lista de baixo, <b>Google Chrome</b>.</li><li>Desligue <b>Não incomodar</b> e, em <b>Ativar não incomodar automaticamente</b>, desmarque tudo.</li></ol>";
-  function jaTestou() { try { return !!localStorage.getItem("qr-teste"); } catch (e) { return true; } }
-  function marcaTeste() { try { localStorage.setItem("qr-teste", "1"); } catch (e) { /* sem espaço */ } }
+  var WINDOWS = "<span>Para liberar:</span><ol><li>Aperte as teclas <b>Windows</b> e <b>I</b>.</li><li>Entre em <b>Sistema</b> e depois em <b>Notificações</b>.</li><li>Ligue <b>Notificações</b> e, na lista de baixo, <b>Google Chrome</b>.</li><li>Desligue <b>Não incomodar</b> e, em <b>Ativar não incomodar automaticamente</b>, desmarque tudo.</li></ol>";
+  function jaTestou() { try { return !!localStorage.getItem("qr-teste-4"); } catch (e) { return true; } }
+  function marcaTeste() { try { localStorage.setItem("qr-teste-4", "1"); } catch (e) { /* sem espaço */ } }
   function mostra(t, h) { teste = { t: t, h: h, id: teste && teste.id }; pinta(); }
+  // os avisos vêm numerados: a pessoa marca os que viu e este computador passa a usar o mais completo deles
+  var viu = {};
+  function pergunta() {
+    mostra("Quais apareceram no canto?", "<span>São 4 avisos, um a cada 8 segundos. Espere todos e marque os que você viu.</span><div class=\"qa-n\">" + [1, 2, 3, 4].map(function (n) { return '<button type="button" data-qa-viu="' + n + '" aria-pressed="' + !!viu[n] + '">' + n + "</button>"; }).join("") + '</div><button type="button" class="qa-b" data-qa-salva>' + (viu[1] || viu[2] || viu[3] || viu[4] ? "Salvar" : "Nenhum apareceu") + "</button>");
+    teste.chegou = true;
+  }
+  function salva() {
+    if (!(viu[1] || viu[2] || viu[3] || viu[4])) return mostra("O Windows está segurando", WINDOWS + repete());
+    if (reg && reg.active) reg.active.postMessage({ modo: { quadro: !!(viu[2] || viu[3] || viu[4]), mudo: !!viu[3], fixo: !!viu[4] } });
+    mostra("Pronto, guardado", "<span>Os próximos pedidos chegam do jeito que apareceu neste computador.</span>");
+  }
   function repete() { return '<button type="button" class="qa-b" data-qa-teste>Testar de novo</button>'; }
   function testar() {
     clearTimeout(relogio);
     marcaTeste();
-    teste = { id: Date.now() };
-    mostra("Vá para outra tela agora", "<span>O aviso sai em 5 segundos.</span>");
+    teste = { id: Date.now() }; viu = {};
+    mostra("Vá para outra tela agora", "<span>Vão sair 4 avisos no canto, com os números 1, 2, 3 e 4. Veja quais aparecem e volte aqui.</span>");
     relogio = setTimeout(function () {
       var s = sessao(), id = teste && teste.id;
       if (!s || !id) return;
@@ -80,6 +91,8 @@
     var b = ev.target.closest("button");
     if (!b) return;
     if (b.dataset.qaTeste !== undefined) testar();
+    else if (b.dataset.qaViu) { viu[b.dataset.qaViu] = !viu[b.dataset.qaViu]; pergunta(); }
+    else if (b.dataset.qaSalva !== undefined) salva();
     else if (b.dataset.qaFim !== undefined) { clearTimeout(relogio); marcaTeste(); teste = null; pinta(); }
     else if (b.dataset.qaNao !== undefined) { try { localStorage.setItem("qr-aviso-nao", Date.now()); } catch (e) { /* sem espaço */ } pinta(); }
     else if (b.dataset.qa) abre(Number(b.dataset.qa)); else if (b.dataset.qaX) { aviso = ""; visto(Number(b.dataset.qaX)); }
@@ -87,7 +100,7 @@
   // a mesma notificação que chega pelo servidor: a etiqueta igual faz uma ficar no lugar da outra
   function foraDoSite(p) {
     if (permissao() !== "granted") return; // sempre, mesmo com o site na frente (dois monitores)
-    var t = "Chegou um pedido: " + p.cliente, o = { body: texto(p) + ". Clique para abrir.", icon: "/icones/icone-192.png", tag: "qr-" + p.id, requireInteraction: true, silent: !mudo, data: { id: p.id } };
+    var t = "Chegou um pedido: " + p.cliente, o = { body: texto(p) + ". Clique para abrir.", icon: "/icones/icone-192.png" };
     function direto() { try { var n = new Notification(t, o); n.onclick = function () { n.close(); window.focus(); abre(p.id); }; } catch (e) { /* sem notificação neste navegador */ } }
     if (!reg || !reg.active) return direto();
     reg.active.postMessage({ mostra: { pedido: p.id, cliente: p.cliente, un: p.un, centavos: p.centavos }, som: !mudo });
@@ -165,10 +178,8 @@
   if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", function (e) {
     var d = e.data || {};
     if (d.abrirPedido) { window.focus(); abre(d.abrirPedido); }
-    if (d.chegouPedido && d.chegouPedido.teste) {
-      if (teste && teste.id === d.chegouPedido.teste) { clearTimeout(relogio); mostra("O aviso chegou neste computador", WINDOWS + repete()); teste.chegou = true; }
-      toca().then(function () { if (e.ports[0]) e.ports[0].postMessage(!mudo); });
-    } else if (d.chegouPedido) chegou(d.chegouPedido).then(function (ok) { if (e.ports[0]) e.ports[0].postMessage(ok); });
+    if (d.testeChegou && teste && teste.id === d.testeChegou && !teste.chegou) { clearTimeout(relogio); toca(); pergunta(); }
+    if (d.chegouPedido) chegou(d.chegouPedido).then(function (ok) { if (e.ports[0]) e.ports[0].postMessage(ok); });
   });
   window.pedidoVisto = visto;
   // linha na entrada do Vender: liga o aviso fora do site e serve para testar o som
@@ -198,7 +209,7 @@ var p = permissao();
     ".qa-a{display:grid;gap:2px;width:100%;padding:16px 56px 16px 18px;border:0;border-radius:14px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}" +
     ".qa-a small{font-size:14px;font-weight:600}.qa-a b{font-size:28px;font-weight:800;letter-spacing:-.04em;line-height:1.1;overflow-wrap:anywhere}.qa-a span{font-size:15px;font-variant-numeric:tabular-nums}" +
     ".qa-a em{justify-self:start;margin-top:10px;padding:9px 14px;border-radius:8px;background:#0e0e10;color:#fff;font-style:normal;font-size:14px;font-weight:700}.qa-a:hover em{background:#33333a}" +
-    ".qa-p .qa-a b{font-size:19px;letter-spacing:-.02em;line-height:1.2}div.qa-a{cursor:default;gap:6px}.qa-a ol{margin:0;padding-left:20px;font-size:14px;line-height:1.45}.qa-a ol b,.qa-p .qa-a ol b{font-size:14px;font-weight:700;letter-spacing:0}.qa-b{justify-self:start;margin-top:6px;padding:9px 14px;border:0;border-radius:8px;background:#0e0e10;color:#fff;font:inherit;font-size:14px;font-weight:700;cursor:pointer}p.qa-l{margin:0;text-align:left;text-decoration:none;cursor:default}" +
+    ".qa-p .qa-a b{font-size:19px;letter-spacing:-.02em;line-height:1.2}div.qa-a{cursor:default;gap:6px}.qa-a ol{margin:0;padding-left:20px;font-size:14px;line-height:1.45}.qa-a ol b,.qa-p .qa-a ol b{font-size:14px;font-weight:700;letter-spacing:0}.qa-b{justify-self:start;margin-top:6px;padding:9px 14px;border:0;border-radius:8px;background:#0e0e10;color:#fff;font:inherit;font-size:14px;font-weight:700;cursor:pointer}.qa-n{display:flex;gap:8px;margin-top:4px}.qa-n button{width:48px;height:48px;border:2px solid #0e0e10;border-radius:8px;background:none;color:inherit;font:inherit;font-size:20px;font-weight:800;cursor:pointer}.qa-n button[aria-pressed=true]{background:#0e0e10;color:#fff}p.qa-l{margin:0;text-align:left;text-decoration:none;cursor:default}" +
     ".qa-x{position:absolute;top:8px;right:8px;width:40px;height:40px;padding:0;border:0;border-radius:8px;background:none;color:inherit;cursor:pointer}.qa-x:hover{background:rgba(14,14,16,.12)}.qa-x svg{display:block;width:22px;margin:auto;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}" +
     ".qa button:focus-visible{outline:3px solid #0e0e10;outline-offset:2px}.qa-m{margin:0;padding:10px 14px;border-radius:10px;background:#0e0e10;color:#fff;font-size:14px;line-height:1.35}";
   document.head.appendChild(css);
