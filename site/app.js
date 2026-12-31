@@ -2891,17 +2891,21 @@
   const ldMeta = (app) => { const m = app === "ze" && PG_ADM.vivo && (PG_ADM.vivo.metas || []).find((x) => x.id === "idealPortfolioRate"); return (m && m.meta) || LD_META; };
   // quanto do portfólio ideal está ativo agora; tocar mostra só os produtos dele
   // v2026.12.31t: a tela diz qual extensão está no computador da loja e, se for antiga, troca os arquivos dela com um toque
-  const EXT_PRECISA = { ze: 1.1, ifood: 4 };
+  const EXT_PRECISA = { ze: 1.1, ifood: 4.1 };
   const ldExt = (app) => {
     const r = LD.r || {};
     if (app === "ze") return r.extZe && r.extZe.viva ? { v: r.extZe.versao || "1.0" } : null;
     return r.loja && !lojaTexto(r).ruim ? { v: r.loja.versao } : null;
   };
   const ldExtNova = (app) => { const e = ldExt(app); return !!e && parseFloat(e.v) >= EXT_PRECISA[app]; };
-  const ldZeDemora = () => (ldExtNova("ze") ? ", poucos segundos" : ldExt("ze") ? ", leva até 1 min" : ", leva uns 3 min");
+  const ldZeDemora = () => ((LD.r || {}).zeDireto || ldExtNova("ze") ? ", poucos segundos" : ldExt("ze") ? ", leva até 1 min" : ", leva uns 3 min");
   function ldHtmlExt() {
-    if (!S.usuario || !S.usuario.admin || !LD.r) return "";
-    return ["ze", "ifood"].map((app) => {
+    if (!S.usuario || !LD.r) return "";
+    // extensão do iFood instalada neste computador, mas sem ligação com o site: só um administrador liga (é só entrar)
+    const solta = (S.semCodigo || {}).ifood && !S.usuario.admin ? '<div class="ld-ext" role="status"><b>A extensão do iFood deste computador não está ligada ao site</b><span>O iFood não muda enquanto isso. Peça para um administrador entrar no site aqui, uma vez só. Ela liga sozinha.</span></div>' : "";
+    if (!S.usuario.admin) return solta;
+    // o Zé o próprio site muda (v2026.12.31w): a extensão dele só importa se esse caminho falhar
+    return (LD.r.zeDireto ? ["ifood"] : ["ze", "ifood"]).map((app) => {
       const e = ldExt(app), st = (LD.ext || {})[app] || {}, nome = LG_NOME[app];
       if (!e || ldExtNova(app)) return "";
       const aqui = (S.extAqui || {})[app] && window.showDirectoryPicker;
@@ -10439,7 +10443,8 @@
     const ze = /^ze-/.test(ev.data.sbIfoodAqui);
     (S.extAqui = S.extAqui || {})[ze ? "ze" : "ifood"] = String(ev.data.sbIfoodAqui).replace("ze-", "");
     S.ifoodAqui = String(ev.data.sbIfoodAqui);
-    S.ifoodSemCodigo = !!ev.data.semCodigo;
+    (S.semCodigo = S.semCodigo || {})[ze ? "ze" : "ifood"] = !!ev.data.semCodigo; // uma extensão ligada não esconde a outra solta
+    S.ifoodSemCodigo = S.semCodigo.ze || S.semCodigo.ifood;
     ifoodLigarSozinho();
   });
   // v2026.12.30r: extensão nova, sem código, e um administrador com o site aberto: o site cria o código e entrega, ninguém digita
