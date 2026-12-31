@@ -628,4 +628,6 @@
   if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", function (e) { if (e.data && (e.data.abrir === "pix" || e.data.abrir === "contas")) irPara(e.data.abrir === "pix" ? "pix" : "conta"); });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ciclo);
   else ciclo();
+  // v2026.12.31z: ícone de atualizar no alto da página
+  Object.assign(window.pgAtualiza = window.pgAtualiza || {}, { "#px-corpo": carregar, "#av-corpo": lerAvisos });
 })();

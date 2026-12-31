@@ -235,7 +235,7 @@
   function carregar() {
     clearTimeout(relogio);
     if (!aberta() || !admin()) return;
-    api("GET", "/api/compras").then(function (r) { if (aberta() && !ocupado) recebe(r); }).catch(function (e) { diz("Não consegui carregar: " + e.message, "ruim"); }).then(function () {
+    return api("GET", "/api/compras").then(function (r) { if (aberta() && !ocupado) recebe(r); }).catch(function (e) { diz("Não consegui carregar: " + e.message, "ruim"); }).then(function () {
       if (aberta() && !document.hidden) relogio = setTimeout(carregar, d && (d.andando || d.medidor.crescLendo || d.medidor.sugLendo) ? 6000 : 60000);
     });
   }
@@ -325,4 +325,5 @@
     abrir();
   });
   document.addEventListener("visibilitychange", function () { if (!document.hidden && aberta()) carregar(); });
+  (window.pgAtualiza = window.pgAtualiza || {})["#cp-corpo"] = carregar; // v2026.12.31z: ícone de atualizar
 })();

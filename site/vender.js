@@ -254,7 +254,7 @@
   }
   function abreFins() {
     vista = "fins"; fim = null; erro = ""; certeza = 0; pinta(); $("#modal").scrollTop = 0;
-    buscaFins(new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }));
+    return buscaFins(new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }));
   }
   function htmlPc() {
     return '<button class="btn" type="button" data-vd-rel>Copiar relatório do programinha</button><button class="btn" type="button" data-vd-pc>' + (d.temPc ? "Gerar outro código" : "Gerar código do computador") + '</button><button class="btn" type="button" data-vd-qr>' + (d.qr === false ? "Ligar" : "Desligar") + " os pedidos pelo QR Code</button>" +
@@ -708,4 +708,14 @@
     return !!p;
   };
   document.addEventListener("click", function (ev) { if (ev.target.closest && ev.target.closest("[data-vender]")) abrir(); });
+  // v2026.12.31z: ícone de atualizar. Com uma venda na tela, busca só ela; montando, o que foi digitado fica
+  (window.pgAtualiza = window.pgAtualiza || {})["#vd-corpo"] = function () {
+    if (vista === "fins") return abreFins();
+    if (vista !== "feita" || !feita) return carregar();
+    var id = feita.id;
+    return api("GET", "/api/vender/" + id).then(function (r) {
+      if (vista !== "feita" || !feita || feita.id !== id) return;
+      var bx = feita.baixou; feita = r.venda; feita.baixou = bx; pinta(); seguir();
+    }, function (e) { falha(frase(e)); });
+  };
 })();

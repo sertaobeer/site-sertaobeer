@@ -244,3 +244,28 @@ html.abre body { background: #f3f4f6; }
   .pb-tela { --barra: 50px; }
   body:not(.em-ajustes):has(.pn) .layout { padding-bottom: calc(var(--sa-b) + 108px); }
 }
+
+/* v2026.12.31z: no celular cada página ocupa a tela toda, sem o painel aparecendo atrás (pedido do Tálisson, 31/12).
+   No alto fica uma barra fina, presa: Voltar à esquerda e atualizar à direita. */
+.pg-at, .pg-at-st { display: none; }
+@media (max-width: 1000px) {
+  body:has(#modal) { overflow: hidden; }
+  body:not(.em-ajustes):has(.pn) .top { display: none; }
+  body:has(#modal .px-topo) #main { visibility: visible; } /* o painel só aparece ao arrastar para voltar */
+  .modal, body:not(.em-ajustes):has(.pn) .modal { inset: 0; z-index: 31; background: var(--surface); overscroll-behavior: contain; }
+  .modal:where(:not(:has(#ld-corpo))) { padding: 0 !important; }
+  .modal:where(:not(:has(#ld-corpo))) > .modal-box { min-height: 100%; align-content: start; padding: 0 max(16px, var(--sa-r)) calc(28px + var(--sa-b)) max(16px, var(--sa-l)); border: 0; border-radius: 0; box-shadow: none; }
+  .modal:has(.cp-pe) > .modal-box { padding-bottom: 0; }
+  .modal:where(:not(:has(#ld-corpo))) > .modal-box > .pg-topo { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 8px; margin: 0 -16px; padding: var(--sa-t) 8px 0 4px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .modal:where(:not(:has(#ld-corpo))) .pg-voltar { min-height: 44px; padding: 0 12px; border: 0; background: none; font-size: 15px; }
+  /* passo sem a barra do alto: o conteúdo começa abaixo do relógio do celular */
+  .modal.vd-montando .pg-topo, .modal.vd-buscando .pg-topo, .modal.vd-guardou .pg-topo { display: none !important; }
+  .modal-box:not(:has(> .pg-topo), :has(#ld-corpo)), .modal:is(.vd-montando, .vd-buscando, .vd-guardou) > .modal-box { padding-top: calc(12px + var(--sa-t)) !important; }
+  .modal:where(:not(:has(#ld-corpo))) .pg-at, .pn-h .pg-at { display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; }
+  .pg-at-st { display: block; margin-left: auto; color: var(--bad); font-size: 13px; }
+  .pg-at svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .pg-at:disabled svg { animation: pg-gira 0.8s linear infinite; }
+  .pn-h .pg-at { width: 40px; height: 34px; margin-right: -10px; }
+}
+@media (min-width: 601px) and (max-width: 1000px) { .modal:has(#ld-corpo) { padding-top: max(10px, var(--sa-t)); } }
+@keyframes pg-gira { to { transform: rotate(360deg); } }

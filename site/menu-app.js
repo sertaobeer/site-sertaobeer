@@ -98,6 +98,36 @@
     var t = document.querySelector(".top");
     if (t) document.documentElement.style.setProperty("--topo-h", t.offsetHeight + "px");
   }
+  // v2026.12.31z: no celular, ícone de atualizar no alto (pedido do Tálisson, 31/12). Cada página diz em
+  // window.pgAtualiza como ler os dados de novo; a tela principal recarrega o aplicativo inteiro.
+  var IC_AT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>';
+  function poeAtualizar(bar, m) {
+    var l = window.pgAtualiza || {}, k = Object.keys(l).filter(function (s) { return m.querySelector(s); })[0];
+    if (!k) return;
+    var st = document.createElement("span"), b = document.createElement("button");
+    st.className = "pg-at-st";
+    st.setAttribute("role", "status");
+    b.type = "button";
+    b.className = "pg-at";
+    b.setAttribute("aria-label", "Atualizar");
+    b.innerHTML = IC_AT;
+    b.addEventListener("click", function (e) {
+      e.stopPropagation();
+      if (b.disabled) return;
+      b.disabled = true;
+      st.textContent = "";
+      var gira = new Promise(function (ok) { setTimeout(ok, 600); }); // tempo de a pessoa ver que girou
+      Promise.resolve().then(l[k]).catch(function () { return "Não atualizou"; }).then(function (r) {
+        return gira.then(function () { b.disabled = false; if (typeof r === "string") st.textContent = r; });
+      });
+    });
+    bar.appendChild(st);
+    bar.appendChild(b);
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-recarrega]");
+    if (b) { b.disabled = true; location.reload(); }
+  });
   function preparaPagina(m) {
     var box = m.querySelector(".modal-box");
     if (!box || box.querySelector(".pg-topo")) return;
@@ -106,6 +136,7 @@
     bar.innerHTML = '<button type="button" class="pg-voltar">← Voltar</button>';
     bar.firstChild.addEventListener("click", function (e) { e.stopPropagation(); fechaPagina(); });
     box.insertBefore(bar, box.firstChild);
+    poeAtualizar(bar, m);
     m.scrollTop = 0;
     alturaTopo();
   }
