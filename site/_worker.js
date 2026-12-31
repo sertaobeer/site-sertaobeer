@@ -6580,8 +6580,10 @@ async function ligarCriar(db, env, sessao, d, acao) {
 // /lista = os dois catálogos (a busca e o par Zé × iFood são feitos no navegador) · sem /lista = só o andamento.
 const MUDAR_MAX_PARES = 3000;
 async function mudarDados(db) {
-  const [pedidos, atual, loja, conectar, ext] = await Promise.all([ligarLista(db), atualVer(db), lojaVista(db), ifoodFora(db), lerMeta(db, "ifood_ext_desliga")]);
-  return { pedidos, atual, loja, conectar, extDesliga: !!ext, agora: agora() };
+  const [pedidos, atual, loja, conectar, ext, ze] = await Promise.all([ligarLista(db), atualVer(db), lojaVista(db), ifoodFora(db), lerMeta(db, "ifood_ext_desliga"), lerMeta(db, "ext_ze_visto")]);
+  // extZe: extensão do Zé no computador da loja (viva = deu sinal nos últimos 2 min). Sem ela quem faz é o robô da nuvem, que demora mais
+  const extZe = ze ? { versao: ze.versao || "", viva: Date.now() - msDe(ze.em) < 2 * 60000 } : null;
+  return { pedidos, atual, loja, conectar, extDesliga: !!ext, extZe, agora: agora() };
 }
 async function mudarApi(db, env, sessao, metodo, caminho, corpo) {
   if (metodo === "GET" && caminho === "/api/mudar-produtos/lista") {
@@ -6657,7 +6659,7 @@ async function mudarFalhas(db) {
 // robô dos produtos (MODO=ligar): pega o que é para ligar no Zé e devolve o que fez
 async function roboLigar(db, env, req, metodo, corpo) {
   const viaCod = await exigirRoboIfood(db, env, req);
-  if (viaCod) await db.batch([sqlMeta(db, "ext_ze_visto", { em: agora() })]); // extensão do Zé deu sinal de vida
+  if (viaCod) await db.batch([sqlMeta(db, "ext_ze_visto", { em: agora(), versao: String(req.headers.get("x-extensao") || "").replace(/^ze-/, "").slice(0, 10) })]); // extensão do Zé deu sinal de vida
   if (metodo === "GET") {
     await ligarVencer(db);
     // robô antigo só sabe LIGAR: pedido de desativar só vai para quem diz que sabe desligar

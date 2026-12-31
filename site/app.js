@@ -2498,7 +2498,7 @@
     if (!LD.M || !LD.S) return '<div class="pb-r" id="pb-r"><p class="foot">Carregando o estoque…</p></div>';
     const pr = ldProcura(q), l = pr ? [...pr.casa, ...pr.fora] : []; // 31d: primeiro o da loja, que tem a chavinha da Loja
     if (!l.length) return '<div class="pb-r" id="pb-r"><p class="foot">Não achei esse produto no estoque.</p><button class="pb-todo" type="button" data-act="mudar-produtos">Ver todo o estoque</button></div>';
-    return `<div class="pb-r" id="pb-r"><div class="ld-cab" aria-hidden="true"><span></span><span>Gelar</span><span>Zé</span><span>iFood</span><span>Loja</span></div><ul class="lg-ul pb-lista">${l.slice(0, 15).map(ldHtmlLinha).join("")}</ul>${l.length > 15 ? `<button class="pb-todo" type="button" data-act="mudar-produtos">Ver todos os ${l.length}</button>` : ""}</div>`;
+    return `<div class="pb-r" id="pb-r">${ldHtmlExt()}<div class="ld-cab" aria-hidden="true"><span></span><span>Gelar</span><span>Zé</span><span>iFood</span><span>Loja</span></div><ul class="lg-ul pb-lista">${l.slice(0, 15).map(ldHtmlLinha).join("")}</ul>${l.length > 15 ? `<button class="pb-todo" type="button" data-act="mudar-produtos">Ver todos os ${l.length}</button>` : ""}</div>`;
   }
   /* ---------- ligar um produto no Zé ou no iFood (v2026.12.29m) ---------- */
   const LG_NOME = { ze: "Zé", ifood: "iFood" };
@@ -2890,6 +2890,62 @@
   const LD_META = 90;
   const ldMeta = (app) => { const m = app === "ze" && PG_ADM.vivo && (PG_ADM.vivo.metas || []).find((x) => x.id === "idealPortfolioRate"); return (m && m.meta) || LD_META; };
   // quanto do portfólio ideal está ativo agora; tocar mostra só os produtos dele
+  // v2026.12.31t: a tela diz qual extensão está no computador da loja e, se for antiga, troca os arquivos dela com um toque
+  const EXT_PRECISA = { ze: 1.1, ifood: 4 };
+  const ldExt = (app) => {
+    const r = LD.r || {};
+    if (app === "ze") return r.extZe && r.extZe.viva ? { v: r.extZe.versao || "1.0" } : null;
+    return r.loja && !lojaTexto(r).ruim ? { v: r.loja.versao } : null;
+  };
+  const ldExtNova = (app) => { const e = ldExt(app); return !!e && parseFloat(e.v) >= EXT_PRECISA[app]; };
+  const ldZeDemora = () => (ldExtNova("ze") ? ", poucos segundos" : ldExt("ze") ? ", leva até 1 min" : ", leva uns 3 min");
+  function ldHtmlExt() {
+    if (!S.usuario || !S.usuario.admin || !LD.r) return "";
+    return ["ze", "ifood"].map((app) => {
+      const e = ldExt(app), st = (LD.ext || {})[app] || {}, nome = LG_NOME[app];
+      if (!e || ldExtNova(app)) return "";
+      const aqui = (S.extAqui || {})[app] && window.showDirectoryPicker;
+      const faz = st.ok
+        ? `<span>Arquivos trocados. Agora abra <b>chrome://extensions</b> e clique na setinha de recarregar da extensão do ${nome}.</span><button type="button" data-ld-extcopia>Copiar o endereço</button>`
+        : aqui
+          ? `<span>Clique em Trocar agora e escolha a pasta da extensão. Para saber qual é: chrome://extensions, Detalhes, Origem.</span><button type="button" data-ld-ext="${app}"${st.indo ? " disabled" : ""}>${st.indo ? "Trocando" : "Trocar agora"}</button>`
+          : "<span>Abra esta tela no Chrome do computador da loja para trocar com um toque.</span>";
+      return `<div class="ld-ext" role="status"><b>Extensão do ${nome} antiga (${esc(e.v)}). Por isso demora</b>${st.erro ? `<span class="ruim">${esc(st.erro)}</span>` : ""}${faz}</div>`;
+    }).join("");
+  }
+  async function ldTrocaExt(app) {
+    const st = ((LD.ext = LD.ext || {})[app] = {}), nome = LG_NOME[app];
+    try {
+      let pasta = await window.showDirectoryPicker({ mode: "readwrite", id: "ext-" + app });
+      // só mexe na pasta que é mesmo desta extensão (ela, ou uma pasta logo abaixo da escolhida)
+      const serve = async (d) => { try { const m = JSON.parse(await (await (await d.getFileHandle("manifest.json")).getFile()).text()); return (app === "ze" ? "Sertão Beer - Ligar produtos no Zé" : "Sertão Beer - Ler produtos do iFood") === m.name; } catch (e) { return false; } };
+      if (!(await serve(pasta))) {
+        const dentro = [];
+        for await (const d of pasta.values()) if (d.kind === "directory" && (await serve(d))) dentro.push(d);
+        if (dentro.length !== 1) throw new Error(dentro.length ? `Tem mais de uma extensão do ${nome} aí dentro. Escolha a pasta que aparece em Origem.` : `Essa pasta não é a da extensão do ${nome}. Nada foi mudado.`);
+        pasta = dentro[0];
+      }
+      st.indo = true;
+      ldPintar();
+      const pega = async (u) => { const r = await fetch("/extensoes/" + u, { cache: "no-store" }); if (!r.ok) throw new Error("Não consegui baixar a extensão nova. Tente de novo."); return r.text(); };
+      const { arquivos } = JSON.parse(await pega("lista.json"))[app];
+      const novos = await Promise.all(arquivos.map(async (a) => [a, await pega(app + "/" + a)])); // baixa tudo antes de gravar
+      // o e-mail da conta do iFood fica só no computador da loja: passa do arquivo velho para o novo
+      if (app === "ifood") {
+        const velho = await (await (await pasta.getFileHandle("background.js")).getFile()).text(), conta = (velho.match(/^const CONTA = "[^"]*";/m) || [])[0];
+        const bg = novos.find((x) => x[0] === "background.js");
+        if (conta) bg[1] = bg[1].replace(/^const CONTA = "[^"]*";/m, () => conta);
+      }
+      novos.sort((a, b) => (a[0] === "manifest.json") - (b[0] === "manifest.json")); // o número da versão por último
+      for (const [a, t] of novos) { const w = await (await pasta.getFileHandle(a, { create: true })).createWritable(); await w.write(t); await w.close(); }
+      st.ok = true;
+      window.postMessage({ sbExtRecarregar: app }, location.origin); // da próxima versão em diante ela recarrega sozinha
+    } catch (e) {
+      if (e.name !== "AbortError") st.erro = e.name === "NotAllowedError" ? "O Chrome não deixou gravar na pasta. Tente de novo e clique em Permitir." : e.message || String(e);
+    }
+    st.indo = false;
+    ldPintar();
+  }
   function ldHtmlConectar() {
     const c = LD.r && LD.r.conectar;
     if (!c || !c.fora) return "";
@@ -2990,7 +3046,7 @@
     const f = [];
     if (ok.length) f.push(`${v[0]} no ${ok.join(" e no ")}`);
     if (nao.length) f.push(`${ok.length ? "mas não" : "Não"} consegui ${v[1]} no ${nao.map((p) => LG_NOME[p.app]).join(" nem no ")}`);
-    const espera = vai.map((p) => `${v[2]} no ${LG_NOME[p.app]}${p.status === "ligando" ? "" : p.app === "ze" ? ", leva uns 3 min" : ", guardado para quando o iFood conectar"}`);
+    const espera = vai.map((p) => `${v[2]} no ${LG_NOME[p.app]}${p.status === "ligando" ? "" : p.app === "ze" ? ldZeDemora() : ", guardado para quando o iFood conectar"}`);
     const motivos = nao.map((p) => (nao.length > 1 ? `${LG_NOME[p.app]}: ` : "") + ldMotivo(p));
     return { ok: f.join(", "), espera, motivos, ruim: nao.length > 0, fim: !vai.length };
   }
@@ -3107,7 +3163,7 @@
     }
     const l = LD.M && ldProcura(), b = LD.M && (l || LD.S.length) ? ldBase(l) : null;
     const poe = (id, t) => { const e = $(id); if (e._h !== t) { const k = e.contains(document.activeElement) ? [...e.querySelectorAll("button")].indexOf(document.activeElement) : -1; e.innerHTML = e._h = t; if (k >= 0) (e.querySelectorAll("button")[k] || e).focus({ preventScroll: true }); } };
-    poe("#ld-conect", ldHtmlConectar());
+    poe("#ld-conect", ldHtmlConectar() + ldHtmlExt());
     poe("#ld-bars", b ? ldHtmlBarras() : "");
     poe("#ld-abas", b ? ldHtmlAbas(b) : "");
     poe("#ld-folha", b && LD.folha ? ldHtmlFolha(b) : "");
@@ -3282,12 +3338,12 @@
   }
   // o iFood faz um produto por vez, na ordem em que foram pedidos: diz quantos vêm antes
   function ldEspera(p, v) {
-    if (p.app === "ze") return p.status === "ligando" ? " agora" : ", leva uns 3 min";
+    if (p.app === "ze") return p.status === "ligando" ? " agora" : ldZeDemora();
     const fila = ((LD.r && LD.r.pedidos) || []).filter((y) => y.app === "ifood" && /^(pedido|ligando)$/.test(y.status));
     const antes = fila.filter((y) => y.id < p.id).length;
     if (p.status !== "ligando" && v.ruim) return ", guardado para quando o iFood conectar";
     if (antes) return `, na fila (${antes} antes)`;
-    return p.status === "ligando" ? " agora" : ", começa em até 1 min";
+    return p.status === "ligando" ? " agora" : ldExtNova("ifood") ? ", poucos segundos" : ", começa em até 1 min";
   }
   function ldPedir(x, acao, marcado, so) {
     const l = [...x.ze, ...x.ifood, ...(marcado ? x.talvez : [])].filter((p) => (!so || p.app === so) && ldAtivo(p) !== (acao === "ligar") && (!marcado || marcado.has(p.app + p.id)));
@@ -3507,7 +3563,9 @@
       LD.todos = "";
       LD.conf = LD.busca = null;
       ldPintar();
-    } else if (d.ldAtualizar !== undefined) ldAtualizar();
+    } else if (d.ldExt !== undefined) ldTrocaExt(d.ldExt);
+    else if (d.ldExtcopia !== undefined) navigator.clipboard.writeText("chrome://extensions").then(() => { b.textContent = "Copiado"; }, () => {});
+    else if (d.ldAtualizar !== undefined) ldAtualizar();
     else if (d.ldCancelar) ldMandar({ cancelar: true, ids: d.ldCancelar.split(",") });
     else if (d.ldResolvido) ldMandar({ resolvido: true, ids: d.ldResolvido.split(",") });
     else if (d.ldDenovo) {
@@ -10378,6 +10436,8 @@
   // a extensão está instalada NESTE computador? então ela começa na hora, sem esperar a próxima checagem (até 30 s)
   window.addEventListener("message", (ev) => {
     if (ev.source !== window || !ev.data || !ev.data.sbIfoodAqui) return;
+    const ze = /^ze-/.test(ev.data.sbIfoodAqui);
+    (S.extAqui = S.extAqui || {})[ze ? "ze" : "ifood"] = String(ev.data.sbIfoodAqui).replace("ze-", "");
     S.ifoodAqui = String(ev.data.sbIfoodAqui);
     S.ifoodSemCodigo = !!ev.data.semCodigo;
     ifoodLigarSozinho();

@@ -1,0 +1,28 @@
+{
+ "ze": {
+  "versao": "1.1",
+  "arquivos": [
+   "background.js",
+   "manifest.json",
+   "ponte.js",
+   "popup.html",
+   "popup.js"
+  ]
+ },
+ "ifood": {
+  "versao": "4.0",
+  "arquivos": [
+   "background.js",
+   "coletor.js",
+   "gancho.js",
+   "ligar.js",
+   "manifest.json",
+   "opcoes.html",
+   "opcoes.js",
+   "pedidos.js",
+   "ponte.js",
+   "popup.html",
+   "popup.js"
+  ]
+ }
+}
