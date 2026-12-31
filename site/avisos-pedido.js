@@ -45,7 +45,9 @@
     if (teste) h = '<div class="qa-c qa-p"><div class="qa-a"><b>' + teste.t + "</b>" + teste.h + '</div><button type="button" class="qa-x" data-qa-fim aria-label="Fechar o teste"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>' + h;
     if (h === desenho) return;
     desenho = h;
-    if (!caixa) { caixa = document.createElement("div"); caixa.className = "qa"; caixa.setAttribute("role", "status"); document.documentElement.appendChild(caixa); caixa.addEventListener("click", clique); }
+    if (!caixa) { caixa = document.createElement("div"); caixa.className = "qa"; caixa.setAttribute("role", "status"); document.documentElement.appendChild(caixa); caixa.addEventListener("click", clique);
+      // o aviso de conta paga usa o mesmo canto e fica em cima deste (pix.css)
+      if (window.ResizeObserver) new ResizeObserver(function () { document.documentElement.style.setProperty("--qa-h", caixa.offsetHeight ? caixa.offsetHeight + 10 + "px" : "0px"); }).observe(caixa); }
     caixa.innerHTML = h;
   }
   function quadro(t, s, b) { return '<div class="qa-c qa-p"><button type="button" class="qa-a" data-qa-teste><b>' + t + "</b><span>" + s + "</span><em>" + b + '</em></button><button type="button" class="qa-x" data-qa-fim aria-label="Agora não"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>'; }
