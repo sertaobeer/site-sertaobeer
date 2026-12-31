@@ -382,15 +382,29 @@ body:not(.vd-pode) .pb-vender { display: none; }
 /* v2026.12.31y: pedidos finalizados */
 .vd-ifs { display: grid; gap: 8px; }
 @media (min-width: 1001px) { .vd-ifs { display: flex; } }
-.vd-dia { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding-bottom: 4px; }
-.vd-dia small { color: var(--muted); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.vd-fin { border-top: 1px solid var(--line); }
-.vd-fin summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 8px 0; list-style: none; cursor: pointer; }
+/* 31za: um dia por vez. Cada pedido: hora, cliente e produtos à esquerda; valor e forma de pagamento à direita */
+.vd-dias { display: flex; gap: 6px; margin: 0 -4px; padding: 2px 4px; overflow-x: auto; scrollbar-width: none; }
+.vd-dias::-webkit-scrollbar { display: none; }
+.vd-dias button { flex: none; display: grid; justify-items: center; min-width: 70px; min-height: 48px; align-content: center; padding: 4px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; line-height: 1.25; cursor: pointer; }
+.vd-dias b { font-size: 14px; }
+.vd-dias small { color: var(--muted); font-size: 12px; }
+.vd-dias [aria-pressed="true"] { background: #0e0e10; border-color: #0e0e10; color: #ffcc00; }
+.vd-dias [aria-pressed="true"] small { color: #fff; }
+.vd-dtot { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--muted); }
+.vd-dtot b { color: var(--ink); font-size: 20px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.vd-fl { display: grid; gap: 8px; }
+.vd-fin { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.vd-fin summary { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; gap: 3px 10px; align-items: baseline; padding: 10px 12px; list-style: none; cursor: pointer; }
 .vd-fin summary::-webkit-details-marker { display: none; }
-.vd-fin summary > b, .vd-fin summary strong { font-size: 15px; }
-.vd-fin summary strong { justify-self: end; font-variant-numeric: tabular-nums; }
-.vd-fin[open] summary span { visibility: hidden; }
-.vd-fin summary span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; }
-.vd-fin summary small { color: var(--muted); font-size: 13px; text-align: right; }
-.vd-fin[open] { padding-bottom: 10px; }
+.vd-fin .vd-hora { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.vd-fin summary > b { min-width: 0; overflow-wrap: anywhere; font-size: 15px; }
+.vd-fin summary strong { justify-self: end; font-size: 15px; font-variant-numeric: tabular-nums; }
+.vd-fin summary svg { align-self: start; width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.vd-fin[open] summary svg { transform: rotate(180deg); }
+.vd-fin summary .vd-its2 { min-width: 0; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.vd-fin[open] summary .vd-its2 { visibility: hidden; height: 0; }
+.vd-fin summary small { display: grid; justify-items: end; align-self: start; gap: 3px; }
+.vd-fin summary i { padding: 2px 7px; border-radius: 6px; background: #ececef; color: #0e0e10; font-size: 12px; font-style: normal; font-weight: 600; white-space: nowrap; }
+.vd-find { margin: 0 12px; padding: 4px 0 10px; border-top: 1px solid var(--line); }
 .vd-fin .vd-sub { padding-top: 6px; font-size: 13px; }
+@media (min-width: 1001px) { .vd-fl { grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); align-items: start; } }
