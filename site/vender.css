@@ -378,3 +378,19 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-quembaixa b { display: block; font-size: 16px; }
 /* parar a baixa que ficou procurando: os dois quadros somem juntos */
 .vd-parar { display: contents; }
+
+/* v2026.12.31y: pedidos finalizados */
+.vd-ifs { display: grid; gap: 8px; }
+@media (min-width: 1001px) { .vd-ifs { display: flex; } }
+.vd-dia { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding-bottom: 4px; }
+.vd-dia small { color: var(--muted); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.vd-fin { border-top: 1px solid var(--line); }
+.vd-fin summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 8px 0; list-style: none; cursor: pointer; }
+.vd-fin summary::-webkit-details-marker { display: none; }
+.vd-fin summary > b, .vd-fin summary strong { font-size: 15px; }
+.vd-fin summary strong { justify-self: end; font-variant-numeric: tabular-nums; }
+.vd-fin[open] summary span { visibility: hidden; }
+.vd-fin summary span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; }
+.vd-fin summary small { color: var(--muted); font-size: 13px; text-align: right; }
+.vd-fin[open] { padding-bottom: 10px; }
+.vd-fin .vd-sub { padding-top: 6px; font-size: 13px; }
