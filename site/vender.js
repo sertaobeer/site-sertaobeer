@@ -338,7 +338,7 @@
   }
   function indo(x) { return x.envio === "fila" || x.envio === "montando" || baixando(x); }
   function andou() { return feita.envio === "registrada" || feita.envio === "baixada" ? 100 : /montando$/.test(feita.envio) ? Math.max(10, feita.envio_pct || 0) : 4; }
-  function passo() { return /fila$/.test(feita.envio) ? "Chamando o computador do caixa" : /^Escolha/.test(feita.envio_passo) ? "Agora, no Linx, escolha " + formas(feita) + " e finalize." : (feita.envio_passo || "Começando") + ". Não mexa no Linx agora."; }
+  function passo() { return /fila$/.test(feita.envio) ? "Chamando o computador do caixa" : /^Complete/.test(feita.envio_passo) ? "Agora, no Linx, complete os dados do cartão e finalize." : /^Escolha/.test(feita.envio_passo) ? "Agora, no Linx, escolha " + formas(feita) + " e finalize." : (feita.envio_passo || "Começando") + ". Não mexa no Linx agora."; }
   function htmlEnvio() {
     var falhou = feita.envio === "registrada" && (feita.baixou || sumiu()), e = falhou ? "erro" : feita.envio, n = andou();
     var t = sumiu() ? "Não achei no Linx" : falhou ? "A baixa não terminou" : { fila: "Lançando no Linx", montando: "Lançando no Linx", bfila: "Dando baixa no Linx", bmontando: "Dando baixa no Linx", registrada: "Concluído", baixada: "Baixa feita", erro: "Não foi para o Linx" }[e];
@@ -501,7 +501,7 @@
       api("POST", "/api/vender/qr", { ligado: d.qr === false }).then(function (r) { d.qr = r.qr; ajustes = true; pinta(); }, function (e) { falha(frase(e)); });
     } else if (x.vdRel !== undefined) api("GET", "/api/vender/relatorio").then(function (r) {
       if (!r.relatorio) return falha("O programinha ainda não mandou relatório.");
-      navigator.clipboard.writeText("Venda " + r.relatorio.id + ", " + r.relatorio.em + "\n" + r.relatorio.texto).then(function () { b.textContent = "Copiado. Cole na conversa com o Claude"; });
+      navigator.clipboard.writeText("Venda " + r.relatorio.id + ", " + r.relatorio.em + "\n" + r.relatorio.texto + (r.baixa && (r.baixa.em !== r.relatorio.em || r.baixa.id !== r.relatorio.id) ? "\n\nÚltima baixa: venda " + r.baixa.id + ", " + r.baixa.em + "\n" + r.baixa.texto : "")).then(function () { b.textContent = "Copiado. Cole na conversa com o Claude"; });
     }).catch(function (e) { falha(frase(e)); });
     else if (x.vdCopia) navigator.clipboard.writeText(x.vdCopia).then(function () { b.classList.add("ok"); b.textContent = "Copiado"; setTimeout(function () { b.textContent = x.vdCopia; }, 1200); }, function () {});
     else if (x.vdTira) tira(v.itens.find(function (y) { return y.cod === x.vdTira; }));
