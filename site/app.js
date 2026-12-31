@@ -949,7 +949,7 @@
     if ($("#btn-compras")) $("#btn-compras").hidden = !admM; // v2026.12.28a
     if ($("#btn-conc-stone")) $("#btn-conc-stone").hidden = !(S.usuario && S.usuario.admin);
     if ($("#btn-vasilhames")) $("#btn-vasilhames").hidden = !logado;
-    if ($("#btn-motoboys")) $("#btn-motoboys").hidden = !(S.usuario && S.usuario.admin);
+    if ($("#btn-motoboys")) $("#btn-motoboys").hidden = !mbPosso();
     $("#btn-fechar-caixa").hidden = !logado;
     $("#btn-sangria-rapida").hidden = !logado;
     $("#btn-produtos").hidden = !logado;
@@ -1031,11 +1031,12 @@
     const linhas = S.equipe
       .map(
         (f) => `<tr><td class="who">${esc(f.nome)}</td><td>${f.ativo ? '<span class="pill p-ok">Ativo</span>' : '<span class="pill p-pend">Desativado</span>'}</td>
-        <td>${f.admin ? '<span class="pill p-fech">Administrador</span>' : '<span class="foot">Funcionário</span>'}</td>
+        <td>${f.admin ? '<span class="pill p-fech">Administrador</span>' : `<span class="foot">Funcionário${f.motoboys ? "<br>+ Entregas Motoboy" : ""}</span>`}</td>
         <td>${sSenha(f)}</td>
         <td class="mono" style="white-space:nowrap">${dt(f.ultimo_acesso)}</td>
         <td><div class="actions"><button class="btn small${f.pediuSenha ? " primary" : ""}" type="button" data-eq-senha="${f.id}">Liberar senha nova</button>
         <button class="btn small" type="button" data-eq-admin="${f.id}" data-v="${f.admin ? 0 : 1}">${f.admin ? "Tirar administrador" : "Tornar administrador"}</button>
+        ${f.admin ? "" : `<button class="btn small" type="button" data-eq-moto="${f.id}" data-v="${f.motoboys ? 0 : 1}">${f.motoboys ? "Tirar Entregas Motoboy" : "Liberar Entregas Motoboy"}</button>`}
         <button class="btn small" type="button" data-eq-ativo="${f.id}" data-v="${f.ativo ? 0 : 1}">${f.ativo ? "Desativar" : "Reativar"}</button>
         <button class="btn small" type="button" data-eq-hist="${esc(f.nome)}">Ver o que fez</button>
         ${f.lancou ? "" : `<button class="btn small" type="button" data-eq-excluir="${f.id}">Excluir</button>`}</div></td></tr>`,
@@ -6179,6 +6180,7 @@
     else if (b.hasAttribute("data-cs-denovo")) carregarConcStone(true);
   });
   /* ---------- entregas motoboy (só administrador): por entrega (Zé + iFood): R$ 2,00 se a loja bateu a meta da semana ---------- */
+  function mbPosso() { return !!(S.usuario && (S.usuario.admin || S.usuario.motoboys)); } // v2026.12.31ze: quem foi liberado em Equipe
   const MB_DM = (s) => `${s.slice(8, 10)}/${s.slice(5, 7)}`;
   const mbFim = (seg) => new Date(Date.parse(seg + "T12:00:00Z") + 6 * 86400000).toISOString().slice(0, 10);
   const mbNome = (k) => (k.includes("@") ? k.split("@")[0] : k);
@@ -6206,7 +6208,7 @@
         <input type="file" id="mb-arq" accept=".json,application/json" hidden></div>
       <div id="mb-msg"></div>
       <div id="mb-res"><p class="foot">Carregando…</p></div>
-      <div class="actions mb-fim"><button class="link" type="button" data-mb-importar>Importar semana (arquivo)</button><button class="btn" type="button" data-act="fechar-modal">Fechar</button></div>
+      <div class="actions mb-fim">${S.usuario.admin ? '<button class="link" type="button" data-mb-importar>Importar semana (arquivo)</button>' : "<span></span>"}<button class="btn" type="button" data-act="fechar-modal">Fechar</button></div>
     </div>`;
     document.body.appendChild(div);
     carregarMotoboys();
@@ -6313,7 +6315,7 @@
     const c = mbdConta(s, dia, k), rua = (((s.zeParcial || {})[dia] || {}).rua || {})[k], nome = esc(mbApelido(k));
     const quitado = c.pg && c.falta === 0;
     const sub = quitado
-      ? `Pago às ${esc((c.pg.em || "").slice(11, 16))}`
+      ? `Pago às ${esc((c.pg.em || "").slice(11, 16))}${c.pg.por ? ` por ${esc(c.pg.por.split(" ")[0])}` : ""}`
       : c.pg
         ? c.falta > 0 ? `Já pagou ${brl(c.pago)}, falta a diferença` : `Pagou ${brl(-c.falta)} a mais`
         : rua ? `Ainda com ${rua} ${rua === 1 ? "pedido" : "pedidos"} na rua` : "";
@@ -6409,10 +6411,10 @@
   function mbdPagar(li, desfazer) {
     const dia = S.mb.dia, k = li.dataset.mbK, seg = mbSegDe(dia);
     li.querySelectorAll("button").forEach((b) => (b.disabled = true));
-    const valor = mbdConta(mbSemanaDe(seg), dia, k).valor; // o que está na tela neste toque
+    const { valor, pago: jaPago } = mbdConta(mbSemanaDe(seg), dia, k); // o que está na tela neste toque
     mbdEnvia(async () => {
       try {
-        mbTroca((await api("POST", "/api/motoboys/dia-pago", { segunda: seg, dia, motoboy: k, valor, desfazer })).semana);
+        mbTroca((await api("POST", "/api/motoboys/dia-pago", { segunda: seg, dia, motoboy: k, valor, jaPago, desfazer })).semana);
         mbMsg("");
       } catch (err) {
         mbMsg(`Não marquei o pagamento de ${esc(mbApelido(k))}: ${esc(err.message)}`);
@@ -6431,6 +6433,20 @@
     });
     return [`*Motoboys · ${mbSem3(dia)} ${MB_DM(dia)}*`, `Por entrega: Zé ${brl(mbCada(s, dia))} · iFood ${brl(s.valorDia[dia].ifood)}`, "", ...ls, "", `*Total do dia: ${brl(v)}* (${mbN(n)})`].join("\n");
   }
+  // mais de uma pessoa usa a tela: de 20 em 20 segundos traz o que os outros marcaram, para ninguém pagar duas vezes
+  setInterval(async () => {
+    const parada = () => $("#mb-res") && S.mb.semanas && S.mb.aba === "dia" && !document.hidden && !S.mb.lendoDia && !(document.activeElement && document.activeElement.matches("#mb-res input"));
+    if (!parada()) return;
+    const seg = mbSegDe(S.mb.dia), junto = (s) => JSON.stringify([s.pagos, s.ifoodPorDia, s.zeParcial, s.zeDias]);
+    try {
+      await mbdEnvia(async () => {
+        const nova = (await api("GET", "/api/motoboys")).semanas.find((s) => s.segunda === seg);
+        if (!nova || !parada() || !mbSemanaDe(seg) || junto(nova) === junto(mbSemanaDe(seg))) return;
+        mbTroca(nova);
+        mbdDesenhar();
+      });
+    } catch (_) {} // sem conexão: tenta de novo na próxima
+  }, 20000);
   /* ----- quadro dia a dia da semana ----- */
   function mbQuadro(s) {
     const linhas = mbDiasSem(s.segunda).map((d) => {
@@ -6548,12 +6564,12 @@
   }
   function mbPixCel(k) {
     const c = mbPix(k).chave;
-    return c ? `<small class="foot">${mbPixTipo(c)}: ${esc(c)}</small><br><button class="link" type="button" data-mb-pix-ed>Editar Pix</button>` : "";
+    return c ? `<small class="foot">${mbPixTipo(c)}: ${esc(c)}</small>${S.usuario.admin ? '<br><button class="link" type="button" data-mb-pix-ed>Editar Pix</button>' : ""}` : "";
   }
   // v2026.12.28f: embaixo do valor, um toque copia a chave Pix (ou abre o cadastro de quem ainda não tem)
   const mbPixBotao = (k) => (mbPix(k).chave
     ? `<button class="btn small" type="button" data-mb-pix-cp aria-label="Copiar a chave Pix de ${esc(mbApelido(k))}">Chave Pix</button>`
-    : `<button class="link" type="button" data-mb-pix-ed>Cadastrar Pix</button>`);
+    : S.usuario.admin ? `<button class="link" type="button" data-mb-pix-ed>Cadastrar Pix</button>` : `<small class="foot">sem Pix</small>`);
   function mbNomeCel(k, soIfood) {
     const n = mbPix(k).nome;
     return `<button class="mb-ab" type="button" data-mb-ab aria-expanded="${S.mb.ab.has(k)}"><b>${esc(mbApelido(k))}</b>${soIfood ? ' <small class="foot">(só iFood)</small>' : ""}</button>${n && k.includes("@") ? `<small class="foot mb-login">${esc(mbNome(k))}</small>` : ""}`;
@@ -12572,6 +12588,13 @@
       } catch (err) {
         msg("Não consegui alterar: " + esc(err.message));
       }
+    } else if (b.dataset.eqMoto) {
+      try {
+        await api("PATCH", "/api/equipe/" + b.dataset.eqMoto, { motoboys: b.dataset.v === "1" });
+        await renderEquipe();
+      } catch (err) {
+        msg("Não consegui alterar: " + esc(err.message));
+      }
     } else if (b.dataset.eqAtivo) {
       try {
         await api("PATCH", "/api/equipe/" + b.dataset.eqAtivo, { ativo: b.dataset.v === "1" });
@@ -12893,6 +12916,11 @@
     try {
       const usarMarca = parcial && S.turnosMarca && S.online;
       const e = await api("GET", "/api/estado" + (usarMarca ? "?desde=" + encodeURIComponent(S.turnosMarca) : ""));
+      if (S.usuario && e.eu && !!S.usuario.motoboys !== !!e.eu.motoboys) {
+        S.usuario.motoboys = !!e.eu.motoboys; // liberado ou retirado em Equipe: o menu muda sem precisar entrar de novo
+        guardarSessao();
+        mostrarUsuario();
+      }
       if (!parcial && e.eu && e.eu.semSenha) return telaCriarSenha(e.eu.id, e.eu.nome); // v2026.12.29a
       if (usarMarca && e.parcial) S.turnos = Object.assign({}, S.turnos, e.turnos || {});
       else S.turnos = e.turnos || {};
