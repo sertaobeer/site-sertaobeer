@@ -36,37 +36,50 @@ async function quadro(p) {
     return "data:image/png;base64," + btoa(s);
   } catch (_) { return undefined; }
 }
-// aparece sempre. O pedido chega pelo Google e pela conferência da página: só o primeiro mostra
-const indo = new Set();
+/* v2026.12.31q: no Windows 10 do caixa o aviso completo (quadro, botão, sem o som do Windows, fixo na tela) foi direto para a lista e não apareceu
+   no canto; o simples apareceu. Então o normal é o simples, e o teste, com 4 avisos numerados, descobre o que este computador mostra e guarda aqui. */
+const MODO = "/aviso-pedido/modo";
+async function modo() {
+  try { const r = await (await caches.open("aviso-pedido")).match(MODO); return r ? await r.json() : {}; } catch (_) { return {}; }
+}
+async function avisa(titulo, p, m, som, data) {
+  const o = { body: texto(p) + ". Clique para abrir.", icon: "/icones/icone-192.png", data };
+  if (m.quadro) { const image = await quadro(p); if (image) o.image = image; }
+  if (m.mudo && som) o.silent = true;
+  if (m.fixo) { o.requireInteraction = true; o.actions = [{ action: "abrir", title: "Abrir pedido" }]; }
+  return self.registration.showNotification(titulo, o);
+}
+// sai sempre. O pedido chega pelo Google e pela conferência da página: só o primeiro mostra
+const foi = new Set();
 async function mostra(p, som) {
-  const tag = "qr-" + p.pedido;
-  if (indo.has(tag)) return;
-  indo.add(tag);
-  try {
-    if ((await self.registration.getNotifications({ tag })).length) return;
-    const o = { body: texto(p) + ". Clique para abrir.", icon: "/icones/icone-192.png", tag, requireInteraction: true, silent: som, data: { id: p.teste ? 0 : p.pedido, teste: !!p.teste }, actions: [{ action: "abrir", title: p.teste ? "Fechar o teste" : "Abrir pedido" }] };
-    const image = await quadro(p);
-    if (image) o.image = image;
-    await self.registration.showNotification("Chegou um pedido: " + p.cliente, o);
-  } finally { indo.delete(tag); }
+  if (foi.has(p.pedido)) return;
+  foi.add(p.pedido);
+  if ((await self.registration.getNotifications()).some((n) => (n.data || {}).id === p.pedido)) return;
+  return avisa("Chegou um pedido: " + p.cliente, p, await modo(), som, { id: p.pedido });
+}
+const TESTES = [{}, { quadro: true }, { quadro: true, mudo: true }, { quadro: true, fixo: true }];
+async function testa(id) {
+  for (let i = 0; i < TESTES.length; i++) {
+    if (i) await new Promise((ok) => setTimeout(ok, 8000));
+    await avisa("Aviso " + (i + 1) + " de 4", { cliente: "Aviso " + (i + 1), un: 3, centavos: 1250 }, TESTES[i], true, { teste: id });
+  }
 }
 self.addEventListener("push", (e) => {
   let p = null;
   try { p = e.data.json(); } catch (_) {}
   e.waitUntil((async () => {
-    // o teste chega igual a um pedido de verdade
-    if (p && p.teste) p = { teste: p.teste, pedido: "teste-" + p.teste, cliente: "Cliente teste", un: 3, centavos: 1250 };
-    if (!p || !p.pedido) return self.registration.showNotification("Chegou um pedido", { body: "Abra o Vender para ver.", icon: "/icones/icone-192.png" });
+    if (!p || (!p.pedido && !p.teste)) return self.registration.showNotification("Chegou um pedido", { body: "Abra o Vender para ver.", icon: "/icones/icone-192.png" });
     const l = await janelas();
-    const som = l.length ? await tocou(l[0], p) : false;
-    // mostra SEMPRE, mesmo com o site na frente: o caixa tem dois monitores, e o site clicado em um não pode calar o aviso no outro (Tálisson, 30/12)
-    return mostra(p, som);
+    if (p.teste) { l.forEach((c) => c.postMessage({ testeChegou: p.teste })); return testa(p.teste); }
+    // mostra SEMPRE, mesmo com o site na frente: o caixa tem dois monitores (Tálisson, 30/12)
+    return mostra(p, l.length ? await tocou(l[0], p) : false);
   })());
 });
 // a página aberta viu o pedido antes do Google: pede o mesmo aviso
 self.addEventListener("message", (e) => {
   const d = e.data || {};
   if (d.mostra) e.waitUntil(mostra(d.mostra, !!d.som));
+  if (d.modo) e.waitUntil(caches.open("aviso-pedido").then((c) => c.put(MODO, new Response(JSON.stringify(d.modo)))));
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
