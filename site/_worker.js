@@ -9428,7 +9428,19 @@ const ZP_CHAVE = "ze_portfolio";
 const ZP_CADA = 6 * 3600000;
 const ZP_ITENS = `query sellerProductInventory($filters: ProductInventoryFiltersInput! $pagination: PaginationInput!) {
   productInventory(filters: $filters, pagination: $pagination) { items { productVariantId } paginationInfo { page perPage total } } }`;
-let zpRodando = null;
+// v2026.12.31zh: um de cada vez, sem dividir a mesma espera entre visitas. O Cloudflare descarta o que uma visita estava fazendo
+// quando ela termina (ou a pessoa fecha a tela); quem esperasse por ela ficava travado para sempre ("This promise was created by a
+// request that has since ended"). Aqui cada visita espera com o próprio relógio, confere de novo e, passado o limite, faz ela mesma.
+const emUso = {};
+async function umPorVez(nome, limiteMs, fazer) {
+  while (emUso[nome] && Date.now() - emUso[nome].em < limiteMs) await new Promise((ok) => setTimeout(ok, 150));
+  const eu = (emUso[nome] = { em: Date.now() });
+  try {
+    return await fazer();
+  } finally {
+    if (emUso[nome] === eu) delete emUso[nome];
+  }
+}
 async function zpLer(db, env, antes) {
   const t = Date.now();
   let d;
@@ -9459,31 +9471,33 @@ async function zvProdutosPortfolio(db, env) {
   const t = Date.now();
   const sai = (x) => ({ ids: x.ids || null, em: x.em || null, erro: x.erro || null });
   if (!zvLigado(env) || t - (d.em || 0) < ZP_CADA || t < (d.esperarAte || 0)) return sai(d);
-  if (!zpRodando) zpRodando = zpLer(db, env, d).finally(() => (zpRodando = null));
+  const lendo = umPorVez("portfolio", 20000, async () => {
+    const x = (await lerMeta(db, ZP_CHAVE)) || {}; // outra visita pode ter acabado de ler
+    return Date.now() - (x.em || 0) < ZP_CADA || Date.now() < (x.esperarAte || 0) ? x : zpLer(db, env, x);
+  });
   // o Zé demorando não segura a tela: ela abre com a última lista
-  return sai(await Promise.race([zpRodando.catch(() => d), new Promise((ok) => setTimeout(() => ok(d), 8000))]));
+  return sai(await Promise.race([lendo.catch(() => d), new Promise((ok) => setTimeout(() => ok(d), 8000))]));
 }
 let zvSessao = null, // login do Zé, só na memória do servidor (não vai para o banco)
-  zvRodando = null,
   zvFundo = 0;
-let zvEntrando = null; // motoqueiros e vendas pedem ao mesmo tempo: um login só
-function zvEntrar(env) {
-  if (!zvEntrando)
-    zvEntrando = (async () => {
-      const cookies = [];
-      const l = await zeChamar(ZE_LOGIN, { username: String(env.ZE_USUARIO).trim(), password: String(env.ZE_SENHA).trim() }, null, cookies);
-      const token = l.login && l.login.accessToken;
-      if (!token) throw new Erro(502, "o Seu Zé não aceitou o login guardado no Cloudflare");
-      cookies.push("seu_ze_access_token=" + token);
-      zvSessao = { token, cookies, em: Date.now() };
-    })().finally(() => (zvEntrando = null));
-  return zvEntrando;
-}
+const zvNova = () => !zvSessao || Date.now() - zvSessao.em > 20 * 60000;
+// motoqueiros e vendas pedem ao mesmo tempo: um login só
+const zvEntrar = (env) =>
+  umPorVez("login", 10000, async () => {
+    if (!zvNova()) return; // outra visita acabou de entrar
+    const cookies = [];
+    const l = await zeChamar(ZE_LOGIN, { username: String(env.ZE_USUARIO).trim(), password: String(env.ZE_SENHA).trim() }, null, cookies);
+    const token = l.login && l.login.accessToken;
+    if (!token) throw new Erro(502, "o Seu Zé não aceitou o login guardado no Cloudflare");
+    cookies.push("seu_ze_access_token=" + token);
+    zvSessao = { token, cookies, em: Date.now() };
+  });
 async function zvChamar(env, query, variaveis) {
   for (let vez = 0; ; vez++) {
-    const nova = !zvSessao || Date.now() - zvSessao.em > 20 * 60000;
+    const nova = zvNova();
     if (nova) await zvEntrar(env);
     const sessao = zvSessao;
+    if (!sessao) continue; // outra visita acabou de descartar o login
     try {
       return await zeChamar(query, variaveis, sessao.token, sessao.cookies);
     } catch (e) {
@@ -9563,8 +9577,7 @@ async function zvAtualizar(db, env, idadeMs) {
 }
 const zvLigado = (env) => !!(String(env.ZE_USUARIO || "").trim() && String(env.ZE_SENHA || "").trim());
 function zvUmaVez(db, env, idadeMs) {
-  if (!zvRodando) zvRodando = zvAtualizar(db, env, idadeMs).finally(() => (zvRodando = null));
-  return zvRodando;
+  return umPorVez("vivo", 15000, () => zvAtualizar(db, env, idadeMs));
 }
 // GET /api/ze/vivo (qualquer pessoa logada: não tem valor de venda)
 async function zeVivo(db, env) {
@@ -9607,7 +9620,6 @@ const VV_CHAVE = "vendas_vivo";
 const IV_CHAVE = "ifood_vivo";
 const IV_CADA = 5 * 60000;
 const VV_ANDAMENTO = ["POC_ACCEPTED", "POC_PICKED_UP", "DM_ACCEPTED", "DM_PICKED_UP", "DM_EN_ROUTE", "PENDING"].map((k) => ZE_SITUACAO[k]);
-let vvRodando = null;
 async function vvLerZe(db, env, dia) {
   const ant = (await lerMeta(db, VV_CHAVE)) || {};
   const d = ant.dia === dia ? ant : { dia };
@@ -9635,8 +9647,7 @@ async function vendasVivo(db, env, url) {
   const dia = String(url.searchParams.get("dia") || "");
   const dif = (msDe(agora().slice(0, 10) + "T12:00:00") - msDe(dia + "T12:00:00")) / 86400000;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || !(dif >= 0 && dif <= 1)) throw new Erro(400, "dia inválido");
-  if (zvLigado(env) && !vvRodando) vvRodando = vvLerZe(db, env, dia).finally(() => (vvRodando = null));
-  const [ze, lista, pedido, visto, estado] = await Promise.all([zvLigado(env) ? vvRodando : null, lerMeta(db, IV_CHAVE), lerMeta(db, "ifoodped_pedido"), lerMeta(db, "ifoodped_visto"), lerMeta(db, "ifoodped_estado")]);
+  const [ze, lista, pedido, visto, estado] = await Promise.all([zvLigado(env) ? umPorVez("vendas", 20000, () => vvLerZe(db, env, dia)) : null, lerMeta(db, IV_CHAVE), lerMeta(db, "ifoodped_pedido"), lerMeta(db, "ifoodped_visto"), lerMeta(db, "ifoodped_estado")]);
   const t = Date.now();
   const vivo = !!visto && t - msDe(visto.em) < 7 * 60000;
   // v2026.12.29i: pedido de botão que ainda está sendo atendido não é trocado (antes, depois de 5 min o painel apagava o pedido da equipe)
