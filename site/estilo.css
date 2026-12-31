@@ -3198,7 +3198,7 @@ select.pill {
 .mbd-quadro table { width: 100%; min-width: 0; font-size: 13px; }
 .mbd-quadro th, .mbd-quadro td { padding: 6px 7px; }
 .mbd-quadro { margin-bottom: 6px !important; }
-@media (max-width: 640px) { .mbd-quadro table { font-size: 12.5px; } .mbd-quadro th, .mbd-quadro td { padding: 6px 5px; } }
+@media (max-width: 640px) { .mbd-quadro table { font-size: 12.5px; } .mbd-quadro th, .mbd-quadro td { padding: 6px 4px; } .mbd-quadro th { font-size: 11.5px; } .mbd-quadro th:first-child, .mbd-quadro td:first-child { padding-left: 10px; } .mbd-quadro th:last-child, .mbd-quadro td:last-child { padding-right: 10px; } }
 @media (max-width: 640px) {
   .mbd-li { grid-template-columns: minmax(0, 1fr) 34px 54px 84px; gap: 6px 8px; }
   .mbd-b { grid-column: 1 / -1; }
