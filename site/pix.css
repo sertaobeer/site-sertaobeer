@@ -106,3 +106,20 @@
 .px-form input[type="date"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; min-width: 0; max-width: 100%; min-height: 50px; text-align: left; }
 .px-form input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 body:has(#modal .px-topo) #main { visibility: hidden; }
+/* v2026.12.31x: tela Notificações */
+.av { display: grid; gap: 14px; max-width: 560px; }
+.av p, .av .px-msg { margin: 0; }
+.av-cx { border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.av-cx.off { opacity: 0.5; }
+.av-lin { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 56px; padding: 9px 14px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.av-lin + .av-lin { border-top: 1px solid var(--line); }
+.av-lin:disabled { cursor: default; }
+.av-lin b { display: block; font-size: 15px; }
+.av-lin small { display: block; font-size: 12.5px; color: var(--muted); }
+.av-lin i { flex: none; position: relative; width: 44px; height: 26px; border-radius: 999px; background: #c9c9ce; transition: background 0.15s; }
+.av-lin i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: transform 0.15s; }
+.av-lin[aria-checked="true"] i { background: #0e0e10; }
+.av-lin[aria-checked="true"] i::after { transform: translateX(18px); background: #ffcc00; }
+.av-lin:focus-visible, .av-atalho:focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; border-radius: 14px; }
+.av-atalho { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; max-width: 720px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 14px; background: none; color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.av-atalho b { text-decoration: underline; text-underline-offset: 3px; }
