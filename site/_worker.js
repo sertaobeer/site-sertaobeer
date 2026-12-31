@@ -8477,7 +8477,8 @@ async function api(req, env, url) {
   // equipe (só administrador)
   if (caminho === "/api/equipe" && metodo === "GET") {
     exigirAdmin(sessao);
-    return equipe(db, true);
+    const quem = await mbQuem(db);
+    return (await equipe(db, true)).map((f) => ({ ...f, motoboys: quem.includes(f.id) }));
   }
   if (caminho === "/api/equipe" && metodo === "POST") {
     exigirAdmin(sessao);
@@ -8512,6 +8513,11 @@ async function api(req, env, url) {
       if (fid === sessao.id && !dados.admin) throw new Erro(400, "você não pode tirar o seu próprio acesso de administrador");
       cmds.push(db.prepare("UPDATE funcionarios SET admin=? WHERE id=?").bind(dados.admin ? 1 : 0, fid));
       mudou.admin = !!dados.admin;
+    }
+    if ("motoboys" in dados) {
+      const quem = (await mbQuem(db)).filter((x) => x !== fid);
+      cmds.push(sqlMeta(db, "mb_quem", dados.motoboys ? [...quem, fid] : quem));
+      mudou.entregasMotoboy = !!dados.motoboys;
     }
     if (dados.liberarSenha) {
       cmds.push(db.prepare("UPDATE funcionarios SET pin_hash=?, sal=? WHERE id=?").bind(senhaLivre(f.admin), aleatorioHex(16), fid));
@@ -8559,7 +8565,7 @@ async function api(req, env, url) {
   if (metodo === "GET") {
     if (caminho === "/api/estado") {
       const e = await estado(db, String(url.searchParams.get("desde") || ""));
-      e.eu = { id: sessao.id, nome: sessao.nome, semSenha: sessao.semSenha };
+      e.eu = { id: sessao.id, nome: sessao.nome, semSenha: sessao.semSenha, motoboys: await mbPode(db, sessao) };
       if (sessao.admin) e.senhaPedidos = Object.values((await lerMeta(db, "senha_pedidos")) || {}).map((p) => p.nome);
       return e;
     }
@@ -9079,8 +9085,37 @@ function mbPixChave(v) {
   if (/^[1-9]\d9\d{8}$/.test(d) && !/^\d{3}[\s.]\d{3}[\s.]\d{3}[\s-]\d{2}$/.test(c)) return "+55" + d;
   throw invalida;
 }
+// v2026.12.31ze: além do administrador, usa a tela quem estiver liberado em Equipe (meta "mb_quem", lista de ids).
+// Na primeira vez a lista nasce com a Juliana e o Tallyson (Tálisson, 31/12); nome repetido na equipe não entra sozinho.
+async function mbQuem(db) {
+  const salvo = await lerMeta(db, "mb_quem");
+  if (Array.isArray(salvo)) return salvo;
+  const pessoas = ((await db.prepare("SELECT id, nome FROM funcionarios WHERE ativo=1 AND admin=0").all()).results || []).map((f) => ({ id: f.id, p: venderPalavras(f.nome)[0] }));
+  const ids = [];
+  for (const nomes of [/^juliana$/, /^talison$/]) {
+    const x = pessoas.filter((f) => nomes.test(f.p || ""));
+    if (x.length === 1) ids.push(x[0].id);
+  }
+  await db.batch([sqlMeta(db, "mb_quem", ids)]);
+  return ids;
+}
+const mbPode = async (db, sessao) => !!sessao.admin || (await mbQuem(db)).includes(sessao.id);
+// duas pessoas marcando ao mesmo tempo: só grava se ninguém mexeu desde a leitura; se mexeu, refaz por cima do que está lá
+async function mbAlterar(db, seg, mudar) {
+  for (let vez = 0; vez < 6; vez++) {
+    const l = await db.prepare("SELECT valor FROM meta WHERE chave=?").bind(mbChave(seg)).first();
+    const doc = mudar(l ? JSON.parse(l.valor) : null);
+    const r = l
+      ? await db.prepare("UPDATE meta SET valor=? WHERE chave=? AND valor=?").bind(JSON.stringify(doc), mbChave(seg), l.valor).run()
+      : await db.prepare("INSERT OR IGNORE INTO meta (chave, valor) VALUES (?,?)").bind(mbChave(seg), JSON.stringify(doc)).run();
+    if (r && r.meta && r.meta.changes) return doc;
+  }
+  throw new Erro(409, "outra pessoa está mexendo nesta tela; tente de novo");
+}
 async function motoboys(db, env, sessao, metodo, caminho, corpo) {
-  exigirAdmin(sessao);
+  if (!(await mbPode(db, sessao))) throw new Erro(403, "peça ao administrador para liberar as Entregas Motoboy para você");
+  // mexer na chave Pix muda para onde vai o dinheiro: continua só com o administrador, assim como importar arquivo
+  if (metodo === "POST" && (caminho === "/api/motoboys/pix" || caminho === "/api/motoboys/importar")) exigirAdmin(sessao);
   if (metodo === "GET" && caminho === "/api/motoboys") {
     const r = await db.prepare("SELECT valor FROM meta WHERE chave LIKE 'motoboys_%' ORDER BY chave DESC LIMIT 26").all();
     const semanas = r.results.map((x) => { try { return JSON.parse(x.valor); } catch { return null; } }).filter(Boolean);
@@ -9132,19 +9167,18 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo) {
         rua = null; // sem essa informação a conta continua certa
       }
     }
-    const ant = (await lerMeta(db, mbChave(seg))) || { segunda: seg, numero: mbNumero(seg) };
-    const zeParcial = { ...ant.zeParcial };
-    delete zeParcial[dia];
-    const doc = dia === hoje ? { ...ant, zeParcial: { ...zeParcial, [dia]: { por: lido, rua, em: agora() } } } : { ...ant, zeParcial, zeDias: { ...ant.zeDias, [dia]: lido } };
-    await db.batch([sqlMeta(db, mbChave(seg), doc)]);
+    const doc = await mbAlterar(db, seg, (x) => {
+      const ant = x || { segunda: seg, numero: mbNumero(seg) }, zeParcial = { ...ant.zeParcial };
+      delete zeParcial[dia];
+      return dia === hoje ? { ...ant, zeParcial: { ...zeParcial, [dia]: { por: lido, rua, em: agora() } } } : { ...ant, zeParcial, zeDias: { ...ant.zeDias, [dia]: lido } };
+    });
     return { ok: true, semana: mbSaida(doc) };
   }
   // v2026.12.31zc: como está a meta da semana em andamento
   if (metodo === "POST" && caminho === "/api/motoboys/parcial") {
     const seg = mbMais(mbAnterior(), 7);
     const m = await mbLerMeta(env, seg, mbHojeAs6());
-    const doc = { ...((await lerMeta(db, mbChave(seg))) || { segunda: seg, numero: mbNumero(seg) }), parcial: { valor: m.valor, meta: m.meta ?? 82, em: agora() } };
-    await db.batch([sqlMeta(db, mbChave(seg), doc)]);
+    const doc = await mbAlterar(db, seg, (x) => ({ ...(x || { segunda: seg, numero: mbNumero(seg) }), parcial: { valor: m.valor, meta: m.meta ?? 82, em: agora() } }));
     return { ok: true, semana: mbSaida(doc) };
   }
   // v2026.12.31zc: fim do dia: iFood de um motoboy naquele dia, e marcar (ou desfazer) que ele já recebeu
@@ -9155,27 +9189,32 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo) {
     const k = String(d.motoboy ?? "").trim().toLowerCase().slice(0, 120);
     if (!mbDias(seg).includes(dia) || dia > mbHojeAs6()) throw new Erro(400, "dia inválido");
     if (!k) throw new Erro(400, "motoboy inválido");
-    const ant = await lerMeta(db, mbChave(seg));
-    if (!ant || !mbZeDoDia(ant, dia)) throw new Erro(400, "leia primeiro as entregas do Zé desse dia");
+    const lida = (ant) => {
+      if (!ant || !mbZeDoDia(ant, dia)) throw new Erro(400, "leia primeiro as entregas do Zé desse dia");
+      return ant;
+    };
     if (caminho === "/api/motoboys/dia-ifood") {
       const n = Number(d.ifood);
       if (!Number.isInteger(n) || n < 0 || n > 500) throw new Erro(400, "número de entregas do iFood inválido");
-      const doc = mbIfoodDoDia(ant, dia, k, n);
-      await db.batch([sqlMeta(db, mbChave(seg), doc), sqlRegistro(db, sessao.nome, null, "entregas motoboy: iFood do dia", { dia, motoboy: k, ifood: n })]);
+      const doc = await mbAlterar(db, seg, (x) => mbIfoodDoDia(lida(x), dia, k, n));
+      await db.batch([sqlRegistro(db, sessao.nome, null, "entregas motoboy: iFood do dia", { dia, motoboy: k, ifood: n })]);
       return { ok: true, semana: mbSaida(doc) };
     }
-    const doDia = { ...((ant.pagos || {})[dia] || {}) };
     let valor = null;
-    if (d.desfazer) delete doDia[k];
-    else {
-      const ze = mbZeDoDia(ant, dia)[k] || 0, ifood = (((ant.ifoodPorDia || {})[dia] || {})[k]) || 0, v = mbValorDia(dia);
-      valor = Math.round((ze * (v.fixo + v.extra) + ifood * v.ifood) * 100) / 100;
-      // só marca o mesmo valor que estava na tela
-      if (Math.abs(valor - Number(d.valor)) > 0.001) throw new Erro(409, "o valor mudou; atualize e confira de novo");
-      doDia[k] = { ze, ifood, valor, em: agora(), por: sessao.nome };
-    }
-    const doc = { ...ant, pagos: { ...ant.pagos, [dia]: doDia } };
-    await db.batch([sqlMeta(db, mbChave(seg), doc), sqlRegistro(db, sessao.nome, null, d.desfazer ? "entregas motoboy: desfez o pagamento do dia" : "entregas motoboy: pagou o dia", { dia, motoboy: k, valor })]);
+    const doc = await mbAlterar(db, seg, (x) => {
+      const ant = lida(x), doDia = { ...((ant.pagos || {})[dia] || {}) };
+      if (d.desfazer) delete doDia[k];
+      else {
+        const ze = mbZeDoDia(ant, dia)[k] || 0, ifood = (((ant.ifoodPorDia || {})[dia] || {})[k]) || 0, v = mbValorDia(dia), ja = doDia[k];
+        valor = Math.round((ze * (v.fixo + v.extra) + ifood * v.ifood) * 100) / 100;
+        if (ja && ja.valor === valor) throw new Erro(409, `${ja.por} já marcou este pagamento às ${ja.em.slice(11, 16)}`);
+        // só marca o mesmo valor (e o mesmo já pago) que estava na tela
+        if (Math.abs(valor - Number(d.valor)) > 0.001 || Math.abs((ja ? ja.valor : 0) - (Number(d.jaPago) || 0)) > 0.001) throw new Erro(409, "o valor mudou; atualize e confira de novo");
+        doDia[k] = { ze, ifood, valor, em: agora(), por: sessao.nome };
+      }
+      return { ...ant, pagos: { ...ant.pagos, [dia]: doDia } };
+    });
+    await db.batch([sqlRegistro(db, sessao.nome, null, d.desfazer ? "entregas motoboy: desfez o pagamento do dia" : "entregas motoboy: pagou o dia", { dia, motoboy: k, valor })]);
     return { ok: true, semana: mbSaida(doc) };
   }
   // com os 7 dias lidos: soma as entregas e lê se a semana bateu a meta
