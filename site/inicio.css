@@ -269,3 +269,17 @@ html.abre body { background: #f3f4f6; }
 }
 @media (min-width: 601px) and (max-width: 1000px) { .modal:has(#ld-corpo) { padding-top: max(10px, var(--sa-t)); } }
 @keyframes pg-gira { to { transform: rotate(360deg); } }
+
+/* v2026.12.31zd: botão de atualizar amarelo do Zé, redondo (pedido do Tálisson, 31/12). O toque continua com 44 px. */
+@media (max-width: 1000px) {
+  .modal:where(:not(:has(#ld-corpo))) .pg-at, .pn-h .pg-at { position: relative; isolation: isolate; color: #0e0e10; }
+  .pg-at::before { content: ""; position: absolute; z-index: -1; inset: 0; width: 34px; height: 34px; margin: auto; border-radius: 50%; background: #ffcc00; }
+  .pg-at:active::before { background: #e6b800; }
+  .pg-at svg { width: 18px; height: 18px; stroke-width: 2.4; }
+  .pn-h .pg-at { width: 40px; margin-right: -3px; }
+  #ld-corpo .ld-at { border-color: #ffcc00; background: #ffcc00; color: #0e0e10; }
+}
+@media (max-width: 600px) {
+  #ld-corpo .ld-at { background: radial-gradient(circle, #ffcc00 16.5px, transparent 17.2px); }
+  #ld-corpo .ld-at svg { width: 18px; height: 18px; }
+}
