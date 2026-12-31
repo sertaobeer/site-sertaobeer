@@ -81,7 +81,7 @@ const r2 = (v) => Math.round(Number(v) * 100) / 100;
 let iniciado = false;
 // número do "esquema" do banco: as tabelas e índices só são (re)criados quando este número muda
 // (antes eram ~30 comandos CREATE toda vez que o servidor acordava)
-const ESQUEMA = "2026.12.31x";
+const ESQUEMA = "2026.12.31zf";
 async function iniciarBanco(db) {
   if (iniciado) return;
   try {
@@ -133,13 +133,16 @@ async function iniciarBanco(db) {
   ]);
   // v2026.12.28t: contas a pagar usam a mesma tabela do Pix, com mais duas colunas
   // v2026.12.29u: a fila do Ligar também desliga
-  for (const col of ["pix_pagar ADD COLUMN tipo TEXT NOT NULL DEFAULT 'pix'", "pix_pagar ADD COLUMN vence TEXT", "pix_pagar ADD COLUMN mensal INTEGER", "pix_pagar ADD COLUMN origem INTEGER", "ligar ADD COLUMN acao TEXT NOT NULL DEFAULT 'ligar'", "ligar ADD COLUMN conferido TEXT", "pix_push ADD COLUMN nao TEXT NOT NULL DEFAULT ''"]) {
+  for (const col of ["pix_pagar ADD COLUMN tipo TEXT NOT NULL DEFAULT 'pix'", "pix_pagar ADD COLUMN vence TEXT", "pix_pagar ADD COLUMN mensal INTEGER", "pix_pagar ADD COLUMN origem INTEGER", "pix_pagar ADD COLUMN motoboy TEXT", "ligar ADD COLUMN acao TEXT NOT NULL DEFAULT 'ligar'", "ligar ADD COLUMN conferido TEXT", "pix_push ADD COLUMN nao TEXT NOT NULL DEFAULT ''"]) {
     try {
       await db.prepare("ALTER TABLE " + col).run();
     } catch (e) {
       if (!/duplicate column/i.test(String((e && e.message) || e))) throw e; // já existe: tudo certo
     }
   }
+  // v2026.12.31zf: Pix lançado pela tela Entregas Motoboy ("dia|motoboy"). Só um pendente por motoboy em cada dia.
+  await db.prepare("CREATE INDEX IF NOT EXISTS pix_motoboy ON pix_pagar(motoboy) WHERE motoboy IS NOT NULL").run();
+  await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS pix_motoboy_um ON pix_pagar(motoboy) WHERE motoboy IS NOT NULL AND status='pendente'").run();
   // por último: se algo acima falhar, a próxima visita tenta de novo
   await db.prepare("INSERT OR REPLACE INTO meta (chave, valor) VALUES ('esquema', ?)").bind(ESQUEMA).run();
   iniciado = true;
@@ -8472,7 +8475,7 @@ async function api(req, env, url) {
   if (caminho === "/api/pix" || caminho.startsWith("/api/pix/")) return pixApi(db, env, sessao, metodo, caminho, url, corpo); // v2026.12.24a
   if (caminho === "/api/devolucoes" || caminho.startsWith("/api/devolucoes/")) return devolucoes(db, sessao, metodo, caminho, url, corpo);
   if (caminho === "/api/vasilhames" || caminho.startsWith("/api/vasilhames/")) return vasilhames(db, sessao, metodo, caminho, url, corpo);
-  if (caminho === "/api/motoboys" || caminho.startsWith("/api/motoboys/")) return motoboys(db, env, sessao, metodo, caminho, corpo);
+  if (caminho === "/api/motoboys" || caminho.startsWith("/api/motoboys/")) return motoboys(db, env, sessao, metodo, caminho, corpo, url.origin);
 
   // equipe (só administrador)
   if (caminho === "/api/equipe" && metodo === "GET") {
@@ -9101,18 +9104,42 @@ async function mbQuem(db) {
 }
 const mbPode = async (db, sessao) => !!sessao.admin || (await mbQuem(db)).includes(sessao.id);
 // duas pessoas marcando ao mesmo tempo: só grava se ninguém mexeu desde a leitura; se mexeu, refaz por cima do que está lá
-async function mbAlterar(db, seg, mudar) {
+// semPix: não grava se nesse meio-tempo alguém lançou o Pix do mesmo motoboy e dia
+async function mbAlterar(db, seg, mudar, semPix = "") {
   for (let vez = 0; vez < 6; vez++) {
     const l = await db.prepare("SELECT valor FROM meta WHERE chave=?").bind(mbChave(seg)).first();
-    const doc = mudar(l ? JSON.parse(l.valor) : null);
+    const doc = await mudar(l ? JSON.parse(l.valor) : null);
     const r = l
-      ? await db.prepare("UPDATE meta SET valor=? WHERE chave=? AND valor=?").bind(JSON.stringify(doc), mbChave(seg), l.valor).run()
+      ? await db.prepare("UPDATE meta SET valor=? WHERE chave=? AND valor=? AND NOT EXISTS (SELECT 1 FROM pix_pagar WHERE motoboy=? AND status='pendente')").bind(JSON.stringify(doc), mbChave(seg), l.valor, semPix).run()
       : await db.prepare("INSERT OR IGNORE INTO meta (chave, valor) VALUES (?,?)").bind(mbChave(seg), JSON.stringify(doc)).run();
     if (r && r.meta && r.meta.changes) return doc;
   }
   throw new Erro(409, "outra pessoa está mexendo nesta tela; tente de novo");
 }
-async function motoboys(db, env, sessao, metodo, caminho, corpo) {
+// v2026.12.31zf: Pix lançado para o administrador pagar. A verdade fica só em pix_pagar: marcou pago lá, o dia aparece pago aqui.
+const mbPixRef = (dia, k) => dia + "|" + k;
+// { dia: { motoboy: { pago, em, por, pend: { id, valor, em, por } } } }
+async function mbPixLancado(db, de, ate) {
+  const { results } = await db
+    .prepare("SELECT id, motoboy, centavos, status, criado_em, por, pago_em, pago_por, rev FROM pix_pagar WHERE motoboy>=? AND motoboy<? AND status IN ('pendente','pago') ORDER BY id")
+    .bind(de, mbMais(ate, 1))
+    .all();
+  const out = {};
+  for (const p of results) {
+    const dia = p.motoboy.slice(0, 10), k = p.motoboy.slice(11);
+    const x = ((out[dia] = out[dia] || {})[k] = out[dia][k] || { pago: 0 });
+    if (p.status === "pago") Object.assign(x, { pago: Math.round(x.pago * 100 + p.centavos) / 100, em: p.pago_em, por: p.pago_por });
+    else x.pend = { id: p.id, rev: p.rev, valor: p.centavos / 100, em: p.criado_em, por: p.por };
+  }
+  return out;
+}
+const mbSaidaPix = async (db, doc) => ({ ...mbSaida(doc), pixDia: await mbPixLancado(db, doc.segunda, mbMais(doc.segunda, 6)) });
+// quanto o motoboy tem a receber no dia: fixo e extra do Zé, o fixo do iFood e o adicional digitado em reais
+function mbDevido(doc, dia, k) {
+  const ze = mbZeDoDia(doc, dia)[k] || 0, ifood = ((doc.ifoodPorDia || {})[dia] || {})[k] || 0, adicional = ((doc.adicPorDia || {})[dia] || {})[k] || 0, v = mbValorDia(dia);
+  return { ze, ifood, adicional, valor: Math.round((ze * (v.fixo + v.extra) + ifood * v.ifood + adicional) * 100) / 100 };
+}
+async function motoboys(db, env, sessao, metodo, caminho, corpo, origem) {
   if (!(await mbPode(db, sessao))) throw new Erro(403, "peça ao administrador para liberar as Entregas Motoboy para você");
   // mexer na chave Pix muda para onde vai o dinheiro: continua só com o administrador, assim como importar arquivo
   if (metodo === "POST" && (caminho === "/api/motoboys/pix" || caminho === "/api/motoboys/importar")) exigirAdmin(sessao);
@@ -9128,7 +9155,9 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo) {
     const atual = mbMais(anterior, 7);
     if (!semanas.some((s) => s.segunda === atual)) semanas.push({ segunda: atual, numero: mbNumero(atual) });
     semanas.sort((x, y) => (x.segunda < y.segunda ? 1 : -1));
-    return { semanas: semanas.map(mbSaida), anterior, atual, hoje: mbHojeAs6(), extra: MB_EXTRA, pix: (await lerMeta(db, MB_PIX)) || {} };
+    const lancado = await mbPixLancado(db, semanas[semanas.length - 1].segunda, mbMais(atual, 6));
+    const doPix = (seg) => Object.fromEntries(mbDias(seg).filter((x) => lancado[x]).map((x) => [x, lancado[x]]));
+    return { semanas: semanas.map((x) => ({ ...mbSaida(x), pixDia: doPix(x.segunda) })), anterior, atual, hoje: mbHojeAs6(), extra: MB_EXTRA, pix: (await lerMeta(db, MB_PIX)) || {} };
   }
   if (metodo === "POST" && caminho === "/api/motoboys/pix") {
     const d = await corpo();
@@ -9139,12 +9168,14 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo) {
     const pix = (await lerMeta(db, MB_PIX)) || {};
     if (nome || chave) pix[k] = { nome, chave };
     else delete pix[k];
+    // o que já foi lançado e ainda não foi pago passa a usar a chave nova
+    if (chave) await db.prepare("UPDATE pix_pagar SET chave=?, rev=rev+1, alterado_em=?, alterado_por=? WHERE motoboy IS NOT NULL AND substr(motoboy,12)=? AND status='pendente' AND chave<>?").bind(chave, agora(), sessao.nome, k, chave).run();
     await db.batch([sqlMeta(db, MB_PIX, pix), sqlRegistro(db, sessao.nome, null, chave ? "entregas motoboy: Pix cadastrado" : "entregas motoboy: Pix retirado", { motoboy: k })]);
     return { ok: true, pix };
   }
   if (metodo === "POST" && caminho === "/api/motoboys/importar") {
     const doc = await mbGravarZe(db, await corpo(), "arquivo importado", sessao.nome);
-    return { ok: true, semana: mbSaida(doc) };
+    return { ok: true, semana: await mbSaidaPix(db, doc) };
   }
   if (metodo === "POST" && caminho === "/api/motoboys/dia") {
     const d = await corpo();
@@ -9172,17 +9203,17 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo) {
       delete zeParcial[dia];
       return dia === hoje ? { ...ant, zeParcial: { ...zeParcial, [dia]: { por: lido, rua, em: agora() } } } : { ...ant, zeParcial, zeDias: { ...ant.zeDias, [dia]: lido } };
     });
-    return { ok: true, semana: mbSaida(doc) };
+    return { ok: true, semana: await mbSaidaPix(db, doc) };
   }
   // v2026.12.31zc: como está a meta da semana em andamento
   if (metodo === "POST" && caminho === "/api/motoboys/parcial") {
     const seg = mbMais(mbAnterior(), 7);
     const m = await mbLerMeta(env, seg, mbHojeAs6());
     const doc = await mbAlterar(db, seg, (x) => ({ ...(x || { segunda: seg, numero: mbNumero(seg) }), parcial: { valor: m.valor, meta: m.meta ?? 82, em: agora() } }));
-    return { ok: true, semana: mbSaida(doc) };
+    return { ok: true, semana: await mbSaidaPix(db, doc) };
   }
   // v2026.12.31zc: fim do dia: iFood de um motoboy naquele dia, e marcar (ou desfazer) que ele já recebeu
-  if (metodo === "POST" && (caminho === "/api/motoboys/dia-ifood" || caminho === "/api/motoboys/dia-pago")) {
+  if (metodo === "POST" && (caminho === "/api/motoboys/dia-ifood" || caminho === "/api/motoboys/dia-pago" || caminho === "/api/motoboys/dia-pix" || caminho === "/api/motoboys/dia-adicional")) {
     const d = await corpo();
     const seg = mbSegunda(d.segunda);
     const dia = String(d.dia || "");
@@ -9198,24 +9229,65 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo) {
       if (!Number.isInteger(n) || n < 0 || n > 500) throw new Erro(400, "número de entregas do iFood inválido");
       const doc = await mbAlterar(db, seg, (x) => mbIfoodDoDia(lida(x), dia, k, n));
       await db.batch([sqlRegistro(db, sessao.nome, null, "entregas motoboy: iFood do dia", { dia, motoboy: k, ifood: n })]);
-      return { ok: true, semana: mbSaida(doc) };
+      return { ok: true, semana: await mbSaidaPix(db, doc) };
+    }
+    // v2026.12.31zf: adicional de algumas entregas, em reais, digitado por dia. É pago no dia e não entra na meta.
+    if (caminho === "/api/motoboys/dia-adicional") {
+      const v = Math.round(Number(d.adicional) * 100) / 100;
+      if (typeof d.adicional !== "number" || !(v >= 0) || v > 1000) throw new Erro(400, "confira o adicional: use um valor até R$ 1.000,00");
+      const doc = await mbAlterar(db, seg, (x) => {
+        const ant = lida(x), doDia = { ...((ant.adicPorDia || {})[dia] || {}) };
+        if (v) doDia[k] = v;
+        else delete doDia[k];
+        return { ...ant, adicPorDia: { ...ant.adicPorDia, [dia]: doDia } };
+      });
+      await db.batch([sqlRegistro(db, sessao.nome, null, "entregas motoboy: adicional do dia", { dia, motoboy: k, adicional: v })]);
+      return { ok: true, semana: await mbSaidaPix(db, doc) };
+    }
+    const doPix = async () => ((await mbPixLancado(db, dia, dia))[dia] || {})[k] || { pago: 0 };
+    // lança (ou acerta) o Pix do que falta pagar; a chave e o valor saem do servidor, não da tela
+    if (caminho === "/api/motoboys/dia-pix") {
+      const l = await db.prepare("SELECT valor FROM meta WHERE chave=?").bind(mbChave(seg)).first();
+      const ant = lida(l && JSON.parse(l.valor)), c = mbDevido(ant, dia, k), px = await doPix(), ja = ((ant.pagos || {})[dia] || {})[k];
+      const quem = ((await lerMeta(db, MB_PIX)) || {})[k] || {}, nome = quem.nome || k.split("@")[0];
+      if (!quem.chave) throw new Erro(400, "falta cadastrar a chave Pix dele; peça ao administrador");
+      const jaPago = Math.round(((ja ? ja.valor : 0) + px.pago) * 100) / 100, falta = Math.round((c.valor - jaPago) * 100) / 100;
+      if (Math.abs(c.valor - Number(d.valor)) > 0.001 || Math.abs(jaPago - (Number(d.jaPago) || 0)) > 0.001) throw new Erro(409, "o valor mudou; atualize e confira de novo");
+      if (!(falta > 0)) throw new Erro(409, "não falta pagar nada a ele nesse dia");
+      if (px.pend && px.pend.valor === falta) throw new Erro(409, `${px.pend.por} já lançou este Pix às ${px.pend.em.slice(11, 16)}`);
+      const centavos = Math.round(falta * 100), detalhe = `Entregas de ${dia.slice(8)}/${dia.slice(5, 7)}: ${c.ze} Zé${c.ifood ? ` + ${c.ifood} iFood` : ""}${c.adicional ? ` + ${pixBrl(Math.round(c.adicional * 100))} de adicional` : ""}${jaPago ? ` (só a diferença, já recebeu ${pixBrl(Math.round(jaPago * 100))})` : ""}`;
+      // só grava se as entregas e os pagamentos do dia continuam como foram lidos aqui em cima
+      let r = null;
+      try {
+        r = px.pend
+          ? await db.prepare("UPDATE pix_pagar SET empresa=?, chave=?, centavos=?, produtos=?, rev=rev+1, alterado_em=?, alterado_por=? WHERE id=? AND status='pendente' AND rev=? AND (SELECT valor FROM meta WHERE chave=?)=?").bind(nome, quem.chave, centavos, detalhe, agora(), sessao.nome, px.pend.id, px.pend.rev, mbChave(seg), l.valor).run()
+          : await db.prepare("INSERT INTO pix_pagar (criado_em, por, empresa, chave, centavos, produtos, tipo, motoboy) SELECT ?,?,?,?,?,?,'pix',? WHERE (SELECT valor FROM meta WHERE chave=?)=?").bind(agora(), sessao.nome, nome, quem.chave, centavos, detalhe, mbPixRef(dia, k), mbChave(seg), l.valor).run();
+      } catch (e) {
+        if (!/unique/i.test(String((e && e.message) || e))) throw e;
+      }
+      if (!(r && r.meta && r.meta.changes)) throw new Erro(409, "outra pessoa mexeu agora neste pagamento; atualize e confira de novo");
+      await db.batch([sqlRegistro(db, sessao.nome, null, px.pend ? "entregas motoboy: acertou o Pix do dia" : "entregas motoboy: lançou o Pix do dia", { dia, motoboy: k, valor: falta })]);
+      const aviso = await pixAvisar(db, env, origem, px.pend ? "Pix de motoboy mudou de valor" : "Pix de motoboy a pagar", [`${pixBrl(centavos)} para ${nome}`, detalhe, `Lançado por ${sessao.nome}`], null, "pix").catch(() => null);
+      return { ok: true, aviso, semana: await mbSaidaPix(db, ant) };
     }
     let valor = null;
-    const doc = await mbAlterar(db, seg, (x) => {
+    const doc = await mbAlterar(db, seg, async (x) => {
       const ant = lida(x), doDia = { ...((ant.pagos || {})[dia] || {}) };
       if (d.desfazer) delete doDia[k];
       else {
-        const ze = mbZeDoDia(ant, dia)[k] || 0, ifood = (((ant.ifoodPorDia || {})[dia] || {})[k]) || 0, v = mbValorDia(dia), ja = doDia[k];
-        valor = Math.round((ze * (v.fixo + v.extra) + ifood * v.ifood) * 100) / 100;
-        if (ja && ja.valor === valor) throw new Erro(409, `${ja.por} já marcou este pagamento às ${ja.em.slice(11, 16)}`);
+        const { ze, ifood, adicional, valor: total } = mbDevido(ant, dia, k), ja = doDia[k], px = await doPix();
+        if (px.pend) throw new Erro(409, `este pagamento já está no Pix, lançado por ${px.pend.por}`);
+        const antes = Math.round(((ja ? ja.valor : 0) + px.pago) * 100) / 100;
+        valor = Math.round((total - px.pago) * 100) / 100; // a parte que não foi pelo Pix lançado
+        if (ja && antes === total) throw new Erro(409, `${ja.por} já marcou este pagamento às ${ja.em.slice(11, 16)}`);
         // só marca o mesmo valor (e o mesmo já pago) que estava na tela
-        if (Math.abs(valor - Number(d.valor)) > 0.001 || Math.abs((ja ? ja.valor : 0) - (Number(d.jaPago) || 0)) > 0.001) throw new Erro(409, "o valor mudou; atualize e confira de novo");
-        doDia[k] = { ze, ifood, valor, em: agora(), por: sessao.nome };
+        if (Math.abs(total - Number(d.valor)) > 0.001 || Math.abs(antes - (Number(d.jaPago) || 0)) > 0.001 || valor <= 0) throw new Erro(409, "o valor mudou; atualize e confira de novo");
+        doDia[k] = { ze, ifood, ...(adicional ? { adicional } : {}), valor, em: agora(), por: sessao.nome };
       }
       return { ...ant, pagos: { ...ant.pagos, [dia]: doDia } };
-    });
+    }, d.desfazer ? "" : mbPixRef(dia, k));
     await db.batch([sqlRegistro(db, sessao.nome, null, d.desfazer ? "entregas motoboy: desfez o pagamento do dia" : "entregas motoboy: pagou o dia", { dia, motoboy: k, valor })]);
-    return { ok: true, semana: mbSaida(doc) };
+    return { ok: true, semana: await mbSaidaPix(db, doc) };
   }
   // com os 7 dias lidos: soma as entregas e lê se a semana bateu a meta
   if (metodo === "POST" && caminho === "/api/motoboys/fechar") {
@@ -9227,7 +9299,7 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo) {
     for (const d of mbDias(seg)) for (const [k, n] of Object.entries((ant.zeDias || {})[d] || {})) motoboysZe[k] = (motoboysZe[k] || 0) + n;
     const m = await mbLerMeta(env, seg);
     const doc = await mbGravarZe(db, { segunda: seg, numero: mbNumero(seg), liberacao: m.valor, meta: m.meta ?? 82, motoboys: motoboysZe }, "site (Seu Zé)", sessao.nome);
-    return { ok: true, semana: mbSaida(doc) };
+    return { ok: true, semana: await mbSaidaPix(db, doc) };
   }
   // v2026.12.28j: o que os motoboys já receberam, por grupo de dias: { grupo: { fixo, extra, meta } }
   if (metodo === "POST" && caminho === "/api/motoboys/recebido") {
@@ -9265,7 +9337,7 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo) {
     } else ifood = mbContagem(d.ifood, "iFood");
     const doc = { ...ant, ifood, ...porDias, ifoodPor: sessao.nome, ifoodEm: agora() };
     await db.batch([sqlMeta(db, mbChave(seg), doc), sqlRegistro(db, sessao.nome, null, "entregas motoboy: iFood digitado", { segunda: seg, ifood, ...porDias })]);
-    return { ok: true, semana: mbSaida(doc) };
+    return { ok: true, semana: await mbSaidaPix(db, doc) };
   }
   throw new Erro(404, "endereço não encontrado");
 }
@@ -10270,8 +10342,10 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
       db.prepare(`SELECT * FROM pix_pagar WHERE ${qual}`),
       db.prepare(`SELECT id, pix_id, tipo, nome, mime FROM pix_arquivos WHERE pix_id IN (SELECT id FROM pix_pagar WHERE ${qual}) ORDER BY criado_em`),
     ]);
+    // a chave Pix do motoboy só aparece para quem usa a tela Entregas Motoboy
+    const veMb = !l.results.some((p) => p.motoboy) || (await mbPode(db, sessao));
     return {
-      lista: l.results.map((p) => ({ ...p, arquivos: a.results.filter((x) => x.pix_id === p.id).map(({ pix_id, ...x }) => x), meu: p.por === usuario })),
+      lista: l.results.map((p) => ({ ...p, ...(p.motoboy && !veMb ? { chave: "guardada" } : {}), arquivos: a.results.filter((x) => x.pix_id === p.id).map(({ pix_id, ...x }) => x), meu: p.por === usuario })),
       resumo: await pixResumo(db),
     };
   }
@@ -10396,6 +10470,7 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
   }
   if (metodo === "POST" && m[2] === "desfazer") {
     exigirAdmin(sessao);
+    if (atual.motoboy && (await db.prepare("SELECT 1 AS s FROM pix_pagar WHERE motoboy=? AND status='pendente'").bind(atual.motoboy).first())) throw new Erro(409, "esse motoboy já tem outro Pix pendente do mesmo dia. Cancele o outro antes");
     mudou(await db.prepare("UPDATE pix_pagar SET status='pendente', pago_em=NULL, pago_por=NULL, rev=rev+1 WHERE id=? AND status='pago'").bind(id).run());
     // a do mês seguinte sai, se ninguém mexeu nela (volta quando pagar de novo)
     await db.batch([db.prepare("UPDATE pix_pagar SET status='cancelado', rev=rev+1, alterado_em=?, alterado_por=? WHERE origem=? AND status='pendente' AND rev=1").bind(agora(), usuario, id), sqlRegistro(db, usuario, null, `voltou ${oque} para pendente`, { id, empresa: atual.empresa })]);
@@ -10417,6 +10492,7 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
   if (!podeMexer) throw new Erro(403, "só quem cadastrou ou o administrador pode mudar este pagamento");
   if (atual.status !== "pendente") throw new Erro(400, "esse pagamento já foi feito e não pode mais ser mudado");
   if (metodo === "PATCH") {
+    if (atual.motoboy) throw new Erro(400, "esse valor vem das entregas: corrija na tela Entregas Motoboy");
     const d = await corpo();
     const arqs = pixArquivos(d.arquivos);
     const mensal = conta && d.mensal === true ? (atual.mensal && d.vence === atual.vence ? atual.mensal : Number(String(d.vence || "").slice(8)) || null) : null;
