@@ -9134,10 +9134,10 @@ async function mbPixLancado(db, de, ate) {
   return out;
 }
 const mbSaidaPix = async (db, doc) => ({ ...mbSaida(doc), pixDia: await mbPixLancado(db, doc.segunda, mbMais(doc.segunda, 6)) });
-// quanto o motoboy tem a receber no dia: fixo e extra do Zé, e o fixo do iFood
+// quanto o motoboy tem a receber no dia: fixo e extra do Zé, o fixo do iFood e o adicional digitado em reais
 function mbDevido(doc, dia, k) {
-  const ze = mbZeDoDia(doc, dia)[k] || 0, ifood = ((doc.ifoodPorDia || {})[dia] || {})[k] || 0, v = mbValorDia(dia);
-  return { ze, ifood, valor: Math.round((ze * (v.fixo + v.extra) + ifood * v.ifood) * 100) / 100 };
+  const ze = mbZeDoDia(doc, dia)[k] || 0, ifood = ((doc.ifoodPorDia || {})[dia] || {})[k] || 0, adicional = ((doc.adicPorDia || {})[dia] || {})[k] || 0, v = mbValorDia(dia);
+  return { ze, ifood, adicional, valor: Math.round((ze * (v.fixo + v.extra) + ifood * v.ifood + adicional) * 100) / 100 };
 }
 async function motoboys(db, env, sessao, metodo, caminho, corpo, origem) {
   if (!(await mbPode(db, sessao))) throw new Erro(403, "peça ao administrador para liberar as Entregas Motoboy para você");
@@ -9213,7 +9213,7 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo, origem) {
     return { ok: true, semana: await mbSaidaPix(db, doc) };
   }
   // v2026.12.31zc: fim do dia: iFood de um motoboy naquele dia, e marcar (ou desfazer) que ele já recebeu
-  if (metodo === "POST" && (caminho === "/api/motoboys/dia-ifood" || caminho === "/api/motoboys/dia-pago" || caminho === "/api/motoboys/dia-pix")) {
+  if (metodo === "POST" && (caminho === "/api/motoboys/dia-ifood" || caminho === "/api/motoboys/dia-pago" || caminho === "/api/motoboys/dia-pix" || caminho === "/api/motoboys/dia-adicional")) {
     const d = await corpo();
     const seg = mbSegunda(d.segunda);
     const dia = String(d.dia || "");
@@ -9231,6 +9231,19 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo, origem) {
       await db.batch([sqlRegistro(db, sessao.nome, null, "entregas motoboy: iFood do dia", { dia, motoboy: k, ifood: n })]);
       return { ok: true, semana: await mbSaidaPix(db, doc) };
     }
+    // v2026.12.31zf: adicional de algumas entregas, em reais, digitado por dia. É pago no dia e não entra na meta.
+    if (caminho === "/api/motoboys/dia-adicional") {
+      const v = Math.round(Number(d.adicional) * 100) / 100;
+      if (typeof d.adicional !== "number" || !(v >= 0) || v > 1000) throw new Erro(400, "confira o adicional: use um valor até R$ 1.000,00");
+      const doc = await mbAlterar(db, seg, (x) => {
+        const ant = lida(x), doDia = { ...((ant.adicPorDia || {})[dia] || {}) };
+        if (v) doDia[k] = v;
+        else delete doDia[k];
+        return { ...ant, adicPorDia: { ...ant.adicPorDia, [dia]: doDia } };
+      });
+      await db.batch([sqlRegistro(db, sessao.nome, null, "entregas motoboy: adicional do dia", { dia, motoboy: k, adicional: v })]);
+      return { ok: true, semana: await mbSaidaPix(db, doc) };
+    }
     const doPix = async () => ((await mbPixLancado(db, dia, dia))[dia] || {})[k] || { pago: 0 };
     // lança (ou acerta) o Pix do que falta pagar; a chave e o valor saem do servidor, não da tela
     if (caminho === "/api/motoboys/dia-pix") {
@@ -9242,7 +9255,7 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo, origem) {
       if (Math.abs(c.valor - Number(d.valor)) > 0.001 || Math.abs(jaPago - (Number(d.jaPago) || 0)) > 0.001) throw new Erro(409, "o valor mudou; atualize e confira de novo");
       if (!(falta > 0)) throw new Erro(409, "não falta pagar nada a ele nesse dia");
       if (px.pend && px.pend.valor === falta) throw new Erro(409, `${px.pend.por} já lançou este Pix às ${px.pend.em.slice(11, 16)}`);
-      const centavos = Math.round(falta * 100), detalhe = `Entregas de ${dia.slice(8)}/${dia.slice(5, 7)}: ${c.ze} Zé${c.ifood ? ` + ${c.ifood} iFood` : ""}${jaPago ? ` (só a diferença, já recebeu ${pixBrl(Math.round(jaPago * 100))})` : ""}`;
+      const centavos = Math.round(falta * 100), detalhe = `Entregas de ${dia.slice(8)}/${dia.slice(5, 7)}: ${c.ze} Zé${c.ifood ? ` + ${c.ifood} iFood` : ""}${c.adicional ? ` + ${pixBrl(Math.round(c.adicional * 100))} de adicional` : ""}${jaPago ? ` (só a diferença, já recebeu ${pixBrl(Math.round(jaPago * 100))})` : ""}`;
       // só grava se as entregas e os pagamentos do dia continuam como foram lidos aqui em cima
       let r = null;
       try {
@@ -9262,14 +9275,14 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo, origem) {
       const ant = lida(x), doDia = { ...((ant.pagos || {})[dia] || {}) };
       if (d.desfazer) delete doDia[k];
       else {
-        const { ze, ifood, valor: total } = mbDevido(ant, dia, k), ja = doDia[k], px = await doPix();
+        const { ze, ifood, adicional, valor: total } = mbDevido(ant, dia, k), ja = doDia[k], px = await doPix();
         if (px.pend) throw new Erro(409, `este pagamento já está no Pix, lançado por ${px.pend.por}`);
         const antes = Math.round(((ja ? ja.valor : 0) + px.pago) * 100) / 100;
         valor = Math.round((total - px.pago) * 100) / 100; // a parte que não foi pelo Pix lançado
         if (ja && antes === total) throw new Erro(409, `${ja.por} já marcou este pagamento às ${ja.em.slice(11, 16)}`);
         // só marca o mesmo valor (e o mesmo já pago) que estava na tela
         if (Math.abs(total - Number(d.valor)) > 0.001 || Math.abs(antes - (Number(d.jaPago) || 0)) > 0.001 || valor <= 0) throw new Erro(409, "o valor mudou; atualize e confira de novo");
-        doDia[k] = { ze, ifood, valor, em: agora(), por: sessao.nome };
+        doDia[k] = { ze, ifood, ...(adicional ? { adicional } : {}), valor, em: agora(), por: sessao.nome };
       }
       return { ...ant, pagos: { ...ant.pagos, [dia]: doDia } };
     }, d.desfazer ? "" : mbPixRef(dia, k));
