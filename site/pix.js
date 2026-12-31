@@ -266,7 +266,7 @@
     };
     var comp = arqs("comprovante", "comprovante"), nota = arqs("nota", "nota fiscal") + arqs("boleto", "boleto"), h = "", pz = conta && prazo(p.vence), ab = aberta === p.id;
     var lin = '<button class="px-linha" type="button" data-px-abre aria-expanded="' + ab + '"><span class="px-nome"><b>' + esc(p.empresa) + '</b><small class="' + (!pago && pz ? pz.c : "") + '">' +
-      (pago ? (conta ? "Conta paga " : "Pix pago ") + dia(p.pago_em) : conta ? pz.t + (cpix ? " · Pix" : "") + (p.mensal ? " · mensal" : "") : (p.motoboy ? "Motoboy " + p.motoboy.slice(8, 10) + "/" + p.motoboy.slice(5, 7) + " · " : p.nota ? "Nota " + esc(p.nota) + " · " : "") + "por " + esc(p.por)) + '</small></span><b class="px-v">' + brl(p.centavos) + "</b></button>";
+      (pago ? (conta ? "Conta paga " : "Pix pago ") + dia(p.pago_em) : conta ? pz.t + (cpix ? " · Pix" : "") + (p.mensal ? " · mensal" : "") : (p.motoboy ? "Motoboy " + p.motoboy.slice(8, 10) + "/" + p.motoboy.slice(5, 7) + " · " : p.nota ? "Nota " + esc(p.nota) + " · " : "") + "por " + esc(p.por)) + '</small></span><span class="px-dir"><b class="px-v">' + brl(p.centavos) + "</b>" + (pago ? SELO : "") + "</span></button>";
     if (!ab) return '<article class="px-item" data-id="' + p.id + '">' + lin + "</article>";
     var bol = p.arquivos.filter(function (a) { return a.tipo === "boleto"; })[0];
     if (bol && fotos[bol.id] !== null) h += '<button class="px-foto" type="button" data-px-ver="' + bol.id + '" aria-label="Ver boleto em tela cheia">' + (fotos[bol.id] ? '<img alt="Boleto" src="' + fotos[bol.id] + '">' : "Abrindo o boleto…") + "</button>";
@@ -607,6 +607,7 @@
   };
   window.pixResumo = function () { return resumo; };
   /* ---------- v2026.12.31zl: quadro amarelo quando uma conta ou Pix é pago (para todos, com o site aberto) ---------- */
+  var OK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12.5l4 4 8-8.5"/></svg>', SELO = '<em class="px-selo">' + OK + "Pago</em>";
   var KP = "pago-visto", caixaPago = null;
   function lePago() { try { return JSON.parse(localStorage.getItem(KP) || "null"); } catch (e) { return null; } }
   function gravaPago(g) { try { localStorage.setItem(KP, JSON.stringify(g)); } catch (e) { /* sem espaço */ } }
@@ -635,8 +636,8 @@
     }
     var X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>', k = function (p) { return esc(p.id + p.pago_em); };
     var h = l.slice(0, 2).map(function (p) {
-      return '<div><button type="button" data-ver="1" data-pago="' + k(p) + '"><small>' + (p.tipo === "conta" ? "Conta paga" : "Pix pago") + "</small><b>" + esc(p.empresa) + "</b><span>" + brl(p.centavos) + ", por " + esc(p.pago_por) + '</span></button><button type="button" class="x" data-pago="' + k(p) + '" aria-label="Fechar o aviso de ' + esc(p.empresa) + '">' + X + "</button></div>";
-    }).join("") + (l.length > 2 ? '<div><button type="button" data-ver="1" data-pago="' + l.map(k).join(",") + '"><span>Mais ' + (l.length - 2) + (l.length > 3 ? " pagos" : " pago") + ". Ver todos</span></button></div>" : "");
+      return '<div><button type="button" data-ver="1" data-pago="' + k(p) + '"><i>' + OK + '</i><span class="t"><b>' + esc(p.empresa) + "</b><small>" + (p.tipo === "conta" ? "Conta paga" : "Pix pago") + " por " + esc(p.pago_por) + '</small><span class="v"><strong>' + brl(p.centavos) + "</strong>" + SELO + '</span></span></button><button type="button" class="x" data-pago="' + k(p) + '" aria-label="Fechar o aviso de ' + esc(p.empresa) + '">' + X + "</button></div>";
+    }).join("") + (l.length > 2 ? '<div><button type="button" data-ver="1" data-pago="' + l.map(k).join(",") + '"><span class="t">Mais ' + (l.length - 2) + (l.length > 3 ? " pagos" : " pago") + ". Ver todos</span></button></div>" : "");
     if (caixaPago.innerHTML !== h) caixaPago.innerHTML = h;
   }
   window.addEventListener("storage", function (e) { if (e.key === KP) pintaPagos(); });

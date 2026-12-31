@@ -71,7 +71,7 @@ self.addEventListener("push", (e) => {
     // v2026.12.31zl: conta ou Pix que o administrador acabou de pagar
     if (p && p.pago) {
       (await janelas()).forEach((c) => c.postMessage({ pagoNovo: p.pago }));
-      return self.registration.showNotification(p.titulo, { body: p.texto, icon: "/icones/icone-192.png", data: { pago: p.pago } });
+      return self.registration.showNotification(p.titulo, { body: p.texto, icon: "/icones/pago-192.png", data: { pago: p.pago } });
     }
     if (!p || (!p.pedido && !p.teste)) return self.registration.showNotification("Chegou um pedido", { body: "Abra o Vender para ver.", icon: "/icones/icone-192.png" });
     const l = await janelas();
