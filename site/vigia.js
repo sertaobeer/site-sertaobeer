@@ -185,11 +185,12 @@
     if (!forcar && Date.now() - ultimaBusca < CADA && s === sessaoVista) return;
     ultimaBusca = Date.now();
     sessaoVista = s;
-    api("GET", "/api/vigia").then(function (j) { estado = j; desenhar(); }).catch(function (e) { if ($("#vg-corpo")) st("Não consegui ler os robôs: " + e.message, true); });
+    return api("GET", "/api/vigia").then(function (j) { estado = j; desenhar(); }).catch(function (e) { if ($("#vg-corpo")) st("Não consegui ler os robôs: " + e.message, true); });
   }
   function ciclo() { buscar(false); }
   setInterval(ciclo, 30000);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) ciclo(); });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { setTimeout(ciclo, 1500); });
   else setTimeout(ciclo, 1500);
+  (window.pgAtualiza = window.pgAtualiza || {})["#vg-corpo"] = function () { return buscar(true); }; // v2026.12.31z: ícone de atualizar
 })();

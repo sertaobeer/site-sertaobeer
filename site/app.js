@@ -1797,7 +1797,7 @@
     if (!S.usuario || FH.buscando) return;
     if (!forcar && FH.em && Date.now() - FH.em < 600000) return;
     FH.buscando = true;
-    api("GET", "/api/falta-hoje")
+    return api("GET", "/api/falta-hoje")
       .then((r) => (FH.dados = r))
       .catch(() => {})
       .then(() => {
@@ -3662,7 +3662,7 @@
       <div class="pn-d">${pnFalta()}${pnMetas(v)}${pnDinheiro(id)}<section class="pn-k"><h3>Mensagens do caixa</h3>${pnLin('data-act="abrir-caixa"', "Abertura", x.abEnv || x.semWpp ? "" : x.subAbr, x.abEnv ? `Enviada às ${x.abEnv}` : x.semWpp ? "Copiar" : "Automática")}${pnLin(`data-act="copiar-resumo" data-t="${id}"`, "Fechamento", x.envFech || x.semWpp ? "" : "sai ao fechar o turno", x.envFech ? `Enviada às ${x.envFech}` : x.semWpp ? "Copiar" : "Automática")}</section></div>${det("saidas", () => pnSaidas(id))}`;
   }
   // v2026.12.29zd: Vender fica escondido até o vender.js confirmar que a pessoa pode vender
-  const pnTopo = (L) => `<div class="pn-h"><span class="pn-logo">sertão beer</span><h2>${{ dom: "Domingo", seg: "Segunda", ter: "Terça", qua: "Quarta", qui: "Quinta", sex: "Sexta", sáb: "Sábado" }[L.wd]}, ${L.curto}</h2><button class="pn-vender" type="button" data-vender>Vender</button></div>${htmlPbMudar()}`;
+  const pnTopo = (L) => `<div class="pn-h"><span class="pn-logo">sertão beer</span><h2>${{ dom: "Domingo", seg: "Segunda", ter: "Terça", qua: "Quarta", qui: "Quinta", sex: "Sexta", sáb: "Sábado" }[L.wd]}, ${L.curto}</h2><button class="pn-vender" type="button" data-vender>Vender</button><button class="pg-at" type="button" data-recarrega aria-label="Atualizar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg></button></div>${htmlPbMudar()}`;
   // v2026.12.30zo: o aplicativo já abre na tela principal; os números entram quando chegam (pedido do Tálisson).
   // Nunca mostra número guardado: no lugar dele fica um traço cinza. O index.html repete esta mesma tela antes de o app.js chegar.
   function htmlAbrindo(adm) {
@@ -11424,6 +11424,23 @@
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   window.addEventListener("popstate", () => fecharAjustes(true));
+  /* v2026.12.31z: ícone de atualizar no alto das páginas do celular (o botão está no menu-app.js).
+     Aqui fica como cada página lê os dados de novo; a chave é um elemento dela. Página que não está na lista
+     (formulário, passo a passo) fica sem o ícone. Quem devolve um texto não atualizou, e o texto diz por quê. */
+  const turnosDeNovo = (depois) => carregar(true).then(() => (S.online ? depois() : (msg(""), "Sem conexão")));
+  window.pgAtualiza = Object.assign(window.pgAtualiza || {}, {
+    "#sg-res": () => turnosDeNovo(atualizaSangrias),
+    "#rs-res": () => turnosDeNovo(() => (atualizaResultados(), carregaMargem(true))),
+    "#fh-corpo": () => turnosDeNovo(() => fhBuscar(true)),
+    "#cs-res": () => carregarConcStone(false),
+    "#mb-res": () => ([...document.querySelectorAll("#mb-res input")].some((i) => i.type !== "checkbox" && i.value !== i.defaultValue) ? "Salve antes" : carregarMotoboys(true)),
+    "#ev-res": carregarEstoqueValor,
+    "#gl-res": carregarGelar,
+    "#vs-res": carregarVasilhames,
+    "#dv-res": carregarDevolucoes,
+    "#sp-corpo": baixarStatusProdutos,
+    "#nf-corpo": nfCarregar,
+  });
   // v2026.12.24b: o celular guarda o aplicativo aberto por trás. Se o administrador volta depois de 15 min,
   // abre no painel de novo; nunca quando há uma janela aberta ou alguém digitando.
   let saiuEm = 0;

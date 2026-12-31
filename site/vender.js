@@ -672,4 +672,13 @@
     return !!p;
   };
   document.addEventListener("click", function (ev) { if (ev.target.closest && ev.target.closest("[data-vender]")) abrir(); });
+  // v2026.12.31z: ícone de atualizar. Com uma venda na tela, busca só ela; montando, o que foi digitado fica
+  (window.pgAtualiza = window.pgAtualiza || {})["#vd-corpo"] = function () {
+    if (vista !== "feita" || !feita) return carregar();
+    var id = feita.id;
+    return api("GET", "/api/vender/" + id).then(function (r) {
+      if (vista !== "feita" || !feita || feita.id !== id) return;
+      var bx = feita.baixou; feita = r.venda; feita.baixou = bx; pinta(); seguir();
+    }, function (e) { falha(frase(e)); });
+  };
 })();
