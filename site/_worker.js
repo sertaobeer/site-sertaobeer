@@ -9356,7 +9356,7 @@ async function venderTabela(db) {
   if (venderTabelaOk) return;
   // v2026.12.31e: já está tudo criado? Então não repete a criação a cada vez que o servidor acorda
   try {
-    await db.batch([db.prepare("SELECT origem FROM vendas_montadas LIMIT 1"), db.prepare("SELECT endpoint FROM pedido_push LIMIT 1")]);
+    await db.batch([db.prepare("SELECT origem FROM vendas_montadas LIMIT 1"), db.prepare("SELECT id FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em>'9' LIMIT 1"), db.prepare("SELECT endpoint FROM pedido_push LIMIT 1")]);
     venderTabelaOk = true;
     return;
   } catch { /* falta alguma coisa: cria abaixo */ }
@@ -9368,6 +9368,7 @@ async function venderTabela(db) {
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_envio ON vendas_montadas(envio)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_origem ON vendas_montadas(origem)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_status ON vendas_montadas(status)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS vendas_mudou ON vendas_montadas(mudou_em)").run(); // v2026.12.31y: pedidos finalizados, por dia
   await db.prepare("CREATE TABLE IF NOT EXISTS pedido_push (endpoint TEXT PRIMARY KEY, func_id INTEGER NOT NULL, nome TEXT, p256dh TEXT NOT NULL, auth TEXT NOT NULL, criado_em TEXT)").run();
   venderTabelaOk = true;
 }
@@ -9611,6 +9612,19 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     return { ok: true, qr: ligado };
   }
   if (metodo === "GET" && caminho === "/api/vender/relatorio") { exigirAdmin(sessao); return { relatorio: await lerMeta(db, "vender_relatorio"), baixa: await lerMeta(db, "vender_relatorio_baixa") }; }
+  // v2026.12.31y: pedidos finalizados (já baixados), 7 dias por vez, do dia pedido para trás. antes = último dia mais velho que ainda tem pedido
+  const mF = /^\/api\/vender\/finalizados\/(\d{4}-\d{2}-\d{2})$/.exec(caminho);
+  if (metodo === "GET" && mF) {
+    const ate = Date.parse(mF[1] + "T00:00:00Z");
+    if (!(ate > 0)) throw new Erro(400, "data inválida");
+    const dia = (n) => new Date(ate + n * 86400000).toISOString().slice(0, 10), de = dia(-6);
+    const [l, a] = await db.batch([
+      db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, forma, pagos, itens, centavos, recebido, mudou_em, mudou_por FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em>=? AND mudou_em<? AND status='lancada' ORDER BY mudou_em DESC").bind(de, dia(1)),
+      db.prepare("SELECT mudou_em FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em<? AND status='lancada' ORDER BY mudou_em DESC LIMIT 1").bind(de),
+    ]);
+    const velho = (a.results || [])[0];
+    return { hoje: agora().slice(0, 10), vendas: (l.results || []).map(ler), antes: velho ? velho.mudou_em.slice(0, 10) : null };
+  }
   const mV = /^\/api\/vender\/(\d+)$/.exec(caminho);
   if (metodo === "GET" && mV) {
     await venderVencer(db);
