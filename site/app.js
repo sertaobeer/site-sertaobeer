@@ -6319,25 +6319,25 @@
     const quitado = c.pg && c.falta === 0;
     const pend = c.pend, certo = pend && pend.valor === c.falta; // Pix lançado, esperando o administrador pagar
     const sub = pend
-      ? certo ? `No Pix desde ${esc(pend.em.slice(11, 16))}, esperando pagar` : `No Pix está ${brl(pend.valor)}, mas agora ${c.falta > 0 ? `são ${brl(c.falta)}` : "não falta nada"}`
+      ? certo ? `No contas a pagar desde ${esc(pend.em.slice(11, 16))}, esperando o Pix` : `No contas a pagar está ${brl(pend.valor)}, mas agora ${c.falta > 0 ? `são ${brl(c.falta)}` : "não falta nada"}`
       : quitado
-      ? `Pago${c.pg.pix ? " no Pix" : ""} às ${esc((c.pg.em || "").slice(11, 16))}${c.pg.por ? ` por ${esc(c.pg.por.split(" ")[0])}` : ""}`
+      ? `Pago${c.pg.pix ? " no Pix" : c.pg.forma === "dinheiro" ? " em dinheiro" : ""} às ${esc((c.pg.em || "").slice(11, 16))}${c.pg.por ? ` por ${esc(c.pg.por.split(" ")[0])}` : ""}`
       : c.pg
         ? c.falta > 0 ? `Já pagou ${brl(c.pago)}, falta a diferença` : `Pagou ${brl(-c.falta)} a mais`
         : rua ? `Ainda com ${rua} ${rua === 1 ? "pedido" : "pedidos"} na rua` : "";
-    const lancar = mbPix(k).chave ? `<button class="btn small" type="button" data-mbd-lanca>${pend ? "Acertar no Pix" : "Lançar no Pix"}</button>` : "";
+    const lancar = mbPix(k).chave ? `<button class="btn small" type="button" data-mbd-lanca>${pend ? "Acertar o valor" : "Lançar no contas a pagar"}</button>` : "";
     const botao = pend
-      ? `${!certo && c.falta > 0 ? lancar : ""}${S.usuario.admin || pend.por === S.usuario.nome ? `<button class="link" type="button" data-mbd-tira="${pend.id}">Tirar do Pix</button>` : ""}`
+      ? `${!certo && c.falta > 0 ? lancar : ""}${S.usuario.admin || pend.por === S.usuario.nome ? `<button class="link" type="button" data-mbd-tira="${pend.id}">Tirar do contas a pagar</button>` : ""}`
       : quitado || c.falta < 0
       ? c.pg.pix ? "" : `<button class="link" type="button" data-mbd-desfaz>Desfazer</button>`
-      : c.valor ? `${lancar}<button class="btn small primary" type="button" data-mbd-pago>Paguei</button>` : "";
+      : c.valor ? `${lancar}<button class="btn small primary" type="button" data-mbd-pago>Pago em dinheiro</button>` : "";
     return `<li class="mbd-li${quitado ? " pago" : ""}" data-mb-k="${esc(k)}">
       <div class="mbd-nome"><b>${nome}</b>${sub ? `<small class="${pend || (rua && !c.pg) || (c.pg && !quitado) ? "alerta" : ""}">${sub}</small>` : ""}</div>
       <div class="mbd-n"><small>Zé</small><b>${c.z}</b></div>
       <label class="mbd-n"><small>iFood</small><input data-mbd-if inputmode="numeric" maxlength="3" value="${c.i || ""}" placeholder="0" aria-label="Entregas iFood de ${nome}"></label>
       <label class="mbd-n"><small>Adicional</small><input data-mbd-ad inputmode="decimal" maxlength="7" value="${c.ad ? mbNum(c.ad).replace(",00", "") : ""}" placeholder="R$" aria-label="Adicional em reais de ${nome}"></label>
       <div class="mbd-v"><b>${brl(c.pg && !quitado && c.falta > 0 ? c.falta : c.valor)}</b><small>${mbN(c.n)}</small></div>
-      <div class="mbd-b">${mbPix(k).chave ? `<button class="btn small" type="button" data-mbd-pix aria-label="Copiar a chave Pix de ${nome}">Chave Pix</button>` : `<small class="foot">sem Pix</small>`}${botao}</div>
+      <div class="mbd-b">${!mbPix(k).chave && !quitado ? `<small class="foot">sem chave Pix</small>` : ""}${botao}</div>
     </li>`;
   }
   function mbdDesenhar() {
@@ -6433,9 +6433,9 @@
           await api("DELETE", "/api/pix/" + tirar);
           mbTroca((await api("GET", "/api/motoboys")).semanas.find((s) => s.segunda === seg));
         } else mbTroca((await api("POST", "/api/motoboys/dia-pix", { segunda: seg, dia, motoboy: k, valor, jaPago })).semana);
-        mbMsg(tirar ? `Saiu do Pix: ${esc(mbApelido(k))}` : `Lançado no Pix: ${esc(mbApelido(k))}`, true);
+        mbMsg(tirar ? `Saiu do contas a pagar: ${esc(mbApelido(k))}` : `Lançado no contas a pagar: ${esc(mbApelido(k))}`, true);
       } catch (err) {
-        mbMsg(`${tirar ? "Não tirei do Pix" : "Não lancei no Pix"} o pagamento de ${esc(mbApelido(k))}: ${esc(err.message)}`);
+        mbMsg(`${tirar ? "Não tirei do contas a pagar" : "Não lancei no contas a pagar"} o pagamento de ${esc(mbApelido(k))}: ${esc(err.message)}`);
       }
       const l = [...document.querySelectorAll(".mbd-li")].find((x) => x.dataset.mbK === k);
       if (l) mbdRefaz(l, dia);
@@ -6905,11 +6905,7 @@
     else if (b.hasAttribute("data-mbd-desfaz")) mbdPagar(b.closest("li"), true);
     else if (b.hasAttribute("data-mbd-lanca")) mbdLancar(b.closest("li"));
     else if (b.hasAttribute("data-mbd-tira")) mbdLancar(b.closest("li"), b.dataset.mbdTira);
-    else if (b.hasAttribute("data-mbd-pix")) {
-      const ok = await copiarTexto(mbPix(b.closest("li").dataset.mbK).chave);
-      b.textContent = ok ? "Copiado" : "Não copiou";
-      setTimeout(() => (b.textContent = "Chave Pix"), 2500);
-    } else if (b.hasAttribute("data-mbd-copiar")) {
+    else if (b.hasAttribute("data-mbd-copiar")) {
       const ok = await copiarTexto(mbdResumo());
       b.textContent = ok ? "Copiado" : "Não copiou";
       setTimeout(() => (b.textContent = "Copiar resumo"), 2500);

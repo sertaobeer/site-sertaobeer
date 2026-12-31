@@ -9276,13 +9276,13 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo, origem) {
       if (d.desfazer) delete doDia[k];
       else {
         const { ze, ifood, adicional, valor: total } = mbDevido(ant, dia, k), ja = doDia[k], px = await doPix();
-        if (px.pend) throw new Erro(409, `este pagamento já está no Pix, lançado por ${px.pend.por}`);
+        if (px.pend) throw new Erro(409, `este pagamento já está no contas a pagar, lançado por ${px.pend.por}`);
         const antes = Math.round(((ja ? ja.valor : 0) + px.pago) * 100) / 100;
         valor = Math.round((total - px.pago) * 100) / 100; // a parte que não foi pelo Pix lançado
         if (ja && antes === total) throw new Erro(409, `${ja.por} já marcou este pagamento às ${ja.em.slice(11, 16)}`);
         // só marca o mesmo valor (e o mesmo já pago) que estava na tela
         if (Math.abs(total - Number(d.valor)) > 0.001 || Math.abs(antes - (Number(d.jaPago) || 0)) > 0.001 || valor <= 0) throw new Erro(409, "o valor mudou; atualize e confira de novo");
-        doDia[k] = { ze, ifood, ...(adicional ? { adicional } : {}), valor, em: agora(), por: sessao.nome };
+        doDia[k] = { ze, ifood, ...(adicional ? { adicional } : {}), valor, forma: "dinheiro", em: agora(), por: sessao.nome };
       }
       return { ...ant, pagos: { ...ant.pagos, [dia]: doDia } };
     }, d.desfazer ? "" : mbPixRef(dia, k));
