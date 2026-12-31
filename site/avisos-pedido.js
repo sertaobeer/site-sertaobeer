@@ -133,9 +133,12 @@
         return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k });
       });
     }).then(function (sub) {
-      var marca = [sub.endpoint, s.u.nome, dia].join("|");
+      // v2026.12.31zl: conta e Pix pagos chegam por aqui também, menos se este computador já recebe por Notificações ou se alguém desligou lá
+      return navigator.serviceWorker.getRegistration("/").then(function (r) { return r && r.scope === location.origin + "/" ? r.pushManager.getSubscription() : null; }).catch(function () { return null; }).then(function (x) { return { sub: sub, pago: !x && !localStorage.getItem("avisos-off") }; });
+    }).then(function (x) {
+      var sub = x.sub, marca = [sub.endpoint, s.u.nome, dia, x.pago ? "pago" : ""].join("|");
       if (localStorage.getItem("qr-push") === marca) return true;
-      return pede("POST", { inscricao: sub.toJSON() }, s).then(function () { localStorage.setItem("qr-push", marca); return true; });
+      return pede("POST", { inscricao: sub.toJSON(), pago: x.pago }, s).then(function () { localStorage.setItem("qr-push", marca); return true; });
     }).catch(function () { setTimeout(function () { inscrito = false; }, 5 * 60000); return false; }); // sem internet: tenta de novo em 5 min; enquanto isso vale a conferência de 10 s
   }
   function espera(r) {
@@ -182,6 +185,7 @@
     if (d.chegouPedido) chegou(d.chegouPedido).then(function (ok) { if (e.ports[0]) e.ports[0].postMessage(ok); });
   });
   window.pedidoVisto = visto;
+  window.pedidoRefaz = function () { inscrito = false; inscreve(); }; // ligou ou desligou em Notificações
   // linha na entrada do Vender: liga o aviso fora do site e serve para testar o som
   window.pedidoAviso = function () {
 var p = permissao();
