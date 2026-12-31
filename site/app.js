@@ -6300,30 +6300,38 @@
     if (S.mb.aba === "dia" && $("#mb-res")) mbdDesenhar();
   }
   function mbdConta(s, dia, k) {
-    const z = (mbZeDia(s, dia) || {})[k] || 0, i = mbIfDia(s, dia)[k] || 0, pg = mbPagosDia(s, dia)[k];
+    const z = (mbZeDia(s, dia) || {})[k] || 0, i = mbIfDia(s, dia)[k] || 0, mao = mbPagosDia(s, dia)[k], px = ((s.pixDia || {})[dia] || {})[k] || {};
+    // v2026.12.31zf: pago = o que foi marcado aqui mais o Pix que o administrador já pagou em Contas a pagar
+    const pg = mao || px.pago ? { ...(mao || { em: px.em, por: px.por }), valor: mbR2((mao ? mao.valor : 0) + (px.pago || 0)), pix: !mao } : null;
     const valor = mbR2(z * mbCada(s, dia) + i * s.valorDia[dia].ifood);
-    return { z, i, n: z + i, valor, pago: pg ? pg.valor : 0, falta: mbR2(valor - (pg ? pg.valor : 0)), pg };
+    return { z, i, n: z + i, valor, pago: pg ? pg.valor : 0, falta: mbR2(valor - (pg ? pg.valor : 0)), pg, pend: px.pend };
   }
   const mbdNovos = (dia) => ((S.mb.novosDia = S.mb.novosDia || {})[dia] = S.mb.novosDia[dia] || []);
   function mbdChaves(s, dia) {
     const ze = mbZeDia(s, dia) || {}, rua = ((s.zeParcial || {})[dia] || {}).rua || {};
-    const ks = [...new Set([...Object.keys(ze), ...Object.keys(rua), ...Object.keys(mbIfDia(s, dia)), ...Object.keys(mbPagosDia(s, dia))])];
+    const ks = [...new Set([...Object.keys(ze), ...Object.keys(rua), ...Object.keys(mbIfDia(s, dia)), ...Object.keys(mbPagosDia(s, dia)), ...Object.keys((s.pixDia || {})[dia] || {})])];
     ks.sort((a, b) => (ze[b] || 0) - (ze[a] || 0) || mbApelido(a).localeCompare(mbApelido(b)));
     return [...ks, ...mbdNovos(dia).filter((k) => !ks.includes(k))];
   }
   function mbdLinha(s, dia, k) {
     const c = mbdConta(s, dia, k), rua = (((s.zeParcial || {})[dia] || {}).rua || {})[k], nome = esc(mbApelido(k));
     const quitado = c.pg && c.falta === 0;
-    const sub = quitado
-      ? `Pago às ${esc((c.pg.em || "").slice(11, 16))}${c.pg.por ? ` por ${esc(c.pg.por.split(" ")[0])}` : ""}`
+    const pend = c.pend, certo = pend && pend.valor === c.falta; // Pix lançado, esperando o administrador pagar
+    const sub = pend
+      ? certo ? `No Pix desde ${esc(pend.em.slice(11, 16))}, esperando pagar` : `No Pix está ${brl(pend.valor)}, mas agora ${c.falta > 0 ? `são ${brl(c.falta)}` : "não falta nada"}`
+      : quitado
+      ? `Pago${c.pg.pix ? " no Pix" : ""} às ${esc((c.pg.em || "").slice(11, 16))}${c.pg.por ? ` por ${esc(c.pg.por.split(" ")[0])}` : ""}`
       : c.pg
         ? c.falta > 0 ? `Já pagou ${brl(c.pago)}, falta a diferença` : `Pagou ${brl(-c.falta)} a mais`
         : rua ? `Ainda com ${rua} ${rua === 1 ? "pedido" : "pedidos"} na rua` : "";
-    const botao = quitado || c.falta < 0
-      ? `<button class="link" type="button" data-mbd-desfaz>Desfazer</button>`
-      : c.n ? `<button class="btn small primary" type="button" data-mbd-pago>Paguei</button>` : "";
+    const lancar = mbPix(k).chave ? `<button class="btn small" type="button" data-mbd-lanca>${pend ? "Acertar no Pix" : "Lançar no Pix"}</button>` : "";
+    const botao = pend
+      ? `${!certo && c.falta > 0 ? lancar : ""}${S.usuario.admin || pend.por === S.usuario.nome ? `<button class="link" type="button" data-mbd-tira="${pend.id}">Tirar do Pix</button>` : ""}`
+      : quitado || c.falta < 0
+      ? c.pg.pix ? "" : `<button class="link" type="button" data-mbd-desfaz>Desfazer</button>`
+      : c.n ? `${lancar}<button class="btn small primary" type="button" data-mbd-pago>Paguei</button>` : "";
     return `<li class="mbd-li${quitado ? " pago" : ""}" data-mb-k="${esc(k)}">
-      <div class="mbd-nome"><b>${nome}</b>${sub ? `<small class="${rua && !c.pg || (c.pg && !quitado) ? "alerta" : ""}">${sub}</small>` : ""}</div>
+      <div class="mbd-nome"><b>${nome}</b>${sub ? `<small class="${pend || (rua && !c.pg) || (c.pg && !quitado) ? "alerta" : ""}">${sub}</small>` : ""}</div>
       <div class="mbd-n"><small>Zé</small><b>${c.z}</b></div>
       <label class="mbd-n"><small>iFood</small><input data-mbd-if inputmode="numeric" maxlength="3" value="${c.i || ""}" placeholder="0" aria-label="Entregas iFood de ${nome}"></label>
       <div class="mbd-v"><b>${brl(c.pg && !quitado && c.falta > 0 ? c.falta : c.valor)}</b><small>${mbN(c.n)}</small></div>
@@ -6405,7 +6413,26 @@
         mbMsg(`O iFood de ${esc(mbApelido(k))} não salvou: ${esc(err.message)}`);
       }
       const l = [...document.querySelectorAll(".mbd-li")].find((x) => x.dataset.mbK === k);
-      if (l && !l.querySelector("[data-mbd-pago]")) mbdRefaz(l, dia); // com o Paguei já na tela não troca a linha, para não perder o toque
+      if (l && (!l.querySelector("[data-mbd-pago]") || !ct.n)) mbdRefaz(l, dia); // com o Paguei já na tela não troca a linha, para não perder o toque
+    });
+  }
+  // manda o que falta pagar para a aba Pix de Contas a pagar (ou tira de lá)
+  function mbdLancar(li, tirar) {
+    const dia = S.mb.dia, k = li.dataset.mbK, seg = mbSegDe(dia);
+    li.querySelectorAll("button").forEach((b) => (b.disabled = true));
+    const { valor, pago: jaPago } = mbdConta(mbSemanaDe(seg), dia, k);
+    mbdEnvia(async () => {
+      try {
+        if (tirar) {
+          await api("DELETE", "/api/pix/" + tirar);
+          mbTroca((await api("GET", "/api/motoboys")).semanas.find((s) => s.segunda === seg));
+        } else mbTroca((await api("POST", "/api/motoboys/dia-pix", { segunda: seg, dia, motoboy: k, valor, jaPago })).semana);
+        mbMsg(tirar ? `Saiu do Pix: ${esc(mbApelido(k))}` : `Lançado no Pix: ${esc(mbApelido(k))}`, true);
+      } catch (err) {
+        mbMsg(`${tirar ? "Não tirei do Pix" : "Não lancei no Pix"} o pagamento de ${esc(mbApelido(k))}: ${esc(err.message)}`);
+      }
+      const l = [...document.querySelectorAll(".mbd-li")].find((x) => x.dataset.mbK === k);
+      if (l) mbdRefaz(l, dia);
     });
   }
   function mbdPagar(li, desfazer) {
@@ -6437,7 +6464,7 @@
   setInterval(async () => {
     const parada = () => $("#mb-res") && S.mb.semanas && S.mb.aba === "dia" && !document.hidden && !S.mb.lendoDia && !(document.activeElement && document.activeElement.matches("#mb-res input"));
     if (!parada()) return;
-    const seg = mbSegDe(S.mb.dia), junto = (s) => JSON.stringify([s.pagos, s.ifoodPorDia, s.zeParcial, s.zeDias]);
+    const seg = mbSegDe(S.mb.dia), junto = (s) => JSON.stringify([s.pagos, s.pixDia, s.ifoodPorDia, s.zeParcial, s.zeDias]);
     try {
       await mbdEnvia(async () => {
         const nova = (await api("GET", "/api/motoboys")).semanas.find((s) => s.segunda === seg);
@@ -6868,6 +6895,8 @@
       mbaDesenhar();
     } else if (b.hasAttribute("data-mbd-pago")) mbdPagar(b.closest("li"));
     else if (b.hasAttribute("data-mbd-desfaz")) mbdPagar(b.closest("li"), true);
+    else if (b.hasAttribute("data-mbd-lanca")) mbdLancar(b.closest("li"));
+    else if (b.hasAttribute("data-mbd-tira")) mbdLancar(b.closest("li"), b.dataset.mbdTira);
     else if (b.hasAttribute("data-mbd-pix")) {
       const ok = await copiarTexto(mbPix(b.closest("li").dataset.mbK).chave);
       b.textContent = ok ? "Copiado" : "Não copiou";

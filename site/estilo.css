@@ -3183,7 +3183,7 @@ select.pill {
 .modal .modal-box ul.mbd-lista { margin: 0 0 12px; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .mbd-lista .mbd-li { margin: 0; }
 #mb-msg:empty { display: none; }
-.mbd-li { display: grid; grid-template-columns: minmax(0, 1fr) 40px 56px 96px 190px; align-items: center; gap: 4px 12px; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+.mbd-li { display: grid; grid-template-columns: minmax(0, 1fr) 40px 56px 96px 290px; align-items: center; gap: 4px 12px; padding: 8px 2px; border-bottom: 1px solid var(--line); }
 .mbd-li.sem { grid-template-columns: minmax(0, 1fr) 44px 44px 96px; }
 .mbd-li small { display: block; font-size: 11.5px; line-height: 1.35; color: var(--muted); }
 .mbd-li small.alerta { color: var(--warn); }

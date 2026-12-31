@@ -266,7 +266,7 @@
     };
     var comp = arqs("comprovante", "comprovante"), nota = arqs("nota", "nota fiscal") + arqs("boleto", "boleto"), h = "", pz = conta && prazo(p.vence), ab = aberta === p.id;
     var lin = '<button class="px-linha" type="button" data-px-abre aria-expanded="' + ab + '"><span class="px-nome"><b>' + esc(p.empresa) + '</b><small class="' + (!pago && pz ? pz.c : "") + '">' +
-      (pago ? (conta ? "Conta paga " : "Pix pago ") + dia(p.pago_em) : conta ? pz.t + (cpix ? " · Pix" : "") + (p.mensal ? " · mensal" : "") : (p.nota ? "Nota " + esc(p.nota) + " · " : "") + "por " + esc(p.por)) + '</small></span><b class="px-v">' + brl(p.centavos) + "</b></button>";
+      (pago ? (conta ? "Conta paga " : "Pix pago ") + dia(p.pago_em) : conta ? pz.t + (cpix ? " · Pix" : "") + (p.mensal ? " · mensal" : "") : (p.motoboy ? "Motoboy " + p.motoboy.slice(8, 10) + "/" + p.motoboy.slice(5, 7) + " · " : p.nota ? "Nota " + esc(p.nota) + " · " : "") + "por " + esc(p.por)) + '</small></span><b class="px-v">' + brl(p.centavos) + "</b></button>";
     if (!ab) return '<article class="px-item" data-id="' + p.id + '">' + lin + "</article>";
     var bol = p.arquivos.filter(function (a) { return a.tipo === "boleto"; })[0];
     if (bol && fotos[bol.id] !== null) h += '<button class="px-foto" type="button" data-px-ver="' + bol.id + '" aria-label="Ver boleto em tela cheia">' + (fotos[bol.id] ? '<img alt="Boleto" src="' + fotos[bol.id] + '">' : "Abrindo o boleto…") + "</button>";
@@ -274,7 +274,7 @@
     if (p.alterado_em) h += '<p class="px-alerta">Alterado por ' + esc(p.alterado_por) + ", " + dia(p.alterado_em) + "</p>";
     if (!pago && !p.chave) h += '<p class="px-sub">' + (bol ? "Sem código digitado. Use a foto do boleto." : "O boleto deste mês ainda não foi colocado. Se tiver, toque em " + (p.mensal ? "Colocar boleto ou mudar valor." : "Corrigir.")) + "</p>";
     else if (!pago) h += '<div class="px-chave ' + (p.chave.length > 60 ? "longa" : "") + '"><small>' + t + "</small><span>" + esc(conta && !cpix ? linhaBonita(p.chave) : p.chave) + "</span></div>";
-    if (p.produtos) h += '<p class="px-prod"><span class="px-sub">Chegando</span>' + esc(p.produtos) + "</p>";
+    if (p.produtos) h += '<p class="px-prod"><span class="px-sub">' + (p.motoboy ? "Motoboy" : "Chegando") + '</span>' + esc(p.produtos) + "</p>";
     if (pago) h += '<p class="px-sub">' + (conta ? "Pago" : "Pix pago") + ' por ' + esc(p.pago_por) + ", " + dia(p.pago_em) + (comp ? "" : " · sem comprovante") + "</p>";
     if (!pago && adm && !aberto)
       h += '<div class="px-bts px-acoes">' + (conta && !cpix ? (p.chave ? '<button class="btn" type="button" data-px-copia="chave" style="grid-column:1/-1">Copiar código de barras</button>' : "") : '<button class="btn" type="button" data-px-copia="chave">Copiar chave</button><button class="btn" type="button" data-px-copia="valor">Copiar valor</button>') + '<button class="btn primary" type="button" data-px-pagar>Já paguei</button></div>';
@@ -284,7 +284,7 @@
     if (!pago && !adm) h += '<p class="px-sub">Aguardando pagamento</p>';
     var links = comp + nota;
     if (pago && adm) links += '<button class="link" type="button" data-px-comp>Anexar comprovante</button><button class="link" type="button" data-px-desfaz>Não foi pago</button>';
-    if (!pago && (adm || p.meu) && !aberto) links += '<button class="link" type="button" data-px-edita>' + (p.mensal && !p.chave && !bol ? "Colocar boleto ou mudar valor" : "Corrigir") + '</button><button class="link" type="button" data-px-cancela>Cancelar</button>';
+    if (!pago && (adm || p.meu) && !aberto) links += (p.motoboy ? "" : '<button class="link" type="button" data-px-edita>' + (p.mensal && !p.chave && !bol ? "Colocar boleto ou mudar valor" : "Corrigir") + '</button>') + '<button class="link" type="button" data-px-cancela>Cancelar</button>';
     h += '<p class="px-sub">' + (p.nota ? "Nota " + esc(p.nota) + " · " : "") + (p.origem ? "Conta mensal, criada sozinha em " + dia(p.criado_em) : "Cadastrado por " + esc(p.por) + ", " + dia(p.criado_em)) + "</p>";
     if (links) h += '<div class="px-links">' + links + "</div>";
     return '<article class="px-item aberta" data-id="' + p.id + '">' + lin + '<div class="px-det">' + h + "</div></article>";
