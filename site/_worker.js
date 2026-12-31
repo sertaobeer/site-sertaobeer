@@ -8926,15 +8926,51 @@ function mbNumero(seg) {
   const qui = mbMais(seg, 3); // semana ISO: a quinta-feira diz o ano
   return Math.floor((Date.parse(qui) - Date.parse(qui.slice(0, 4) + "-01-01")) / (7 * 86400000)) + 1;
 }
+// v2026.12.31zc: pagamento no fim do dia. O que se paga na hora é o fixo mais o extra que não ficou para a segunda.
+function mbValorDia(dia) {
+  const { fixo = MB_FIXO, extra = 0, naSegunda = false } = MB_DIAS[dia] || {};
+  return { fixo, extra: naSegunda ? 0 : extra };
+}
+// entregas do Zé de um dia: a leitura definitiva (dia terminado) ou a última feita durante o próprio dia
+const mbZeDoDia = (doc, dia) => (doc.zeDias || {})[dia] || ((doc.zeParcial || {})[dia] || {}).por || null;
+// o iFood digitado por dia soma sozinho na semana (ou no grupo de dias). Quem teve o total corrigido à mão na semana fica como está.
+function mbIfoodDoDia(doc, dia, k, n) {
+  const seg = doc.segunda, grupos = mbGrupos(seg);
+  const g = grupos ? grupos.find((x) => x.dias.includes(dia)) : { dias: mbDias(seg) };
+  const soma = (p) => g.dias.reduce((t, d) => t + (((p || {})[d] || {})[k] || 0), 0);
+  const por = { ...doc.ifoodPorDia, [dia]: { ...((doc.ifoodPorDia || {})[dia] || {}) } };
+  if (n > 0) por[dia][k] = n;
+  else delete por[dia][k];
+  const out = { ...doc, ifoodPorDia: por };
+  const troca = (o) => {
+    const x = { ...o };
+    if ((x[k] || 0) !== soma(doc.ifoodPorDia)) return x;
+    if (soma(por)) x[k] = soma(por);
+    else delete x[k];
+    return x;
+  };
+  if (!grupos) return { ...out, ifood: troca(doc.ifood) };
+  const dias = { ...(doc.ifoodDias || { [grupos[0].chave]: doc.ifood || {} }) };
+  dias[g.chave] = troca(dias[g.chave]);
+  const ifood = {};
+  for (const o of Object.values(dias)) for (const [m, q] of Object.entries(o)) ifood[m] = (ifood[m] || 0) + q;
+  return { ...out, ifoodDias: dias, ifood };
+}
 function mbSaida(doc) {
   const grupos = mbGrupos(doc.segunda);
+  const valorDia = Object.fromEntries(mbDias(doc.segunda).map((d) => [d, mbValorDia(d)]));
+  // semana em andamento: só faltam os dias que já terminaram; a de hoje é lida na hora
+  if (doc.segunda > mbAnterior()) {
+    const hoje = mbHojeAs6();
+    return { ...doc, atual: true, ze: doc.ze || {}, ifood: doc.ifood || {}, grupos, valorDia, faltaDias: mbDias(doc.segunda).filter((d) => d < hoje && !(doc.zeDias || {})[d]) };
+  }
   const incompleta = doc.liberacao == null || !doc.ze;
-  return { ...doc, ze: doc.ze || {}, ifood: doc.ifood || {}, grupos, incompleta, faltaDias: grupos || incompleta ? mbDias(doc.segunda).filter((d) => !(doc.zeDias || {})[d]) : [] };
+  return { ...doc, ze: doc.ze || {}, ifood: doc.ifood || {}, grupos, valorDia, incompleta, faltaDias: grupos || incompleta ? mbDias(doc.segunda).filter((d) => !(doc.zeDias || {})[d]) : [] };
 }
 const MB_META = `query sellerKpis($filters: KpiFilterInput) { kpis(filters: $filters) { general {
   tenMinutesDeliveryReleaseRate { value operationalIncentive { kpiLevels { target } } } } } }`;
-async function mbLerMeta(env, seg) {
-  const r = await zvChamar(env, MB_META, { filters: { granularity: "WEEK", referenceDate: mbMais(seg, 2) + "T00:00:00-03:00", includeOperationalIncentive: true } });
+async function mbLerMeta(env, seg, dia = mbMais(seg, 2)) {
+  const r = await zvChamar(env, MB_META, { filters: { granularity: "WEEK", referenceDate: dia + "T00:00:00-03:00", includeOperationalIncentive: true } });
   const m = zvLerMetas(r.kpis && r.kpis.general)[0];
   if (!m || m.valor == null) throw new Erro(502, "o Seu Zé ainda não informou a liberação em 10min dessa semana");
   return m;
@@ -9054,8 +9090,10 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo) {
       const segunda = mbMais(anterior, -7 * i);
       if (!semanas.some((s) => s.segunda === segunda)) semanas.push({ segunda, numero: mbNumero(segunda) });
     }
+    const atual = mbMais(anterior, 7);
+    if (!semanas.some((s) => s.segunda === atual)) semanas.push({ segunda: atual, numero: mbNumero(atual) });
     semanas.sort((x, y) => (x.segunda < y.segunda ? 1 : -1));
-    return { semanas: semanas.map(mbSaida), anterior, extra: MB_EXTRA, pix: (await lerMeta(db, MB_PIX)) || {} };
+    return { semanas: semanas.map(mbSaida), anterior, atual, hoje: mbHojeAs6(), extra: MB_EXTRA, pix: (await lerMeta(db, MB_PIX)) || {} };
   }
   if (metodo === "POST" && caminho === "/api/motoboys/pix") {
     const d = await corpo();
@@ -9078,16 +9116,72 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo) {
     const seg = mbSegunda(d.segunda);
     const dia = String(d.dia || "");
     if (!mbDias(seg).includes(dia)) throw new Erro(400, "dia inválido");
-    if (dia >= mbHojeAs6()) throw new Erro(400, "esse dia ainda não terminou");
+    const hoje = mbHojeAs6();
+    if (dia > hoje) throw new Erro(400, "esse dia ainda não chegou");
     const lido = await mbLerDia(env, dia);
+    // dia em andamento: guarda à parte (a leitura definitiva é feita depois das 6h) e vê quem ainda está com pedido na rua
+    let rua = null;
+    if (dia === hoje) {
+      try {
+        rua = {};
+        for (const o of (await zvChamar(env, ZV_ABERTOS, {})).activeOrders || []) {
+          const q = String((o.delivery && o.delivery.courier && o.delivery.courier.email) || "").trim().toLowerCase();
+          if (q && ["DM_ACCEPTED", "DM_PICKED_UP", "DM_EN_ROUTE"].includes(o.status)) rua[q] = (rua[q] || 0) + 1;
+        }
+      } catch (_) {
+        rua = null; // sem essa informação a conta continua certa
+      }
+    }
     const ant = (await lerMeta(db, mbChave(seg))) || { segunda: seg, numero: mbNumero(seg) };
-    const doc = { ...ant, zeDias: { ...ant.zeDias, [dia]: lido } };
+    const zeParcial = { ...ant.zeParcial };
+    delete zeParcial[dia];
+    const doc = dia === hoje ? { ...ant, zeParcial: { ...zeParcial, [dia]: { por: lido, rua, em: agora() } } } : { ...ant, zeParcial, zeDias: { ...ant.zeDias, [dia]: lido } };
     await db.batch([sqlMeta(db, mbChave(seg), doc)]);
+    return { ok: true, semana: mbSaida(doc) };
+  }
+  // v2026.12.31zc: como está a meta da semana em andamento
+  if (metodo === "POST" && caminho === "/api/motoboys/parcial") {
+    const seg = mbMais(mbAnterior(), 7);
+    const m = await mbLerMeta(env, seg, mbHojeAs6());
+    const doc = { ...((await lerMeta(db, mbChave(seg))) || { segunda: seg, numero: mbNumero(seg) }), parcial: { valor: m.valor, meta: m.meta ?? 82, em: agora() } };
+    await db.batch([sqlMeta(db, mbChave(seg), doc)]);
+    return { ok: true, semana: mbSaida(doc) };
+  }
+  // v2026.12.31zc: fim do dia: iFood de um motoboy naquele dia, e marcar (ou desfazer) que ele já recebeu
+  if (metodo === "POST" && (caminho === "/api/motoboys/dia-ifood" || caminho === "/api/motoboys/dia-pago")) {
+    const d = await corpo();
+    const seg = mbSegunda(d.segunda);
+    const dia = String(d.dia || "");
+    const k = String(d.motoboy ?? "").trim().toLowerCase().slice(0, 120);
+    if (!mbDias(seg).includes(dia) || dia > mbHojeAs6()) throw new Erro(400, "dia inválido");
+    if (!k) throw new Erro(400, "motoboy inválido");
+    const ant = await lerMeta(db, mbChave(seg));
+    if (!ant || !mbZeDoDia(ant, dia)) throw new Erro(400, "leia primeiro as entregas do Zé desse dia");
+    if (caminho === "/api/motoboys/dia-ifood") {
+      const n = Number(d.ifood);
+      if (!Number.isInteger(n) || n < 0 || n > 500) throw new Erro(400, "número de entregas do iFood inválido");
+      const doc = mbIfoodDoDia(ant, dia, k, n);
+      await db.batch([sqlMeta(db, mbChave(seg), doc), sqlRegistro(db, sessao.nome, null, "entregas motoboy: iFood do dia", { dia, motoboy: k, ifood: n })]);
+      return { ok: true, semana: mbSaida(doc) };
+    }
+    const doDia = { ...((ant.pagos || {})[dia] || {}) };
+    let valor = null;
+    if (d.desfazer) delete doDia[k];
+    else {
+      const ze = mbZeDoDia(ant, dia)[k] || 0, ifood = (((ant.ifoodPorDia || {})[dia] || {})[k]) || 0, v = mbValorDia(dia);
+      valor = Math.round((ze + ifood) * (v.fixo + v.extra) * 100) / 100;
+      // só marca o mesmo valor que estava na tela
+      if (Math.abs(valor - Number(d.valor)) > 0.001) throw new Erro(409, "o valor mudou; atualize e confira de novo");
+      doDia[k] = { ze, ifood, valor, em: agora(), por: sessao.nome };
+    }
+    const doc = { ...ant, pagos: { ...ant.pagos, [dia]: doDia } };
+    await db.batch([sqlMeta(db, mbChave(seg), doc), sqlRegistro(db, sessao.nome, null, d.desfazer ? "entregas motoboy: desfez o pagamento do dia" : "entregas motoboy: pagou o dia", { dia, motoboy: k, valor })]);
     return { ok: true, semana: mbSaida(doc) };
   }
   // com os 7 dias lidos: soma as entregas e lê se a semana bateu a meta
   if (metodo === "POST" && caminho === "/api/motoboys/fechar") {
     const seg = mbSegunda((await corpo()).segunda);
+    if (seg > mbAnterior()) throw new Erro(400, "essa semana ainda não terminou");
     const ant = await lerMeta(db, mbChave(seg));
     if (!ant || mbSaida(ant).faltaDias.length) throw new Erro(400, "ainda falta ler algum dia da semana");
     const motoboysZe = {};
