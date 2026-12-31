@@ -9447,7 +9447,9 @@ async function venderPrograma(db, req, caminho, d) {
     if (d.baixa === true) {
       // deu certo: sai da lista. Não deu: volta para "falta dar baixa" com o motivo
       const r = await db.prepare(ok ? "UPDATE vendas_montadas SET status='lancada', envio='baixada', envio_det=NULL, envio_ms=?, mudou_em=? WHERE id=? AND status='esperando' AND envio IN ('bmontando','registrada') RETURNING id" : "UPDATE vendas_montadas SET envio='registrada', envio_ms=?, envio_det=? WHERE id=? AND envio='bmontando' RETURNING id").bind(Date.now(), ok ? agora() : det || "A baixa não terminou. Veja no Linx.", id).first();
-      await db.batch([sqlMeta(db, "vender_relatorio", { em: agora(), id, texto: String(d.relatorio || "").slice(0, 60000) })]);
+      // o relatório da baixa fica guardado à parte, para um lançamento novo não apagar
+      const rel = { em: agora(), id, texto: String(d.relatorio || "").slice(0, 60000) };
+      await db.batch([sqlMeta(db, "vender_relatorio", rel), sqlMeta(db, "vender_relatorio_baixa", rel)]);
       return { ok: !!r };
     }
     if (ok && !det && ((await lerMeta(db, "vender_versao")) || 0) < VENDER_ACRESCIMO) {
@@ -9518,7 +9520,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     await db.batch([sqlMeta(db, "pedido_qr_off", !ligado), sqlRegistro(db, sessao.nome, null, ligado ? "ligou os pedidos pelo QR Code" : "desligou os pedidos pelo QR Code", {})]);
     return { ok: true, qr: ligado };
   }
-  if (metodo === "GET" && caminho === "/api/vender/relatorio") { exigirAdmin(sessao); return { relatorio: await lerMeta(db, "vender_relatorio") }; }
+  if (metodo === "GET" && caminho === "/api/vender/relatorio") { exigirAdmin(sessao); return { relatorio: await lerMeta(db, "vender_relatorio"), baixa: await lerMeta(db, "vender_relatorio_baixa") }; }
   const mV = /^\/api\/vender\/(\d+)$/.exec(caminho);
   if (metodo === "GET" && mV) {
     await venderVencer(db);
