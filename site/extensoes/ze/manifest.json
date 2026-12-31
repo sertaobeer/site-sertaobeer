@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Sertão Beer - Ligar produtos no Zé",
+  "version": "1.1",
+  "description": "Liga e desliga no Seu Zé os produtos que o site pedir, usando a sessão já aberta no Chrome da loja. Não abre nem mexe na aba de Pedidos.",
+  "permissions": ["scripting", "tabs", "storage", "alarms"],
+  "host_permissions": [
+    "https://seu.ze.delivery/*",
+    "https://seller-api.ze.delivery/*",
+    "https://*.pages.dev/*"
+  ],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_popup": "popup.html", "default_title": "Ligar produtos no Zé" },
+  "content_scripts": [
+    {
+      "matches": ["https://sertaobeer.pages.dev/*"],
+      "js": ["ponte.js"],
+      "run_at": "document_start"
+    }
+  ],
+  "minimum_chrome_version": "111"
+}

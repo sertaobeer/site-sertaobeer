@@ -1,0 +1,51 @@
+{
+  "manifest_version": 3,
+  "name": "Sertão Beer - Ler produtos do iFood",
+  "version": "4.0",
+  "description": "Lê sozinha os produtos do Catálogo do iFood e manda ao site da conferência; liga e desliga os produtos que o site pedir; e, quando alguém aperta \"Buscar pedidos agora\" no site, copia a lista da página Pedidos e manda ao site (só lê).",
+  "permissions": [
+    "scripting",
+    "tabs",
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://portal.ifood.com.br/*",
+    "https://partners-auth.ifood.com.br/*",
+    "https://*.pages.dev/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Produtos do iFood"
+  },
+  "options_page": "opcoes.html",
+  "content_scripts": [
+    {
+      "matches": [
+        "https://portal.ifood.com.br/*"
+      ],
+      "js": [
+        "gancho.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://sertaobeer.pages.dev/*"
+      ],
+      "js": [
+        "ponte.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "minimum_chrome_version": "111"
+}

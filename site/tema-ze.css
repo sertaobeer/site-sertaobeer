@@ -925,3 +925,11 @@ button.ch-na:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
   .ld-n3.dois button { padding: 0 7px; font-size: 12px; }
   .ld-n3.dois button span { display: none; }
 }
+
+/* v2026.12.31t: extensão antiga no computador da loja */
+.ld-ext { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; background: #fff; border: 1px solid #ddd; border-left: 4px solid #ffcc00; border-radius: 4px; padding: 8px 10px; margin: 0 0 8px; color: #111; font-size: 12.5px; line-height: 1.35; }
+.ld-ext > b { flex: 1 1 100%; font-size: 13.5px; }
+.ld-ext span { flex: 1 1 240px; }
+.ld-ext .ruim { flex: 1 1 100%; color: #b00020; font-weight: 700; }
+.ld-ext button { background: #ffcc00; color: #111; border: 0; border-radius: 4px; padding: 8px 12px; font-weight: 700; min-height: 36px; cursor: pointer; }
+.ld-ext button:disabled { opacity: .6; }
