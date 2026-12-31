@@ -1879,7 +1879,7 @@
     const dd = d.desligados;
     if (dd && dd.n > 0)
       L.push({ nv: "pend", tit: fhPl(dd.n, "produto com estoque desligado no Zé/iFood", "produtos com estoque desligados no Zé/iFood"), sub: "Venda perdida · conferido em " + new Date(String(dd.em).replace(" ", "T") + "-03:00").toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }), bt: ["Ver a lista", 'data-fh-menu="btn-mudar"'] });
-    if (d.mudar > 0) L.push({ nv: "bad", tit: fhPl(d.mudar, "produto não mudou como pedido", "produtos não mudaram como pedido"), sub: "Ativar/desativar: deu certo num app e no outro não, ou em nenhum", bt: ["Ver", 'data-fh-menu="btn-mudar"'] });
+    if (d.mudar > 0) L.push({ nv: "bad", tit: fhPl(d.mudar, "produto não mudou como pedido", "produtos não mudaram como pedido"), sub: "Ativar/desativar: não deu certo em algum app, ou o produto foi ativado fora do site", bt: ["Ver", 'data-fh-menu="btn-mudar"'] });
     const pr = d.produtos;
     if (pr && pr.diferencas > 0) {
       const q = pr.quando ? new Date(pr.quando) : null;
@@ -2529,7 +2529,9 @@
   const ldAndando = (p) => p.status === "pedido" || p.status === "ligando";
   const CONFIRMA_MS = 4000; // mostra "Ativado"/"Desativado" por um instante antes da linha sair (v2026.12.30zd)
   let ldIgnorarFeito = false; // true só enquanto calcula o bloco de origem, para segurar a linha no lugar
-  const ldRuim = (p) => p.status === "erro" || (p.status === "feito" && p.conferido === "nao");
+  // o que o site desativou e voltou a ficar ativo tem linha própria (ldHtmlRelig)
+  const ldReligDe = (p) => p.acao === "desligar" && ((LD.r && LD.r.religados) || []).some((x) => x.app === p.app && p.alvos.some((y) => String(y.id) === String(x.id)));
+  const ldRuim = (p) => p.status === "erro" || (p.status === "feito" && p.conferido === "nao" && !ldReligDe(p));
   // junta os dois catálogos com o que foi mudado depois da última leitura
   function ldMontar(D) {
     const todos = (D.ifoodTodos && D.ifoodTodos.itens) || [];
@@ -2613,7 +2615,7 @@
   function ldUsar(D) {
     S.dce = D;
     LD.D = D;
-    if (!LD.r || String(D.agora) > String(LD.r.agora)) LD.r = { pedidos: D.pedidos || [], loja: D.loja, agora: D.agora };
+    if (!LD.r || String(D.agora) > String(LD.r.agora)) LD.r = { pedidos: D.pedidos || [], religados: D.religados || [], loja: D.loja, agora: D.agora };
     LD.M = ldMontar(D);
     LD.des = new Map((D.desativados || []).map((x) => [x.app + x.id, x.em]));
     const ids = (l) => (l && l.ids && l.ids.length ? new Set(l.ids.map(String)) : null);
@@ -3072,6 +3074,16 @@
     ].join("");
     return `<li class="ld-p"><div class="ld-pl"><b>${esc(ldBonito(g.nome))}</b><span class="ld-ps">${st}</span><small>${esc(g.por || "")}, ${atHora(ldMs(g.em)).replace(/^às /, "")}</small>${bts ? `<span class="ld-pbs">${bts}</span>` : ""}</div>${LD.busca && !LD.busca.k && semPar && LD.busca.id === semPar.id ? ldHtmlProcurar() : ""}</li>`;
   }
+  // desativado aqui, mas a leitura de depois mostra ativo: alguém ativou direto no app (v2026.12.31zb)
+  function ldRelig() {
+    const m = new Map();
+    for (const x of (LD.r && LD.r.religados) || []) m.set(x.nome, [...(m.get(x.nome) || []), x]);
+    return [...m.values()];
+  }
+  function ldHtmlRelig(l) {
+    const x = l[0], onde = l.map((y) => LG_NOME[y.app]).join(" e no "), ks = esc(l.map((y) => y.app + y.id).join(","));
+    return `<li class="ld-p"><div class="ld-pl"><b>${esc(ldBonito(x.nome))}</b><span class="ld-ps"><span class="ld-pt ruim">Voltou a ficar ativo no ${onde}, sem ninguém ativar pelo site. Visto ${atHora(Math.max(...l.map((y) => y.leitura)))}</span></span><small>${esc(x.por || "")} desativou ${atHora(x.em)}</small><span class="ld-pbs"><button class="ld-pb" type="button" data-ld-redes="${ks}">Desativar de novo</button><button class="ld-pb" type="button" data-ld-certo="${ks}">Está certo</button></span></div></li>`;
+  }
   // não achei o par: a pessoa mostra qual é, e da próxima vez o site já sabe
   function ldHtmlProcurar() {
     const { app, q, id, cod, k } = LD.busca, onde = LG_NOME[app];
@@ -3154,12 +3166,12 @@
       G = G.filter((g) => !lote.includes(g));
       fila = `<p class="lg-fila"><span><b>${lote.length} produtos na fila</b>. Muda um de cada vez. Pode sair desta tela.</span>${S.usuario.admin && lote.some((g) => g.acao === "ligar" && g.l.some((p) => p.status === "pedido")) ? '<button class="lg-b2" type="button" data-lg-parar>Parar</button>' : ""}</p>`;
     }
-    const nR = G.filter((g) => g.l.some(ldRuim)).length, nA = G.length - nR;
+    const nRuim = G.filter((g) => g.l.some(ldRuim)).length, nA = G.length - nRuim, relig = ldRelig(), nR = nRuim + relig.length;
     const loja = todosG.some((g) => g.l.some((p) => ldAndando(p) && p.app === "ifood")) ? lojaTexto(LD.r) : null;
     // fica tudo em uma linha só, que abre ao tocar (v2026.12.30e)
     const nFila = lote.length > 3 ? lote.length : 0, mud = nA + nFila;
     const abre = LD.av || !!(LD.busca && !LD.busca.k);
-    const ped = !G.length && !fila ? "" : `<button class="ld-av${nR ? " ruim" : ""}" type="button" data-ld-av aria-expanded="${abre}">${nR ? `<b>${nR}</b><span>Precisa de você</span>` : ""}${mud ? `<small>${mud} ${nFila ? "na fila" : "mudando agora"}</small>` : ""}${SETA}</button>${abre ? `<div class="ld-avs">${fila}${loja && loja.ruim ? `<p class="lg-ruim">${esc(loja.tx)}.</p>` : ""}${G.length ? `<ul class="ld-ul">${G.sort((x, y) => y.l.some(ldRuim) - x.l.some(ldRuim)).slice(0, 30).map(ldHtmlPedido).join("")}</ul>` : ""}</div>` : ""}`;
+    const ped = !G.length && !fila && !relig.length ? "" : `<button class="ld-av${nR ? " ruim" : ""}" type="button" data-ld-av aria-expanded="${abre}">${nR ? `<b>${nR}</b><span>Precisa de você</span>` : ""}${mud ? `<small>${mud} ${nFila ? "na fila" : "mudando agora"}</small>` : ""}${SETA}</button>${abre ? `<div class="ld-avs">${fila}${loja && loja.ruim ? `<p class="lg-ruim">${esc(loja.tx)}.</p>` : ""}${G.length || relig.length ? `<ul class="ld-ul">${relig.slice(0, 30).map(ldHtmlRelig).join("")}${G.sort((x, y) => y.l.some(ldRuim) - x.l.some(ldRuim)).slice(0, 30).map(ldHtmlPedido).join("")}</ul>` : ""}</div>` : ""}`;
     const velhos = Gv.length ? `<div class="lg"><h4>Mudados nas últimas 24 horas</h4><ul class="lg-ul">${Gv.slice(0, 15).map((g) => `<li><div class="lg-l"><span class="lg-n">${esc(g.nome)}<small>${esc(ldFrase(g).ok)}. ${esc(g.por || "")}, ${hhmm(g.em)}</small></span></div></li>`).join("")}</ul></div>` : "";
     if (a._h !== ped) {
       a.innerHTML = a._h = ped;
@@ -3571,6 +3583,12 @@
     else if (d.ldExtcopia !== undefined) navigator.clipboard.writeText("chrome://extensions").then(() => { b.textContent = "Copiado"; }, () => {});
     else if (d.ldAtualizar !== undefined) ldAtualizar();
     else if (d.ldCancelar) ldMandar({ cancelar: true, ids: d.ldCancelar.split(",") });
+    else if (d.ldCerto) ldMandar({ certo: d.ldCerto.split(",") });
+    else if (d.ldRedes) {
+      const ks = d.ldRedes.split(","), l = ((LD.r && LD.r.religados) || []).filter((x) => ks.includes(x.app + x.id));
+      const ids = (app) => l.filter((x) => x.app === app).map((x) => x.id);
+      if (l.length) ldMandar({ acao: "desligar", nome: l[0].nome, cod: l[0].cod, ze: ids("ze"), ifood: ids("ifood") });
+    }
     else if (d.ldResolvido) ldMandar({ resolvido: true, ids: d.ldResolvido.split(",") });
     else if (d.ldDenovo) {
       const l = pedidos(d.ldDenovo);
