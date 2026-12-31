@@ -3163,3 +3163,46 @@ select.pill {
 .bn-st:empty { display: none; }
 .bn-st.ok { color: var(--ok); }
 .bn-st.ruim { color: var(--bad); }
+
+/* v2026.12.31zc: Entregas Motoboy, pagamento do dia e semana atual */
+.mbd-abas { display: flex; gap: 4px; margin: 4px 0 12px; padding: 3px; border-radius: 10px; background: var(--chip); }
+.mbd-abas button { flex: 1 1 0; min-height: 40px; padding: 0 6px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.mbd-abas button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+.mbd-dias { position: relative; display: flex; gap: 6px; margin: 0 0 12px; overflow-x: auto; scrollbar-width: none; }
+.mbd-dias button { flex: 1 0 46px; min-height: 44px; padding: 4px 2px; border: 1px solid var(--line); border-radius: 10px; background: none; color: inherit; font: inherit; font-size: 13px; font-weight: 600; line-height: 1.25; cursor: pointer; }
+.mbd-dias small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
+.mbd-dias button.on, .mbd-dias button.on small { border-color: #ffcc00; background: #ffcc00; color: #1a1a1a; }
+.mbd-topo { display: flex; justify-content: space-between; gap: 12px; padding: 10px 14px; border-radius: 12px; background: var(--sunk); }
+.mbd-topo small { display: block; font-size: 11.5px; color: var(--muted); }
+.mbd-topo b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.mbd-topo span:not(:first-child) { text-align: right; }
+.mbd-regra { margin: 8px 0; font-size: 12.5px; color: var(--muted); }
+.mbd-regra { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.modal .mbd-at { flex: none; min-height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: #ffcc00; color: #1a1a1a; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.modal .mbd-at:active { background: #eec300; }
+.modal .modal-box ul.mbd-lista { margin: 0 0 12px; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.mbd-lista .mbd-li { margin: 0; }
+#mb-msg:empty { display: none; }
+.mbd-li { display: grid; grid-template-columns: minmax(0, 1fr) 40px 56px 96px 190px; align-items: center; gap: 4px 12px; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+.mbd-li.sem { grid-template-columns: minmax(0, 1fr) 44px 44px 96px; }
+.mbd-li small { display: block; font-size: 11.5px; line-height: 1.35; color: var(--muted); }
+.mbd-li small.alerta { color: var(--warn); }
+.mbd-nome { min-width: 0; overflow-wrap: anywhere; }
+.mbd-n { text-align: center; font-variant-numeric: tabular-nums; }
+.mbd-li .mbd-n input { width: 52px; height: 34px; min-height: 34px; padding: 2px 4px; text-align: center; font-size: 16px; }
+.mbd-v { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mbd-v b { font-size: 15.5px; }
+.mbd-b { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.mbd-li.pago .mbd-v b, .mbd-li.pago .mbd-nome small { color: var(--ok); }
+.mbd-quadro { margin-bottom: 14px; }
+.mbd-quadro table { width: 100%; min-width: 0; font-size: 13px; }
+.mbd-quadro th, .mbd-quadro td { padding: 6px 7px; }
+.mbd-quadro { margin-bottom: 6px !important; }
+@media (max-width: 640px) { .mbd-quadro table { font-size: 12.5px; } .mbd-quadro th, .mbd-quadro td { padding: 6px 4px; } .mbd-quadro th { font-size: 11.5px; } .mbd-quadro th:first-child, .mbd-quadro td:first-child { padding-left: 10px; } .mbd-quadro th:last-child, .mbd-quadro td:last-child { padding-right: 10px; } }
+@media (max-width: 640px) {
+  .mbd-li { grid-template-columns: minmax(0, 1fr) 34px 54px 84px; gap: 6px 8px; }
+  .mbd-b { grid-column: 1 / -1; }
+  .mbd-b .btn { min-height: 32px; padding-top: 4px; padding-bottom: 4px; }
+  .mbd-b .link { font-size: 13px; }
+}
+.mbd-quadro td { white-space: nowrap; }
