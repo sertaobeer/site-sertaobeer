@@ -3205,3 +3205,4 @@ select.pill {
   .mbd-b .btn { min-height: 32px; padding-top: 4px; padding-bottom: 4px; }
   .mbd-b .link { font-size: 13px; }
 }
+.mbd-quadro td { white-space: nowrap; }
