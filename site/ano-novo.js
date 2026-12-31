@@ -1,8 +1,9 @@
-/* Feliz ano novo para a equipe (pedido do Tálisson, 31/12): aparece uma vez para cada pessoa que entra no site, em cada aparelho,
-   até o fim de 02/01/2027. Não usa o banco: o "já vi" fica no aparelho. Depois da data este arquivo pode ser apagado. */
+/* Feliz ano novo para a equipe (pedido do Tálisson, 31/12): em 31/12 aparece a cada vez que a página abre ou é atualizada;
+   depois da meia-noite, só para quem ainda não viu naquele aparelho, até o fim de 02/01/2027. Não usa o banco: o "já vi" fica no aparelho. Depois da data este arquivo pode ser apagado. */
 (function () {
   "use strict";
   var FIM = Date.parse("2027-01-03T00:00:00-03:00");
+  var SEMPRE_ATE = Date.parse("2027-01-01T00:00:00-03:00");
   if (Date.now() >= FIM) return;
   var CSS = `*{box-sizing:border-box;margin:0}.an{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:0;overflow:auto;overscroll-behavior:contain;background:rgba(0,0,0,.6);place-items:safe center;padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));font-family:Inter,system-ui,sans-serif;color:#000;-webkit-text-size-adjust:100%}
 .an[open]{display:grid}.an{outline:0}.an::backdrop{background:none}button:focus-visible{outline:3px solid #fff;outline-offset:-6px}.x:focus-visible{outline-color:#000}
@@ -31,7 +32,7 @@ button{font:700 17px Inter;border:0;cursor:pointer}.ok{width:100%;height:52px;bo
   function quem() {
     try { var g = JSON.parse(localStorage.getItem("conf-sessao") || "null"); return g && g.t && g.u ? "ano-novo-2027/" + (g.u.id != null ? g.u.id : g.u.nome) : ""; } catch (e) { return ""; }
   }
-  function viu(k) { if (vistos[k]) return true; try { return !!localStorage.getItem(k); } catch (e) { return false; } }
+  function viu(k) { if (vistos[k]) return true; if (Date.now() < SEMPRE_ATE) return false; try { return !!localStorage.getItem(k); } catch (e) { return false; } }
   function guarda(k) { vistos[k] = true; try { localStorage.setItem(k, "1"); } catch (e) {} }
   // só na tela inicial parada: nunca por cima de uma janela aberta ou de alguém digitando
   function livre() {
