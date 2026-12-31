@@ -6428,15 +6428,16 @@
   }
   /* ----- quadro dia a dia da semana ----- */
   function mbQuadro(s) {
-    const linhas = mbDiasSem(s.segunda).filter((d) => d <= S.mb.hoje && mbZeDia(s, d)).map((d) => {
+    const linhas = mbDiasSem(s.segunda).map((d) => {
+      if (d > S.mb.hoje || !mbZeDia(s, d)) return { d, vazio: true, n: 0, v: 0, pago: 0, falta: 0 }; // dia que ainda não chegou: só o valor por entrega
       const ks = mbdChaves(s, d).map((k) => mbdConta(s, d, k));
       const soma = (f) => ks.reduce((t, c) => t + f(c), 0);
       return { d, n: soma((c) => c.n), v: soma((c) => c.valor), pago: soma((c) => c.pago), falta: soma((c) => Math.max(0, c.falta)) };
     });
     const tot = (x) => linhas.reduce((t, l) => t + l[x], 0);
-    return `<div class="tablewrap mbd-quadro"><table><thead><tr><th>Dia</th><th class="r">Entregas</th><th class="r">Fixo do dia</th><th class="r">Marcado pago</th></tr></thead><tbody>${linhas
-      .map((l) => `<tr><td>${l.d === S.mb.hoje ? "hoje" : mbSem3(l.d)} ${MB_DM(l.d)}</td><td class="r num">${l.n}</td><td class="r num">${brl(l.v)}</td><td class="r num">${l.pago ? `<b class="${l.falta ? "" : "d-ok"}">${brl(l.pago)}</b>${l.falta ? `<br><small class="d-bad">falta ${brl(l.falta)}</small>` : ""}` : "–"}</td></tr>`)
-      .join("")}</tbody><tfoot><tr><td><b>Total</b></td><td class="r num"><b>${tot("n")}</b></td><td class="r num"><b>${brl(tot("v"))}</b></td><td class="r num"><b>${brl(tot("pago"))}</b></td></tr></tfoot></table></div>`;
+    return `<div class="tablewrap mbd-quadro"><table><thead><tr><th>Dia</th><th class="r">Cada<br>Zé</th><th class="r">Entregas</th><th class="r">Fixo do dia</th><th class="r">Pago</th></tr></thead><tbody>${linhas
+      .map((l) => `<tr><td>${l.d === S.mb.hoje ? "hoje" : mbSem3(l.d)} ${MB_DM(l.d)}</td><td class="r num"><b>${brl(mbCada(s, l.d)).replace(/^R\$\s*/, "")}</b></td><td class="r num">${l.vazio ? "–" : l.n}</td><td class="r num">${l.vazio ? "–" : brl(l.v)}</td><td class="r num">${l.pago ? `<b class="${l.falta ? "" : "d-ok"}">${brl(l.pago)}</b>${l.falta ? `<br><small class="d-bad">falta ${brl(l.falta)}</small>` : ""}` : "–"}</td></tr>`)
+      .join("")}</tbody><tfoot><tr><td><b>Total</b></td><td></td><td class="r num"><b>${tot("n")}</b></td><td class="r num"><b>${brl(tot("v"))}</b></td><td class="r num"><b>${brl(tot("pago"))}</b></td></tr></tfoot></table></div><p class="foot">Entrega do iFood: sempre ${brl(MB_FIXO)}, sem extra.</p>`;
   }
   const mbDiasSem = (seg) => [0, 1, 2, 3, 4, 5, 6].map((i) => mbMais(seg, i));
   /* ----- Semana atual: só acompanhar; nada é pago aqui ----- */

@@ -3196,7 +3196,9 @@ select.pill {
 .mbd-li.pago .mbd-v b, .mbd-li.pago .mbd-nome small { color: var(--ok); }
 .mbd-quadro { margin-bottom: 14px; }
 .mbd-quadro table { width: 100%; min-width: 0; font-size: 13px; }
-.mbd-quadro th, .mbd-quadro td { padding: 6px 8px; }
+.mbd-quadro th, .mbd-quadro td { padding: 6px 7px; }
+.mbd-quadro { margin-bottom: 6px !important; }
+@media (max-width: 640px) { .mbd-quadro table { font-size: 12.5px; } .mbd-quadro th, .mbd-quadro td { padding: 6px 5px; } }
 @media (max-width: 640px) {
   .mbd-li { grid-template-columns: minmax(0, 1fr) 34px 54px 84px; gap: 6px 8px; }
   .mbd-b { grid-column: 1 / -1; }
