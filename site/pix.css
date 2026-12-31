@@ -123,14 +123,23 @@ body:has(#modal .px-topo) #main { visibility: hidden; }
 .av-lin:focus-visible, .av-atalho:focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; border-radius: 14px; }
 .av-atalho { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; max-width: 720px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 14px; background: none; color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .av-atalho b { text-decoration: underline; text-underline-offset: 3px; }
-/* v2026.12.31zl: quadro de conta ou Pix pago, no mesmo amarelo do aviso de pedido */
-.pg-aviso { position: fixed; top: calc(14px + env(safe-area-inset-top)); right: 14px; z-index: 2147482000; display: grid; gap: 8px; width: min(320px, calc(100vw - 28px)); font-family: Inter, system-ui, sans-serif; }
+/* v2026.12.31zm: aviso de conta ou Pix pago, com selo verde */
+.px-selo { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px 2px 6px; border-radius: 999px; background: #dff5e6; color: #0a6b35; font-size: 12.5px; font-style: normal; font-weight: 700; line-height: 18px; white-space: nowrap; }
+.px-selo svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.px-dir { flex: none; display: grid; justify-items: end; gap: 2px; }
+.pg-aviso { position: fixed; top: calc(12px + env(safe-area-inset-top)); right: 12px; z-index: 2147482000; display: grid; gap: 8px; width: min(360px, calc(100vw - 24px)); font-family: Inter, system-ui, sans-serif; }
 .pg-aviso:empty { display: none; }
-.pg-aviso div { position: relative; border-radius: 14px; background: #ffcc00; color: #0e0e10; box-shadow: 0 12px 34px rgba(14, 14, 16, 0.28); }
-.pg-aviso button { display: grid; gap: 1px; width: 100%; padding: 11px 52px 12px 16px; border: 0; border-radius: 14px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.pg-aviso small { font-size: 13px; font-weight: 600; }
-.pg-aviso b { font-size: 19px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }
-.pg-aviso span { font-size: 14px; font-variant-numeric: tabular-nums; }
-.pg-aviso .x { position: absolute; top: 4px; right: 4px; display: block; width: 44px; height: 44px; padding: 0; }
-.pg-aviso .x svg { display: block; width: 20px; margin: auto; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.pg-aviso div { position: relative; border: 1px solid #e3e3e7; border-radius: 18px; background: #fff; color: #0e0e10; box-shadow: 0 14px 38px rgba(14, 14, 16, 0.2); animation: pago-entra 0.28s ease-out; }
+@keyframes pago-entra { from { transform: translateY(-14px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .pg-aviso div { animation: none; } }
+.pg-aviso button { display: flex; align-items: center; gap: 13px; width: 100%; min-height: 48px; padding: 13px 48px 13px 14px; border: 0; border-radius: 18px; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.pg-aviso i { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #0b8a43; color: #fff; }
+.pg-aviso i svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+.pg-aviso .t { min-width: 0; display: grid; gap: 1px; }
+.pg-aviso b { font-size: 16.5px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.25; overflow-wrap: anywhere; }
+.pg-aviso small { font-size: 13px; color: #5f5f68; }
+.pg-aviso .v { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; margin-top: 4px; }
+.pg-aviso strong { font-size: 19px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.pg-aviso .x { position: absolute; top: 2px; right: 2px; display: block; width: 44px; height: 44px; min-height: 0; padding: 0; color: #5f5f68; }
+.pg-aviso .x svg { display: block; width: 18px; margin: auto; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 .pg-aviso button:focus-visible { outline: 3px solid #0e0e10; outline-offset: -3px; }

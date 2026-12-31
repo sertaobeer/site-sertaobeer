@@ -10,7 +10,7 @@ self.addEventListener("push", (e) => {
   if (d.pago) e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((l) => l.forEach((c) => c.postMessage({ pagoNovo: d.pago }))));
   e.waitUntil(self.registration.showNotification(d.titulo || "Contas a pagar", {
     body: d.texto || "Abra o painel para ver.",
-    icon: "/icones/icone-192.png",
+    icon: d.pago ? "/icones/pago-192.png" : "/icones/icone-192.png",
     data: { url: d.url || "/#pix" },
   }));
 });
