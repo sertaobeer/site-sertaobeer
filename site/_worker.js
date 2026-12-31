@@ -5502,7 +5502,7 @@ async function roboZeStatus(db, env, req, dados) {
   await ligarConferir(db, "ze", info.quando, new Set(sit(1)), new Set(sit(0)));
   return { ok: true, ...info };
 }
-async function desligadosDados(db) {
+async function desligadosDados(db, env) {
   const so = (l) => (l ? { quando: l.quando, completo: l.completo, itens: l.itens.map((x) => [x.id, x.nome, x.ean, x.ativo, x.preco]) } : null);
   const lerZe = async () => {
     const ze = await lerMeta(db, "ze_status");
@@ -5531,7 +5531,7 @@ async function desligadosDados(db) {
     lerMeta(db, "produtos_pares"),
     lerMeta(db, "produtos_nomes"),
     desligadosPeloSite(db),
-    mudarDados(db),
+    mudarDados(db, env),
   ]);
   return {
     estoque,
@@ -5552,7 +5552,7 @@ async function desligadosDados(db) {
 }
 async function desligados(db, env, sessao, metodo, caminho, corpo) {
   if (metodo === "GET" && caminho === "/api/desligados") {
-    const [port, dados, portfolioZe] = await Promise.all([ifoodPortfolio(db), desligadosDados(db), zvProdutosPortfolio(db, env)]);
+    const [port, dados, portfolioZe] = await Promise.all([ifoodPortfolio(db), desligadosDados(db, env), zvProdutosPortfolio(db, env)]);
     return { ...ifoodCompletar(dados, port), portfolioZe, portfolioIfood: { ids: port.ids, em: port.em } };
   }
   if (metodo === "POST" && caminho === "/api/desligados/estoque") {
@@ -6492,7 +6492,10 @@ async function ligarDados(db) {
 }
 async function ligarApi(db, env, sessao, metodo, corpo) {
   // v2026.12.29x: a equipe também ativa, um produto por vez (igual à tela "Ativar/desativar produtos"); lote e Parar são do administrador
-  if (metodo === "GET") return ligarDados(db);
+  if (metodo === "GET") {
+    await zeSobras(db, env);
+    return ligarDados(db);
+  }
   if (metodo !== "POST") throw new Erro(404, "rota não encontrada");
   const d = await corpo();
   if (d.lote || d.parar) exigirAdmin(sessao);
@@ -6503,6 +6506,74 @@ async function ligarApi(db, env, sessao, metodo, corpo) {
   }
   const sumiram = await ligarCriar(db, env, sessao, d, "ligar");
   return { ok: true, sumiram, ...(await ligarDados(db)) };
+}
+// v2026.12.31w: o site liga e desliga no Zé SOZINHO, com o mesmo comando do interruptor do Seu Zé e o login que já usa para ler
+// os pedidos. Leva 1 ou 2 segundos e não depende do computador da loja nem do robô. Se o Zé recusar, volta para a fila antiga.
+const ZE_MUDA = "mutation sellerPutInventoryItem($input: PutInventoryItemInput!) { putInventoryItem(input: $input) { id productVariantId enabled } }";
+const ZE_ACHA = "query q($f: ProductInventoryFiltersInput! $p: PaginationInput!) { productInventory(filters: $f, pagination: $p) { items { productVariantId name isAvailable } } }";
+const ZE_DIR_LOTE = 15; // o Cloudflare deixa 50 chamadas por vez
+const zeDirIgual = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+// recusou há pouco: não insiste (repetir login errado pode travar a conta)
+async function zeDirPode(db, env) {
+  if (!zvLigado(env)) return false;
+  const v = await lerMeta(db, "ze_direto");
+  return !(v && v.falhou && Date.now() - msDe(v.falhou) < 10 * 60000);
+}
+async function zeDirUm(env, p) {
+  const quer = p.acao !== "desligar", rs = [], achou = [];
+  const ler = async (nome) => ((await zvChamar(env, ZE_ACHA, { f: { productName: nome }, p: { page: 1, perPage: 50 } })).productInventory || {}).items || [];
+  for (const a of p.alvos) {
+    let id = String(a.id || ""), nome = String(a.nome || "").replace(/\s+/g, " ").trim();
+    if (!id) {
+      const l = (await ler(nome)).filter((x) => zeDirIgual(x.name) === zeDirIgual(nome));
+      if (l.length !== 1) { rs.push({ nome, ok: false, r: l.length ? "tem mais de um produto com esse nome no Zé" : "não encontrei o produto no Zé" }); continue; }
+      id = String(l[0].productVariantId); nome = l[0].name; achou.push({ id, nome });
+    }
+    const m = (await zvChamar(env, ZE_MUDA, { input: { productVariantId: id, isAvailable: quer } })).putInventoryItem;
+    if (!m) throw new Erro(502, "o Seu Zé não confirmou o comando");
+    // quem dá a palavra final é a lista do Zé, lida depois do comando
+    let ok = null;
+    for (let v = 0; v < 2 && ok !== true; v++) {
+      if (v) await new Promise((r) => setTimeout(r, 900));
+      const x = (await ler(nome)).find((y) => String(y.productVariantId) === id);
+      ok = x ? x.isAvailable === quer : null;
+    }
+    if (ok === null && typeof m.enabled === "boolean") ok = m.enabled === quer; // mudou de nome no Zé: vale a resposta do comando
+    rs.push({ nome, ok: ok === true, r: ok === true ? "" : "mandei, mas o Zé não mostrou " + (quer ? "ligado" : "desligado") });
+  }
+  const ruins = rs.filter((x) => !x.ok);
+  return { ok: !!rs.length && !ruins.length, achou, res: ruins.length ? "erro: " + ruins.map((x) => (rs.length > 1 ? x.nome + ": " : "") + x.r).join("; ") : (quer ? "ligado " : "desligado ") + agora().slice(11, 16) };
+}
+// faz o que estiver na fila do Zé. false = não deu para fazer por aqui (quem chamou usa o robô)
+async function zeDireto(db, env) {
+  if (!(await zeDirPode(db, env))) return false;
+  // reserva a vez (outra tela pode estar fazendo o mesmo); "ligando" parado há mais de 45 s é de alguém que caiu no meio
+  const r = await db
+    .prepare("UPDATE ligar SET status='ligando', atualizado_em=?1 WHERE id IN (SELECT id FROM ligar WHERE app='ze' AND criado_em >= ?3 AND (status='pedido' OR (status='ligando' AND atualizado_em < ?2)) ORDER BY id LIMIT " + ZE_DIR_LOTE + ") RETURNING id, alvos, acao")
+    .bind(agora(), fmtBrasilia(Date.now() - 45000), fmtBrasilia(Date.now() - 2 * 3600000))
+    .all();
+  const fila = (r.results || []).map((x) => ({ id: x.id, acao: x.acao, alvos: jsonOu(x.alvos, []) })).sort((a, b) => a.id - b.id);
+  let falha = "";
+  const trabalhar = async () => {
+    for (let p; !falha && (p = fila.shift()); ) {
+      let x;
+      try { x = await zeDirUm(env, p); } catch (e) { falha = String((e && (e.texto || e.message)) || e).slice(0, 200); fila.push(p); return; }
+      if (x.achou.length) await ligarAchou(db, p.id, "ze", x.achou);
+      await db.batch([sqlLigarFim(db, p.id, "ze", x.ok, x.res), ...(x.ok ? sqlLigarDepois(db, p.id, "ze") : [])]);
+    }
+  };
+  await Promise.all([1, 2, 3, 4].map(trabalhar));
+  if (!falha) return true;
+  await db.batch([
+    ...fila.map((p) => db.prepare("UPDATE ligar SET status='pedido', atualizado_em=? WHERE id=? AND status='ligando'").bind(agora(), p.id)),
+    sqlMeta(db, "ze_direto", { falhou: agora(), erro: falha }),
+  ]);
+  return false;
+}
+// sobrou pedido (lote grande, ou alguém fechou a tela no meio): continua de onde parou
+async function zeSobras(db, env) {
+  const x = await db.prepare("SELECT id FROM ligar WHERE app='ze' AND criado_em >= ? AND (status='pedido' OR (status='ligando' AND atualizado_em < ?)) LIMIT 1").bind(fmtBrasilia(Date.now() - 2 * 3600000), fmtBrasilia(Date.now() - 45000)).first();
+  if (x) await zeDireto(db, env);
 }
 // põe na fila e chama quem faz. acao: 'ligar' ou 'desligar'
 async function ligarCriar(db, env, sessao, d, acao) {
@@ -6566,7 +6637,7 @@ async function ligarCriar(db, env, sessao, d, acao) {
       : sqlRegistro(db, sessao.nome, null, acao === "ligar" ? "mandou ligar produto" : "mandou desativar produto", { nome: (novos[0] || falta[0]).nome, onde: [...novos, ...falta.filter((p) => p.alvos.length)].map((p) => (p.app === "ze" ? "Zé" : "iFood")).join(" e ") }),
   ]);
   // já tem rodada chamada que ainda não pegou a fila: ela leva estes juntos (se escapar, o fim da rodada chama outra)
-  if (nZe && !(await zeExtViva(db)) && !abertos.some((x) => x.app === "ze" && x.status === "pedido" && Date.now() - msDe(x.criadoEm) < 5 * 60000)) {
+  if (nZe && !(await zeDireto(db, env)) && !(await zeExtViva(db)) && !abertos.some((x) => x.app === "ze" && x.status === "pedido" && Date.now() - msDe(x.criadoEm) < 5 * 60000)) {
     try {
       await chamarRobo(env, "ligar.yml", {});
     } catch (e) {
@@ -6579,26 +6650,29 @@ async function ligarCriar(db, env, sessao, d, acao) {
 // A pessoa pesquisa o produto e manda ligar ou desligar no Zé e no iFood de uma vez. Usa a mesma fila do botão Ligar.
 // /lista = os dois catálogos (a busca e o par Zé × iFood são feitos no navegador) · sem /lista = só o andamento.
 const MUDAR_MAX_PARES = 3000;
-async function mudarDados(db) {
+async function mudarDados(db, env) {
   const [pedidos, atual, loja, conectar, ext, ze] = await Promise.all([ligarLista(db), atualVer(db), lojaVista(db), ifoodFora(db), lerMeta(db, "ifood_ext_desliga"), lerMeta(db, "ext_ze_visto")]);
   // extZe: extensão do Zé no computador da loja (viva = deu sinal nos últimos 2 min). Sem ela quem faz é o robô da nuvem, que demora mais
   const extZe = ze ? { versao: ze.versao || "", viva: Date.now() - msDe(ze.em) < 2 * 60000 } : null;
-  return { pedidos, atual, loja, conectar, extDesliga: !!ext, extZe, agora: agora() };
+  return { pedidos, atual, loja, conectar, extDesliga: !!ext, extZe, zeDireto: await zeDirPode(db, env), agora: agora() };
 }
 async function mudarApi(db, env, sessao, metodo, caminho, corpo) {
   if (metodo === "GET" && caminho === "/api/mudar-produtos/lista") {
     const ze = await lerMeta(db, "ze_status");
     const itens = ze ? await lerPedacos(db, "ze_status_", ze.pedacos) : [];
     const so = (l) => (l ? { quando: l.quando, completo: l.completo, itens: l.itens.map((x) => [x.id, x.nome, x.ean, x.ativo, x.preco]) } : null);
-    const [todos, ativos, pares, ativados, mudar, port] = await Promise.all([lerIfood(db, "todos"), lerIfood(db, "ativos"), lerMeta(db, "produtos_pares"), ativadoLista(db), mudarDados(db), ifoodPortfolio(db)]);
+    const [todos, ativos, pares, ativados, mudar, port] = await Promise.all([lerIfood(db, "todos"), lerIfood(db, "ativos"), lerMeta(db, "produtos_pares"), ativadoLista(db), mudarDados(db, env), ifoodPortfolio(db)]);
     return ifoodCompletar({ ze: ze && { quando: ze.quando, itens }, ifoodTodos: so(todos), ifoodAtivos: so(ativos), pares: pares || {}, ativados, ...mudar }, port);
   }
   if (metodo === "POST" && caminho === "/api/mudar-produtos/atualizar") {
     await atualPedir(db, env, sessao);
-    return { ok: true, ...(await mudarDados(db)) };
+    return { ok: true, ...(await mudarDados(db, env)) };
   }
   if (caminho !== "/api/mudar-produtos") throw new Erro(404, "rota não encontrada");
-  if (metodo === "GET") return mudarDados(db);
+  if (metodo === "GET") {
+    await zeSobras(db, env);
+    return mudarDados(db, env);
+  }
   if (metodo !== "POST") throw new Erro(404, "rota não encontrada");
   const d = await corpo();
   const ids = (Array.isArray(d.ids) ? d.ids : []).map(Number).filter(Boolean).slice(0, 4);
@@ -6613,7 +6687,7 @@ async function mudarApi(db, env, sessao, metodo, caminho, corpo) {
       ...ids.map((id) => (d.cancelar ? db.prepare(`DELETE FROM ligar WHERE id=? AND ${feitos}`) : db.prepare(`UPDATE ligar SET status='resolvido' WHERE id=? AND ${feitos}`)).bind(id)),
       ...(muda.length ? [sqlRegistro(db, sessao.nome, null, d.cancelar ? "cancelou pedido de ativar/desativar produto" : "marcou como resolvido no Zé/iFood", { nome: muda[0].nome })] : []),
     ]);
-    return { ok: true, ...(await mudarDados(db)) };
+    return { ok: true, ...(await mudarDados(db, env)) };
   }
   // a loja ensina: "no iFood ele é este" ou "não tem no iFood"
   const en = (Array.isArray(d.ensina) ? d.ensina : [d.ensina]).filter((x) => x && typeof x === "object").slice(0, 2);
@@ -6635,7 +6709,7 @@ async function mudarApi(db, env, sessao, metodo, caminho, corpo) {
       sqlRegistro(db, sessao.nome, null, e.nao ? "marcou que o produto não tem no app" : ids.length ? "ensinou o nome do produto no app" : "desfez o nome ensinado", { nome: String(d.nome || "").slice(0, 160), app, nomeApp: String(e.nome || "").slice(0, 160) }),
     ]);
   }
-  if (en.length && !d.acao) return { ok: true, nomes: (await lerMeta(db, "produtos_nomes")) || {}, ...(await mudarDados(db)) };
+  if (en.length && !d.acao) return { ok: true, nomes: (await lerMeta(db, "produtos_nomes")) || {}, ...(await mudarDados(db, env)) };
   const acao = d.acao === "desligar" ? "desligar" : d.acao === "ligar" ? "ligar" : "";
   if (!acao) throw new Erro(400, "escolha ativar ou desativar");
   // a pessoa disse que estes dois são o mesmo produto: da próxima vez o site já sabe
@@ -6649,7 +6723,7 @@ async function mudarApi(db, env, sessao, metodo, caminho, corpo) {
       await db.batch([sqlMeta(db, "produtos_pares", pares)]);
     }
   }
-  return { ok: true, ...(en.length ? { nomes: (await lerMeta(db, "produtos_nomes")) || {} } : {}), ...(await mudarDados(db)) };
+  return { ok: true, ...(en.length ? { nomes: (await lerMeta(db, "produtos_nomes")) || {} } : {}), ...(await mudarDados(db, env)) };
 }
 // quantos pedidos não deram certo e ninguém resolveu (aviso do "O que falta hoje")
 async function mudarFalhas(db) {
@@ -6747,6 +6821,7 @@ async function gelarNaHora(env) {
       .prepare("SELECT id, nome, por, ze, ifood, ze_res, ifood_res FROM gelar WHERE chave LIKE 'mao:%' AND status='gelando' AND liga_em <= ? AND liga_em >= ? ORDER BY liga_em LIMIT 60")
       .bind(agora(), fmtBrasilia(Date.now() - 86400000))
       .all();
+    await zeSobras(db, env);
     if (!(r.results || []).length) return;
     const v = await lerMeta(db, "gelar_ifood_visto");
     const lojaAberta = !!(v && v.em && Date.now() - msDe(v.em) < 15 * 60000);
@@ -6765,7 +6840,7 @@ async function gelarNaHora(env) {
         await db.batch([db.prepare("INSERT INTO ligar (criado_em, por, nome, app, alvos, status, atualizado_em) VALUES (?,?,?,?,?,'pedido',?)").bind(agora(), x.por, x.nome, app, JSON.stringify(alvos), agora())]);
         if (app === "ze") nZe++;
       }
-    if (nZe && !(await zeExtViva(db)))
+    if (nZe && !(await zeDireto(db, env)) && !(await zeExtViva(db)))
       try {
         await chamarRobo(env, "ligar.yml", {});
       } catch (e) {

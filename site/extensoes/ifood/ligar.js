@@ -62,7 +62,9 @@ export function ligarIfood(alvos, execId) {
     if (mexeu) { await esperaAte(() => idsNaTela() && idsNaTela() !== antes, 4000); await esp(150); }
   }
   // janela que o iFood abriu por cima (confirmação, motivo, tempo de pausa…)
-  const janela = () => [...document.querySelectorAll('[role=dialog], [data-testid*=modal]')].find((e) => e.getBoundingClientRect().height > 0 && e.querySelector("button"));
+  // v4.1: o iFood deixa várias janelas prontas e ESCONDIDAS na página, do tamanho da tela; só conta a que a pessoa enxergaria
+  const aVista = (e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return r.height > 0 && r.width > 0 && c.visibility !== "hidden" && c.display !== "none" && Number(c.opacity) > 0; };
+  const janela = () => [...document.querySelectorAll('[role=dialog], [data-testid*=modal]')].find((e) => aVista(e) && (e.innerText || "").trim() && [...e.querySelectorAll("button")].some(aVista));
   // v3.2: nunca digita o nome completo de uma vez. Começa com 3 letras da palavra principal (pula "refrigerante", "cerveja"…) e
   // vai colocando de 3 em 3 até o produto aparecer. Se a lista acabar sem ele, recomeça pela palavra seguinte.
   // Quem decide se é o produto certo é sempre o código dele no iFood, nunca o nome.
@@ -186,7 +188,7 @@ export function ligarIfood(alvos, execId) {
           (linha(a) || tr).scrollIntoView({ block: "center" });
           (sw.closest("label") || sw).click();
           // se o iFood pedir confirmação, confirma
-          const confirmar = () => [...document.querySelectorAll("[role=dialog] button, [data-testid*=modal] button")].find((b) => (quer ? /ativar|confirmar|ligar|sim|continuar/i : /desativar|pausar|desligar|confirmar|continuar|\bsim\b/i).test(b.innerText || "") && !/cancelar|não|voltar/i.test(b.innerText || ""));
+          const confirmar = () => [...document.querySelectorAll("[role=dialog] button, [data-testid*=modal] button")].find((b) => aVista(b) && (quer ? /ativar|confirmar|ligar|sim|continuar/i : /desativar|pausar|desligar|confirmar|continuar|\bsim\b/i).test(b.innerText || "") && !/cancelar|não|voltar/i.test(b.innerText || ""));
           // com o filtro "Em venda" ou "Pausados" o produto some da lista quando muda: também é sinal de que pegou
           const pegou = () => { const t = linha(a); const s = t && chave(t); return s ? s.checked === quer : filtroMexido && !!primeiroId(); };
           let ok = false;
@@ -199,8 +201,17 @@ export function ligarIfood(alvos, execId) {
             if (ok) { await esp(800); ok = pegou(); } // o iFood pode recusar e voltar o botão
             if (!confirmar()) break; // a pergunta pode aparecer só depois que o botão muda
           }
+          // v4.1: o iFood às vezes demora a mostrar a mudança: procura o produto de novo antes de dizer que não deu
+          for (let v = 0; v < 3 && !ok && !janela() && campoBusca(); v++) {
+            digitar(campoBusca(), "");
+            await esp(v ? 3500 : 1500);
+            await buscarPeloNome(campoBusca(), a);
+            await esperaAte(() => { const t = linha(a); return !!t && !!chave(t); }, 3000);
+            const t = linha(a), s = t && chave(t);
+            ok = !!s && s.checked === quer;
+          }
           const j = janela();
-          if (j && !quer) { conta({ ...a, ok: false, detalhe: "o iFood abriu uma pergunta que eu não sei responder: " + (j.innerText || "").replace(/\s+/g, " ").trim().slice(0, 120) }); [...j.querySelectorAll("button")].find((b) => /cancelar|fechar|voltar/i.test((b.innerText || "") + (b.getAttribute("aria-label") || "")))?.click(); await esp(1000); continue; }
+          if (!ok && j) { conta({ ...a, ok: false, detalhe: "o iFood abriu uma pergunta que eu não sei responder: " + (j.innerText || "").replace(/\s+/g, " ").trim().slice(0, 120) }); [...j.querySelectorAll("button")].find((b) => /cancelar|fechar|voltar/i.test((b.innerText || "") + (b.getAttribute("aria-label") || "")))?.click(); await esp(1000); continue; }
           conta({ ...a, ok, detalhe: ok ? palavra : "cliquei mas o iFood não mostrou " + palavra });
         } catch (e) { conta({ ...a, ok: false, detalhe: "erro: " + (e && e.message ? e.message : e) }); }
       }
