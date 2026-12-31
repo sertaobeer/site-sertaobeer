@@ -225,31 +225,40 @@
       '<p class="vd-luz' + (d.pc ? " on" : "") + '"><i></i>' + (d.pc ? "Computador do caixa ligado" + (d.versaoPc ? ", versão " + Number(d.versaoPc).toFixed(1) : "") : "Computador do caixa desligado") + ". " + (d.quando ? "Preços do Linx lidos em " + lido() + "." : "A lista do Linx ainda não chegou.") + "</p>" + (!adm() ? "" : '<details class="vd-quem" data-vd-aj' + (ajustes || codigo || leitura || !temPreco ? " open" : "") + '><summary>Ajustes</summary><div class="vd-aj"><button class="btn" type="button" data-vd-ler>' + (leitura || "Ler preços do Linx") + "</button>" + htmlPc() + "</div>" +
         (pessoas ? '<details class="vd-quem"' + (pessoas.aberta ? " open" : "") + "><summary>Quem pode vender</summary>" + pessoas.map(function (f) { return '<label><input type="checkbox" data-vd-pode="' + f.id + '"' + (f.pode ? " checked" : "") + ">" + esc(f.nome) + "</label>"; }).join("") + '<p class="vd-sub">Administrador sempre pode.</p></details>' : "") + "</details>");
   }
-  // v2026.12.31y: pedidos finalizados (já baixados), separados por dia; tocar no pedido abre os detalhes. O total do dia é só do administrador
+  // v2026.12.31y: pedidos finalizados (já baixados). 31za: um dia por vez, escolhido em cima; tocar no pedido abre os detalhes. O total do dia é só do administrador
   function nomeDia(k) {
-    var s = k.slice(8, 10) + "/" + k.slice(5, 7), n = Math.round((Date.parse(fim.hoje) - Date.parse(k)) / 86400000);
-    return n === 0 ? "Hoje, " + s : n === 1 ? "Ontem, " + s : ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"][new Date(k + "T12:00:00Z").getUTCDay()] + ", " + s;
+    var n = Math.round((Date.parse(fim.hoje) - Date.parse(k)) / 86400000);
+    return n === 0 ? "Hoje" : n === 1 ? "Ontem" : ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"][new Date(k + "T12:00:00Z").getUTCDay()];
+  }
+  function plural(n, t) { return n + " " + t + (n === 1 ? "" : "s"); }
+  // a equipe escreve "balcao" de vários jeitos no nome do cliente
+  function nomeFim(x) {
+    if (x.tipo === "ifood") return "iFood " + x.pedido;
+    var c = (x.cliente || "").trim();
+    return !c ? "Venda " + x.id : /^balcao$/.test(limpo(c)) ? "Balcão" : c.charAt(0).toUpperCase() + c.slice(1);
   }
   function htmlFim(x) {
-    var li = function (a, b) { return "<li><span>" + a + "</span><b>" + b + "</b></li>"; };
-    return '<details class="vd-fin"><summary><b>' + esc(x.tipo === "ifood" ? "iFood " + x.pedido : x.cliente || "Venda " + x.id) + "</b><strong>" + brl(x.centavos) + "</strong><span>" + htmlItensDe(x) + "</span><small>" + esc(x.mudou_em.slice(11, 16)) + ", " + esc(x.pagos ? x.forma : formas(x)) + '</small></summary><ul class="vd-res">' +
-      x.itens.map(function (i) { return li(i[2] + " " + esc(i[1]) + (i[4] ? "<small>" + ajuste(i).slice(2) + "</small>" : ""), brl((cent(i[3]) + (i[4] || 0)) * i[2])); }).join("") +
+    var li = function (a, b) { return "<li><span>" + a + "</span><b>" + b + "</b></li>"; }, nome = function (i) { return i[2] + "x " + esc(F.ficha(i[0], i[1]).nome); }, n = x.itens.length, cabe = n > 3 ? 2 : n;
+    return '<details class="vd-fin"><summary><span class="vd-hora">' + esc(x.mudou_em.slice(11, 16)) + "</span><b>" + esc(nomeFim(x)) + "</b><strong>" + brl(x.centavos) + '</strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg><span class="vd-its2">' + x.itens.slice(0, cabe).map(nome).join("<br>") + (n > cabe ? "<br>e mais " + (n - cabe) + " produtos" : "") + "</span><small>" + (x.pagos ? x.pagos.map(function (p) { return "<i>" + esc(p[0]) + "</i>"; }).join("") : "<i>" + esc(x.forma) + "</i>") + '</small></summary><div class="vd-find"><ul class="vd-res">' +
+      x.itens.map(function (i) { return li(nome(i) + (i[2] > 1 ? "<small>" + brl(cent(i[3]) + (i[4] || 0)) + " cada</small>" : ""), brl((cent(i[3]) + (i[4] || 0)) * i[2])); }).join("") +
       (x.pagos ? x.pagos.map(function (p) { return li("Pago em " + esc(p[0]), brl(p[1])); }).join("") : "") + (x.recebido ? li("O cliente deu " + brl(x.recebido), "Troco " + brl(troco(x))) : "") +
-      '</ul><p class="vd-sub">Venda ' + x.id + (x.por ? ", feita por " + esc(x.por) : "") + " às " + esc(x.criado_em.slice(11, 16)) + (x.mudou_por ? ". Finalizada por " + esc(x.mudou_por) : "") + ".</p></details>";
+      '</ul><p class="vd-sub">Venda ' + x.id + ", às " + esc(x.criado_em.slice(11, 16)) + (x.por ? ", por " + esc(x.por) : "") + (x.mudou_por ? "<br>Finalizada por " + esc(x.mudou_por) : "") + "</p></div></details>";
   }
   function htmlFins() {
     if (!fim) return '<p class="vd-sub">' + (erro ? '<button class="btn" type="button" data-vd-fins>Tentar de novo</button>' : "Carregando os pedidos") + "</p>";
-    var dias = [];
-    fim.vendas.forEach(function (x) { var k = x.mudou_em.slice(0, 10), g = dias[dias.length - 1]; if (!g || g.k !== k) dias.push(g = { k: k, l: [] }); g.l.push(x); });
-    return (dias.length ? dias.map(function (g) {
-      return '<section><h4 class="vd-dia"><span>' + nomeDia(g.k) + "</span><small>" + g.l.length + (g.l.length === 1 ? " pedido" : " pedidos") + (adm() ? ", " + brl(g.l.reduce(function (s, x) { return s + x.centavos; }, 0)) : "") + "</small></h4>" + g.l.map(htmlFim).join("") + "</section>";
-    }).join("") : '<p class="vd-sub">Nenhum pedido finalizado nos últimos 7 dias.</p>') + (fim.antes ? '<button class="vd-if" type="button" data-vd-antes>Ver dias anteriores</button>' : "");
+    var dias = [fim.hoje], l = fim.vendas.filter(function (x) { var k = x.mudou_em.slice(0, 10); if (dias.indexOf(k) < 0) dias.push(k); return k === fim.dia; });
+    return '<div class="vd-dias" role="group" aria-label="Dia">' + dias.map(function (k) { return '<button type="button" data-vd-dia="' + k + '" aria-pressed="' + (k === fim.dia) + '"><b>' + nomeDia(k) + "</b><small>" + k.slice(8, 10) + "/" + k.slice(5, 7) + "</small></button>"; }).join("") + (fim.antes ? '<button type="button" data-vd-antes><b>Mais</b><small>dias antes</small></button>' : "") + "</div>" +
+      (l.length ? '<div class="vd-dtot"><span>' + plural(l.length, "pedido") + "</span>" + (adm() ? "<b>" + brl(l.reduce(function (s, x) { return s + x.centavos; }, 0)) + "</b>" : "") + '</div><div class="vd-fl">' + l.map(htmlFim).join("") + "</div>" : '<p class="vd-sub">Nenhum pedido finalizado ' + (fim.dia === fim.hoje ? "hoje ainda" : "nesse dia") + ".</p>");
+  }
+  function pintaFins() {
+    var e = $(".vd-dias"), x = e ? e.scrollLeft : 0; pinta(); e = $(".vd-dias"); e.scrollLeft = x;
+    var m = $('.vd-dias [aria-pressed="true"]'); if (m) { m.focus({ preventScroll: true }); m.scrollIntoView({ block: "nearest", inline: "nearest" }); }
   }
   function buscaFins(ate) {
     return api("GET", "/api/vender/finalizados/" + ate).then(function (r) {
       if (vista !== "fins") return;
-      if (fim) { fim.vendas = fim.vendas.concat(r.vendas); fim.antes = r.antes; } else fim = r;
-      var m = $("#modal"), y = m.scrollTop; erro = ""; pinta(); m.scrollTop = y;
+      if (fim) { fim.vendas = fim.vendas.concat(r.vendas); fim.antes = r.antes; fim.dia = ate; } else { fim = r; fim.dia = r.hoje; }
+      erro = ""; pintaFins();
     }).catch(function (e) { if (vista === "fins") falha(frase(e)); });
   }
   function abreFins() {
@@ -520,6 +529,7 @@
     if (x.vdDenovo !== undefined) carregar();
     else if (x.vdTipo) { v = nova(x.vdTipo); vista = "montar"; erro = ""; pinta(x.vdTipo === "ifood" ? "#vd-ped" : "#vd-q"); }
     else if (x.vdFins !== undefined) abreFins();
+    else if (x.vdDia) { fim.dia = x.vdDia; erro = ""; pintaFins(); }
     else if (x.vdAntes !== undefined) { b.disabled = true; buscaFins(fim.antes); }
     else if (x.vdVaga) abreVaga(Number(x.vdVaga));
     else if (x.vdLarga !== undefined) {
