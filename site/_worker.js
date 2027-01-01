@@ -9885,8 +9885,9 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
   if (!/^[0-9a-f]{32}$/.test(chave)) throw new Erro(400, "pedido inválido, abra a página de novo");
   const nome = String(d.nome || "").normalize("NFC").replace(/[^\p{L} '-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 24).toLowerCase().replace(/(^|[ '-])\p{L}/gu, (x) => x.toUpperCase());
   if ((nome.match(/\p{L}/gu) || []).length < 2) throw new Erro(400, "escreva o seu nome");
-  const { pagos, forma } = venderPagamento(d, "balcao"); // v2026.12.31e: o cliente também pode dividir em duas formas
-  if (pagos) pagos.sort((a, b) => VENDER_FORMAS.balcao.indexOf(a[0]) - VENDER_FORMAS.balcao.indexOf(b[0]));
+  // v2027.01.01g: o cliente paga em uma forma só (dividir em duas continua no Vender). Página antiga ainda aberta recebe o aviso
+  if (d.pagos) throw new Erro(400, "o pagamento agora é em uma forma só, abra a página de novo");
+  const { forma } = venderPagamento(d, "balcao");
   const pede = Array.isArray(d.itens) ? d.itens : [];
   if (!pede.length) throw new Erro(400, "escolha pelo menos um produto");
   if (pede.length > 40) throw new Erro(400, "pedido com produtos demais, chame a equipe");
@@ -9902,7 +9903,6 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
     itens.push([cod, x[1], q, x[3], p - Math.round(x[3] * 100)]);
   }
   if (centavos !== Number(d.centavos)) throw new Erro(409, "um preço mudou agora, confira o total de novo");
-  if (pagos && pagos[0][1] + pagos[1][1] !== centavos) throw new Erro(400, "as duas formas não somam o total");
   await venderTabela(db);
   await venderVencer(db);
   const ip = String(req.headers.get("cf-connecting-ip") || "").trim(), rede = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip;
@@ -9919,7 +9919,7 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
     let cliente = nome;
     for (let k = 2; usados.has(igual(cliente)); k++) cliente = nome + " " + k;
     const v = await db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, forma, pagos, itens, centavos, cliente, origem, envio_ms) SELECT ?,?,'QR Code','balcao',?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM vendas_montadas WHERE status='esperando' AND cliente=?) AND (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND origem IS NOT NULL)<? AND (SELECT COUNT(*) FROM vendas_montadas WHERE origem=? AND envio_ms>?)<? ON CONFLICT(chave) DO NOTHING RETURNING id, cliente, centavos")
-      .bind(chave, agora(), pagos ? pagos.map((p) => p[0]).join(" + ") : forma, pagos ? JSON.stringify(pagos) : null, JSON.stringify(itens), centavos, cliente, origem, Date.now(), cliente, PEDIDO_ABERTOS, origem, desde, PEDIDO_POR_REDE).first();
+      .bind(chave, agora(), forma, null, JSON.stringify(itens), centavos, cliente, origem, Date.now(), cliente, PEDIDO_ABERTOS, origem, desde, PEDIDO_POR_REDE).first();
     if (v) return { ok: true, nome: v.cliente, centavos: v.centavos, _aviso: { id: v.id, cliente: v.cliente, un: itens.reduce((a, x) => a + x[2], 0), centavos: v.centavos } };
   }
   throw new Erro(503, "não consegui guardar o pedido, tente de novo");
