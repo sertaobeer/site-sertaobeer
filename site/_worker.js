@@ -10338,7 +10338,7 @@ async function pedidoMeus(db, req) {
   await venderTabela(db);
   const eu = await cliSessao(db, req);
   if (!eu) throw new Erro(401, "entre de novo com o seu celular e senha");
-  const l = await db.prepare("SELECT v.criado_em, v.forma, v.itens, v.centavos, v.status, v.envio, e.taxa, e.confirma, r.estado AS rota FROM vendas_montadas v LEFT JOIN pedido_entrega e ON e.id=v.id LEFT JOIN entrega_rota r ON r.id=v.id WHERE v.quem=? AND COALESCE(v.mudou_por,'')<>'o cliente alterou' ORDER BY v.id DESC LIMIT 20").bind(eu.id).all();
+  const l = await db.prepare("SELECT v.criado_em, v.forma, v.itens, v.centavos, v.status, v.envio, e.taxa, e.confirma, r.estado AS rota FROM vendas_montadas v LEFT JOIN pedido_entrega e ON e.id=v.id LEFT JOIN entrega_rota r ON r.id=v.id WHERE v.quem=? AND COALESCE(v.mudou_por,'')<>'o cliente alterou' AND COALESCE(v.mudou_por,'') NOT LIKE '% (alterou)' ORDER BY v.id DESC LIMIT 20").bind(eu.id).all();
   return { pedidos: (l.results || []).map((v) => ({ em: v.criado_em, forma: v.forma, centavos: v.centavos, entrega: v.taxa !== null, taxa: v.taxa || 0, estado: v.status === "cancelada" ? "cancelado" : v.rota === "rota" || v.rota === "entregue" || v.rota === "voltou" ? v.rota : v.status === "lancada" && v.taxa === null ? "fim" : v.rota || v.envio || v.status === "lancada" ? "preparo" : "recebido", ...(v.confirma && v.status !== "cancelada" && v.rota !== "entregue" && v.criado_em > depoisDe(-86400000) ? { confirma: v.confirma } : {}), itens: JSON.parse(v.itens).filter((x) => v.taxa === null || !ehTaxa(x)).map((x) => [x[0], x[1], x[2]]) })) };
 }
 // Entrega: começa DESLIGADA até a loja estar pronta para receber (administrador liga). Taxa única, só em Crateús, sem pedido mínimo; o motoqueiro leva a maquininha (Tálisson, 01/01).
@@ -10751,7 +10751,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
       if (eraEntrega && !itens.some(ehTaxa)) throw new Erro(400, "é um pedido de entrega, deixe a taxa de entrega na venda");
       const [n] = await db.batch([
         db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, pedido, forma, itens, centavos, recebido, pagos, cliente, quem) SELECT ?,?,por,?,?,?,?,?,?,?,?,quem FROM vendas_montadas WHERE " + pode + " RETURNING *").bind(chave, agora(), d.tipo, pedido || null, forma, JSON.stringify(itens), centavos, recebido, pagos ? JSON.stringify(pagos) : null, cliente || null, velha),
-        db.prepare("UPDATE vendas_montadas SET status='cancelada', mudou_em=?, mudou_por=? WHERE " + pode).bind(agora(), sessao.nome, velha),
+        db.prepare("UPDATE vendas_montadas SET status='cancelada', mudou_em=?, mudou_por=? WHERE " + pode).bind(agora(), sessao.nome + " (alterou)", velha),
         // o endereço e o código de entrega passam para o número novo: o papel que já saiu continua valendo para o motoqueiro
         db.prepare("UPDATE pedido_entrega SET id=(SELECT id FROM vendas_montadas WHERE chave=?), troco=CASE WHEN ?='Dinheiro' THEN ? ELSE 0 END WHERE id=? AND EXISTS (SELECT 1 FROM vendas_montadas WHERE chave=?)").bind(chave, forma, recebido, velha, chave),
         db.prepare("DELETE FROM entrega_rota WHERE id=? AND estado='voltou' AND EXISTS (SELECT 1 FROM vendas_montadas WHERE chave=?)").bind(velha, chave),
@@ -11281,7 +11281,7 @@ function entMostra(x, nomes) {
   const e = jsonOu(x.endereco, {}), b = { id: x.id, codigo: x.codigo, estado: x.estado, cliente: x.cliente || "Cliente", bairro: String(e.bairro || ""), total: x.centavos, forma: x.forma, pegou: x.pegou_em, saiu: x.saiu_em, entregue: x.entregue_em, cancelado: x.status === "cancelada" };
   if (x.estado === "entregue" || b.cancelado) return b;
   const t = (k) => String(e[k] || "").slice(0, 200), dinheiro = x.pagos ? 0 : x.forma === "Dinheiro" ? x.centavos : 0;
-  return { ...b, fone: String(x.fone || "").replace(/\D/g, ""), rua: t("rua"), numero: t("numero"), cidade: t("cidade"), cep: t("cep"), complemento: t("complemento"), referencia: t("referencia"), obs: String(x.obs || "").slice(0, 400), taxa: x.taxa || 0, pagos: x.pagos ? jsonOu(x.pagos, null) : null, recebe: dinheiro && x.troco > dinheiro ? x.troco : 0, itens: jsonOu(x.itens, []).map((i) => [papelNome(i, nomes), i[2]]) };
+  return { ...b, fone: String(x.fone || "").replace(/\D/g, ""), rua: t("rua"), numero: t("numero"), cidade: t("cidade"), cep: t("cep"), complemento: t("complemento"), referencia: t("referencia"), obs: String(x.obs || "").slice(0, 400), taxa: x.taxa || 0, pagos: x.pagos ? jsonOu(x.pagos, null) : null, recebe: dinheiro && x.troco > dinheiro ? x.troco : 0, itens: jsonOu(x.itens, []).filter((i) => !ehTaxa(i)).map((i) => [papelNome(i, nomes), i[2]]) };
 }
 // a semana dele, dia a dia, como no Zé Entregador: o nosso app na hora; Zé e iFood como estão nas Entregas Motoboy (null = a loja ainda não leu aquele dia)
 async function entSemana(db, k, seg, hoje) {
