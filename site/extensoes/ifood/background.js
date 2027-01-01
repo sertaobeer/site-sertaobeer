@@ -1,7 +1,5 @@
-// Trabalho automático da extensão: a cada X minutos (no horário da loja) abre o Catálogo do iFood numa aba
-// em segundo plano, lê os produtos Em venda e manda para o site. 1 vez por dia lê também o catálogo inteiro.
-// v2.1: a leitura "Em venda" (rápida) tem prioridade e nunca fica esperando a leitura do catálogo inteiro (longa):
-// as duas podem rodar ao mesmo tempo, cada uma na sua aba.
+// v4.4 (pedido do Tálisson, vídeo de 01/01): para ligar ou desligar, só abre o Catálogo, marca Todos, busca o nome e muda. Sozinha, a extensão lê
+// apenas os "Em venda", 1 vez por hora (e no botão "Atualizar agora" do site). O catálogo inteiro não é mais lido todo dia, só pelo botão da extensão.
 // v2.2: "Bebidas gelando" – de 5 em 5 min pergunta ao site se tem produto para LIGAR (chegou na nota há 8 h e está
 // desligado) e liga no Catálogo, numa aba própria. Só liga o que o site pedir; o que já está ligado não é mexido.
 // v3.1: a mesma fila também DESLIGA produto (tela "Ativar/desativar produtos" do site), e o site avisa na pergunta de
@@ -21,7 +19,7 @@ import { lerPedidosIfood } from "./pedidos.js";
 // se pediu, abre a página Pedidos do portal numa aba em segundo plano, copia a lista e manda ao site. Só lê.
 
 const URL_CATALOGO = "https://portal.ifood.com.br/catalog/items/active";
-const PADRAO = { site: "https://sertaobeer.pages.dev", token: "", intervalo: 60, horaIni: 8, horaFim: 23, completoHora: 7 };
+const PADRAO = { site: "https://sertaobeer.pages.dev", token: "", horaIni: 8, horaFim: 23 };
 const LIMITE_MS = { ideal: 20 * 60 * 1000, ativos: 15 * 60 * 1000, todos: 75 * 60 * 1000 }; // depois disso a leitura é dada como travada
 const cfg = async () => { const g = await chrome.storage.local.get(Object.keys(PADRAO)); return { ...PADRAO, ...g, site: g.site || PADRAO.site }; };
 // o site recusou o código: marca, para o próprio site mandar outro quando um administrador abrir
@@ -31,9 +29,8 @@ const estado = async (patch) => { const n = { ...(await lerEstado()), ...patch }
 const horaLocal = () => new Date().getHours();
 
 async function agendar() {
-  const c = await cfg();
   await chrome.alarms.clear("ler");
-  await chrome.alarms.create("ler", { periodInMinutes: Math.max(10, Number(c.intervalo) || 60), delayInMinutes: 1 });
+  await chrome.alarms.create("ler", { periodInMinutes: 60, delayInMinutes: 1 });
   await chrome.alarms.clear("gelar");
   await chrome.alarms.create("gelar", { periodInMinutes: 5, delayInMinutes: 2 });
   await chrome.alarms.clear("pedidos");
@@ -42,12 +39,9 @@ async function agendar() {
 }
 chrome.runtime.onInstalled.addListener(async () => {
   estado({ rodando: {} });
-  // v3.3: produtos de 1 em 1 hora (pedido do Tálisson, para não abrir o iFood à toa). Quem tinha 30 min guardado passa para 60.
-  if ((Number((await cfg()).intervalo) || 0) < 60) await chrome.storage.local.set({ intervalo: 60 });
   agendar();
 });
 chrome.runtime.onStartup.addListener(() => { estado({ rodando: {} }); agendar(); }); // navegador reaberto: nada está rodando
-chrome.storage.onChanged.addListener((m) => { if (m.intervalo) agendar(); });
 
 // ---- leituras em andamento (guardadas: o navegador pode "adormecer" esta parte da extensão no meio de uma leitura)
 const lerRodando = async () => (await chrome.storage.session.get("rodando")).rodando || {};
@@ -73,21 +67,11 @@ chrome.alarms.onAlarm.addListener(async (a) => {
     return;
   }
   if (a.name !== "ler") return;
-  const c = await cfg();
-  const h = horaLocal();
+  const c = await cfg(), h = horaLocal();
   if (h < c.horaIni || h > c.horaFim) return;
-  const e = await lerEstado();
-  // 1) Em venda: sempre (é o que o robô usa para comparar)
-  // se o botão do site acabou de ler, não abre o iFood de novo
-  const lidoAgora = e.ativos?.quando && Date.now() - Date.parse(e.ativos.quando) < 20 * 60000;
-  if (!lidoAgora && !(await emAndamento("ativos"))) await iniciar("ativos", "automático");
-  // 2) catálogo inteiro: 1 vez por dia, a partir da hora escolhida, só depois de já ter uma leitura Em venda de hoje
-  const ultimoCompleto = e.todos?.quando ? Date.parse(e.todos.quando) : 0;
-  const temAtivosHoje = e.ativos?.quando && new Date(e.ativos.quando).toDateString() === new Date().toDateString();
-  if (h >= c.completoHora && temAtivosHoje && Date.now() - ultimoCompleto > 20 * 3600 * 1000 && !(await emAndamento("todos"))) await iniciar("todos", "automático");
-  // 3) portfólio ideal: 1 vez por dia; se der errado, tenta de novo só depois de 3 horas
-  const ultimoIdeal = e.ideal?.quando ? Date.parse(e.ideal.quando) : 0;
-  if (temAtivosHoje && Date.now() - ultimoIdeal > 20 * 3600 * 1000 && Date.now() - (e.idealTentou || 0) > 3 * 3600 * 1000 && !(await emAndamento("ideal"))) { await estado({ idealTentou: Date.now() }); await iniciar("ideal", "automático"); }
+  // só os "Em venda": quem não está nessa lista está desativado. Se acabou de ser lido (botão do site, Chrome reaberto), espera a próxima hora
+  const { ativos } = await lerEstado();
+  if (!(ativos?.quando && Date.now() - Date.parse(ativos.quando) < 50 * 60000) && !(await emAndamento("ativos"))) await iniciar("ativos", "automático");
 });
 
 // v3.3: a página do iFood às vezes fica "carregando" para sempre por causa de um arquivo que não termina (propaganda, chat,
@@ -140,7 +124,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, m) => {
   const p = await lerPed();
   if (p && p.tabId === tabId && !p.login && !p.entrando) return porLeitor(tabId, lerPedidosIfood, [p.execId, p.dia]).catch(() => {});
 });
-// a leitura parou porque o iFood saiu da conta e agora alguém entrou em outra aba: lê de novo na hora, sem esperar a próxima vez
+// o iFood tinha saído da conta e agora alguém entrou em outra aba: faz logo o que estava na fila e lê de novo
 async function voltouAConta(t) {
   if (!dentroDoPortal(t) || !(await lerEstado()).deslogado) return;
   await esperar(4000);
@@ -150,6 +134,7 @@ async function voltouAConta(t) {
   await chrome.storage.local.set({ acessarOk: true });
   const { abaEntrar } = await chrome.storage.session.get("abaEntrar");
   if (abaEntrar === t.id) { await chrome.storage.session.remove("abaEntrar"); chrome.tabs.remove(t.id).catch(() => {}); }
+  gelarVerificar().catch(() => {});
   if (!(await emAndamento("ativos"))) iniciar("ativos", "entrou no iFood");
 }
 // leitura de produtos que não saiu do começo em 7 min: encerra com o motivo, em vez de ficar "lendo" sem fim
@@ -305,6 +290,9 @@ async function terminar(execId, msg) {
   try {
     const s = await comTentativas(() => enviarSite(msg.saida));
     await estado({ ultimoErro: null, deslogado: false, [modo]: { quando, total: s.total, ativos: s.ativos, completo: msg.saida.completo } });
+    // o portfólio ideal (poucas páginas) é renovado junto, no máximo 1 vez por semana
+    const ideal = (await lerEstado()).ideal;
+    if (modo === "ativos" && Date.now() - ((await lerEstado()).idealTentou || 0) > 86400000 && Date.now() - (Date.parse((ideal && ideal.quando) || "") || 0) > 7 * 86400000 && !(await emAndamento("ideal"))) { await estado({ idealTentou: Date.now() }); await iniciar("ideal", r.origem); }
   } catch (e) {
     await estado({ ultimoErro: { quando, texto: `${nomeModo}: li o iFood mas não consegui mandar ao site: ${e.message}` } });
   }

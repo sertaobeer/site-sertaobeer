@@ -9,12 +9,9 @@
 <input id="token" type="password" autocomplete="off">
 <small>Fica guardado só neste navegador. Não mande este código para ninguém.</small>
 <div class="linha">
-  <div><label for="intervalo">Ler a cada (minutos)</label><input id="intervalo" type="number" min="10" value="60"></div>
-  <div><label for="horaIni">Das (hora)</label><input id="horaIni" type="number" min="0" max="23" value="8"></div>
+  <div><label for="horaIni">Ler das (hora)</label><input id="horaIni" type="number" min="0" max="23" value="8"></div>
   <div><label for="horaFim">Até (hora)</label><input id="horaFim" type="number" min="0" max="23" value="23"></div>
 </div>
-<label for="completoHora">Ler o catálogo inteiro 1 vez por dia, a partir das (hora)</label>
-<input id="completoHora" type="number" min="0" max="23" value="7">
 <button id="salvar">Salvar</button>
 <div id="msg"></div>
 <script src="opcoes.js"></script>
