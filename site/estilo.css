@@ -3212,3 +3212,4 @@ select.pill {
   .mbd-b .link { font-size: 13px; }
 }
 .mbd-quadro td { white-space: nowrap; }
+.btn.if-abrir { display: inline-block; margin: 6px 0; text-decoration: none; }

@@ -1,7 +1,9 @@
 // Botão "Buscar pedidos agora" do site: roda DENTRO da página Pedidos do Portal do Parceiro (navegador já logado).
 // Só LÊ: espera a lista carregar, aperta "Carregar mais"/"Ver mais" se houver, e copia o texto da página
 // (igual ao favorito "Enviar ao caixa" / Ctrl+A Ctrl+C). Não aceita, não cancela e não muda nada no iFood.
-export function lerPedidosIfood(execId, diaAlvo) {
+// v4.3: pronta = a página já estava aberta de uma leitura anterior; em vez de abrir o portal do zero (uns 50 s no PC da loja),
+// sai para o Início e volta para Pedidos pelo menu do próprio portal, que busca a lista de novo (1 a 3 s).
+export function lerPedidosIfood(execId, diaAlvo, pronta) {
   if (window.__sbPedidos) return "ja-rodando";
   window.__sbPedidos = true;
   const fim = (msg) => { window.__sbPedidos = false; chrome.runtime.sendMessage({ tipo: "pedidos-resultado", execId, url: location.href, ...msg }); };
@@ -83,8 +85,8 @@ export function lerPedidosIfood(execId, diaAlvo) {
     return { v: 3, dia: diaAlvo || "", completo, dias: res, pedidos };
   };
   // devolve o resultado, ou null se a página não entregou a lista do jeito esperado (aí vale o texto da tela)
-  const lerPelaLista = async () => {
-    document.dispatchEvent(new CustomEvent("sb-ifood-pede"));
+  const lerPelaLista = async (jaChegou) => {
+    if (!jaChegou) document.dispatchEvent(new CustomEvent("sb-ifood-pede"));
     if (!listas.size && !(await esperaLista(0, 8000)) && !listas.size) return null;
     let pag = Math.min(...listas.keys());
     if (pag !== 0) return null;
@@ -112,8 +114,22 @@ export function lerPedidosIfood(execId, diaAlvo) {
   const tiraAvisos = () => {
     for (const bt of document.querySelectorAll("button, a, [role=button]")) if (/^(Pular|Fechar|Agora não|Entendi)$/i.test((bt.innerText || "").trim())) bt.click();
   };
+  const doMenu = (nome) => document.querySelector(`[data-testid^="sidebar-single-item-${nome}"]`);
+  const buscarDeNovo = async () => {
+    if (!doMenu("home") || !doMenu("orders")) return false;
+    doMenu("home").click();
+    if (!(await esperaAte(() => !location.pathname.startsWith("/orders") && !!doMenu("orders"), 5000))) return false;
+    listas.clear(); // só vale o que chegar daqui para a frente
+    doMenu("orders").click();
+    return esperaLista(0, 12000);
+  };
   (async () => {
     try {
+      if (pronta && temLista()) {
+        andamento("lendo os pedidos");
+        const r = (await buscarDeNovo()) ? (chrome.runtime.sendMessage({ tipo: "pedidos-viva", execId }).catch(() => {}), await lerPelaLista(true).catch(() => null)) : null;
+        return fim(r || { erro: "a página pronta não respondeu" }); // quem chamou abre a página do zero
+      }
       andamento("abrindo a página Pedidos do iFood");
       const ok = await esperaAte(() => temLista() || semPedidos() || naLogin(), 60000);
       if (naLogin()) { window.__sbPedidos = false; chrome.runtime.sendMessage({ tipo: "pedidos-login", execId }).catch(() => {}); return; }

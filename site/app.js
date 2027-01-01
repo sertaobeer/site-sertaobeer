@@ -2945,7 +2945,7 @@
   const ldMeta = (app) => { const m = app === "ze" && PG_ADM.vivo && (PG_ADM.vivo.metas || []).find((x) => x.id === "idealPortfolioRate"); return (m && m.meta) || LD_META; };
   // quanto do portfólio ideal está ativo agora; tocar mostra só os produtos dele
   // v2026.12.31t: a tela diz qual extensão está no computador da loja e, se for antiga, troca os arquivos dela com um toque
-  const EXT_PRECISA = { ze: 1.1, ifood: 4.2 };
+  const EXT_PRECISA = { ze: 1.1, ifood: 4.3 };
   const ldExt = (app) => {
     const r = LD.r || {};
     if (app === "ze") return r.extZe && r.extZe.viva ? { v: r.extZe.versao || "1.0" } : null;
@@ -10181,7 +10181,7 @@
     return r && r.erro && (!r.em || t - ms(r.em) > DC_PARADO) ? "erro" : "";
   }
   const DC_AVISO = {
-    entrar: "<b>O iFood saiu da conta.</b> No Chrome do computador do caixa, abra portal.ifood.com.br, clique em Entrar e digite o código.",
+    entrar: "<b>O iFood saiu da conta.</b> No Chrome do computador do caixa, <a href=\"https://portal.ifood.com.br/orders\" target=\"_blank\" rel=\"noopener\">abra o iFood Parceiros</a>, clique em Entrar e digite o código.",
     sumiu: "<b>O iFood parou de chegar.</b> Deixe o Chrome aberto no computador do caixa.",
     erro: "<b>O iFood não está sendo lido.</b> No Chrome do computador do caixa, veja se a página de pedidos do iFood abre.",
   };
@@ -10889,10 +10889,10 @@
   // a extensão pergunta ao site de 1 em 1 minuto: antes de dizer que o computador está desligado, espera ela aparecer
   async function bpEsperaExtensao(em, run) {
     const inicio = Date.now();
-    while (Date.now() - inicio < 75000) {
+    while (Date.now() - inicio < 45000) { // a extensão pergunta ao site de 15 em 15 s
       if (S.bpRun !== run) return true;
-      bpStatus("ifood", `iFood: esperando a extensão do iFood responder (até 1 min)… ${Math.round((Date.now() - inicio) / 1000)} s`);
-      await new Promise((ok) => setTimeout(ok, 5000));
+      bpStatus("ifood", `iFood: esperando a extensão do iFood responder (até 45 s)… ${Math.round((Date.now() - inicio) / 1000)} s`);
+      await new Promise((ok) => setTimeout(ok, 2000));
       const e = await api("GET", "/api/ifood/buscar").catch(() => null);
       if (e && e.pedido && e.pedido.em === em && (e.pedido.atendidoEm || (e.visto && e.visto.em >= em))) return true;
     }
@@ -10922,17 +10922,20 @@
     } catch (e) { S.ifoodLigando = false; S.ifoodLigarT = setTimeout(ifoodLigarSozinho, 30000); }
   }
   // v2027.01.01e: diz o motivo de verdade. O iFood aberto não basta: quem lê é a extensão, e ela pode estar sem ligação com o site
+  // 01h: abre o iFood Parceiros com um toque, no computador em que a pessoa está
+  const IFOOD_ABRIR = '<a class="btn small primary if-abrir" href="https://portal.ifood.com.br/orders" target="_blank" rel="noopener">Abrir o iFood Parceiros</a>';
   function bpSemSinal(visto) {
     const em = visto && String(visto.em), desde = em ? ` desde ${em.slice(8, 10)}/${em.slice(5, 7)} às ${em.slice(11, 16)}` : "";
     if ((S.extAqui || {}).ifood) return `iFood: a extensão do iFood está neste computador, mas o site está sem sinal dela${desde}. Atualize esta página (F5), espere 10 segundos e aperte de novo.`;
-    return `iFood: o site está sem sinal da extensão do iFood${desde}. Só o iFood aberto não basta. No Chrome do computador da loja, abra <b>chrome://extensions</b>, ligue "Sertão Beer - Ler produtos do iFood", atualize esta página (F5) e aperte de novo.`;
+    // de outro computador ou do celular, abrir o iFood aqui não adianta: quem lê é o Chrome da loja
+    return `iFood: <b>Abra o iFood Parceiros no Chrome do computador da loja</b> e aperte de novo. O site está sem sinal dele${desde}.<br>${IFOOD_ABRIR}<br>Já está aberto? Então a extensão está desligada: no mesmo Chrome, abra <b>chrome://extensions</b>, ligue "Sertão Beer - Ler produtos do iFood" e atualize esta página (F5).`;
   }
   const bpChamaExtensao = () => window.postMessage({ sbIfoodAgora: true }, location.origin);
   function bpAvisoLogin(ligado) {
     if (!!S.ifoodLogin === !!ligado) return;
     S.ifoodLogin = !!ligado;
     const onde = S.ifoodAqui ? "neste computador" : "no computador em que o iFood fica aberto";
-    S.ifoodLoginTxt = `<b>Falta entrar no iFood.</b><br>A página do iFood está aberta no Chrome, ${onde}. A senha já fica salva: toque em Entrar e digite o <b>código</b> que o iFood mandar. Não precisa voltar aqui: a leitura continua sozinha.`;
+    S.ifoodLoginTxt = `<b>Falta entrar no iFood.</b><br>A página do iFood está aberta no Chrome, ${onde}. A senha já fica salva: toque em Entrar e digite o <b>código</b> que o iFood mandar. Não precisa voltar aqui: a leitura continua sozinha.${S.ifoodAqui ? `<br>${IFOOD_ABRIR}` : ""}`;
     if (ligado) msg(S.ifoodLoginTxt, "info");
     else if (/Falta entrar no iFood/.test(($("#msg") || {}).innerHTML || "")) msg("");
     if ($("#pl-corpo")) pintaPuxar();
@@ -10954,7 +10957,8 @@
       const inicio = Date.now();
       let limite = 7 * 60000;
       while (Date.now() - inicio < limite) {
-        await new Promise((ok) => setTimeout(ok, 2500));
+        // 01h: com a página já pronta os pedidos chegam em segundos: no começo olha mais vezes
+        await new Promise((ok) => setTimeout(ok, Date.now() - inicio < 20000 ? 1000 : 2500));
         if (S.bpRun !== run) return;
         const e = await api("GET", "/api/ifood/buscar?pedido=" + encodeURIComponent(em)).catch(() => null);
         if (!e || !e.pedido) continue;
