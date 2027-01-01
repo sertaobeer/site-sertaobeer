@@ -301,3 +301,39 @@ html.abre body { background: #f3f4f6; }
 
 /* v2027.01.01d: no celular, as marcas do quadro preto só aparecem com a pesquisa aberta (o visual delas está em marcas.css) */
 @media (max-width: 1000px) { .pn-p:not(:has(.ld-q:focus), :has(#pb-r)) .ld-mv { display: none; } .pn-p .pb-r { max-height: calc(100dvh - 176px - var(--sa-t) - var(--sa-b)); } }
+
+/* v2027.01.01y (Tálisson, 01/01): Voltar amarelo e maior em todas as páginas */
+.modal .pg-voltar, .modal .pg-voltar:hover { border: 0; border-radius: 10px; background: #ffcc00; color: #0e0e10; font-weight: 700; }
+.modal .pg-voltar:hover { background: #f2c100; }
+@media (min-width: 1001px) { .modal .pg-voltar { min-height: 46px; padding: 0 24px 0 18px; font-size: 17px; } }
+@media (max-width: 1000px) {
+  .modal:where(:not(:has(#ld-corpo))) .pg-voltar { min-height: 38px; margin: 5px 0 5px 8px; padding: 0 16px 0 12px; font-size: 15.5px; }
+}
+@media (max-width: 600px) {
+  .modal-box:has(#ld-corpo) > .pg-topo .pg-voltar { border-radius: 0; background: radial-gradient(circle, #ffcc00 16.5px, transparent 17.2px); }
+  .modal-box:has(#ld-corpo) > .pg-topo .pg-voltar::before { left: 16px; border-color: #0e0e10; }
+  /* Produtos: os preços sem o R$, para caber em uma linha, e a barra do portfólio sozinha usa a largura toda */
+  .ld-ab.lg-n .ld-precos { display: flex; gap: 3px; }
+  .ld-precos .ld-pz { padding: 1px 3px; font-size: 11px; }
+  .ld-precos .ld-pz i { display: none; }
+  .ld-pb2:only-child { grid-column: 1 / -1; }
+}
+.ld-precos .ld-pz i { font-style: normal; }
+
+/* v2027.01.01y (Tálisson, 01/01): no computador o menu fica escondido na esquerda e abre ao passar o mouse.
+   Sem mouse (tablet deitado) continua aberto. Sobra uma tira fina com o símbolo do menu; bolinha vermelha quando há conta a pagar. */
+@media (min-width: 1001px) and (hover: hover) {
+  body:has(#modal) { overflow: hidden; } /* uma barra de rolagem só */
+  body:not(.entrada):not(.em-ajustes):has(.pn) .wrap { --lw: 30px; }
+  body:not(.em-ajustes):has(.pn) .modal { inset: 0 0 0 30px; }
+  body:not(.em-ajustes):has(.pn) .turnos { left: 30px; }
+  .pn-lado { visibility: visible; } /* em Contas a pagar o painel some, o menu não */
+  .pn-lado { overflow: clip; width: 30px; transition: width 0.16s ease 0.12s, box-shadow 0.16s ease 0.12s; }
+  .pn-lado > * { flex: none; width: 197px !important; opacity: 0; transition: opacity 0.12s ease 0.12s; }
+  .pn-lado::before { content: ""; position: absolute; top: 24px; left: 7px; width: 16px; height: 12px; background: linear-gradient(var(--ink), var(--ink)) 0 0 / 100% 2px no-repeat, linear-gradient(var(--ink), var(--ink)) 0 50% / 100% 2px no-repeat, linear-gradient(var(--ink), var(--ink)) 0 100% / 100% 2px no-repeat; transition: opacity 0.1s ease 0.12s; }
+  .pn-lado:has(.px-n:not([hidden], :empty))::after { content: ""; position: absolute; top: 46px; left: 11px; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); transition: opacity 0.1s ease 0.12s; }
+  .pn-lado:is(.menu-ab *, :has(:focus-visible)) { overflow-y: auto; width: 218px; box-shadow: 12px 0 32px -12px rgba(14, 14, 16, 0.35); }
+  .pn-lado:is(.menu-ab *, :has(:focus-visible)) > * { width: 100% !important; opacity: 1; }
+  .pn-lado:is(.menu-ab *, :has(:focus-visible))::before, .pn-lado:is(.menu-ab *, :has(:focus-visible))::after { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .pn-lado, .pn-lado > *, .pn-lado::before, .pn-lado::after { transition: none !important; } }

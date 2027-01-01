@@ -128,6 +128,10 @@
     var b = e.target.closest && e.target.closest("[data-recarrega]");
     if (b) { b.disabled = true; location.reload(); }
   });
+  // v2027.01.01y: menu escondido no computador (inicio.css). A marca fica na página porque o menu é redesenhado ao abrir um grupo, e com :hover ele piscava
+  var raiz = document.documentElement;
+  document.addEventListener("pointerover", function (e) { if (e.pointerType === "mouse") raiz.classList.toggle("menu-ab", !!(e.target.closest && e.target.closest(".pn-lado"))); });
+  raiz.addEventListener("mouseleave", function () { raiz.classList.remove("menu-ab"); });
   function preparaPagina(m) {
     var box = m.querySelector(".modal-box");
     if (!box || box.querySelector(".pg-topo")) return;

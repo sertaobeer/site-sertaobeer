@@ -2885,7 +2885,7 @@
     const precoLoja = precoLojaN ? brl(precoCheio(precoLojaN)) : "";
     const PZ_NOME = { ze: "Zé", ifood: "iFood", loja: "Loja" };
     const precos = [["ze", precoApp("ze")], ["ifood", precoApp("ifood")], ["loja", precoLoja]].filter(([, v]) => v);
-    const precoTx = precos.length ? `<small class="ld-precos">${precos.map(([app, v]) => `<b class="ld-pz ${app}">${PZ_NOME[app]} ${esc(v)}</b>`).join("")}</small>` : "";
+    const precoTx = precos.length ? `<small class="ld-precos">${precos.map(([app, v]) => `<b class="ld-pz ${app}">${PZ_NOME[app]} ${esc(v).replace(/^R\$\s*/, "<i>R$ </i>")}</b>`).join("")}</small>` : "";
     const volta = [...x.ze, ...x.ifood].find((p) => p.volta && !ldAtivo(p));
     const sit = apps.map((app) => {
       const p = ps[app];
