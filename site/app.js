@@ -2220,10 +2220,18 @@
   setInterval(() => $("#pb") && S.usuario && (pgBuscarVivo(), pgBuscarEst(), pgBuscarValor()), 15000);
   document.addEventListener("visibilitychange", () => !document.hidden && $("#pb") && pgBuscarVivo());
   // primeiro nome de quem está cadastrado nas Entregas Motoboy; sem cadastro, o começo do login. Nome repetido ganha o segundo nome.
-  const pgNomes = (v) => {
+  const pgPessoas = (v) => {
     const curto = (x, p) => (x.nome ? x.nome.split(/\s+/).slice(0, p).join(" ") : nomeEnt(x.q));
-    return ((v && v.loja) || []).map((x, _, l) => esc(curto(x, l.filter((y) => curto(y, 1) === curto(x, 1)).length > 1 ? 2 : 1))).sort();
+    return ((v && v.loja) || []).map((x, _, l) => ({ ...x, n: esc(curto(x, l.filter((y) => curto(y, 1) === curto(x, 1)).length > 1 ? 2 : 1)) })).sort((a, b) => a.n.localeCompare(b.n, "pt-BR"));
   };
+  // v2027.01.01c: onde está cada motoqueiro (o servidor calcula, ver zvOnde no _worker.js)
+  const PG_ONDE = [["loja", "Na loja"], ["voltando", "Voltando"], ["rota", "Em rota"]];
+  const pgOnde = (v) => { const l = pgPessoas(v); return PG_ONDE.map(([k, tit]) => ({ k, tit, l: l.filter((x) => x.onde === k) })).filter((g) => g.l.length); };
+  function htmlPgOnde(v) {
+    const det = (x) => (x.onde === "rota" ? (x.pedidos === 1 ? "1 pedido" : `${x.pedidos} pedidos`) : x.entregou ? `entregou às ${hhmm(new Date(x.entregou).toISOString())}` : "sem pedido");
+    const gs = pgOnde(v);
+    return gs.map((g) => g.l.map((x) => `<div class="pg-li"><span>${x.n} <small>${det(x)}</small></span><b>${g.tit}</b></div>`).join("")).join("") + (gs.some((g) => g.k !== "rota") ? '<p class="pg-nota">"Voltando" é uma estimativa: começa quando ele entrega o último pedido e dura o tempo que levou para ir.</p>' : "");
+  }
   const pgFora = (v) => ((v && v.metas) || []).filter((x) => x.valor != null && x.meta != null && x.valor < x.meta);
   // v2026.12.29zt: amarelo = está batendo, mas com até 3 pontos de folga (na nota dos clientes, que vai até 5, até 0,1)
   const pgFolga = (x) => Math.round((x.valor - x.meta) * 100) / 100;
@@ -2240,15 +2248,14 @@
   function htmlPgVivo() {
     const v = PG_ADM.vivo;
     const caixa = (x) => `<section class="pg-card pg-agora" id="pg-vivo">${x}</section>`;
-    const moto = (num, txt) => `<div class="pg-li pg-li-g"><h3>${num === 1 ? "Motoqueiro na loja" : "Motoqueiros na loja"}</h3><b>${num}</b></div><p class="pg-nota">${txt}</p>`;
+    const moto = (num, txt) => `<div class="pg-li pg-li-g"><h3>${num === 1 ? "Motoqueiro trabalhando" : "Motoqueiros trabalhando"}</h3><b>${num}</b></div><p class="pg-nota">${txt}</p>`;
     if (!v) return caixa(moto("—", "Lendo os pedidos do Zé"));
     if (!v.ligado) return caixa(moto("—", "Falta guardar o login do Seu Zé no Cloudflare."));
     const n = v.loja ? v.loja.length : 0;
     const emRota = v.agora ? v.agora.length : 0;
-    const nomes = pgNomes(v);
     let h = v.velho
       ? moto("—", `Não consegui ler o Zé agora${v.em ? `. Última leitura às ${hhmm(new Date(v.em).toISOString())}` : ""}.`)
-      : moto(n, `Últimos 30 minutos · ${emRota} em rota agora${nomes.length ? ` · ${nomes.join(", ")}` : ""}${v.incompleto ? "<br>Não consegui ler as entregas concluídas agora; pode ter mais gente." : ""}`);
+      : moto(n, `Últimos 30 minutos · ${emRota} em rota agora${v.incompleto ? "<br>Não consegui ler as entregas concluídas agora; pode ter mais gente." : ""}`) + htmlPgOnde(v);
     // metas: só aparece a que NÃO está batendo. Se não deu para ler, avisa, para o vazio não parecer que está tudo certo.
     const fmt = pgMetaTx;
     const fora = pgFora(v);
@@ -3680,8 +3687,8 @@
   }
   function pnMoto(v) {
     const leu = v && v.ligado && !v.velho;
-    const nomes = leu ? pgNomes(v) : []; // v2027.01.01b: primeiro nome de quem está na loja (pedido do Tálisson)
-    return pnNum(pnAb("vivo"), "Motoqueiros", leu ? String((v.loja || []).length) : "—", leu ? `${nomes.length ? `<span class="pn-nm">${nomes.join(", ")}</span>` : ""}${v.agora ? v.agora.length : 0} em rota` : !v ? "Lendo o Zé" : v.ligado ? "Zé não respondeu" : "Falta o login");
+    const gs = leu ? pgOnde(v) : []; // v2027.01.01c: primeiro nome de cada um e onde está (pedido do Tálisson)
+    return pnNum(pnAb("vivo"), "Motoqueiros", leu ? String((v.loja || []).length) : "—", leu ? gs.map((g) => `<span class="pn-nm">${g.tit}: <b>${g.l.map((x) => x.n).join(", ")}</b></span>`).join("") || "0 em rota" : !v ? "Lendo o Zé" : v.ligado ? "Zé não respondeu" : "Falta o login");
   }
   const pnSaidas = (id) => `<section class="pg-card pg-caixa pg-saidas">${htmlPgSangrias(id)}</section>`;
   // v2026.12.29p: tela inicial da equipe com os mesmos quadros do administrador, sem nenhum valor de venda (pedido do Tálisson).
