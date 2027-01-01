@@ -8610,7 +8610,7 @@ async function api(req, env, url) {
   }
   // v2026.12.14p: botão "Buscar pedidos agora" (qualquer pessoa logada; só lê)
   if (metodo === "GET" && caminho === "/api/ze/vivo") return zeVivo(db, env); // v2026.12.24c; v2026.12.29p: a equipe também vê (só motoqueiros e metas, sem vendas)
-  if (metodo === "GET" && caminho === "/api/vendas/cancelados") { exigirAdmin(sessao); return vendasCancelados(db); } // v2027.01.01zk
+  if (metodo === "GET" && caminho === "/api/vendas/cancelados") { exigirAdmin(sessao); return vendasCancelados(db); } // v2027.01.01zm
   if (metodo === "GET" && caminho === "/api/vendas/vivo") { exigirAdmin(sessao); return vendasVivo(db, env, url); } // v2026.12.24e
   if (metodo === "POST" && caminho === "/api/ze/buscar") return zeBuscarPedidos(env, (await corpo()).dia);
   if (metodo === "POST" && caminho === "/api/ifood/buscar") return ifoodPedidosPedir(db, usuario, await corpo());
@@ -9908,7 +9908,7 @@ async function vvLerZe(db, env, dia) {
   await sqlMeta(db, VV_CHAVE, d).run();
   return d;
 }
-// v2027.01.01zk: vendas do nosso app (QR Code, página /pedido) no turno, separadas em retirada e delivery (pedido do Tálisson, 01/01).
+// v2027.01.01zm: vendas do nosso app (QR Code, página /pedido) no turno, separadas em retirada e delivery (pedido do Tálisson, 01/01).
 // Conta o pedido na hora da baixa, com o valor que entra no Linx: a taxa de entrega que fica fora do Linx vai em "taxas", fora da soma.
 // Cancelado e entrega que voltou ficam em "cancelados", separados da venda; o que ainda espera a baixa vai em "abertos". por='QR Code' continua igual quando a loja altera o pedido.
 const VV_COLS = "SELECT v.id, v.cliente, v.itens, v.centavos, v.status, v.mudou_em, v.mudou_por, e.id AS ent, r.estado, r.motivo FROM vendas_montadas v";
@@ -10246,7 +10246,7 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
       .bind(chave, agora(), forma, null, JSON.stringify(itens), centavos, cliente, origem, Date.now(), velho ? id0 : null, eu ? eu.id : null, ent ? ent.troco : 0, fone, cliente, id0, PEDIDO_ABERTOS + (velho ? 1 : 0), origem, desde, PEDIDO_POR_REDE);
     // o antigo só sai se o novo entrou: as duas coisas valem juntas ou nenhuma vale
     // entrega: endereço e código entram na mesma gravação do pedido
-    const cod = ent ? { codigo: entregaCodigo(), confirma: entregaConfirma() } : null;
+    const cod = ent ? { codigo: entregaCodigo(), confirma: entregaConfirma(eu.nasc) } : null;
     const levar = ent ? [db.prepare("INSERT INTO pedido_entrega (id, codigo, confirma, fone, endereco, obs, taxa, troco) SELECT v.id,?,?,?,?,?,?,? FROM vendas_montadas v WHERE v.chave=? AND NOT EXISTS (SELECT 1 FROM pedido_entrega WHERE id=v.id)").bind(cod.codigo, cod.confirma, eu.fone, JSON.stringify(ent.endereco), ent.obs, ent.taxa, ent.troco, chave)] : [];
     const v = velho || ent
       ? ((await db.batch([grava, ...levar, ...(!velho ? [] : [db.prepare(`UPDATE vendas_montadas SET status='cancelada', mudou_em=?, mudou_por='o cliente alterou' WHERE id=? AND ${PEDIDO_TROCA} AND EXISTS (SELECT 1 FROM vendas_montadas WHERE chave=?)`).bind(agora(), id0, chave)])]))[0].results || [])[0]
@@ -10399,7 +10399,7 @@ async function pedidoConta(db, env, req, metodo, corpo) {
     if (!(await cliTenta(db, env, req, eu.fone, (x) => confereHash(String(d.senha || "").slice(0, 60), x.sal, x.senha)))) throw new Erro(401, "a senha não confere");
     if (await db.prepare("SELECT v.id FROM vendas_montadas v LEFT JOIN pedido_entrega e ON e.id=v.id LEFT JOIN entrega_rota r ON r.id=v.id WHERE v.quem=? AND (v.status='esperando' OR (v.status<>'cancelada' AND e.id IS NOT NULL AND (r.estado IN ('pegou','rota') OR (COALESCE(r.estado,'')<>'entregue' AND v.criado_em>?)))) LIMIT 1").bind(eu.id, depoisDe(-86400000)).first()) throw new Erro(409, "você tem um pedido em aberto, exclua o cadastro depois que ele terminar");
     await db.batch([
-      db.prepare("UPDATE pedido_entrega SET fone=NULL, endereco=NULL, obs=NULL WHERE id IN (SELECT id FROM vendas_montadas WHERE quem=?)").bind(eu.id),
+      db.prepare("UPDATE pedido_entrega SET fone=NULL, endereco=NULL, obs=NULL, confirma=NULL WHERE id IN (SELECT id FROM vendas_montadas WHERE quem=?)").bind(eu.id),
       db.prepare("UPDATE vendas_montadas SET cliente='Cliente', fone=NULL, quem=NULL WHERE quem=?").bind(eu.id),
       db.prepare("DELETE FROM pedido_sessoes WHERE cliente=?").bind(eu.id),
       db.prepare("DELETE FROM pedido_cli_push WHERE cliente=?").bind(eu.id),
@@ -10580,7 +10580,8 @@ function entregaCodigo() {
   while (s.length < 6) for (const x of crypto.getRandomValues(new Uint8Array(12))) if (x < 248 && s.length < 6) s += ENTREGA_LETRAS[x % 31];
   return s;
 }
-const entregaConfirma = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, "0");
+// v2027.01.01zl: dia e ano do nascimento, 01/05/1993 = 0193, para o cliente saber de cabeça (Tálisson, 01/01). nasc = AAAA-MM-DD
+const entregaConfirma = (nasc) => String(nasc).slice(8, 10) + String(nasc).slice(2, 4);
 // Papel do pedido do cliente: o site monta as linhas e o programinha do caixa (10.5 ou mais nova) só desenha. Estados: fila, indo, ok, erro. Passou de 30 min sem imprimir, não sai mais
 const PAPEL_VENCE = 30 * 60000;
 let nomesBonitos = null;

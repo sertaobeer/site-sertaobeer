@@ -373,7 +373,7 @@ html.abre body { background: #f3f4f6; }
 /* Logomarca oficial: carinha do caneco ao lado do nome (Tálisson, 01/01/2027) */
 .marca h1::before, .marca.mini b::before, .pn-logo::before { content: ""; display: inline-block; flex: none; width: 1.55em; height: 1.6em; margin-right: 0.35em; vertical-align: -0.45em; background: url("/icones/caneco.svg") center / contain no-repeat; }
 @media (min-width: 1001px) { .pn-h .pn-logo { display: block; font-size: 0; line-height: 0; margin-right: 10px; } .pn-h .pn-logo::before { width: 40px; height: 41px; margin: 0; vertical-align: middle; } } /* no computador, só a carinha ao lado do dia */
-/* v2027.01.01zk: pedidos do nosso app no painel */
+/* v2027.01.01zm: pedidos do nosso app no painel */
 .pn-ido { font-style: normal; }
 @media (max-width: 600px) { .pn-ido { font-size: 0; } .pn-ido::after { content: "."; font-size: 12px; } }
 .pg-canc > span { min-width: 0; }

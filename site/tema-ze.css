@@ -419,8 +419,6 @@ button.pg-card:focus-visible, .pg-dia:focus-visible { outline: 3px solid var(--i
 .l-corpo .pin input, .minha-senha .pin input { width: 100%; min-height: 46px; padding: 8px 18px !important; border-radius: 999px !important; font-size: 16px; letter-spacing: normal; }
 .l-corpo .btn.primary, .minha-senha .btn.primary { width: 100%; max-width: 340px; min-height: 46px; justify-content: center; }
 .ver-senha { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--muted); cursor: pointer; }
-.login .aviso.bom { color: var(--ok); }
-.so-senha .login { margin-top: 24px; }
 .minha-senha { align-items: flex-start; margin-top: 12px; }
 .minha-senha .d-bad { margin: 0; }
 .minha-senha .d-bad:empty { display: none; }
