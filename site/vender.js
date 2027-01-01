@@ -306,8 +306,8 @@
   // v2027.01.01i: lançar e já dar baixa, num toque só. Mesma regra de quem dá baixa; só balcão. 01j: para eles fica no lugar do "Lançar no Linx" (Tálisson, 01/01)
   function podeJunto(x) { return d.pc && d.versaoPc >= 9.7 && x.tipo === "balcao" && (!x.envio || x.envio === "erro") && !!d.caixa && d.caixa.eu; }
   // versão do programinha que dá a baixa completa. Com uma mais velha no caixa, a tela avisa
-  var PC_NOVO = 10.8;
-  function velho() { return d.pc && d.versaoPc && d.versaoPc < PC_NOVO ? '<p class="vd-teste"><b>Falta abrir a versão ' + PC_NOVO.toFixed(1) + " no computador do caixa.</b> Está ligada a " + Number(d.versaoPc).toFixed(1) + ", que pode pedir para finalizar no Linx.</p>" : ""; }
+  var PC_NOVO = 11.2, PC_TODOS = 10.8;
+  function velho() { return d.pc && d.versaoPc && d.versaoPc < PC_NOVO ? '<p class="vd-teste"><b>Falta abrir a versão ' + PC_NOVO.toFixed(1) + " no computador do caixa.</b> Está ligada a " + Number(d.versaoPc).toFixed(1) + ", que não põe a taxa de entrega no Linx.</p>" : ""; }
   // baixa é só da Juliana e do Tallyson, no caixa de um ou do outro. Sem saber quem é, "Já dei baixa" fica para todos, como antes
   function podeJa() { return adm() || !d.caixa || !d.caixa.nome || d.caixa.eu; }
   function deQuem() { return !d.pc || !(d.versaoPc >= 9.7) || !d.caixa ? "" : d.caixa.nome ? "Caixa aberto no Linx: " + d.caixa.nome + "." + (d.caixa.eu ? "" : " Só Juliana e Tallyson dão baixa.") : "Não consegui ver no Linx de quem é o caixa. Deixe a tela em Caixa Livre."; }
@@ -330,7 +330,7 @@
     var temPreco = d.produtos.some(function (p) { return p[3]; });
     return velho() + (d.pc ? "" : '<p class="vd-sub">Confirme a venda e o site mostra os códigos para digitar no Linx.</p>') +
       (temPreco ? "" : '<p class="vd-teste"><b>Os preços do Linx ainda não chegaram.</b> ' + (adm() ? "Toque em Ler preços do Linx e espere uns 3 minutos." : "Peça ao administrador para ler os preços.") + "</p>") +
-      '<div class="vd-ini"><section class="vd-a">' + htmlBarra() + htmlTodos() + htmlVagas() + (d.taxas && d.taxas.n ? '<p class="vd-sub">Taxas de entrega hoje: <b>' + d.taxas.n + ", " + brl(d.taxas.c) + "</b>. Ficam fora do Linx e sobram no caixa.</p>" : "") +
+      '<div class="vd-ini"><section class="vd-a">' + htmlBarra() + htmlTodos() + htmlVagas() +
       (window.pedidoAviso ? window.pedidoAviso() : "") + '</section><section class="vd-b">' + (!d.esperando.length ? (d.velho ? '<p class="vd-sub">Atualizando</p>' : "") : (deQuem() ? '<p class="vd-sub">' + esc(deQuem()) + "</p>" : "") + '<details class="vd-quem" data-vd-lista' + (lista ? " open" : "") + "><summary>Ver em lista</summary>" +
       htmlGrupo("Na plataforma, falta lançar no Linx", d.esperando.filter(function (x) { return !noLinx(x); })) +
       htmlGrupo("No Linx, falta dar baixa", d.esperando.filter(noLinx)) + "</details>") + "</section></div>" +
@@ -502,7 +502,7 @@
     var mao = !indo(feita) && feita.envio !== "registrada" && feita.envio !== "baixada";
     var itens = "<ul>" + feita.itens.map(function (i) { return "<li><span>" + esc(i[1]) + (i[4] ? "<small>" + ajuste(i).slice(2) + "</small>" : "") + "</span><b>" + i[2] + "</b></li>"; }).join("") + "</ul>", codigos = "<h4>Lance no Linx como " + (feita.tipo === "ifood" ? "DELIVERY" : "BALCAO") + '</h4><p class="vd-sub">Toque no código para copiar.</p><ul class="vd-dig">' + feita.itens.filter(function (i) { return i[0] !== "TAXA"; }).map(function (i) {
         return '<li><button type="button" data-vd-copia="' + esc(i[0]) + '" aria-label="Copiar o código ' + esc(i[0]) + '">' + esc(i[0]) + "</button><b>" + i[2] + " un.</b><span>" + esc(i[1]) + (i[4] ? "<small><b>" + ajuste(i).slice(2) + "</b></small>" : "") + "</span></li>";
-      }).join("") + '</ul><button class="btn primary g" type="button" data-vd-fim="lancada" data-id="' + feita.id + '">Já lancei no caixa</button>';
+      }).join("") + "</ul>" + (feita.itens.some(function (i) { return i[0] === "TAXA"; }) ? '<p class="vd-teste"><b>Falta a taxa de entrega.</b> Em um dos produtos, escreva <b>-7,00</b> no campo Desconto $ do Linx. Com o menos na frente, ele soma os R$ 7,00.</p>' : "") + '<button class="btn primary g" type="button" data-vd-fim="lancada" data-id="' + feita.id + '">Já lancei no caixa</button>';
     return '<div class="vd-cols"><section class="vd-a">' + (feita.envio ? htmlEnvio() : "") + (feita.envio && feita.envio !== "baixada" ? velho() : "") + '<div class="vd-tot"><span>' + (feita.forma === "Pago no app" ? "Pago no app" : feita.pagos ? "Total" : "Cobrar: " + esc(feita.forma)) + "</span><b>" + brl(feita.centavos) + "</b></div>" + (feita.pagos ? '<ul class="vd-cobra">' + feita.pagos.map(function (p) { return "<li><span>Cobrar em " + esc(p[0]) + "</span><b>" + brl(p[1]) + "</b></li>"; }).join("") + "</ul>" : "") + (feita.recebido ? '<div class="vd-troco"><span>Deu ' + brl(feita.recebido) + ", troco</span><b>" + brl(troco(feita)) + "</b></div>" : "") +
       (mao ? '<p class="vd-sub">' + (d.pc ? (podeJunto(feita) ? "Lance só depois de receber: a venda é finalizada no Linx e a nota sai na hora." : "Confira com o cliente e lance no Linx.") : "O computador do caixa está desligado. Lance depois ou digite os códigos no Linx.") + "</p>" : "") + (feita.envio === "registrada" && d.pc && d.caixa && d.caixa.nome && !d.caixa.eu ? '<p class="vd-quembaixa"><b>Quem dá a baixa: Juliana ou Tallyson</b>' + (d.caixa.deles ? "O botão Recebi, dar baixa aparece quando um dos dois entra no site com o próprio acesso." : "O caixa do Linx está no nome de " + esc(d.caixa.nome) + ". O botão só aparece com o caixa no nome de um dos dois.") + "</p>" : "") + '<div class="vd-tiles">' +
       (mao && d.pc && !podeJunto(feita) ? quadro("lanca", feita.envio ? "Lançar de novo" : "Lançar no Linx", 'data-vd-enviar="' + feita.id + '"', "verde") : "") +
@@ -700,7 +700,7 @@
     if (x.vdNsim !== undefined) { sim = 0; return pinta(); }
     sim = 0; nega = 0;
     if (x.vdTodos !== undefined) {
-      if (!(d.pc && d.versaoPc >= PC_NOVO && d.caixa && d.caixa.eu)) { nega = -1; voltas = 3; pinta("[data-vd-todos]"); return olhar(); }
+      if (!(d.pc && d.versaoPc >= PC_TODOS && d.caixa && d.caixa.eu)) { nega = -1; voltas = 3; pinta("[data-vd-todos]"); return olhar(); }
       todos = {}; erro = ""; return pinta("[data-vd-tnao]");
     }
     if (x.vdTnao !== undefined) { todos = null; return pinta("[data-vd-todos]"); }
