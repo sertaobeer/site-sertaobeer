@@ -3680,7 +3680,8 @@
   }
   function pnMoto(v) {
     const leu = v && v.ligado && !v.velho;
-    return pnNum(pnAb("vivo"), "Motoqueiros", leu ? String((v.loja || []).length) : "—", leu ? `${v.agora ? v.agora.length : 0} em rota` : !v ? "Lendo o Zé" : v.ligado ? "Zé não respondeu" : "Falta o login");
+    const nomes = leu ? pgNomes(v) : []; // v2027.01.01b: primeiro nome de quem está na loja (pedido do Tálisson)
+    return pnNum(pnAb("vivo"), "Motoqueiros", leu ? String((v.loja || []).length) : "—", leu ? `${nomes.length ? `<span class="pn-nm">${nomes.join(", ")}</span>` : ""}${v.agora ? v.agora.length : 0} em rota` : !v ? "Lendo o Zé" : v.ligado ? "Zé não respondeu" : "Falta o login");
   }
   const pnSaidas = (id) => `<section class="pg-card pg-caixa pg-saidas">${htmlPgSangrias(id)}</section>`;
   // v2026.12.29p: tela inicial da equipe com os mesmos quadros do administrador, sem nenhum valor de venda (pedido do Tálisson).

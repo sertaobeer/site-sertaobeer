@@ -52,6 +52,7 @@ body:not(.vd-pode) :is(.pn-vender, .pn-vd) { display: none !important; }
 .pn-n > span { color: var(--m); font-size: 14px; }
 .pn-n > b { font-size: 25px; font-weight: 650; letter-spacing: -0.035em; line-height: 1.2; white-space: nowrap; }
 .pn-n small > span { display: inline-block; margin-right: 8px; }
+.pn-n small > .pn-nm { display: block; margin-right: 0; color: var(--ink, #16181b); font-weight: 600; }
 .pn-n[aria-expanded="true"], .pn-l[aria-expanded="true"], .pn-m[aria-expanded="true"] { background: #eef0f2; }
 @media (hover: hover) { .pn-n:hover, .pn-l:hover, .pn-m:hover { background: #f7f8f9; } }
 
