@@ -157,7 +157,7 @@
     var dl = [], l = [];
     d.esperando.slice().reverse().forEach(function (x) {
       var e = ent(x), a = e && e.endereco;
-      var s = x.envio === "registrada" ? (x.envio_det ? ["Veja o aviso", "r"] : ["No Linx, falta dar baixa", "g"]) : x.envio ? [x.envio === "fila" && x.lote ? "Esperando a vez" : CURTO[x.envio], x.envio === "erro" ? "r" : "g"] : [(x.alterou ? "Cliente alterou" : x.por === "QR Code" ? "Pedido " + x.id : "Esperando no caixa") + ", " + esc((x.criado_em || "").slice(11, 16)), x.alterou ? "y" : ""];
+      var s = x.envio === "registrada" ? (x.envio_det ? ["Veja o aviso", "r"] : ["No Linx, falta dar baixa", "g"]) : x.envio ? [x.envio === "fila" && x.lote ? "Esperando a vez" : CURTO[x.envio], x.envio === "erro" ? "r" : "g"] : [(x.mudou_loja ? "Loja mudou" : x.alterou ? "Cliente alterou" : x.por === "QR Code" ? "Pedido " + x.id : "Esperando no caixa") + ", " + esc((x.criado_em || "").slice(11, 16)), x.alterou ? "y" : ""];
       if (e && e.estado && !/^(erro|fila|montando|bfila|bmontando)$/.test(x.envio)) s = [ONDE[e.estado] + (x.envio === "registrada" ? ", falta a baixa" : ""), e.estado === "voltou" ? "r" : "g"];
       (e ? dl : l).push(htmlQuadro('data-vd-ver="' + x.id + '"', { nome: x.tipo === "ifood" ? "iFood " + x.pedido : x.cliente || "Venda " + x.id, c: x.centavos, selo: s[0], cor: s[1], pg: x.forma, det: x.envio === "erro" ? x.envio_det : "", casco: x.cascos ? cascos(x) : "", fone: x.fone, ende: a ? a.rua + ", " + a.numero + ", " + a.bairro : "", itens: x.itens.filter(function (i) { return !e || !ehTaxa(i); }).map(function (i) { return [i[2], nomeCurto(i[0], i[1])]; }), pe: htmlPe(x) }));
     });
@@ -330,7 +330,7 @@
     var temPreco = d.produtos.some(function (p) { return p[3]; });
     return velho() + (d.pc ? "" : '<p class="vd-sub">Confirme a venda e o site mostra os códigos para digitar no Linx.</p>') +
       (temPreco ? "" : '<p class="vd-teste"><b>Os preços do Linx ainda não chegaram.</b> ' + (adm() ? "Toque em Ler preços do Linx e espere uns 3 minutos." : "Peça ao administrador para ler os preços.") + "</p>") +
-      '<div class="vd-ini"><section class="vd-a">' + htmlBarra() + htmlTodos() + htmlVagas() +
+      '<div class="vd-ini"><section class="vd-a">' + htmlBarra() + htmlTodos() + htmlVagas() + (d.taxas && d.taxas.n ? '<p class="vd-sub">Taxas de entrega hoje: <b>' + d.taxas.n + ", " + brl(d.taxas.c) + "</b>. Ficam fora do Linx e sobram no caixa.</p>" : "") +
       (window.pedidoAviso ? window.pedidoAviso() : "") + '</section><section class="vd-b">' + (!d.esperando.length ? (d.velho ? '<p class="vd-sub">Atualizando</p>' : "") : (deQuem() ? '<p class="vd-sub">' + esc(deQuem()) + "</p>" : "") + '<details class="vd-quem" data-vd-lista' + (lista ? " open" : "") + "><summary>Ver em lista</summary>" +
       htmlGrupo("Na plataforma, falta lançar no Linx", d.esperando.filter(function (x) { return !noLinx(x); })) +
       htmlGrupo("No Linx, falta dar baixa", d.esperando.filter(noLinx)) + "</details>") + "</section></div>" +
@@ -474,10 +474,33 @@
     buscar().catch(function () {}); // a lista já volta com a venda nova
     setTimeout(function () { if (vista === "ok" && feita === x && $("#vd-corpo")) { vista = "inicio"; feita = null; certeza = 0; carregar(); } }, 2000);
   }
+  // v2027.01.01zj: faltou produto no pedido do cliente (Tálisson, 01/01). Escolhe quanto tem de cada um; o pedido muda, o cliente é avisado e o papel sai certo
+  var falta = null, avisado = null;
+  function bonito(i) { return window.PRODUTO_FOTO ? window.PRODUTO_FOTO.ficha(i[0], i[1]).nome : i[1]; }
+  function semTaxa(x) { return x.itens.filter(function (i) { return !/\btaxa\b/i.test(i[1]); }); }
+  function htmlFalta() {
+    if (!falta || falta.id !== feita.id) return "";
+    var n = 0, t = feita.centavos, sobra = 0;
+    var l = semTaxa(feita).map(function (i) {
+      var q = falta.tem[i[0]] === undefined ? i[2] : falta.tem[i[0]], b = function (d, s, r, off) { return '<button type="button" data-vd-tem="' + esc(i[0]) + '" data-n="' + d + '" aria-label="' + r + " " + esc(bonito(i)) + '"' + (off ? " disabled" : "") + ">" + s + "</button>"; };
+      if (q < i[2]) { n++; t -= (Math.round(i[3] * 100) + (i[4] || 0)) * (i[2] - q); }
+      sobra += q;
+      return '<li class="' + (q < i[2] ? "f" : "") + '"><span>' + esc(bonito(i)) + "<small>" + (q === i[2] ? "pediu " + i[2] : q ? "pediu " + i[2] + ", só tem " + q : "não tem, sai do pedido") + "</small></span>" + b(-1, "−", "Um a menos de", !q) + "<b>" + q + "</b>" + b(1, "+", "Mais um de", q === i[2]) + "</li>";
+    }).join("");
+    return '<div class="vd-falta"><h4>O que faltou?</h4><p class="vd-sub">Deixe só a quantidade que tem na loja.</p><ul>' + l + "</ul>" + (n ? "<p>Novo total: <b>" + brl(t) + "</b></p>" : "") + (sobra ? "" : '<p class="vd-sub"><b>Não sobrou produto. Use Cancelar pedido: o cliente também é avisado.</b></p>') + '<div class="vd-fb"><button class="btn" type="button" data-vd-falta="0">Voltar</button><button class="btn primary" type="button" data-vd-mandafalta' + (n && sobra ? "" : " disabled") + ">Mudar e avisar o cliente</button></div></div>";
+  }
+  // depois de mudar: diz se o aviso foi para o celular; sem notificação ligada, abre o WhatsApp com a mensagem pronta
+  function htmlMudou() {
+    var m = feita.mudou_loja;
+    if (!m) return "";
+    var ditos = m.map(function (x) { return x[3] === 0 ? bonito(x) + ": não temos agora" : x[3] < x[2] ? bonito(x) + ": só temos " + x[3] + " de " + x[2] : bonito(x) + ": agora são " + x[3]; }), f = feita.fone || (ent(feita) || {}).fone, ok = avisado && avisado.id === feita.id && avisado.foi;
+    return '<div class="vd-falta" role="status"><h4>Pedido mudado pela loja</h4><p>' + ditos.map(esc).join("<br>") + "</p>" + (ok ? "<p><b>O cliente recebe o aviso na notificação do celular.</b></p>" : avisado && avisado.id === feita.id ? "<p><b>O cliente não ligou as notificações. Avise pelo WhatsApp.</b></p>" : "") + (f ? '<a class="btn" target="_blank" rel="noopener" href="https://wa.me/55' + esc(f) + "?text=" + encodeURIComponent("Olá, " + String(feita.cliente || "").replace(/ \d+$/, "") + "! Aqui é da Sertão Beer. Sobre o seu pedido " + feita.id + ", " + ditos.join("; ") + ".\n\nNovo total: " + brl(feita.centavos) + ".\n\nPodemos seguir assim?") + '">Avisar no WhatsApp</a>' : "") + "</div>";
+  }
+  function podeFalta(x) { return x.por === "QR Code" && !x.pagos && !/^(pegou|rota|entregue)$/.test((ent(x) || {}).estado || ""); }
   function pede(x) { return x.envio === "registrada" && x.tipo === "balcao"; }
   function htmlFeita() {
     var mao = !indo(feita) && feita.envio !== "registrada" && feita.envio !== "baixada";
-    var itens = "<ul>" + feita.itens.map(function (i) { return "<li><span>" + esc(i[1]) + (i[4] ? "<small>" + ajuste(i).slice(2) + "</small>" : "") + "</span><b>" + i[2] + "</b></li>"; }).join("") + "</ul>", codigos = "<h4>Lance no Linx como " + (feita.tipo === "ifood" ? "DELIVERY" : "BALCAO") + '</h4><p class="vd-sub">Toque no código para copiar.</p><ul class="vd-dig">' + feita.itens.map(function (i) {
+    var itens = "<ul>" + feita.itens.map(function (i) { return "<li><span>" + esc(i[1]) + (i[4] ? "<small>" + ajuste(i).slice(2) + "</small>" : "") + "</span><b>" + i[2] + "</b></li>"; }).join("") + "</ul>", codigos = "<h4>Lance no Linx como " + (feita.tipo === "ifood" ? "DELIVERY" : "BALCAO") + '</h4><p class="vd-sub">Toque no código para copiar.</p><ul class="vd-dig">' + feita.itens.filter(function (i) { return i[0] !== "TAXA"; }).map(function (i) {
         return '<li><button type="button" data-vd-copia="' + esc(i[0]) + '" aria-label="Copiar o código ' + esc(i[0]) + '">' + esc(i[0]) + "</button><b>" + i[2] + " un.</b><span>" + esc(i[1]) + (i[4] ? "<small><b>" + ajuste(i).slice(2) + "</b></small>" : "") + "</span></li>";
       }).join("") + '</ul><button class="btn primary g" type="button" data-vd-fim="lancada" data-id="' + feita.id + '">Já lancei no caixa</button>';
     return '<div class="vd-cols"><section class="vd-a">' + (feita.envio ? htmlEnvio() : "") + (feita.envio && feita.envio !== "baixada" ? velho() : "") + '<div class="vd-tot"><span>' + (feita.forma === "Pago no app" ? "Pago no app" : feita.pagos ? "Total" : "Cobrar: " + esc(feita.forma)) + "</span><b>" + brl(feita.centavos) + "</b></div>" + (feita.pagos ? '<ul class="vd-cobra">' + feita.pagos.map(function (p) { return "<li><span>Cobrar em " + esc(p[0]) + "</span><b>" + brl(p[1]) + "</b></li>"; }).join("") + "</ul>" : "") + (feita.recebido ? '<div class="vd-troco"><span>Deu ' + brl(feita.recebido) + ", troco</span><b>" + brl(troco(feita)) + "</b></div>" : "") +
@@ -487,13 +510,14 @@
       (podeParar() ? '<div class="vd-parar">' + quadro("certo", "Já dei baixa no Linx", 'data-vd-parar="ja"') + quadro("fecha", "Parar a baixa", 'data-vd-parar="so"') + "</div>" : "") +
       (sumiu() && podeJa() ? quadro("certo", "Já dei baixa no Linx", 'data-vd-fim="lancada" data-id="' + feita.id + '"') : "") +
       (podeBaixar(feita) ? quadro("certo", sumiu() ? "Procurar de novo" : "Recebi, dar baixa", 'data-vd-baixar="' + feita.id + '"', "verde") : "") +
+      (mao && podeFalta(feita) ? quadro("fecha", "Faltou produto", 'data-vd-falta="' + feita.id + '"') : "") +
       (mao || pede(feita) ? quadro(mao ? "lapis" : "mais", mao ? "Alterar a venda" : "Cliente quer mais", 'data-vd-alt="' + feita.id + '"') : "") +
       (pede(feita) ? quadro("cifrao", "Mudar pagamento", 'data-vd-pg="' + feita.id + '"') : "") +
       (indo(feita) ? "" : quadro("papel", nomePapel(), 'data-vd-papel="' + feita.id + '"' + (noPapel(feita) ? " disabled" : ""))) +
       (mao || feita.envio === "registrada" ? quadro("volta", "Voltar", "data-vd-inicio") : quadro("mais", "Nova venda", "data-vd-inicio", "preto primary")) + "</div>" +
       (feita.papel === "erro" ? '<p class="vd-sub"><b>Não imprimiu.</b> ' + esc(acento(feita.papel_det || "")) + "</p>" : "") +
       (feita.envio === "registrada" && !(d.caixa && d.caixa.nome) && deQuem() ? '<p class="vd-sub">' + esc(deQuem()) + "</p>" : "") + (indo(feita) || feita.envio === "baixada" ? "" : '<div class="vd-larga">' + (certeza === feita.id ? '<button class="vd-link r" type="button" data-vd-fim="cancelada" data-id="' + feita.id + '">Sim, cancelar o pedido</button><button class="vd-link" type="button" data-vd-certeza="0">Não cancelar</button>' :
-        '<button class="vd-link" type="button" data-vd-certeza="' + feita.id + '">Cancelar pedido</button>' + (feita.envio === "registrada" && podeJa() && !sumiu() ? '<button class="vd-link" type="button" data-vd-fim="lancada" data-id="' + feita.id + '">Já dei baixa no Linx</button>' : "")) + "</div>") + '</section><section class="vd-b">' +
+        '<button class="vd-link" type="button" data-vd-certeza="' + feita.id + '">Cancelar pedido</button>' + (feita.envio === "registrada" && podeJa() && !sumiu() ? '<button class="vd-link" type="button" data-vd-fim="lancada" data-id="' + feita.id + '">Já dei baixa no Linx</button>' : "")) + "</div>") + '</section><section class="vd-b">' + (mao && htmlFalta() || htmlMudou()) +
       (mao && !d.pc ? codigos : (htmlEntrega(feita) || (feita.fone ? "<h4>Celular do cliente</h4>" + htmlFone(feita.fone) : "")) + (feita.cascos ? '<p class="vd-casco"><b>Receber ' + esc(cascos(feita)) + "</b></p>" : "") + "<h4>Produtos</h4>" + itens + (feita.por ? '<p class="vd-sub">Lançada por ' + esc(feita.por) + (feita.criado_em ? " às " + esc(feita.criado_em.slice(11, 16)) : "") + ".</p>" : "") + (mao ? '<details class="vd-quem"><summary>Lançar à mão</summary>' + codigos + "</details>" : "")) + "</section></div>";
   }
   // v2027.01.01k: papel do pedido na impressora do caixa (o do QR Code sai sozinho)
@@ -768,6 +792,15 @@
     else if (x.vdUsa) { var us = v.itens.find(function (y) { return y.cod === x.cod; }); us.aj = x.vdUsa === "1" ? sugestao(us) - cent(porCod[us.cod][3]) : 0; us.ruim = false; us.abre = false; erro = ""; pinta('[data-vd-mp="' + x.cod + '"]'); }
     else if (x.vdDeu) { v.deu = x.vdDeu; erro = ""; pinta('[data-vd-deu="' + x.vdDeu + '"]'); }
     else if (x.vdOk !== undefined) confirmar();
+    else if (x.vdFalta !== undefined) { falta = x.vdFalta === "0" ? null : { id: feita.id, tem: {}, chave: Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(16)), function (n) { return n.toString(16).padStart(2, "0"); }).join("") }; erro = ""; pinta(); var cf = $(".vd-falta"); if (cf) cf.scrollIntoView({ block: "center" }); }
+    else if (x.vdTem) { var it = feita.itens.find(function (i) { return i[0] === x.vdTem; }), at = falta.tem[x.vdTem] === undefined ? it[2] : falta.tem[x.vdTem]; falta.tem[x.vdTem] = Math.max(0, Math.min(it[2], at + Number(x.n))); pinta('[data-vd-tem="' + x.vdTem + '"][data-n="' + x.n + '"]'); }
+    else if (x.vdMandafalta !== undefined) {
+      b.disabled = true;
+      api("POST", "/api/vender/" + feita.id + "/faltou", { chave: falta.chave, tem: falta.tem }).then(function (r) {
+        if (ENT[feita.id]) ENT[r.venda.id] = ENT[feita.id];
+        falta = null; erro = ""; feita = r.venda; avisado = { id: feita.id, foi: r.avisa }; pinta(); verPapel(feita.id); buscar().catch(function () {});
+      }, function (e) { b.disabled = false; falha(frase(e)); });
+    }
     else if (x.vdAlt || x.vdPg) { var n = Number(x.vdAlt || x.vdPg), alvo = feita && feita.id === n ? feita : d.esperando.find(function (y) { return y.id === n; }); if (alvo) (x.vdPg ? trocaPg : reabre)(alvo); }
     else if (x.vdMaisDe) { mais = Number(x.vdMaisDe); certeza = 0; pinta(); }
     else if (x.vdCerteza) { certeza = Number(x.vdCerteza); pinta(); }
