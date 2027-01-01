@@ -339,12 +339,13 @@ async function vigiar() {
   vigiando = true;
   try {
     for (;;) {
-      const { ultimoLigar = 0 } = await chrome.storage.session.get("ultimoLigar"); // chamar o Chrome aqui também mantém a extensão acordada
+      const { ultimoLigar = 0, ultimoPed = "" } = await chrome.storage.session.get(["ultimoLigar", "ultimoPed"]); // chamar o Chrome aqui também mantém a extensão acordada
       const c = await cfg();
       if (!c.token) return;
-      const r = await fetch(c.site.replace(/\/+$/, "") + "/api/robo/ligar/espera?app=ifood&desde=" + ultimoLigar, { headers: { "x-robo-token": c.token }, signal: AbortSignal.timeout(28000) });
+      const r = await fetch(c.site.replace(/\/+$/, "") + "/api/robo/ligar/espera?app=ifood&desde=" + ultimoLigar + "&ped=" + encodeURIComponent(ultimoPed), { headers: { "x-robo-token": c.token }, signal: AbortSignal.timeout(28000) });
       if (!r.ok) return; // o alarme de 30 s continua valendo
-      const { id } = await r.json();
+      const { id, ped } = await r.json();
+      if (ped) { await chrome.storage.session.set({ ultimoPed: ped }); pedidosVerificar().catch(() => {}); } // v4.3: apertaram Puxar, mesmo do celular
       if (id > ultimoLigar) { await chrome.storage.session.set({ ultimoLigar: id }); gelarVerificar().catch(() => {}); }
     }
   } catch (_) { /* sem internet: o alarme chama de novo */ } finally { vigiando = false; }
