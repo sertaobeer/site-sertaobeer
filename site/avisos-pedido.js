@@ -21,7 +21,7 @@
   }
   /* v2027.01.01n (Tálisson, 01/01): o aviso mostra os produtos e o pagamento, e Juliana e Tallyson lançam e dão baixa ali mesmo (a mesma regra e a mesma
      pergunta do Vender). Depois do toque, o quadro acompanha até o fim; indo = os pedidos em andamento, guardados na aba para não sumirem se a página atualizar */
-  var junto = false, sim = 0, simEm = 0, simFim = 0, foco = 0, indo = leIndo(), volta = 0;
+  var junto = false, porque = "", mostrados = [], sim = 0, simEm = 0, simFim = 0, foco = 0, indo = leIndo(), volta = 0;
   function leIndo() { try { return JSON.parse(sessionStorage.getItem("qr-indo") || "[]"); } catch (e) { return []; } }
   function gravaIndo() { try { sessionStorage.setItem("qr-indo", JSON.stringify(indo)); } catch (e) { /* sem espaço */ } }
   function tiraIndo(id) { indo = indo.filter(function (p) { return p.id !== id; }); gravaIndo(); pinta(); }
@@ -35,17 +35,26 @@
   function nomeDe(i) { return window.PRODUTO_FOTO ? window.PRODUTO_FOTO.ficha(i[0], i[1]).nome : i[1]; }
   var XIS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   function fecha(id, nome, attr) { return '<button type="button" class="qa-x" ' + (attr || "data-qa-x") + '="' + id + '" aria-label="Fechar o aviso de ' + esc(nome) + '">' + XIS + "</button>"; }
-  // o pedido inteiro; os outros que estão esperando ficam em uma linha e abrem ao clicar
-  function htmlPedido(p) {
+  // produtos, pagamento e botões: no quadro de um pedido só ou dentro da lista
+  function htmlMeio(p) {
     var it = p.itens || [], resto = (p.tipos || 0) - it.length, pergunta = junto && sim === p.id;
-    return '<div class="qa-c qa-q"><div class="qa-h"><small>Chegou um pedido</small><b>' + esc(p.cliente) + "</b></div>" + fecha(p.id, p.cliente) +
-      (it.length ? "<ul>" + it.map(function (i) { return "<li><b>" + i[2] + "x</b><span>" + esc(nomeDe(i)) + "</span></li>"; }).join("") + (resto > 0 ? "<li><b></b><span>e mais " + resto + (resto === 1 ? " produto" : " produtos") + "</span></li>" : "") + "</ul>" : "") +
+    return (it.length ? "<ul>" + it.map(function (i) { return "<li><b>" + i[2] + "x</b><span>" + esc(nomeDe(i)) + "</span></li>"; }).join("") + (resto > 0 ? "<li><b></b><span>e mais " + resto + (resto === 1 ? " produto" : " produtos") + "</span></li>" : "") + "</ul>" : "") +
       '<dl><div><dt>Pagamento</dt><dd>' + esc(p.forma || "Veja no pedido") + "</dd></div><div><dt>" + p.un + (p.un === 1 ? " item" : " itens") + "</dt><dd>" + brl(p.centavos) + "</dd></div></dl>" +
       (p.erro ? '<p class="qa-e">' + esc(p.erro) + "</p>" : "") +
       (pergunta ? '<p class="qa-s">Recebeu ' + brl(p.centavos) + " em " + esc(p.forma) + '? A nota sai na hora.</p><div class="qa-f"><button type="button" data-qa-nsim>Ainda não</button><button type="button" class="p" data-qa-sim="' + p.id + '">Confirmar</button></div>'
-        : '<div class="qa-f"><button type="button" class="' + (junto ? "" : "p") + '" data-qa="' + p.id + '">Abrir pedido</button>' + (junto ? '<button type="button" class="p" data-qa-junto="' + p.id + '">Lançar e dar baixa</button>' : "") + "</div>") + "</div>";
+        : '<div class="qa-f"><button type="button" class="' + (junto ? "" : "p") + '" data-qa="' + p.id + '">Abrir pedido</button>' + (junto ? '<button type="button" class="p" data-qa-junto="' + p.id + '">Lançar e dar baixa</button>' : "") + "</div>" + (porque ? '<p class="qa-n2">' + esc(porque) + "</p>" : ""));
   }
-  function htmlLinha(p) { return '<div class="qa-c qa-o"><button type="button" data-qa-foco="' + p.id + '"><b>' + esc(p.cliente) + "</b><span>" + brl(p.centavos) + (p.forma ? ", " + esc(p.forma) : "") + "</span></button>" + fecha(p.id, p.cliente) + "</div>"; }
+  function htmlPedido(p) { return '<div class="qa-c qa-q"><div class="qa-h"><small>Chegou pedido</small><b>' + esc(p.cliente) + "</b></div>" + fecha(p.id, p.cliente) + htmlMeio(p) + "</div>"; }
+  // v2027.01.01p: dois ou mais juntos viram uma lista só, com nome e valor. Clicar no nome abre aquele pedido ali mesmo (Tálisson, 01/01)
+  function htmlLista(l) {
+    var ve = l.slice(0, 5), f = l.find(function (p) { return p.id === foco; });
+    if (f && ve.indexOf(f) < 0) ve[4] = f;
+    return '<div class="qa-c qa-q qa-g"><div class="qa-h"><small>Chegaram</small><b>' + l.length + ' pedidos</b></div><button type="button" class="qa-x" data-qa-xs="' + l.map(function (p) { return p.id; }).join() + '" aria-label="Fechar o aviso dos ' + l.length + ' pedidos">' + XIS + "</button><ol>" +
+      ve.map(function (p) {
+        var ab = p === f;
+        return '<li class="' + (ab ? "ab" : "") + '"><button type="button" data-qa-foco="' + p.id + '" aria-expanded="' + ab + '"><b>' + esc(p.cliente) + "</b><span>" + brl(p.centavos) + '</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>' + (ab ? htmlMeio(p) : "") + "</li>";
+      }).join("") + "</ol>" + (l.length > ve.length ? '<p class="qa-n2 m">Mais ' + (l.length - ve.length) + " esperando no Vender</p>" : "") + "</div>";
+  }
   function htmlIndo(p) {
     var e = p.envio, ruim = e === "erro" || e === "registrada", fim = e === "baixada", dois = e === "bfila" || e === "bmontando";
     return '<div class="qa-c qa-i' + (ruim ? " r" : fim ? " g" : "") + '"><div><b>' + esc(p.cliente) + ", " + brl(p.centavos) + "</b><span>" +
@@ -55,7 +64,7 @@
   }
   // 1º toque pergunta se recebeu. A resposta só vale depois de meio segundo, para um clique duplo não lançar sem querer
   function arma(id) {
-    sim = id; simEm = Date.now(); clearTimeout(simFim); simFim = setTimeout(function () { sim = 0; pinta(); }, 12000);
+    sim = foco = id; simEm = Date.now(); clearTimeout(simFim); simFim = setTimeout(function () { sim = 0; pinta(); }, 12000);
     lista.forEach(function (p) { delete p.erro; }); pinta();
   }
   function lanca(id) {
@@ -94,8 +103,7 @@
   function pinta() {
     var g = le() || { vistos: [] }, l = lista.filter(function (p) { return g.vistos.indexOf(p.id) < 0 && !indo.some(function (x) { return x.id === p.id; }); }), h = "";
     if (l.length) {
-      var f = l.find(function (p) { return p.id === foco; }) || l[0];
-      h = l.slice(0, 3).concat(l.indexOf(f) > 2 ? [f] : []).map(function (p) { return p === f ? htmlPedido(p) : htmlLinha(p); }).join("") + (l.length > 3 ? '<p class="qa-m">Mais ' + (l.length - 3) + " esperando no Vender</p>" : "") +
+      h = (l.length > 1 ? htmlLista(l) : htmlPedido(l[0])) +
         (aviso ? '<p class="qa-m">' + aviso + "</p>" : mudo ? '<p class="qa-m">O navegador segurou o som. Clique em qualquer lugar da página para ligar.</p>' : "");
     }
     h = indo.map(htmlIndo).join("") + h;
@@ -109,6 +117,10 @@
     if (!caixa) { caixa = document.createElement("div"); caixa.className = "qa"; caixa.setAttribute("role", "status"); document.documentElement.appendChild(caixa); caixa.addEventListener("click", clique);
       // o aviso de conta paga usa o mesmo canto e fica em cima deste (pix.css)
       if (window.ResizeObserver) new ResizeObserver(function () { document.documentElement.style.setProperty("--qa-h", caixa.offsetHeight ? caixa.offsetHeight + 10 + "px" : "0px"); }).observe(caixa); }
+    // só entra deslizando quando chega pedido; abrir, fechar ou confirmar troca o quadro no lugar
+    var ids = l.concat(indo).map(function (p) { return p.id; });
+    caixa.classList.toggle("qa-ja", ids.length > 0 && ids.every(function (i) { return mostrados.indexOf(i) >= 0; }));
+    mostrados = ids;
     caixa.innerHTML = h;
     // quem está no teclado continua no quadro depois do 1º toque
     if (sim && sim !== focado) { var c = caixa.querySelector("[data-qa-nsim]"); if (c) c.focus({ preventScroll: true }); }
@@ -161,7 +173,13 @@
     if (x.qaJunto) return arma(Number(x.qaJunto));
     if (x.qaSim) return lanca(Number(x.qaSim));
     if (x.qaNsim !== undefined) { clearTimeout(simFim); sim = 0; return pinta(); }
-    if (x.qaFoco) { foco = Number(x.qaFoco); sim = 0; return pinta(); }
+    if (x.qaFoco) {
+      foco = foco === Number(x.qaFoco) ? 0 : Number(x.qaFoco); sim = 0; pinta();
+      var de = caixa.querySelector('[data-qa-foco="' + x.qaFoco + '"]');
+      if (de) { de.focus({ preventScroll: true }); if (foco) de.parentNode.scrollIntoView({ block: "nearest" }); }
+      return;
+    }
+    if (x.qaXs) { aviso = ""; return x.qaXs.split(",").forEach(function (i) { visto(Number(i)); }); }
     if (x.qaTira) return tiraIndo(Number(x.qaTira));
     if (x.qaVer) return abre(Number(x.qaVer));
     if (b.dataset.qaTeste !== undefined) testar();
@@ -229,28 +247,32 @@
     g.ate = x.id; grava(g); pinta();
     return toca().then(function () { pinta(); return !mudo; });
   }
+  // v2027.01.01p: o servidor segura a resposta até chegar pedido, então o aviso aparece em 1 ou 2 segundos. Resposta que não volta em 20 s é largada: antes, uma travada parava o aviso
+  var max = null, pausa = 0;
   function confere() {
     var s = sessao();
-    if (!s || !document.body.classList.contains("vd-pode")) { lista = []; junto = false; sim = 0; return pinta(); }
-    if (ocupado) return;
-    ocupado = true;
+    if (!s || !document.body.classList.contains("vd-pode")) { lista = []; junto = false; porque = ""; sim = 0; return pinta(); }
+    if (ocupado || Date.now() < pausa) return;
+    ocupado = true; pausa = Date.now() + 1000;
     inscreve();
     if (indo.some(parou)) segue(true); // alguém pode ter resolvido pelo Vender
-    fetch("/api/vender/novos", { headers: { "X-Sessao": encodeURIComponent(s.t) } }).then(function (r) { return r.ok ? r.json() : null; }).then(function (r) {
+    fetch("/api/vender/novos" + (max === null ? "" : "/" + max), { headers: { "X-Sessao": encodeURIComponent(s.t) }, signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined }).then(function (r) { return r.ok ? r.json() : null; }).then(function (r) {
       ocupado = false;
+      if (!r || typeof r.max !== "number") pausa = Date.now() + 10000;
       if (!r) return;
+      max = typeof r.max === "number" ? r.max : null;
       // o recado de erro de um pedido fica até a próxima tentativa
       lista = r.pedidos.map(function (p) { var a = lista.find(function (x) { return x.id === p.id; }); if (a && a.erro) p.erro = a.erro; return p; });
-      junto = !!r.junto;
+      junto = !!r.junto; porque = r.porque || "";
       var g = le(), maior = lista.reduce(function (m, p) { return Math.max(m, p.id); }, 0);
       // primeira vez neste computador: o que já estava esperando não é novidade
       if (!g) { grava({ ate: maior, vistos: lista.map(function (p) { return p.id; }) }); return pinta(); }
       var novos = lista.filter(function (p) { return p.id > g.ate; });
-      if (novos.length) { g.ate = maior; grava(g); toca().then(function () { pinta(); }); novos.forEach(foraDoSite); }
+      if (novos.length) { g.ate = maior; grava(g); toca().then(function () { pinta(); }); novos.forEach(foraDoSite); if (window.venderNovo) window.venderNovo(); }
       if (!lista.length) aviso = "";
       pinta(); limpa();
       if (abrirAoChegar) { var q = abrirAoChegar; abrirAoChegar = 0; abre(q); }
-    }, function () { ocupado = false; });
+    }, function () { ocupado = false; pausa = Date.now() + 5000; });
   }
   // clicou na notificação com o site fechado: ele abre em /#pedido-123 e vai direto ao pedido
   var m = /^#pedido-(\d+)$/.exec(location.hash), abrirAoChegar = m ? Number(m[1]) : 0;
@@ -284,7 +306,7 @@ var p = permissao();
   window.addEventListener("storage", function (e) { if (e.key === K) pinta(); });
   var css = document.createElement("style");
   css.textContent =
-    ".qa{position:fixed;bottom:22px;right:22px;z-index:2147483000;display:grid;gap:10px;width:360px;font-family:Inter,system-ui,sans-serif;color:#0e0e10}.qa:empty{display:none}" +
+    ".qa{position:fixed;bottom:22px;right:22px;z-index:2147483000;display:flex;flex-direction:column;gap:10px;width:320px;max-height:calc(100vh - 44px);font-family:Inter,system-ui,sans-serif;color:#0e0e10}.qa:empty{display:none}" +
     ".qa-c{position:relative;border-radius:14px;background:#ffcc00;box-shadow:0 14px 40px rgba(14,14,16,.32);animation:qa .28s ease-out}@keyframes qa{from{transform:translateX(40px);opacity:0}}" +
     "@media (prefers-reduced-motion:reduce){.qa-c{animation:none}}" +
     ".qa-a{display:grid;gap:2px;width:100%;padding:16px 56px 16px 18px;border:0;border-radius:14px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}" +
@@ -292,20 +314,23 @@ var p = permissao();
     ".qa-a em{justify-self:start;margin-top:10px;padding:9px 14px;border-radius:8px;background:#0e0e10;color:#fff;font-style:normal;font-size:14px;font-weight:700}.qa-a:hover em{background:#33333a}" +
     ".qa-p .qa-a b{font-size:19px;letter-spacing:-.02em;line-height:1.2}div.qa-a{cursor:default;gap:6px}.qa-a ol{margin:0;padding-left:20px;font-size:14px;line-height:1.45}.qa-a ol b,.qa-p .qa-a ol b{font-size:14px;font-weight:700;letter-spacing:0}.qa-b{justify-self:start;margin-top:6px;padding:9px 14px;border:0;border-radius:8px;background:#0e0e10;color:#fff;font:inherit;font-size:14px;font-weight:700;cursor:pointer}.qa-n{display:flex;gap:8px;margin-top:4px}.qa-n button{width:48px;height:48px;border:2px solid #0e0e10;border-radius:8px;background:none;color:inherit;font:inherit;font-size:20px;font-weight:800;cursor:pointer}.qa-n button[aria-pressed=true]{background:#0e0e10;color:#fff}p.qa-l{margin:0;text-align:left;text-decoration:none;cursor:default}" +
     ".qa-x{position:absolute;top:8px;right:8px;width:40px;height:40px;padding:0;border:0;border-radius:8px;background:none;color:inherit;cursor:pointer}.qa-x:hover{background:rgba(14,14,16,.12)}.qa-x svg{display:block;width:22px;margin:auto;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}" +
-    ".qa-q,.qa-o,.qa-i{overflow:hidden;background:#fff}.qa-h{display:grid;gap:1px;padding:12px 56px 13px 16px;background:#ffcc00}.qa-h small{font-size:13px;font-weight:600}.qa-h b{font-size:25px;font-weight:800;letter-spacing:-.035em;line-height:1.1;overflow-wrap:anywhere}" +
-    ".qa-q ul{display:grid;gap:5px;margin:0;padding:12px 16px 0;list-style:none;font-size:14.5px;line-height:1.3}.qa-q li{display:grid;grid-template-columns:30px 1fr;gap:6px}.qa-q li b{font-weight:800;font-variant-numeric:tabular-nums}.qa-q li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
-    ".qa-q dl{display:flex;justify-content:space-between;gap:12px;margin:12px 16px 0;padding:10px 0 0;border-top:1px solid #e4e4e8}.qa-q dl div:last-child{text-align:right}.qa-q dt{font-size:12.5px;color:#5c5c66}.qa-q dd{margin:0;font-size:20px;font-weight:800;letter-spacing:-.03em;line-height:1.2;font-variant-numeric:tabular-nums}" +
-    ".qa-f{display:flex;gap:8px;padding:12px 16px 16px}.qa-f button,.qa-i div button{flex:1 1 auto;min-height:44px;padding:0 12px;border:1.5px solid #0e0e10;border-radius:10px;background:#fff;color:#0e0e10;font:inherit;font-size:14px;font-weight:700;white-space:nowrap;cursor:pointer}.qa-f button:hover{background:#f1f1f3}.qa-f .p{background:#0e0e10;color:#fff}.qa-f .p:hover{background:#33333a}" +
-    ".qa-s,.qa-e{margin:12px 16px 0;font-size:14.5px;font-weight:700;line-height:1.35}.qa-e{color:#b42318}" +
-    ".qa-o>button:first-child{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:52px;padding:8px 54px 8px 16px;border:0;border-left:6px solid #ffcc00;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}.qa-o>button:first-child:hover{background:#f7f7f8}.qa-o b{font-size:16px;font-weight:800;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.qa-o span{flex:none;font-size:14px;font-variant-numeric:tabular-nums}.qa-o .qa-x{top:6px}" +
+    ".qa-ja .qa-c{animation:none}.qa-q,.qa-i{overflow:hidden;background:#fff}.qa-h{display:flex;align-items:baseline;gap:7px;padding:9px 46px 9px 14px;background:#ffcc00}.qa-h small{flex:none;font-size:13.5px;font-weight:500}.qa-h b{font-size:17px;font-weight:800;letter-spacing:-.02em;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.qa-q>.qa-x{top:4px;right:6px;width:32px;height:32px}.qa-q>.qa-x svg{width:18px}" +
+    ".qa-q ul{display:grid;gap:5px;margin:0;padding:10px 14px 0;list-style:none;font-size:14px;line-height:1.3}.qa-q ul li{display:grid;grid-template-columns:30px 1fr;gap:6px}.qa-q ul li b{font-weight:800;font-variant-numeric:tabular-nums}.qa-q ul li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
+    ".qa-q dl{display:flex;justify-content:space-between;gap:12px;margin:9px 14px 0;padding:8px 0 0;border-top:1px solid #e4e4e8}.qa-q dl div:last-child{text-align:right}.qa-q dt{font-size:12px;color:#5c5c66}.qa-q dd{margin:0;font-size:17px;font-weight:800;letter-spacing:-.03em;line-height:1.2;font-variant-numeric:tabular-nums}" +
+    ".qa-f{display:flex;gap:6px;padding:10px 14px 12px}.qa-f button,.qa-i div button{flex:1 1 auto;min-height:34px;padding:0 10px;border:1px solid #0e0e10;border-radius:8px;background:#fff;color:#0e0e10;font:inherit;font-size:13px;font-weight:700;white-space:nowrap;cursor:pointer}.qa-f button:hover{background:#f1f1f3}.qa-f .p{background:#0e0e10;color:#fff}.qa-f .p:hover{background:#33333a}" +
+    ".qa-s,.qa-e{margin:9px 14px 0;font-size:13.5px;font-weight:700;line-height:1.35}.qa-e{color:#b42318}" +
+    ".qa-n2{margin:-4px 14px 11px;font-size:13px;line-height:1.35;color:#5c5c66}.qa-n2.m{margin:0;padding:8px 14px;border-top:1px solid #e4e4e8}" +
+    ".qa>*{flex:none}.qa>.qa-g{display:flex;flex:0 1 auto;flex-direction:column;min-height:110px}.qa-g .m{flex:none}.qa-g .qa-h{flex:none}.qa-g ol{margin:0;padding:0;list-style:none;overflow-y:auto}.qa-g ol>li+li{border-top:1px solid #e4e4e8}" +
+    ".qa-g li>button{display:flex;align-items:center;gap:10px;width:100%;min-height:42px;padding:4px 12px 4px 14px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}.qa-g li>button:hover{background:#fff6d1}.qa-g li>button:focus-visible{outline-offset:-3px}.qa-g li>button b{flex:1;font-size:15px;font-weight:800;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.qa-g li>button span{font-size:14.5px;font-weight:700;font-variant-numeric:tabular-nums}.qa-g li>button svg{flex:none;width:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}.qa-g .ab>button svg{transform:rotate(180deg)}" +
+    ".qa-g .ab{background:#fffbea}.qa-g .ab ul{padding-top:2px}" +
     ".qa-i>div{display:grid;gap:4px;padding:13px 54px 14px 16px;border-left:6px solid #ffcc00}.qa-i.g>div{border-color:#15803d}.qa-i.r>div{border-color:#b42318}.qa-i b{font-size:16px;font-weight:800;letter-spacing:-.02em;overflow-wrap:anywhere}.qa-i span{font-size:14px;line-height:1.35}.qa-i.g span{color:#12703a;font-weight:700}.qa-i.r b+span{color:#b42318;font-weight:700}.qa-i i{display:block;height:5px;margin-top:5px;border-radius:3px;background:#e4e4e8;overflow:hidden}.qa-i u{display:block;height:100%;border-radius:3px;background:#0e0e10;transition:width .4s}.qa-i div button{justify-self:start;margin-top:6px}" +
     ".qa button:focus-visible{outline:3px solid #0e0e10;outline-offset:2px}.qa-m{margin:0;padding:10px 14px;border-radius:10px;background:#0e0e10;color:#fff;font-size:14px;line-height:1.35}";
   document.head.appendChild(css);
   // o relógio fica num worker: com o site atrás do Linx, o navegador deixaria o relógio comum correr só uma vez por minuto
   try {
-    var w = new Worker(URL.createObjectURL(new Blob(["setInterval(function(){postMessage(0)},10000)"], { type: "text/javascript" })));
+    var w = new Worker(URL.createObjectURL(new Blob(["setInterval(function(){postMessage(0)},1000)"], { type: "text/javascript" })));
     w.onmessage = confere;
-  } catch (e) { setInterval(confere, 10000); }
+  } catch (e) { setInterval(confere, 1000); }
   setTimeout(confere, 3000);
   if (indo.length) { indo.forEach(function (p) { if (p.envio === "baixada") setTimeout(tiraIndo, 3000, p.id); }); pinta(); segue(); }
 })();

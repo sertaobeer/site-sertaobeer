@@ -5,7 +5,7 @@
   "use strict";
   var FORMAS = { balcao: ["Dinheiro", "Débito", "Crédito", "Pix"], ifood: ["Pago no app", "Dinheiro", "Débito", "Crédito", "Pix"] };
   var NOME = { balcao: "Venda balcão", ifood: "Pedido do iFood" };
-  var d = null, porCod = {}, vista = "inicio", v = null, feita = null, resumo = "", certeza = 0, mais = 0, ocupado = false, sim = 0, simAte = 0, voltas = 0, erro = "", leitura = "", pessoas = null, sessaoVista = "", relogio = 0, codigo = "", ajustes = false, vagas = [], olho = 0, larga = false, lista = false, tipo = "", cesta = false, fim = null, F = window.PRODUTO_FOTO;
+  var d = null, porCod = {}, vista = "inicio", v = null, feita = null, resumo = "", certeza = 0, mais = 0, ocupado = false, sim = 0, simEm = 0, simAte = 0, voltas = 0, erro = "", leitura = "", pessoas = null, sessaoVista = "", relogio = 0, codigo = "", ajustes = false, vagas = [], olho = 0, larga = false, lista = false, tipo = "", cesta = false, fim = null, F = window.PRODUTO_FOTO;
   var CURTO = { fila: "Indo para o caixa", montando: "Montando no Linx", bfila: "Dando baixa", bmontando: "Dando baixa", erro: "Não foi para o Linx" };
 
   function $(s) { return document.querySelector(s); }
@@ -44,21 +44,26 @@
     pinta(v.passo ? "" : "#vd-cli");
     $("#modal").scrollTop = 0;
   }
-  function htmlVaga(attr, nome, un, c, selo, cor) {
-    return '<button class="vd-vaga on" type="button" ' + attr + "><b>" + esc(nome) + "</b><span>" + (un ? un + (un === 1 ? " unidade" : " unidades") : "Sem produtos") + "</span><strong>" + brl(c) + '</strong><small class="' + cor + '">' + selo + "</small></button>";
+  // v2027.01.01p: quadro do cliente igual ao aviso do canto: nome e valor em cima, produtos, pagamento e botões pequenos. Amarelo só no que pede atenção (Tálisson, 01/01)
+  function htmlQuadro(attr, o) {
+    var it = o.itens.slice(0, 3), resto = o.itens.length - it.length;
+    return '<div class="vd-kc"><button class="vd-kt" type="button" ' + attr + '><span class="n"><b>' + esc(o.nome) + "</b><strong>" + brl(o.c) + '</strong></span><small class="' + o.cor + '">' + o.selo + "</small>" +
+      '<span class="p">' + (it.length ? it.map(function (i) { return "<span><b>" + i[0] + "x</b> " + esc(i[1]) + "</span>"; }).join("") + (resto ? "<span>e mais " + resto + (resto === 1 ? " produto" : " produtos") + "</span>" : "") : "<span>Sem produtos</span>") + "</span></button>" + (o.pe || "") + "</div>";
   }
+  function nomeCurto(cod, linx) { return F ? F.ficha(cod, linx).nome : linx; }
   // v2027.01.01j: lançar e dar baixa (ou só a baixa) direto no quadro do cliente. O 1º toque pergunta se recebeu, o 2º faz. Com aviso do Linx, precisa abrir o pedido
-  function htmlRapido(x, quadro) {
-    var junto = !x.envio && podeJunto(x);
-    if (!junto && (!podeBaixar(x) || x.envio_det)) return quadro;
-    return '<div class="vd-vw">' + quadro + '<button class="vd-rap ' + (sim === x.id ? "sim" : junto ? "y" : "g") + '" type="button" data-vd-rap="' + x.id + '">' + (sim === x.id ? "Recebeu " + brl(x.centavos) + " em " + esc(x.forma) + "? Confirmar" : junto ? "Lançar e dar baixa" : "Recebi, dar baixa") + "</button></div>";
+  function htmlPe(x) {
+    var junto = !x.envio && podeJunto(x), faz = junto || (podeBaixar(x) && !x.envio_det);
+    if (faz && sim === x.id) return '<div class="vd-kp s"><p>Recebeu ' + brl(x.centavos) + " em " + esc(x.forma) + '?</p><button type="button" data-vd-nsim>Ainda não</button><button class="k" type="button" data-vd-rap="' + x.id + '">Confirmar</button></div>';
+    return '<div class="vd-kp"><p>' + esc(x.forma) + "</p>" + (faz ? '<button class="k" type="button" data-vd-rap="' + x.id + '">' + (junto ? "Lançar e dar baixa" : "Recebi, dar baixa") + "</button>" : '<button type="button" data-vd-ver="' + x.id + '">Abrir pedido</button>') + "</div>";
   }
   function rapido(id, b) {
     if (sim !== id) {
-      sim = id; pinta('[data-vd-rap="' + id + '"]');
+      sim = id; simEm = Date.now(); pinta(b.closest(".vd-esp") ? '.vd-esp [data-vd-rap="' + id + '"]' : "[data-vd-nsim]");
       clearTimeout(simAte); simAte = setTimeout(function () { if (sim !== id) return; sim = 0; if (vista === "inicio" && $("#vd-corpo")) pinta(); }, 6000);
       return;
     }
+    if (Date.now() - simEm < 500) return; // clique duplo não lança sem querer
     var x = d.esperando.find(function (y) { return y.id === id; });
     sim = 0; if (!x) return pinta();
     b.disabled = true;
@@ -69,17 +74,18 @@
   }
   function htmlVagas() {
     var l = d.esperando.slice().reverse().map(function (x) {
-      var s = x.envio === "registrada" ? (x.envio_det ? ["Veja o aviso", "r"] : ["Falta dar baixa", "g"]) : x.envio ? [CURTO[x.envio], x.envio === "erro" ? "r" : "g"] : [x.por === "QR Code" ? "Pediu pelo QR Code" : "Esperando no caixa", "y"];
-      return htmlRapido(x, htmlVaga('data-vd-ver="' + x.id + '"', x.tipo === "ifood" ? "iFood " + x.pedido : x.cliente || "Venda " + x.id, x.itens.reduce(function (n, i) { return n + i[2]; }, 0), x.centavos, s[0], s[1]));
+      var s = x.envio === "registrada" ? (x.envio_det ? ["Veja o aviso", "r"] : ["No Linx, falta dar baixa", "g"]) : x.envio ? [CURTO[x.envio], x.envio === "erro" ? "r" : "g"] : [(x.por === "QR Code" ? "QR Code" : "Esperando no caixa") + ", " + esc((x.criado_em || "").slice(11, 16)), ""];
+      return htmlQuadro('data-vd-ver="' + x.id + '"', { nome: x.tipo === "ifood" ? "iFood " + x.pedido : x.cliente || "Venda " + x.id, c: x.centavos, selo: s[0], cor: s[1], itens: x.itens.map(function (i) { return [i[2], nomeCurto(i[0], i[1])]; }), pe: htmlPe(x) });
     }), livres = [];
     vagas.forEach(function (n, i) {
       if (!n) return livres.push(i);
       var un = 0, c = n.itens.reduce(function (s, y) { if (!porCod[y.cod]) return s; un += y.q; return s + preco(y) * y.q; }, 0);
-      l.push(htmlVaga('data-vd-vaga="' + i + '"', n.cliente.trim() || "Sem nome", un, c, !un || n.passo < 2 ? "Escolhendo produtos" : n.passo === 2 ? "Falta o pagamento" : "Falta guardar", ""));
+      l.push(htmlQuadro('data-vd-vaga="' + i + '"', { nome: n.cliente.trim() || "Sem nome", c: c, selo: !un || n.passo < 2 ? "Escolhendo produtos" : n.passo === 2 ? "Falta o pagamento" : "Falta guardar", cor: "y", itens: n.itens.filter(function (y) { return porCod[y.cod]; }).map(function (y) { return [y.q, nomeCurto(y.cod, porCod[y.cod][1])]; }), pe: '<div class="vd-kp"><p>Não guardado</p><button type="button" data-vd-vaga="' + i + '">Continuar</button></div>' }));
     });
     // sempre sobra uma vaga livre, mesmo com mais de dez pedidos abertos
-    for (var n = Math.max(10 - l.length, 1); n && livres.length; n--) l.push('<button class="vd-vaga" type="button" data-vd-vaga="' + livres.shift() + '"><i aria-hidden="true">+</i><span>Novo cliente</span></button>');
-    return '<div class="vd-vagas">' + l.join("") + "</div>";
+    var novas = [];
+    for (var n = Math.max(10 - l.length, 1); n && livres.length; n--) novas.push('<button class="vd-vaga" type="button" data-vd-vaga="' + livres.shift() + '"><i aria-hidden="true">+</i><span>Novo cliente</span></button>');
+    return (l.length ? '<div class="vd-vagas">' + l.join("") + "</div>" : '<p class="vd-sub">Nenhum pedido aberto agora.</p>') + '<h4 class="vd-nt">Atender um cliente</h4><div class="vd-novas">' + novas.join("") + "</div>";
   }
   // volta para a tela de montar com a venda pronta. No Linx ainda não: troca a venda. Já no Linx: abre outra só com o que o cliente pediu a mais
   function reabre(x) {
@@ -216,7 +222,7 @@
   // v2027.01.01i: lançar e já dar baixa, num toque só. Mesma regra de quem dá baixa; só balcão. 01j: para eles fica no lugar do "Lançar no Linx" (Tálisson, 01/01)
   function podeJunto(x) { return d.pc && d.versaoPc >= 9.7 && x.tipo === "balcao" && (!x.envio || x.envio === "erro") && !!d.caixa && d.caixa.eu; }
   // versão do programinha que dá a baixa completa. Com uma mais velha no caixa, a tela avisa
-  var PC_NOVO = 10.6;
+  var PC_NOVO = 10.7;
   function velho() { return d.pc && d.versaoPc && d.versaoPc < PC_NOVO ? '<p class="vd-teste"><b>Falta abrir a versão ' + PC_NOVO.toFixed(1) + " no computador do caixa.</b> Está ligada a " + Number(d.versaoPc).toFixed(1) + ", que pode pedir para finalizar no Linx.</p>" : ""; }
   // baixa é só da Juliana e do Tallyson, no caixa de um ou do outro. Sem saber quem é, "Já dei baixa" fica para todos, como antes
   function podeJa() { return adm() || !d.caixa || !d.caixa.nome || d.caixa.eu; }
@@ -581,6 +587,7 @@
     if (!b || b.disabled) return;
     var x = b.dataset;
     if (x.vdRap) return rapido(Number(x.vdRap), b);
+    if (x.vdNsim !== undefined) { sim = 0; return pinta(); }
     sim = 0;
     if (x.vdDenovo !== undefined) carregar();
     else if (x.vdTipo) { v = nova(x.vdTipo); vista = "montar"; erro = ""; pinta(x.vdTipo === "ifood" ? "#vd-ped" : "#vd-q"); }
@@ -768,6 +775,7 @@
     return pronto;
   }
   // v2026.12.31d: clique no aviso de pedido novo. false = tem uma venda aberta que se perderia
+  window.venderNovo = function () { voltas = 3; olhar(); }; // chegou pedido: a lista aberta se atualiza na hora
   window.venderAbrePedido = function (id) {
     if ($("#vd-corpo") && vista === "montar" && v && v.vaga === undefined && (v.itens.length || v.paga || v.troca || v.junto)) return false;
     if ($("#vd-corpo") && v && v.vaga !== undefined) salvaVagas();
