@@ -9802,7 +9802,7 @@ const venderPode = (quem, f) => !!f.admin || (Array.isArray(quem) ? quem.include
 const venderEmDinheiro = (pagos, forma, centavos) => pagos ? (pagos.find((p) => p[0] === "Dinheiro") || [0, 0])[1] : forma === "Dinheiro" ? centavos : 0;
 const venderReais = (c) => (c / 100).toFixed(2).replace(".", ",");
 // v2026.12.29zl: quem vende pode mudar o preço de cada unidade em até 70 centavos (Tálisson, 29/12). Item = [código, nome, quantidade, preço do Linx, ajuste em centavos]
-const VENDER_AJUSTE = 70, VENDER_ACRESCIMO = 9, VENDER_BAIXA = 9.7, VENDER_PAPEL = 10.5;
+const VENDER_AJUSTE = 70, VENDER_ACRESCIMO = 9, VENDER_BAIXA = 9.7, VENDER_PAPEL = 10.5, VENDER_TODOS = 10.8;
 // v2026.12.30x: todos lançam, mas a baixa é só da Juliana e do Tallyson, com o caixa do Linx no nome de um dos dois (Tálisson, 30/12). O programinha lê o nome na tela "Caixa Livre" e confere de novo antes de cada baixa
 const venderPalavras = (n) => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z]+/).filter((x) => x && !/^(d[aeo]s?|e)$/.test(x)).map((x) => x.replace(/th/g, "t").replace(/y/g, "i").replace(/(.)\1/g, "$1")); // Tallyson, Thalisson e Tálisson dão a mesma palavra
 async function venderCaixa(db, sessao, ligado) {
@@ -9835,17 +9835,18 @@ async function venderTabela(db) {
   if (venderTabelaOk) return;
   // v2026.12.31e: já está tudo criado? Então não repete a criação a cada vez que o servidor acorda
   try {
-    await db.batch([db.prepare("SELECT origem, junto, papel, papel_ms, papel_det, alterou FROM vendas_montadas LIMIT 1"), db.prepare("SELECT id FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em>'9' LIMIT 1"), db.prepare("SELECT pago FROM pedido_push LIMIT 1")]);
+    await db.batch([db.prepare("SELECT origem, junto, papel, papel_ms, papel_det, alterou FROM vendas_montadas LIMIT 1"), db.prepare("SELECT id FROM vendas_montadas INDEXED BY vendas_lote WHERE lote=0 LIMIT 1"), db.prepare("SELECT id FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em>'9' LIMIT 1"), db.prepare("SELECT pago FROM pedido_push LIMIT 1")]);
     venderTabelaOk = true;
     return;
   } catch { /* falta alguma coisa: cria abaixo */ }
   await db.prepare("CREATE TABLE IF NOT EXISTS vendas_montadas (id INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT UNIQUE NOT NULL, criado_em TEXT, por TEXT, tipo TEXT NOT NULL, pedido TEXT, forma TEXT NOT NULL, itens TEXT NOT NULL, centavos INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'esperando', mudou_em TEXT, mudou_por TEXT)").run();
   // v2026.12.29zf: envio ao Linx. '' = não enviada, fila, montando, registrada, erro
-  for (const col of ["envio TEXT NOT NULL DEFAULT ''", "envio_ms INTEGER NOT NULL DEFAULT 0", "envio_det TEXT", "recebido INTEGER NOT NULL DEFAULT 0", "envio_pct INTEGER NOT NULL DEFAULT 0", "envio_passo TEXT", "pagos TEXT", "cliente TEXT", "origem TEXT", "junto TEXT", "papel TEXT", "papel_ms INTEGER NOT NULL DEFAULT 0", "papel_det TEXT", "alterou INTEGER"]) {
+  for (const col of ["envio TEXT NOT NULL DEFAULT ''", "envio_ms INTEGER NOT NULL DEFAULT 0", "envio_det TEXT", "recebido INTEGER NOT NULL DEFAULT 0", "envio_pct INTEGER NOT NULL DEFAULT 0", "envio_passo TEXT", "pagos TEXT", "cliente TEXT", "origem TEXT", "junto TEXT", "papel TEXT", "papel_ms INTEGER NOT NULL DEFAULT 0", "papel_det TEXT", "alterou INTEGER", "lote INTEGER"]) {
     try { await db.prepare("ALTER TABLE vendas_montadas ADD COLUMN " + col).run(); } catch (e) { if (!/duplicate column/i.test(String((e && e.message) || e))) throw e; }
   }
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_envio ON vendas_montadas(envio)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_papel ON vendas_montadas(papel)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS vendas_lote ON vendas_montadas(lote)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_origem ON vendas_montadas(origem)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_status ON vendas_montadas(status)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_mudou ON vendas_montadas(mudou_em)").run(); // v2026.12.31y: pedidos finalizados, por dia
@@ -9874,13 +9875,41 @@ const VENDER_VENCE = 5 * 60000, VENDER_MONTA = 6 * 60000;
 async function venderVencer(db) {
   const t = Date.now();
   await db.batch([
-    db.prepare("UPDATE vendas_montadas SET envio='erro', envio_det='O computador do caixa não pegou o pedido em 5 minutos.' WHERE envio='fila' AND envio_ms<?").bind(t - VENDER_VENCE),
+    db.prepare("UPDATE vendas_montadas SET envio='erro', envio_det='O computador do caixa não pegou o pedido em 5 minutos.' WHERE envio='fila' AND lote IS NULL AND envio_ms<?").bind(t - VENDER_VENCE),
     db.prepare("UPDATE vendas_montadas SET envio='erro', envio_det='O programinha não respondeu. Veja na aba Delivery do Linx se o pedido já está lá antes de enviar de novo.' WHERE envio='montando' AND envio_ms<?").bind(t - VENDER_MONTA),
     db.prepare("UPDATE vendas_montadas SET envio='registrada', envio_det='O computador do caixa não pegou a baixa em 5 minutos.' WHERE envio='bfila' AND envio_ms<?").bind(t - VENDER_VENCE),
     db.prepare("UPDATE vendas_montadas SET envio='registrada', envio_det='O programinha não respondeu. Veja no Linx se a baixa foi feita.' WHERE envio='bmontando' AND envio_ms<?").bind(t - VENDER_MONTA),
     // v2026.12.31b: pedido do QR Code que ninguém foi pagar sai sozinho da lista
     db.prepare("UPDATE vendas_montadas SET status='cancelada', mudou_em=?, mudou_por='venceu sozinho' WHERE status='esperando' AND origem IS NOT NULL AND envio='' AND envio_ms<?").bind(agora(), t - PEDIDO_VENCE),
   ]);
+  return venderLote(db);
+}
+// v2027.01.01s: "Lançar e dar baixa em todos" (Tálisson, 01/01). Um por vez: lança, dá baixa e só então vai para o próximo. lote = o grupo.
+// Se um der problema, os que ainda não começaram saem da fila e voltam como estavam: o Linx pode ter ficado com uma janela aberta, e insistir estragaria os outros.
+async function venderLote(db, parar) {
+  const m = await lerMeta(db, "vender_lote");
+  if (!m) return null;
+  if (m.fim) return Date.now() - m.fim.ms < 30 * 60000 ? m : null;
+  const l = (await db.prepare("SELECT id, cliente, envio, envio_ms, envio_det, junto, status FROM vendas_montadas WHERE lote=? AND status<>'cancelada' ORDER BY envio_ms, id").bind(m.id).all()).results || [];
+  const aberto = l.filter((x) => x.status === "esperando"), espera = aberto.filter((x) => x.envio === "fila"), ruim = aberto.find((x) => x.envio === "erro" || x.envio === "registrada"), anda = aberto.find((x) => /^b|montando/.test(x.envio));
+  const r = { ...m, total: l.length, feitas: l.filter((x) => x.status === "lancada").length };
+  let det = "";
+  if (ruim) det = ruim.envio_det || "A baixa não terminou. Veja no Linx.";
+  else if (espera.length && !anda) {
+    const cx = ((await lerMeta(db, "vender_caixa")) || {}).nome;
+    if (cx && cx !== espera[0].junto) det = "O caixa aberto no Linx mudou.";
+    else if (Math.max(...l.map((x) => x.envio_ms)) < Date.now() - VENDER_VENCE) det = "O computador do caixa não pegou o próximo pedido em 5 minutos.";
+  }
+  if (!parar && !det && aberto.length) return r;
+  const fim = { ...r, fim: { ms: Date.now(), ok: !parar && !det, quem: ruim ? ruim.cliente || "Venda " + ruim.id : "", det, voltaram: espera.length } };
+  // duas telas conferindo juntas: só a primeira fecha o grupo
+  const fechou = await db.prepare("UPDATE meta SET valor=? WHERE chave='vender_lote' AND valor=? RETURNING chave").bind(JSON.stringify(fim), JSON.stringify(m)).first();
+  if (!fechou) return lerMeta(db, "vender_lote");
+  await db.batch([
+    db.prepare("UPDATE vendas_montadas SET envio='', envio_ms=?, envio_det=NULL, envio_pct=0, envio_passo=NULL, junto=NULL, lote=NULL WHERE lote=? AND envio='fila' AND status='esperando'").bind(Date.now(), m.id),
+    db.prepare("UPDATE vendas_montadas SET lote=NULL WHERE lote=? AND envio IN ('erro','registrada') AND status='esperando'").bind(m.id),
+  ]);
+  return fim;
 }
 // v2026.12.31b: pedido que o próprio cliente monta pelo QR Code da loja (página /pedido, sem login; Tálisson, 30/12).
 // A resposta pública leva só código, nome e o preço sugerido: nunca o estoque, o preço da loja nem outra venda. O pedido entra na lista do Vender com o nome do cliente
@@ -10063,7 +10092,7 @@ async function venderPrograma(db, req, caminho, d, env) {
       const [i, quer, nomes] = await Promise.all([lerMeta(db, "vender_impressoras"), lerMeta(db, "vender_impressora"), papelNomes(env, new URL(req.url).origin)]);
       return { venda: null, esperou: true, papel: { id: pp.id, impressora: papelImpressora(i, quer), linhas: papelLinhas(pp, nomes).map((x) => ({ e: x[0], a: x[1], b: x[2] })) } };
     }
-    const v = await db.prepare(`UPDATE vendas_montadas SET envio=CASE envio WHEN 'bfila' THEN 'bmontando' ELSE 'montando' END, envio_ms=?, envio_det=NULL, envio_pct=10, envio_passo=NULL WHERE id=(SELECT id FROM vendas_montadas WHERE envio IN ${filas} AND status='esperando' ORDER BY envio_ms LIMIT 1) AND envio IN ${filas} RETURNING *`).bind(Date.now()).first();
+    const v = await db.prepare(`UPDATE vendas_montadas SET envio=CASE envio WHEN 'bfila' THEN 'bmontando' ELSE 'montando' END, envio_ms=?, envio_det=NULL, envio_pct=10, envio_passo=NULL WHERE id=(SELECT id FROM vendas_montadas WHERE envio IN ${filas} AND status='esperando' ORDER BY envio='bfila' DESC, envio_ms, id LIMIT 1) AND envio IN ${filas} RETURNING *`).bind(Date.now()).first();
     if (!v) return { venda: null, esperou: esperar };
     const puro = (s) => String(s).normalize("NFD").replace(/[^\x20-\x7e]/g, "");
     if (v.envio === "bmontando") return { venda: { id: v.id, baixa: true, imprimir: v.tipo === "balcao", caixa: ((await lerMeta(db, "vender_caixa")) || {}).nome || "", centavos: v.centavos, forma: puro(v.pagos ? JSON.parse(v.pagos).map((p) => `${p[0]} ${venderReais(p[1])}`).join(" + ") : v.forma), itens: [] } };
@@ -10095,6 +10124,7 @@ async function venderPrograma(db, req, caminho, d, env) {
       // o relatório da baixa fica guardado à parte, para um lançamento novo não apagar
       const rel = { em: agora(), id, texto: String(d.relatorio || "").slice(0, 60000) };
       await db.batch([sqlMeta(db, "vender_relatorio", rel), sqlMeta(db, "vender_relatorio_baixa", rel)]);
+      await venderLote(db);
       return { ok: !!r };
     }
     if (ok && !det && ((await lerMeta(db, "vender_versao")) || 0) < VENDER_ACRESCIMO) {
@@ -10111,6 +10141,7 @@ async function venderPrograma(db, req, caminho, d, env) {
     }
     const r = await db.prepare(`UPDATE vendas_montadas SET envio=?, envio_det=?, envio_ms=?, envio_pct=CASE WHEN ? THEN 0 ELSE envio_pct END, envio_passo=NULL WHERE id=? AND envio IN (${vai ? "'montando'" : "'montando','erro'"}) RETURNING id`).bind(vai ? "bfila" : ok ? "registrada" : "erro", det || null, Date.now(), vai ? 1 : 0, id).first();
     await db.batch([sqlMeta(db, "vender_relatorio", { em: agora(), id, texto: String(d.relatorio || "").slice(0, 60000) })]);
+    await venderLote(db);
     return { ok: !!r };
   }
   throw new Erro(404, "não encontrado");
@@ -10224,6 +10255,20 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     await db.batch([sqlMeta(db, "vender_impressora", q), sqlRegistro(db, sessao.nome, null, "mudou a impressora do pedido do QR Code", { impressora: q === "nao" ? "não imprimir sozinho" : q })]);
     return { ok: true };
   }
+  if (metodo === "POST" && caminho === "/api/vender/todos/parar") { await venderExigeBaixa(db, sessao); return { ok: true, lote: await venderLote(db, true) }; }
+  // só entra o que nunca foi para o Linx: o que deu erro pode já estar lá, e uma pessoa precisa olhar antes
+  if (metodo === "POST" && caminho === "/api/vender/todos") {
+    const ids = [...new Set(((await corpo()).ids || []).map(Number))];
+    if (!ids.length || ids.length > 50 || !ids.every((x) => Number.isInteger(x) && x > 0)) throw new Erro(400, "escolha os pedidos");
+    if (!(await pcLigado())) throw new Erro(409, "o programinha do caixa está desligado, abra ele no computador do caixa");
+    if (((await lerMeta(db, "vender_versao")) || 0) < VENDER_TODOS) throw new Erro(409, "para lançar todos, abra a versão " + VENDER_TODOS + " do programinha no computador do caixa");
+    const linx = await venderExigeBaixa(db, sessao), antes = await venderLote(db), id = Date.now();
+    if (antes && !antes.fim) throw new Erro(409, "já tem pedidos sendo lançados, espere terminar");
+    await db.batch([...ids.map((x, i) => db.prepare("UPDATE vendas_montadas SET envio='fila', envio_ms=?, envio_det=NULL, envio_pct=0, envio_passo=NULL, junto=?, lote=?, mudou_por=? WHERE id=? AND status='esperando' AND envio='' AND tipo='balcao'").bind(id + i, linx, id, sessao.nome, x)), sqlMeta(db, "vender_lote", { id, por: sessao.nome }), sqlRegistro(db, sessao.nome, null, "lançar e dar baixa em todos", { vendas: ids.join(", ") })]);
+    const lote = await venderLote(db);
+    if (!lote || !lote.total) throw new Erro(409, "esses pedidos já foram enviados ou saíram da lista");
+    return { ok: true, lote };
+  }
   // junto = "Lançar e dar baixa" (v2027.01.01i, pedido do Tálisson): guarda o nome do caixa da hora do toque. Mesma regra de quem dá baixa; só balcão
   const mE = /^\/api\/vender\/(\d+)\/enviar(-e-baixar)?$/.exec(caminho);
   if (metodo === "POST" && mE) {
@@ -10231,7 +10276,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     const antes = await db.prepare("SELECT itens FROM vendas_montadas WHERE id=?").bind(Number(mE[1])).first();
     if (antes && venderAjustes(JSON.parse(antes.itens)).desconto && ((await lerMeta(db, "vender_versao")) || 0) < 7) throw new Erro(409, "para lançar com desconto, abra a versão 7.0 do programinha no computador do caixa");
     const junto = mE[2] ? await venderExigeBaixa(db, sessao) : null;
-    const v = await db.prepare(`UPDATE vendas_montadas SET envio='fila', envio_ms=?, envio_det=NULL, envio_pct=0, envio_passo=NULL, junto=?, mudou_por=COALESCE(?, mudou_por) WHERE id=? AND status='esperando' AND envio IN ('','erro')${junto ? " AND tipo='balcao'" : ""} RETURNING *`).bind(Date.now(), junto, junto ? sessao.nome : null, Number(mE[1])).first();
+    const v = await db.prepare(`UPDATE vendas_montadas SET envio='fila', envio_ms=?, envio_det=NULL, envio_pct=0, envio_passo=NULL, junto=?, lote=NULL, mudou_por=COALESCE(?, mudou_por) WHERE id=? AND status='esperando' AND envio IN ('','erro')${junto ? " AND tipo='balcao'" : ""} RETURNING *`).bind(Date.now(), junto, junto ? sessao.nome : null, Number(mE[1])).first();
     if (!v && (await db.prepare("SELECT id FROM vendas_montadas WHERE alterou=?").bind(Number(mE[1])).first())) throw new Erro(409, "o cliente acabou de alterar esse pedido, volte e abra o novo");
     if (!v) throw new Erro(409, "esse pedido já foi enviado ou saiu da lista");
     return { ok: true, venda: ler(v) };
@@ -10258,13 +10303,13 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
   // v2026.12.31a: /lista é a mesma resposta sem os produtos, para a tela do caixa se atualizar sozinha gastando pouco
   if (metodo === "GET" && (caminho === "/api/vender" || caminho === "/api/vender/lista")) {
     const so = caminho !== "/api/vender";
-    await venderVencer(db);
+    const lote = await venderVencer(db);
     const caixa = pcLigado().then(async (pc) => ({ pc, cx: await venderCaixa(db, sessao, pc) }));
     const outros = so ? [] : Promise.all([lerMeta(db, "estoque_linx"), lerMeta(db, "pedido_qr_off"), lerMeta(db, "vender_pc"), lerMeta(db, "vender_versao"), lojaFora(db), lerMeta(db, "vender_impressoras"), lerMeta(db, "vender_impressora")]);
-    const lista = db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, forma, pagos, itens, centavos, recebido, envio, envio_det, papel, papel_ms, papel_det, alterou FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 50").all();
+    const lista = db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, forma, pagos, itens, centavos, recebido, envio, envio_det, papel, papel_ms, papel_det, alterou, lote FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 50").all();
     const [l, { pc, cx }, [e, qrOff, temPc, versaoPc, fora, imps, impQuer]] = await Promise.all([lista, caixa, outros]);
-    if (so) return { pc, caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, esperando: (l.results || []).map(ler) };
-    return { pc, caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, qr: !qrOff, temPc: !!temPc, versaoPc: versaoPc || 0, papel: imps && imps.l.length ? { l: imps.l, usa: impQuer === "nao" ? "nao" : papelImpressora(imps, impQuer) } : null, quando: (e && e.quando) || null, fora: Object.keys(fora), produtos: ((e && e.itens) || []).map((x) => [x[0], x[1], x[2], x[3] || null]), esperando: (l.results || []).map(ler) };
+    if (so) return { pc, lote, versaoPc: (await lerMeta(db, "vender_versao")) || 0, caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, esperando: (l.results || []).map(ler) };
+    return { pc, lote, caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, qr: !qrOff, temPc: !!temPc, versaoPc: versaoPc || 0, papel: imps && imps.l.length ? { l: imps.l, usa: impQuer === "nao" ? "nao" : papelImpressora(imps, impQuer) } : null, quando: (e && e.quando) || null, fora: Object.keys(fora), produtos: ((e && e.itens) || []).map((x) => [x[0], x[1], x[2], x[3] || null]), esperando: (l.results || []).map(ler) };
   }
   if (metodo === "POST" && caminho === "/api/vender") {
     const d = await corpo();
