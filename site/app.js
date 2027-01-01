@@ -2523,6 +2523,7 @@
   }
   function ldMarcas(q) {
     if (!LD.S || !LD.S.length) return "";
+    if (LD.mcT === undefined) LD.mcT = "cervejas"; // já entra com as cervejas abertas (v2027.01.01x)
     const cs = ldMarcasLe(), c = cs.find((y) => y.t === LD.mcT);
     if (!cs.length) return "";
     return `<div class="ld-cts" role="group" aria-label="Categorias">${cs.map((y) => `<button type="button" data-ld-ct="${y.t}" aria-expanded="${y === c}">${y.nome}</button>`).join("")}</div>${c ? `<div class="ld-marcas" role="group" aria-label="Marcas de ${esc(c.nome)}">${c.l.map((m) => `<button type="button" data-ld-marca="${esc(m)}" aria-pressed="${LD.mcQ === m && q === m}">${window.MARCAS.html(m)}</button>`).join("")}</div>` : ""}`;
