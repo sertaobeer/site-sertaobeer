@@ -6492,7 +6492,7 @@
     }
     if (!$("#mb-res")) return;
     S.mb.extra = r.extra || 2;
-    S.mb.vApp = r.app || { dia: 5.5, meta: 1.5 }; // v2027.01.01zb: entrega do nosso app, paga no dia e na meta
+    S.mb.vApp = r.app || { dia: 5.5, meta: 1.5, alvo: 82 }; // v2027.01.01zb: entrega do nosso app, paga no dia e na meta
     S.mb.semanas = r.semanas;
     S.mb.pix = r.pix || {};
     S.mb.hoje = r.hoje;
@@ -6522,6 +6522,14 @@
   const mbZeDia = (s, dia) => (s.zeDias || {})[dia] || ((s.zeParcial || {})[dia] || {}).por || null;
   const mbIfDia = (s, dia) => (s.ifoodPorDia || {})[dia] || {};
   const mbApDia = (s, dia) => (s.appPorDia || {})[dia] || {}; // v2027.01.01zb: entregas do nosso app, contadas quando o motoqueiro finaliza
+  // v2027.01.01zp: os R$ 1,50 dependem da meta dos pedidos da loja (motoqueiro sair em até 10 min), separada da meta do Zé
+  const mbApBate = (s) => !!s.appLib && s.appLib.valor != null && s.appLib.valor >= s.appLib.meta;
+  const mbApCartao = (s, total) => {
+    const l = s.appLib;
+    if (!l || (l.valor == null && !mbApKs(s).length)) return "";
+    const b = mbApBate(s), fim = !s.atual;
+    return `<div class="mb-st ${b ? "ok" : "nao"}"><span><b>Nosso app: ${b ? (fim ? "bateu a meta" : "batendo a meta até agora") : fim ? "não bateu a meta" : "abaixo da meta até agora"}</b><small>${l.valor == null ? "Nenhum pedido com o tempo de saída" : `Saída em até 10 min: ${mbPctTx(l.valor)}, ${l.bom} de ${l.n} (meta ${mbPctTx(l.meta)})`}</small></span>${total == null ? "" : `<span class="mb-st-v"><small>${b ? "Meta na segunda" : "Se bater a meta"}</small><b>${brl(total)}</b></span>`}</div>`;
+  };
   const mbApTx = (n) => (n ? `<span class="mbd-pr">+ ${n} do nosso app</span>` : "");
   const mbAdDia = (s, dia) => (s.adicPorDia || {})[dia] || {}; // adicional em reais
   const mbPrDia = (s, dia) => (s.presente || {})[dia] || {}; // v2026.12.31zk: presente de ano novo, em reais
@@ -6627,7 +6635,7 @@
     }
     const v = s.valorDia[dia], ks = mbdChaves(s, dia), em = ((s.zeParcial || {})[dia] || {}).em;
     const ex = mbExtraDia(s, dia), exSeg = mbExtraSeg(s, dia), prs = Object.values(mbPrDia(s, dia));
-    const conta = `Zé: <b>${brl(mbCada(s, dia))}</b> por entrega (${brl(MB_FIXO)} fixo${ex ? ` + ${brl(ex)} extra` : exSeg ? `; o extra de ${brl(exSeg)} é pago na segunda se bater a meta` : ""})<br>iFood: <b>${brl(v.ifood)}</b> (fixo, sem extra)${Object.keys(mbApDia(s, dia)).length ? `<br>Nosso app: <b>${brl(S.mb.vApp.dia)}</b>, mais ${brl(S.mb.vApp.meta)} na segunda se bater a meta` : ""}${prs.length ? `<br>Ano novo: <b>${brl(prs[0])}</b> a mais para ${prs.length} motoboys, já somado` : ""}`;
+    const conta = `Zé: <b>${brl(mbCada(s, dia))}</b> por entrega (${brl(MB_FIXO)} fixo${ex ? ` + ${brl(ex)} extra` : exSeg ? `; o extra de ${brl(exSeg)} é pago na segunda se bater a meta` : ""})<br>iFood: <b>${brl(v.ifood)}</b> (fixo, sem extra)${Object.keys(mbApDia(s, dia)).length ? `<br>Nosso app: <b>${brl(S.mb.vApp.dia)}</b>, mais ${brl(S.mb.vApp.meta)} na segunda se bater a meta da loja` : ""}${prs.length ? `<br>Ano novo: <b>${brl(prs[0])}</b> a mais para ${prs.length} motoboys, já somado` : ""}`;
     const livres = Object.keys(S.mb.pix || {}).filter((k) => !ks.includes(k));
     el.innerHTML = `${chips}${falhou}
       <div class="mbd-topo"><span><small>Falta pagar</small><b id="mbd-falta"></b></span><span><small>Entregas</small><b id="mbd-ent"></b></span><span><small>Já pago</small><b id="mbd-pago"></b></span></div>
@@ -6812,18 +6820,21 @@
     const naSegunda = (d) => { const g = grupoDe(d); return S.mb.extra + (g && g.naSegunda ? g.extra : 0); };
     const por = {};
     for (const d of dias) for (const k of mbdChaves(s, d)) {
-      const c = mbdConta(s, d, k), x = (por[k] = por[k] || { z: 0, i: 0, a: 0, v: 0 });
+      const c = mbdConta(s, d, k), x = (por[k] = por[k] || { z: 0, i: 0, a: 0, v: 0, va: 0 });
       x.z += c.z;
       x.i += c.i;
       x.a += c.a;
-      x.v += c.z * naSegunda(d) + c.i * S.mb.extra + c.a * S.mb.vApp.meta;
+      x.v += c.z * naSegunda(d) + c.i * S.mb.extra;
+      x.va += c.a * S.mb.vApp.meta;
     }
     const ks = Object.keys(por).filter((k) => por[k].z + por[k].i + por[k].a).sort((a, b) => por[b].z + por[b].i + por[b].a - por[a].z - por[a].i - por[a].a);
-    const total = ks.reduce((t, k) => t + por[k].v, 0), bate = s.parcial.valor >= s.parcial.meta;
-    el.innerHTML = `${falhou}<div class="mb-st ${bate ? "ok" : "nao"}"><span><b>${bate ? "Batendo a meta até agora" : "Abaixo da meta até agora"}</b><small>Liberação em 10min: ${mbPctTx(s.parcial.valor)} (meta ${mbPctTx(s.parcial.meta)})</small></span><span class="mb-st-v"><small>${bate ? "Meta na segunda" : "Se bater a meta"}</small><b>${brl(total)}</b></span></div>
+    const total = ks.reduce((t, k) => t + por[k].v, 0), bate = s.parcial.valor >= s.parcial.meta, bateA = mbApBate(s);
+    // uma meta batendo e a outra não: mostra só o que está ganho e diz de qual é
+    const ganho = (x) => (!x.va ? [x.v, bate ? "meta" : "se bater"] : !x.v ? [x.va, bateA ? "meta" : "se bater"] : bate === bateA ? [x.v + x.va, bate ? "meta" : "se bater"] : bate ? [x.v, "só a do Zé"] : [x.va, "só a do nosso app"]);
+    el.innerHTML = `${falhou}<div class="mb-st ${bate ? "ok" : "nao"}"><span><b>${bate ? "Zé e iFood: batendo a meta até agora" : "Zé e iFood: abaixo da meta até agora"}</b><small>Liberação em 10min: ${mbPctTx(s.parcial.valor)} (meta ${mbPctTx(s.parcial.meta)})</small></span><span class="mb-st-v"><small>${bate ? "Meta na segunda" : "Se bater a meta"}</small><b>${brl(total)}</b></span></div>${mbApCartao(s, ks.reduce((t, k) => t + por[k].va, 0))}
       <p class="mbd-regra"><span>Semana de ${MB_DM(s.segunda)} a ${MB_DM(mbFim(s.segunda))}, ainda aberta.</span><button class="mbd-at" type="button" data-mba-ler>Atualizar</button></p>
       ${mbQuadro(s)}
-      <ul class="mbd-lista">${ks.map((k) => `<li class="mbd-li sem"><div class="mbd-nome"><b>${esc(mbApelido(k))}</b>${mbApTx(por[k].a)}</div><div class="mbd-n"><small>Zé</small><b>${por[k].z}</b></div><div class="mbd-n"><small>iFood</small><b>${por[k].i}</b></div><div class="mbd-v"><b>${brl(por[k].v)}</b><small>${bate ? "meta" : "se bater"}</small></div></li>`).join("")}</ul>
+      <ul class="mbd-lista">${ks.map((k) => `<li class="mbd-li sem"><div class="mbd-nome"><b>${esc(mbApelido(k))}</b>${mbApTx(por[k].a)}</div><div class="mbd-n"><small>Zé</small><b>${por[k].z}</b></div><div class="mbd-n"><small>iFood</small><b>${por[k].i}</b></div><div class="mbd-v"><b>${brl(ganho(por[k])[0])}</b><small>${ganho(por[k])[1]}</small></div></li>`).join("")}</ul>
       <p class="foot">O iFood é digitado em Pagar hoje, dia por dia, e soma aqui sozinho.</p>`;
   }
   function mbSemana() {
@@ -6964,7 +6975,7 @@
     const partes = mbPartes(s);
     const varios = partes.length > 1;
     const cartao = `
-      <div class="mb-st ${bateu ? "ok" : "nao"}"><span><b>${bateu ? "Bateu a meta" : "Não bateu a meta"}</b><small>Liberação em 10min: ${mbPctTx(s.liberacao)} (meta ${mbPctTx(s.meta)})</small></span><span class="mb-st-v"><small></small><b id="mb-tp2"></b></span></div>`;
+      <div class="mb-st ${bateu ? "ok" : "nao"}"><span><b>Zé e iFood: ${bateu ? "bateu a meta" : "não bateu a meta"}</b><small>Liberação em 10min: ${mbPctTx(s.liberacao)} (meta ${mbPctTx(s.meta)})</small></span><span class="mb-st-v"><small></small><b id="mb-tp2"></b></span></div>${mbApCartao(s)}`;
     // sem todos os dias lidos não mostra valor nenhum: a conta sairia errada
     if (s.faltaDias.length || s.incompleta) {
       const erro = S.mb.erroDias && S.mb.erroDias.seg === s.segunda ? S.mb.erroDias.texto : null;
@@ -7009,7 +7020,7 @@
       <details class="if-lista"><summary>+ Motoboy que só fez iFood</summary>
         <div class="toolbar"><input id="mb-novo" maxlength="60" placeholder="Nome do motoboy"><button class="btn" type="button" data-mb-add>Adicionar</button></div></details>
       <p class="foot" id="mb-se"></p>
-      ${mbApKs(s).length ? `<p class="foot">Entrega do nosso app: ${brl(S.mb.vApp.dia)} no dia e ${brl(S.mb.vApp.meta)} se bater a meta. Conta sozinha quando o motoqueiro finaliza.</p>` : ""}
+      ${mbApKs(s).length ? `<p class="foot">Entrega do nosso app: ${brl(S.mb.vApp.dia)} no dia e ${brl(S.mb.vApp.meta)} se bater a meta da loja: o motoqueiro sair em até 10 min em ${mbPctTx(S.mb.vApp.alvo)} dos pedidos. Conta sozinha quando o motoqueiro finaliza.</p>` : ""}
       <p class="foot">Só pedidos entregues por motoboy (sem retirada e cancelado) · ${nota}.${s.ifoodEm ? ` · iFood salvo por ${esc(s.ifoodPor || "?")} em ${MB_DM(s.ifoodEm)} ${s.ifoodEm.slice(11, 16)}` : ""}</p>
       <div class="actions"><button class="btn" type="button" data-mb-copiar id="mb-copiar">Copiar mensagem</button><button class="btn primary" type="button" data-mb-salvar id="mb-salvar">Salvar iFood</button></div>`;
     mbSomar();
@@ -7031,11 +7042,11 @@
       const z = p.ze[k] || 0, i = (ifood[p.chave] || {})[k] || 0;
       c.z += z;
       c.i += i;
-      const a = mbApGrupo(s, p, k), fx = a * S.mb.vApp.dia, mt = a * S.mb.vApp.meta;
+      const a = mbApGrupo(s, p, k), fx = a * S.mb.vApp.dia, mt = a * S.mb.vApp.meta, bA = mbApBate(s);
       c.a += a;
-      c.pagar += (p.rec.fixo ? 0 : fx) + (bateu && !p.rec.meta ? mt : 0);
+      c.pagar += (p.rec.fixo ? 0 : fx) + (bA && !p.rec.meta ? mt : 0);
       c.seBatesse += (p.rec.fixo ? 0 : fx) + (p.rec.meta ? 0 : mt);
-      c.pago += (p.rec.fixo ? fx : 0) + (bateu && p.rec.meta ? mt : 0);
+      c.pago += (p.rec.fixo ? fx : 0) + (bA && p.rec.meta ? mt : 0);
       c.pagar += z * mbPagar(p, bateu) + i * mbPagar(p, bateu, true);
       c.seBatesse += z * mbPagar(p, true) + i * mbPagar(p, true, true);
       c.pago += z * mbPor(p, bateu, true) + i * mbPor(p, bateu, true, true);
@@ -7086,7 +7097,7 @@
     $("#mb-rec-res").textContent = !maior ? "Nada a pagar" : menor === maior ? `Falta ${brl(maior)} por entrega` : `Falta de ${brl(menor)} a ${brl(maior)} por entrega`;
     $("#mb-tj").textContent = brl(pago);
     $("#mb-tg").textContent = brl(pago + pagar);
-    $("#mb-se").textContent = bateu || se === pagar ? "" : `Se tivesse batido a meta, faltaria pagar ${brl(se)}.`;
+    $("#mb-se").textContent = se - pagar < 0.005 ? "" : `Se tivesse batido ${!bateu && ta && !mbApBate(s) ? "as duas metas" : bateu ? "a meta do nosso app" : "a meta do Zé"}, faltaria pagar ${brl(se)}.`;
   }
   function mbMensagem() {
     const s = mbSemana();
@@ -7103,6 +7114,7 @@
     return [
       `*Motoboys · Semana ${s.numero || ""} (${MB_DM(s.segunda)} a ${MB_DM(mbFim(s.segunda))})*`,
       `${bateu ? "BATEU A META" : "NÃO BATEU A META"} · Liberação em 10min ${mbPctTx(s.liberacao)} (meta ${mbPctTx(s.meta)})`,
+      ...(mbApKs(s).length && s.appLib && s.appLib.valor != null ? [`Nosso app: ${mbApBate(s) ? "bateu" : "não bateu"} a meta · Saída em 10min ${mbPctTx(s.appLib.valor)} (meta ${mbPctTx(s.appLib.meta)})`] : []),
       `Falta pagar por entrega: ${partes.map((p) => (p.dias ? `${mbDiasTx(p)} ${mbPagarTx(p, bateu)}` : mbPagarTx(p, bateu))).join(" · ")}`,
       "",
       ...ls,

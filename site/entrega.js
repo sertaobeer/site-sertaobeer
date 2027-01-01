@@ -37,7 +37,7 @@
     document.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
     return api(metodo, caminho, corpo).then(function (d) { ocupado = false; depois(d); }, function (e) { ocupado = false; erro = e.message; }).then(function () { pinta(); document.querySelectorAll(".camera button").forEach(function (b) { b.disabled = false; }); });
   }
-  function recebe(d) { dados = d; if (d.abre) { qual = d.abre; vista = "pedido"; } }
+  function recebe(d) { dados = d; if (d.t) d.skew = d.t - Date.now(); if (d.abre) { qual = d.abre; vista = "pedido"; } }
   function entrou(d) { guarda(d.token); quem = d.nome; convite = ""; rasc = {}; history.replaceState(null, "", "/entrega"); dados = null; carrega(); }
   function carrega() {
     return api("GET", "eu").then(function (d) {
@@ -49,24 +49,29 @@
     }).catch(function (e) { erro = token ? e.message : ""; }).then(pinta);
   }
 
+  // v2027.01.01zp: quanto falta para sair, 10 min desde que o pedido chegou na loja
+  function prazo(ms) { var f = dados.limite - (Date.now() + (dados.skew || 0) - ms), m = Math.ceil(Math.abs(f) / 60000); return f > 0 ? ["Saia em até " + m + " min", f < dados.limite * 0.3 ? "y" : ""] : ["Passou dos 10 min, saia agora", "r"]; }
+  function htmlPrazo(p) { if (p.estado !== "pegou" || !p.chegou || p.cancelado) return ""; var t = prazo(p.chegou); return '<em class="prazo ' + t[1] + '" data-chegou="' + p.chegou + '">' + t[0] + "</em>"; }
+  setInterval(function () { if (dados) document.querySelectorAll("[data-chegou]").forEach(function (x) { var t = prazo(Number(x.dataset.chegou)); x.textContent = t[0]; x.className = "prazo " + t[1]; }); }, 5000);
+
   function htmlErro() { return erro ? '<p class="erro" role="alert">' + esc(erro) + "</p>" : ""; }
   function campo(nome, rotulo, attrs, dica) { return '<label class="campo">' + rotulo + '<input name="' + nome + '" ' + attrs + ' value="' + esc(rasc[nome] || "") + '">' + (dica ? "<small>" + dica + "</small>" : "") + "</label>"; }
   function htmlEntrar() {
     return "<h1>Entrar</h1>" + (pendente ? '<p class="fraco">Entre para abrir o pedido ' + esc(pendente) + ".</p>" : "") + '<form data-f="entrar">' +
-      campo("fone", "Celular com DDD", 'type="tel" inputmode="tel" autocomplete="username" maxlength="20" required') +
+      campo("login", "E-mail", 'type="text" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="120" required') +
       campo("senha", "Senha", 'type="password" autocomplete="current-password" maxlength="60" required') + htmlErro() +
       '<button class="bt sim">Entrar</button></form><p class="fraco" style="margin-top:18px">Não tem acesso ou esqueceu a senha? Peça um link novo na loja.</p>';
   }
   function htmlCadastro() {
     if (!quem) return htmlErro() + (erro ? '<button class="liga" type="button" data-a="entrar">Já tenho senha, entrar</button>' : '<p class="aviso">Conferindo o link</p>');
     return "<h1>Oi, " + esc(quem) + '</h1><p class="fraco">Crie a sua senha para receber as entregas.</p><form data-f="cadastrar">' +
-      campo("fone", "Seu celular com DDD", 'type="tel" inputmode="tel" autocomplete="username" maxlength="20" required') +
+      campo("email", "Seu e-mail", 'type="email" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="120" required', "Use o mesmo e-mail do Zé Entregador, se tiver.") +
       campo("senha", "Crie uma senha", 'type="password" autocomplete="new-password" maxlength="60" required', "Pelo menos 6 caracteres, com letras e números.") + htmlErro() +
       '<button class="bt sim">Criar senha e entrar</button></form>';
   }
   function resumo(p) {
     var end = [p.rua && p.rua + (p.numero ? ", " + p.numero : ""), p.bairro].filter(Boolean).join(", ");
-    return '<li><button type="button" data-abre="' + p.id + '"><b>' + esc(p.cliente) + "</b><b>" + brl(p.total) + "</b><small>" + esc(p.cancelado ? "Cancelado, devolva no caixa" : end) + "</small><small>" + esc(p.codigo) + "</small></button></li>";
+    return '<li><button type="button" data-abre="' + p.id + '"><b>' + esc(p.cliente) + "</b><b>" + brl(p.total) + "</b><small>" + esc(p.cancelado ? "Cancelado, devolva no caixa" : end) + "</small><small>" + esc(p.codigo) + "</small>" + htmlPrazo(p) + "</button></li>";
   }
   function htmlLista() {
     var l = dados.pedidos, loja = l.filter(function (p) { return p.estado === "pegou"; }), rua = l.filter(function (p) { return p.estado === "rota"; }), f = dados.entregues;
@@ -77,14 +82,19 @@
       (f.length ? "<h2>Entregues hoje: " + f.length + '</h2><ul class="feitas">' + f.map(function (p) { return "<li><span>" + esc(p.cliente) + (p.bairro ? ", " + esc(p.bairro) : "") + "</span><span>" + hora(p.entregue) + "</span></li>"; }).join("") + "</ul>" : "") +
       htmlSemana() + '<div class="fim"><button class="liga" type="button" data-a="atualiza">Atualizar</button><button class="liga" type="button" data-a="sair">Sair da conta</button></div>';
   }
-  // dia a dia, como no Zé Entregador. A meta é a da loja: liberação em 10 minutos no Zé
+  // dia a dia, como no Zé Entregador. São duas metas de saída em 10 minutos: a dos pedidos da loja e a do Zé
   function htmlSemana() {
     var s = dados.semana, u = dados.passada, soma = function (x) { return x.dias.reduce(function (n, d) { return n + d.app + (d.ze || 0) + d.ifood; }, 0); }, pct = function (v) { return String(v).replace(".", ",") + "%"; };
     var nome = function (d) { return d === s.hoje ? "Hoje" : ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"][new Date(d + "T12:00:00Z").getUTCDay()]; }, dm = function (d) { return d.slice(8) + "/" + d.slice(5, 7); };
     var dias = s.dias.filter(function (d) { return d.dia <= s.hoje; }), falta = dias.some(function (d) { return d.ze === null; });
-    return '<h2>Sua semana</h2><div class="semana"><b>' + soma(s) + "</b><span>" + (soma(s) === 1 ? "entrega" : "entregas") + " desde " + dm(s.dias[0].dia) + (s.meta ? "<br><strong>" + (s.meta.valor >= s.meta.meta ? "A loja está batendo a meta" : "A loja está abaixo da meta") + "</strong>: " + pct(s.meta.valor) + ", a meta é " + pct(s.meta.meta) : "") + "</span></div>" +
+    return '<h2>Sua semana</h2><div class="semana"><b>' + soma(s) + "</b><span>" + (soma(s) === 1 ? "entrega" : "entregas") + " desde " + dm(s.dias[0].dia) + "</span></div>" + htmlMetas(s, pct) +
       '<table class="dias"><thead><tr><th>Dia</th><th>Loja</th><th>Zé</th><th>iFood</th></tr></thead><tbody>' + dias.map(function (d) { return "<tr><td>" + nome(d.dia) + " <small>" + dm(d.dia) + "</small></td><td>" + d.app + "</td><td>" + (d.ze === null ? "–" : d.ze) + "</td><td>" + d.ifood + "</td></tr>"; }).join("") + "</tbody></table>" +
-      '<p class="fraco" style="margin-top:8px">' + (falta ? "Traço: a loja ainda não conferiu o Zé desse dia. " : "") + "Semana passada: " + soma(u) + (soma(u) === 1 ? " entrega" : " entregas") + (u.meta ? (u.meta.valor >= u.meta.meta ? ", bateu a meta" : ", não bateu a meta") : "") + ".</p>";
+      '<p class="fraco" style="margin-top:8px">' + (falta ? "Traço: a loja ainda não conferiu o Zé desse dia. " : "") + "Semana passada: " + soma(u) + (soma(u) === 1 ? " entrega" : " entregas") + (u.loja && u.loja.valor !== null ? (u.loja.valor >= u.loja.meta ? ", bateu a meta da loja" : ", não bateu a meta da loja") : "") + (u.meta ? (u.meta.valor >= u.meta.meta ? ", bateu a meta do Zé" : ", não bateu a meta do Zé") : "") + ".</p>";
+  }
+  function htmlMetas(s, pct) {
+    var l = s.loja, linha = function (nome, v, m, mais) { return "<li><span><b>" + nome + "</b><small>" + (v >= m ? "Batendo a meta de " : "Abaixo da meta de ") + pct(m) + (mais || "") + '</small></span><strong class="' + (v >= m ? "g" : "r") + '">' + pct(v) + "</strong></li>"; };
+    var h = (l && l.valor !== null ? linha("Pedidos da loja", l.valor, l.meta, l.eu ? ". Você: " + l.eu.bom + " de " + l.eu.n : "") : "") + (s.meta ? linha("Zé", s.meta.valor, s.meta.meta) : "");
+    return h ? '<h2>Saída em até 10 minutos</h2><ul class="metas">' + h + "</ul>" : "";
   }
   function htmlCobra(p) {
     var det;
@@ -99,7 +109,7 @@
   function htmlPedido(p) {
     if (p.cancelado) return cab(p) + '<p class="erro">Esse pedido foi cancelado. Devolva os produtos no caixa.</p>';
     var alvo = encodeURIComponent([p.rua + (p.numero ? ", " + p.numero : ""), p.bairro, p.cidade && p.cidade + ", CE", p.cep].filter(Boolean).join(", ")), n = p.itens.reduce(function (s, x) { return s + x[1]; }, 0);
-    return cab(p) + htmlErro() + htmlCobra(p) + htmlCascos(p) +
+    return cab(p) + htmlErro() + htmlPrazo(p) + htmlCobra(p) + htmlCascos(p) +
       "<h2>Endereço</h2><p class=\"onde\">" + esc(p.rua) + (p.numero ? ", " + esc(p.numero) : "") + '</p><p class="fraco">' + esc([p.bairro, p.cidade, p.cep && "CEP " + p.cep].filter(Boolean).join(", ")) + "</p>" +
       [p.complemento && "Complemento: " + p.complemento, p.referencia && "Referência: " + p.referencia, p.obs && "Recado do cliente: " + p.obs].filter(Boolean).map(function (t) { return '<p class="nota">' + esc(t) + "</p>"; }).join("") +
       '<div class="dois"><a class="bt" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=' + alvo + '">' + svg("mapa") + 'Google Maps</a><a class="bt" target="_blank" rel="noopener" href="https://waze.com/ul?navigate=yes&q=' + alvo + '">' + svg("mapa") + "Waze</a></div>" +
@@ -153,8 +163,8 @@
   document.addEventListener("submit", function (e) {
     e.preventDefault();
     var f = e.target, t = f.dataset.f, v = function (n) { return f.elements[n].value.trim(); };
-    if (t === "entrar") faz("POST", "entrar", { fone: v("fone"), senha: v("senha") }, entrou);
-    else if (t === "cadastrar") faz("POST", "cadastrar", { convite: convite, fone: v("fone"), senha: v("senha") }, entrou);
+    if (t === "entrar") faz("POST", "entrar", { login: v("login"), senha: v("senha") }, entrou);
+    else if (t === "cadastrar") faz("POST", "cadastrar", { convite: convite, email: v("email"), senha: v("senha") }, entrou);
     else if (t === "codigo") { var c = codigoDe(v("codigo")); if (c) { rasc.codigo = ""; ler(c); } else { erro = "O código tem 6 letras e números e fica no papel do pedido."; pinta(); } }
     else if (t === "entregue") {
       if (!/^\d{4}$/.test(v("confirma"))) { erro = "Digite os 4 números que o cliente falar."; return pinta(); }
@@ -236,6 +246,6 @@
   pendente = codigoDe(location.search);
   if (m) {
     convite = m[1]; pinta();
-    api("POST", "convite", { convite: convite }).then(function (d) { quem = d.nome; }, function (e) { erro = e.message; }).then(pinta);
+    api("POST", "convite", { convite: convite }).then(function (d) { quem = d.nome; if (d.email && !rasc.email) rasc.email = d.email; }, function (e) { erro = e.message; }).then(pinta);
   } else { pinta(); if (token) carrega(); }
 })();

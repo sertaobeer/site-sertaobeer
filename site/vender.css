@@ -558,3 +558,10 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-falta li button:disabled { opacity: .3; }
 .vd-fb { display: flex; flex-wrap: wrap; gap: 8px; }
 .vd-fb .btn { flex: 1 1 130px; }
+
+/* v2027.01.01zp: há quanto tempo o pedido de entrega espera o motoqueiro */
+.vd-rel { display: block; align-self: flex-start; margin: 4px 0 2px; padding: 3px 8px; border-radius: 6px; background: #f1f1f3; color: #0e0e10; font-size: 13.5px; font-weight: 700; text-align: left; font-variant-numeric: tabular-nums; }
+.vd-rel.y { background: #fff0b8; color: #5f4700; }
+.vd-rel.g { background: #e3f4e9; color: #12703a; }
+.vd-rel.r { background: #fdecea; color: #b42318; }
+.vd-ent .vd-rel { display: inline-block; margin: 0 0 8px; }
