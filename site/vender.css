@@ -510,7 +510,7 @@ body:not(.vd-pode) .pb-vender { display: none; }
   .vd-vagas .vd-vaga:nth-child(5n + 4) { grid-column: span 2; }
 }
 
-/* v2027.01.01zb: loja aberta ou fechada no aplicativo do cliente */
+/* v2027.01.01zc: loja aberta ou fechada no aplicativo do cliente */
 .vd-loja { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--line); border-left: 5px solid #15803d; border-radius: 10px; background: var(--surface); }
 .vd-loja.f { border-left-color: #b3261e; }
 .vd-loja span { flex: 1; min-width: 0; }
@@ -520,3 +520,18 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-loja button { flex: none; min-height: 44px; padding: 0 16px; border: 1px solid #c9cdd3; border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
 .vd-loja.f button { border-color: #0e0e10; background: #0e0e10; color: #fff; }
 .vd-cs { min-height: 46px; padding: 0 14px; border: 1px solid #9a9aa3; border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 16px; }
+/* v2027.01.01zc: grupos Retirada e Delivery, e o endereço da entrega */
+.vd .vd-gr { margin: 14px 0 0; font-size: 16px; letter-spacing: -.01em; }
+.vd-gr span { display: inline-grid; place-items: center; min-width: 24px; height: 24px; margin-left: 4px; padding: 0 6px; border-radius: 6px; background: #0e0e10; color: #fff; font-size: 13px; font-weight: 700; }
+.vd-kt .e { display: block; font-size: 13.5px; font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+.vd-ent { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px; margin-bottom: 14px; padding: 14px; border: 1.5px solid #0e0e10; border-radius: 12px; }
+.vd-ent > div:first-child { flex: 1 1 190px; min-width: 0; overflow-wrap: anywhere; }
+.vd-ent h4 { margin: 0 0 6px; }
+.vd-ent h4 em { margin-left: 6px; color: #15803d; font-size: 13px; font-style: normal; }
+.vd-ent h4 em.voltou { color: #b3261e; }
+.vd-ent p { margin: 0 0 8px; }
+.vd-ent p:last-child { margin: 0; }
+.vd-ent a { color: inherit; font-weight: 600; }
+.vd-qr { flex: none; width: 148px; height: 148px; background: #fff; }
+.vd-qr svg { display: block; width: 100%; height: 100%; }
+@media (max-width: 1000px) { .vd .vd-gr { order: 0; } }

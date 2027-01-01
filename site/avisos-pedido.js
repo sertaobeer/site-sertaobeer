@@ -39,12 +39,12 @@
   function htmlMeio(p) {
     var it = p.itens || [], resto = (p.tipos || 0) - it.length, pergunta = junto && sim === p.id;
     return (it.length ? "<ul>" + it.map(function (i) { return "<li><b>" + i[2] + "x</b><span>" + esc(nomeDe(i)) + "</span></li>"; }).join("") + (resto > 0 ? "<li><b></b><span>e mais " + resto + (resto === 1 ? " produto" : " produtos") + "</span></li>" : "") + "</ul>" : "") +
-      '<dl><div><dt>Pagamento</dt><dd>' + esc(p.forma || "Veja no pedido") + "</dd></div><div><dt>" + p.un + (p.un === 1 ? " item" : " itens") + "</dt><dd>" + brl(p.centavos) + "</dd></div></dl>" +
+      (p.entrega ? '<p class="qa-n2 m"><b>Entrega:</b> ' + esc(p.entrega) + "</p>" : "") + '<dl><div><dt>Pagamento</dt><dd>' + esc(p.forma || "Veja no pedido") + "</dd></div><div><dt>" + p.un + (p.un === 1 ? " item" : " itens") + "</dt><dd>" + brl(p.centavos) + "</dd></div></dl>" +
       (p.erro ? '<p class="qa-e">' + esc(p.erro) + "</p>" : "") +
       (pergunta ? '<p class="qa-s">Recebeu ' + brl(p.centavos) + " em " + esc(p.forma) + '? A nota sai na hora.</p><div class="qa-f"><button type="button" data-qa-nsim>Ainda não</button><button type="button" class="p" data-qa-sim="' + p.id + '">Confirmar</button></div>'
         : '<div class="qa-f"><button type="button" class="' + (junto ? "" : "p") + '" data-qa="' + p.id + '">Abrir pedido</button>' + (junto ? '<button type="button" class="p" data-qa-junto="' + p.id + '">Lançar e dar baixa</button>' : "") + "</div>" + (porque ? '<p class="qa-n2">' + esc(porque) + "</p>" : ""));
   }
-  function htmlPedido(p) { return '<div class="qa-c qa-q"><div class="qa-h"><small>' + (p.alterou ? "Pedido alterado" : "Chegou pedido") + '</small><b>' + esc(p.cliente) + "</b></div>" + fecha(p.id, p.cliente) + htmlMeio(p) + "</div>"; }
+  function htmlPedido(p) { return '<div class="qa-c qa-q"><div class="qa-h"><small>' + (p.alterou ? "Pedido alterado" : p.entrega ? "Chegou entrega" : "Chegou pedido") + '</small><b>' + esc(p.cliente) + "</b></div>" + fecha(p.id, p.cliente) + htmlMeio(p) + "</div>"; }
   // v2027.01.01p: dois ou mais juntos viram uma lista só, com nome e valor. Clicar no nome abre aquele pedido ali mesmo (Tálisson, 01/01)
   function htmlLista(l) {
     var ve = l.slice(0, 5), f = l.find(function (p) { return p.id === foco; });
@@ -52,7 +52,7 @@
     return '<div class="qa-c qa-q qa-g"><div class="qa-h"><small>Chegaram</small><b>' + l.length + ' pedidos</b></div><button type="button" class="qa-x" data-qa-xs="' + l.map(function (p) { return p.id; }).join() + '" aria-label="Fechar o aviso dos ' + l.length + ' pedidos">' + XIS + "</button><ol>" +
       ve.map(function (p) {
         var ab = p === f;
-        return '<li class="' + (ab ? "ab" : "") + '"><button type="button" data-qa-foco="' + p.id + '" aria-expanded="' + ab + '"><b>' + esc(p.cliente) + "</b><span>" + (p.alterou ? "Alterado, " : "") + brl(p.centavos) + '</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>' + (ab ? htmlMeio(p) : "") + "</li>";
+        return '<li class="' + (ab ? "ab" : "") + '"><button type="button" data-qa-foco="' + p.id + '" aria-expanded="' + ab + '"><b>' + esc(p.cliente) + "</b><span>" + (p.alterou ? "Alterado, " : p.entrega ? "Entrega, " : "") + brl(p.centavos) + '</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>' + (ab ? htmlMeio(p) : "") + "</li>";
       }).join("") + "</ol>" + (l.length > ve.length ? '<p class="qa-n2 m">Mais ' + (l.length - ve.length) + " esperando no Vender</p>" : "") + "</div>";
   }
   function htmlIndo(p) {

@@ -57,7 +57,7 @@ async function mostra(p, som) {
   if (foi.has(p.pedido)) return;
   foi.add(p.pedido);
   if ((await self.registration.getNotifications()).some((n) => (n.data || {}).id === p.pedido)) return;
-  return avisa((p.alterou ? "Pedido alterado: " : "Chegou um pedido: ") + p.cliente, p, await modo(), som, { id: p.pedido });
+  return avisa((p.alterou ? "Pedido alterado: " : p.entrega ? "Chegou uma entrega: " : "Chegou um pedido: ") + p.cliente, p, await modo(), som, { id: p.pedido });
 }
 const TESTES = [{}, { quadro: true }, { quadro: true, mudo: true }, { quadro: true, fixo: true }];
 async function testa(id) {

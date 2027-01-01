@@ -1,4 +1,4 @@
-// v2027.01.01zb: notificações do aplicativo do cliente (/pedido). Separado dos avisos da loja (sw.js e sw-pedido.js). Não guarda nada em cache.
+// v2027.01.01zc: notificações do aplicativo do cliente (/pedido). Separado dos avisos da loja (sw.js e sw-pedido.js). Não guarda nada em cache.
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("push", (e) => {

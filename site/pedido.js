@@ -1,4 +1,4 @@
-/* Aplicativo do cliente, aberto pelo QR Code da loja (v2027.01.01zb). Só mostra nome e preço e só GUARDA o pedido (POST /api/pedido).
+/* Aplicativo do cliente, aberto pelo QR Code da loja (v2027.01.01zc). Só mostra nome e preço e só GUARDA o pedido (POST /api/pedido).
    Retirada não exige cadastro; entrega exige (celular e senha, /api/pedido/conta).
    Quem lança no Linx e dá baixa é o caixa, na tela Vender. */
 (function () {
@@ -100,7 +100,7 @@
     return "<h1>Endereço de entrega</h1>" + form("endereco", campo("rua", "Rua", v("rua") + 'autocomplete="address-line1" autocapitalize="words" maxlength="90" required') + '<div class="dois">' + campo("numero", "Número", v("numero") + 'autocomplete="off" maxlength="12" placeholder="Ou S/N" required') + campo("bairro", "Bairro", v("bairro") + 'autocomplete="address-level3" autocapitalize="words" maxlength="50" required') + "</div>" +
       campo("complemento", "Complemento", v("complemento") + 'autocomplete="address-line2" maxlength="60" placeholder="Apartamento, bloco, casa dos fundos"') + campo("referencia", "Ponto de referência", v("referencia") + 'autocomplete="off" maxlength="90" placeholder="Ex.: em frente à farmácia"') + '<p class="dica">Entregamos em ' + esc(entrega ? entrega.cidade : "Crateús") + ", em todos os bairros.</p>", "Salvar endereço");
   }
-  var ESTADO = { recebido: "Recebido pela loja", preparo: "Em preparo", fim: "Finalizado", cancelado: "Cancelado" };
+  var ESTADO = { recebido: "Recebido pela loja", preparo: "Em preparo", fim: "Finalizado", rota: "Saiu para entrega", entregue: "Entregue", voltou: "Voltou para a loja", cancelado: "Cancelado" };
   function nomeDe(i) { return porCod[i[0]] ? porCod[i[0]].nome : F.ficha(i[0], i[1]).nome; }
   function htmlMeus() {
     if (!conta) return '<h1>Meus pedidos</h1><p class="aviso">Entre para ver os seus pedidos.</p><button class="outro forte am" type="button" data-conta="entrar">Entrar ou criar cadastro</button>';
