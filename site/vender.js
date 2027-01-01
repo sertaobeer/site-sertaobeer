@@ -88,7 +88,7 @@
   // botão quadrado com desenho em cima e o nome embaixo
   var DES = {
     volta: "M19 12H5M12 19l-7-7 7-7", segue: "M5 12h14M12 5l7 7-7 7", cifrao: "M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6",
-    guarda: "M12 3v12M7 10l5 5 5-5M4 21h16", lanca: "M12 16V4M7 9l5-5 5 5M4 21h16", lapis: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4", relogio: "M12 7v5l3 2M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18", mais: "M12 5v14M5 12h14", certo: "M5 13l4 4L19 7", fecha: "M6 6l12 12M18 6L6 18"
+    guarda: "M12 3v12M7 10l5 5 5-5M4 21h16", lanca: "M12 16V4M7 9l5-5 5 5M4 21h16", lapis: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4", relogio: "M12 7v5l3 2M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18", mais: "M12 5v14M5 12h14", certo: "M5 13l4 4L19 7", papel: "M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7z", fecha: "M6 6l12 12M18 6L6 18"
   };
   function quadro(des, nome, attr, cor) {
     return '<button class="vd-tile' + (cor ? " " + cor : "") + '" type="button" ' + attr + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + DES[des] + '"/></svg><span>' + nome + "</span></button>";
@@ -196,7 +196,7 @@
   // v2027.01.01i: lançar e já dar baixa, num toque só. Mesma regra de quem dá baixa; só balcão
   function podeJunto(x) { return d.pc && d.versaoPc >= 9.7 && x.tipo === "balcao" && (!x.envio || x.envio === "erro") && !!d.caixa && d.caixa.eu; }
   // versão do programinha que dá a baixa completa. Com uma mais velha no caixa, a tela avisa
-  var PC_NOVO = 10.2;
+  var PC_NOVO = 10.5;
   function velho() { return d.pc && d.versaoPc && d.versaoPc < PC_NOVO ? '<p class="vd-teste"><b>Falta abrir a versão ' + PC_NOVO.toFixed(1) + " no computador do caixa.</b> Está ligada a " + Number(d.versaoPc).toFixed(1) + ", que pode pedir para finalizar no Linx.</p>" : ""; }
   // baixa é só da Juliana e do Tallyson, no caixa de um ou do outro. Sem saber quem é, "Já dei baixa" fica para todos, como antes
   function podeJa() { return adm() || !d.caixa || !d.caixa.nome || d.caixa.eu; }
@@ -269,6 +269,7 @@
   }
   function htmlPc() {
     return '<button class="btn" type="button" data-vd-rel>Copiar relatório do programinha</button><button class="btn" type="button" data-vd-pc>' + (d.temPc ? "Gerar outro código" : "Gerar código do computador") + '</button><button class="btn" type="button" data-vd-qr>' + (d.qr === false ? "Ligar" : "Desligar") + " os pedidos pelo QR Code</button>" +
+      (d.papel ? '<label>Papel do pedido do QR Code<select data-vd-imp>' + d.papel.l.map(function (n) { return '<option value="' + esc(n) + '"' + (n === d.papel.usa ? " selected" : "") + ">Imprimir na " + esc(n) + "</option>"; }).join("") + '<option value="nao"' + (d.papel.usa === "nao" ? " selected" : "") + ">Não imprimir sozinho</option></select></label>" : "") +
       (codigo ? '<p class="vd-teste">Digite este código no programinha do caixa:<br><b class="vd-cod">' + codigo.replace(/(.{4})(?=.)/g, "$1 ") + "</b><br>Ele só aparece agora.</p>" : "");
   }
   function htmlAchados() {
@@ -377,10 +378,29 @@
       (podeBaixar(feita) ? quadro("certo", sumiu() ? "Procurar de novo" : "Recebi, dar baixa", 'data-vd-baixar="' + feita.id + '"', "verde") : "") +
       (mao || pede(feita) ? quadro(mao ? "lapis" : "mais", mao ? "Alterar a venda" : "Cliente quer mais", 'data-vd-alt="' + feita.id + '"') : "") +
       (pede(feita) ? quadro("cifrao", "Mudar pagamento", 'data-vd-pg="' + feita.id + '"') : "") +
+      (indo(feita) ? "" : quadro("papel", nomePapel(), 'data-vd-papel="' + feita.id + '"' + (noPapel(feita) ? " disabled" : ""))) +
       (mao || feita.envio === "registrada" ? quadro("volta", "Voltar", "data-vd-inicio") : quadro("mais", "Nova venda", "data-vd-inicio", "preto primary")) + "</div>" +
+      (feita.papel === "erro" ? '<p class="vd-sub"><b>Não imprimiu.</b> ' + esc(acento(feita.papel_det || "")) + "</p>" : "") +
       (feita.envio === "registrada" && !(d.caixa && d.caixa.nome) && deQuem() ? '<p class="vd-sub">' + esc(deQuem()) + "</p>" : "") + (indo(feita) || feita.envio === "baixada" ? "" : '<div class="vd-larga">' + (certeza === feita.id ? '<button class="vd-link r" type="button" data-vd-fim="cancelada" data-id="' + feita.id + '">Sim, cancelar o pedido</button><button class="vd-link" type="button" data-vd-certeza="0">Não cancelar</button>' :
         '<button class="vd-link" type="button" data-vd-certeza="' + feita.id + '">Cancelar pedido</button>' + (feita.envio === "registrada" && podeJa() && !sumiu() ? '<button class="vd-link" type="button" data-vd-fim="lancada" data-id="' + feita.id + '">Já dei baixa no Linx</button>' : "")) + "</div>") + '</section><section class="vd-b">' +
       (mao && !d.pc ? codigos : "<h4>Produtos</h4>" + itens + (feita.por ? '<p class="vd-sub">Lançada por ' + esc(feita.por) + (feita.criado_em ? " às " + esc(feita.criado_em.slice(11, 16)) : "") + ".</p>" : "") + (mao ? '<details class="vd-quem"><summary>Lançar à mão</summary>' + codigos + "</details>" : "")) + "</section></div>";
+  }
+  // v2027.01.01k: papel do pedido na impressora do caixa (o do QR Code sai sozinho)
+  function noPapel(x) { return x.papel === "fila" || x.papel === "indo"; }
+  function nomePapel() { return noPapel(feita) ? "Imprimindo" : feita.papel === "ok" ? "Imprimir de novo" : feita.papel === "erro" ? "Tentar imprimir" : "Imprimir pedido"; }
+  function verPapel(id) {
+    setTimeout(function () {
+      if (vista !== "feita" || !feita || feita.id !== id || !noPapel(feita) || !$("#vd-corpo")) return;
+      api("GET", "/api/vender/" + id).then(function (r) {
+        if (vista !== "feita" || !feita || feita.id !== id) return;
+        var era = feita.papel; feita.papel = r.venda.papel; feita.papel_det = r.venda.papel_det;
+        if (feita.papel !== era && !noPapel(feita)) pinta();
+        verPapel(id);
+      }, function () { verPapel(id); });
+    }, 1000);
+  }
+  function imprimir(id) {
+    return api("POST", "/api/vender/" + id + "/imprimir", {}).then(function () { if (feita && feita.id === id) { feita.papel = "fila"; erro = ""; pinta(); verPapel(id); } });
   }
   function indo(x) { return x.envio === "fila" || x.envio === "montando" || baixando(x); }
   function andou() { return feita.envio === "registrada" || feita.envio === "baixada" ? 100 : /montando$/.test(feita.envio) ? Math.max(10, feita.envio_pct || 0) : 4; }
@@ -541,7 +561,8 @@
       var lg = v.vaga; v = null; larga = false; vagas[lg] = null; salvaVagas(); vista = "inicio"; carregar();
     }
     else if (x.vdInicio !== undefined) { if (v && v.vaga !== undefined) { v.q = ""; salvaVagas(); } vista = "inicio"; v = null; feita = null; certeza = 0; carregar(); }
-    else if (x.vdVer) { if (window.pedidoVisto) window.pedidoVisto(Number(x.vdVer)); feita = d.esperando.find(function (y) { return y.id === Number(x.vdVer); }); vista = "feita"; erro = ""; certeza = 0; pinta(); $("#modal").scrollTop = 0; seguir(); }
+    else if (x.vdVer) { if (window.pedidoVisto) window.pedidoVisto(Number(x.vdVer)); feita = d.esperando.find(function (y) { return y.id === Number(x.vdVer); }); vista = "feita"; erro = ""; certeza = 0; pinta(); $("#modal").scrollTop = 0; seguir(); verPapel(feita.id); }
+    else if (x.vdPapel) { b.disabled = true; imprimir(Number(x.vdPapel)).catch(function (e) { falha(frase(e)); }); }
     else if (x.vdBaixar) { b.disabled = true; baixar(x.vdBaixar).catch(function (e) { falha(frase(e)); }); }
     else if (x.vdEnviar) { b.disabled = true; enviar(x.vdEnviar, !!x.junto).catch(function (e) { falha(frase(e)); }); }
     else if (x.vdPc !== undefined) {
@@ -697,6 +718,10 @@
       if (porCod[t]) por(t, v.escolha[t]); else if (l.length === 1 && l[0][3]) por(l[0][0], v.escolha[l[0][0]]);
     });
     div.addEventListener("change", function (ev) {
+      if (ev.target.dataset.vdImp !== undefined) {
+        var imp = ev.target.value;
+        return api("POST", "/api/vender/impressora", { impressora: imp }).then(function () { d.papel.usa = imp; }, function (e) { ajustes = true; falha(frase(e)); });
+      }
       var id = Number(ev.target.dataset.vdPode);
       if (!id) return;
       pessoas.aberta = true;
@@ -717,7 +742,7 @@
     var p = abrir();
     if (p) p.then(function () {
       var x = d && vista === "inicio" && d.esperando.find(function (y) { return y.id === id; });
-      if (x) { feita = x; vista = "feita"; pinta(); $("#modal").scrollTop = 0; seguir(); }
+      if (x) { feita = x; vista = "feita"; pinta(); $("#modal").scrollTop = 0; seguir(); verPapel(x.id); }
     });
     return !!p;
   };

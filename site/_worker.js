@@ -8317,7 +8317,7 @@ async function api(req, env, url) {
   if (metodo === "POST" && caminho === "/api/robo/produtos") return roboProdutosReceber(db, env, req, await corpo());
   if (metodo === "POST" && caminho === "/api/robo/ze-status") return roboZeStatus(db, env, req, await corpo()); // v2026.12.14g desligado com estoque
   if (metodo === "POST" && caminho === "/api/inventario/estoque") return inventarioEstoque(db, env, req, await corpo()); // v2026.12.25b app Inventário
-  if (metodo === "POST" && caminho.startsWith("/api/robo/vender/")) return venderPrograma(db, req, caminho, await corpo()); // v2026.12.29zf programinha do caixa
+  if (metodo === "POST" && caminho.startsWith("/api/robo/vender/")) return venderPrograma(db, req, caminho, await corpo(), env); // v2026.12.29zf programinha do caixa
   if (metodo === "POST" && caminho === "/api/robo/estoque") return roboEstoque(db, env, req, await corpo()); // v2026.12.23i estoque em valor
   if (metodo === "POST" && caminho === "/api/robo/compras") return roboCompras(db, env, req, await corpo()); // v2026.12.28a Fazer compras
   if (metodo === "POST" && caminho === "/api/robo/compras/auto") return roboComprasAuto(db, env, req, await corpo());
@@ -9765,7 +9765,7 @@ const venderPode = (quem, f) => !!f.admin || (Array.isArray(quem) ? quem.include
 const venderEmDinheiro = (pagos, forma, centavos) => pagos ? (pagos.find((p) => p[0] === "Dinheiro") || [0, 0])[1] : forma === "Dinheiro" ? centavos : 0;
 const venderReais = (c) => (c / 100).toFixed(2).replace(".", ",");
 // v2026.12.29zl: quem vende pode mudar o preço de cada unidade em até 70 centavos (Tálisson, 29/12). Item = [código, nome, quantidade, preço do Linx, ajuste em centavos]
-const VENDER_AJUSTE = 70, VENDER_ACRESCIMO = 9, VENDER_BAIXA = 9.7;
+const VENDER_AJUSTE = 70, VENDER_ACRESCIMO = 9, VENDER_BAIXA = 9.7, VENDER_PAPEL = 10.5;
 // v2026.12.30x: todos lançam, mas a baixa é só da Juliana e do Tallyson, com o caixa do Linx no nome de um dos dois (Tálisson, 30/12). O programinha lê o nome na tela "Caixa Livre" e confere de novo antes de cada baixa
 const venderPalavras = (n) => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z]+/).filter((x) => x && !/^(d[aeo]s?|e)$/.test(x)).map((x) => x.replace(/th/g, "t").replace(/y/g, "i").replace(/(.)\1/g, "$1")); // Tallyson, Thalisson e Tálisson dão a mesma palavra
 async function venderCaixa(db, sessao, ligado) {
@@ -9796,16 +9796,17 @@ async function venderTabela(db) {
   if (venderTabelaOk) return;
   // v2026.12.31e: já está tudo criado? Então não repete a criação a cada vez que o servidor acorda
   try {
-    await db.batch([db.prepare("SELECT origem, junto FROM vendas_montadas LIMIT 1"), db.prepare("SELECT id FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em>'9' LIMIT 1"), db.prepare("SELECT pago FROM pedido_push LIMIT 1")]);
+    await db.batch([db.prepare("SELECT origem, junto, papel, papel_ms, papel_det FROM vendas_montadas LIMIT 1"), db.prepare("SELECT id FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em>'9' LIMIT 1"), db.prepare("SELECT pago FROM pedido_push LIMIT 1")]);
     venderTabelaOk = true;
     return;
   } catch { /* falta alguma coisa: cria abaixo */ }
   await db.prepare("CREATE TABLE IF NOT EXISTS vendas_montadas (id INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT UNIQUE NOT NULL, criado_em TEXT, por TEXT, tipo TEXT NOT NULL, pedido TEXT, forma TEXT NOT NULL, itens TEXT NOT NULL, centavos INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'esperando', mudou_em TEXT, mudou_por TEXT)").run();
   // v2026.12.29zf: envio ao Linx. '' = não enviada, fila, montando, registrada, erro
-  for (const col of ["envio TEXT NOT NULL DEFAULT ''", "envio_ms INTEGER NOT NULL DEFAULT 0", "envio_det TEXT", "recebido INTEGER NOT NULL DEFAULT 0", "envio_pct INTEGER NOT NULL DEFAULT 0", "envio_passo TEXT", "pagos TEXT", "cliente TEXT", "origem TEXT", "junto TEXT"]) {
+  for (const col of ["envio TEXT NOT NULL DEFAULT ''", "envio_ms INTEGER NOT NULL DEFAULT 0", "envio_det TEXT", "recebido INTEGER NOT NULL DEFAULT 0", "envio_pct INTEGER NOT NULL DEFAULT 0", "envio_passo TEXT", "pagos TEXT", "cliente TEXT", "origem TEXT", "junto TEXT", "papel TEXT", "papel_ms INTEGER NOT NULL DEFAULT 0", "papel_det TEXT"]) {
     try { await db.prepare("ALTER TABLE vendas_montadas ADD COLUMN " + col).run(); } catch (e) { if (!/duplicate column/i.test(String((e && e.message) || e))) throw e; }
   }
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_envio ON vendas_montadas(envio)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS vendas_papel ON vendas_montadas(papel)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_origem ON vendas_montadas(origem)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_status ON vendas_montadas(status)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_mudou ON vendas_montadas(mudou_em)").run(); // v2026.12.31y: pedidos finalizados, por dia
@@ -9934,11 +9935,43 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
     for (let k = 2; usados.has(igual(cliente)); k++) cliente = nome + " " + k;
     const v = await db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, forma, pagos, itens, centavos, cliente, origem, envio_ms) SELECT ?,?,'QR Code','balcao',?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM vendas_montadas WHERE status='esperando' AND cliente=?) AND (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND origem IS NOT NULL)<? AND (SELECT COUNT(*) FROM vendas_montadas WHERE origem=? AND envio_ms>?)<? ON CONFLICT(chave) DO NOTHING RETURNING id, cliente, centavos")
       .bind(chave, agora(), forma, null, JSON.stringify(itens), centavos, cliente, origem, Date.now(), cliente, PEDIDO_ABERTOS, origem, desde, PEDIDO_POR_REDE).first();
+    // v2027.01.01k: o papel do pedido sai sozinho na impressora do caixa (pedido do Tálisson, 01/01). Se der errado aqui, o pedido do cliente vale do mesmo jeito
+    if (v && (await lerMeta(db, "vender_impressora")) !== "nao") await db.prepare("UPDATE vendas_montadas SET papel='fila', papel_ms=? WHERE id=?").bind(Date.now(), v.id).run().catch(() => {});
     if (v) return { ok: true, nome: v.cliente, centavos: v.centavos, _aviso: { id: v.id, cliente: v.cliente, un: itens.reduce((a, x) => a + x[2], 0), centavos: v.centavos } };
   }
   throw new Erro(503, "não consegui guardar o pedido, tente de novo");
 }
-async function venderPrograma(db, req, caminho, d) {
+// Papel do pedido do cliente: o site monta as linhas e o programinha do caixa (10.5 ou mais nova) só desenha. Estados: fila, indo, ok, erro. Passou de 30 min sem imprimir, não sai mais
+const PAPEL_VENCE = 30 * 60000;
+let nomesBonitos = null;
+async function papelNomes(env, origem) {
+  if (!nomesBonitos) try {
+    const t = await (await env.ASSETS.fetch(new Request(origem + "/pedido-nomes.js"))).text(), n = new Map();
+    for (const m of t.matchAll(/^"(\d+)":(\[.*\]),?\r?$/gm)) n.set(m[1], JSON.parse(m[2])[0]);
+    if (n.size) nomesBonitos = n;
+  } catch { /* fica o nome do Linx */ }
+  return nomesBonitos || new Map();
+}
+// mesma trava do pedido-nomes.js: o nome bonito só vale se tiver pelo menos uma palavra do nome do Linx
+function papelNome(x, nomes) {
+  const limpo = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), n = nomes.get(String(x[0])), puro = limpo(x[1]);
+  return n && limpo(n).split(/[^a-z0-9]+/).some((w) => w.length > 1 && !/^(\d+(ml|g|l)?|cerveja|lata|long|neck|vinho|de|do|da|com|sem)$/.test(w) && puro.includes(w)) ? n : x[1];
+}
+function papelLinhas(v, nomes) {
+  const itens = JSON.parse(v.itens), pagos = v.pagos ? JSON.parse(v.pagos) : [[v.forma, v.centavos]], rs = (c) => "R$ " + venderReais(c), un = itens.reduce((a, x) => a + x[2], 0);
+  const l = [["T", v.origem ? "PEDIDO DO QR CODE" : v.tipo === "ifood" ? "PEDIDO DO IFOOD" : "PEDIDO DO BALCÃO", String(v.criado_em || "").replace(/^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d).*$/, "$2/$1 $3")], ["C", v.tipo === "ifood" ? "iFood " + v.pedido : v.cliente || "Venda " + v.id, ""], ["H", "", ""]];
+  for (const x of itens) l.push(["I", `${x[2]}x ${papelNome(x, nomes)}`, rs((Math.round(x[3] * 100) + (x[4] || 0)) * x[2])]);
+  l.push(["H", "", ""], ["G", "Total", rs(v.centavos)], ["N", un + (un === 1 ? " unidade" : " unidades"), ""]);
+  for (const p of pagos) l.push(["P", "Pagamento: " + p[0], pagos.length > 1 ? rs(p[1]) : ""]);
+  if (v.recebido) l.push(["N", "Deu " + rs(v.recebido), "Troco " + rs(v.recebido - venderEmDinheiro(v.pagos ? pagos : null, v.forma, v.centavos))]);
+  return l;
+}
+// impressora escolhida em Ajustes; sem escolha, a RETIRADA; sem ela, a padrão do Windows
+function papelImpressora(i, quer) {
+  const l = (i && i.l) || [];
+  return l.find((x) => x === quer) || l.find((x) => /retirada/i.test(x)) || l.find((x) => x === i.padrao) || l[0] || "";
+}
+async function venderPrograma(db, req, caminho, d, env) {
   const g = await lerMeta(db, "vender_pc"), veio = String(req.headers.get("x-vender-codigo") || "").trim().toUpperCase();
   if (!g || !g.resumo || !/^[A-Z2-9]{12}$/.test(veio) || !iguais(await resumoCodigo(veio), g.resumo)) throw new Erro(401, "código do programinha inválido");
   await venderTabela(db);
@@ -9951,10 +9984,22 @@ async function venderPrograma(db, req, caminho, d) {
       const nome = d.caixa.replace(/[^A-Za-z .'-]/g, "").trim().slice(0, 60);
       if (nome !== ((await lerMeta(db, "vender_caixa")) || {}).nome) await db.batch([sqlMeta(db, "vender_caixa", { nome, em: agora() })]);
     }
+    // v2027.01.01k: as impressoras deste computador chegam quando o programinha liga
+    if (Array.isArray(d.impressoras)) {
+      const i = { l: d.impressoras.map((x) => String(x).slice(0, 120)).filter((x) => x && !/pdf|xps|onenote|\bfax\b/i.test(x)).slice(0, 20), padrao: String(d.padrao || "").slice(0, 120) };
+      if (JSON.stringify(i) !== JSON.stringify(await lerMeta(db, "vender_impressoras"))) await db.batch([sqlMeta(db, "vender_impressoras", i)]);
+    }
     await venderVencer(db);
     // v2026.12.30q: a partir da v9.0 o programinha fica esperando na linha até 8 segundos, então o pedido sai na hora e com menos chamadas no dia
     const esperar = d.espera === true, filas = versao >= VENDER_BAIXA ? "('fila','bfila')" : "('fila')";
-    for (let i = 0; esperar && i < 14 && !(await db.prepare(`SELECT id FROM vendas_montadas WHERE envio IN ${filas} AND status='esperando' LIMIT 1`).first()); i++) await new Promise((ok) => setTimeout(ok, 600));
+    const papeis = versao >= VENDER_PAPEL, vivo = Date.now() - PAPEL_VENCE;
+    for (let i = 0; esperar && i < 14 && !(await db.prepare(`SELECT id FROM vendas_montadas WHERE envio IN ${filas} AND status='esperando' LIMIT 1`).first()) && !(papeis && (await db.prepare("SELECT id FROM vendas_montadas WHERE papel='fila' AND papel_ms>? AND status<>'cancelada' LIMIT 1").bind(vivo).first())); i++) await new Promise((ok) => setTimeout(ok, 600));
+    // o papel vai antes: leva um segundo e a equipe confere os produtos enquanto o pedido é lançado
+    const pp = papeis ? await db.prepare("UPDATE vendas_montadas SET papel='indo', papel_ms=?, papel_det=NULL WHERE papel='fila' AND id=(SELECT id FROM vendas_montadas WHERE papel='fila' AND papel_ms>? AND status<>'cancelada' ORDER BY papel_ms LIMIT 1) RETURNING *").bind(Date.now(), vivo).first() : null;
+    if (pp) {
+      const [i, quer, nomes] = await Promise.all([lerMeta(db, "vender_impressoras"), lerMeta(db, "vender_impressora"), papelNomes(env, new URL(req.url).origin)]);
+      return { venda: null, esperou: true, papel: { id: pp.id, impressora: papelImpressora(i, quer), linhas: papelLinhas(pp, nomes).map((x) => ({ e: x[0], a: x[1], b: x[2] })) } };
+    }
     const v = await db.prepare(`UPDATE vendas_montadas SET envio=CASE envio WHEN 'bfila' THEN 'bmontando' ELSE 'montando' END, envio_ms=?, envio_det=NULL, envio_pct=10, envio_passo=NULL WHERE id=(SELECT id FROM vendas_montadas WHERE envio IN ${filas} AND status='esperando' ORDER BY envio_ms LIMIT 1) AND envio IN ${filas} RETURNING *`).bind(Date.now()).first();
     if (!v) return { venda: null, esperou: esperar };
     const puro = (s) => String(s).normalize("NFD").replace(/[^\x20-\x7e]/g, "");
@@ -9964,6 +10009,10 @@ async function venderPrograma(db, req, caminho, d) {
     const troco = v.recebido ? ` ${pagos ? "deu " : ""}${venderReais(v.recebido)} troco ${venderReais(v.recebido - venderEmDinheiro(pagos, v.forma, v.centavos))}` : "";
     const paga = pagos ? pagos.map((p) => `${p[0]} ${venderReais(p[1])}${p[0] === "Dinheiro" ? troco : ""}`).join(" + ") : v.forma + troco;
     return { venda: { id: v.id, tipo: v.tipo, obs: puro(`${aj.acrescimo ? "ACRESCIMO " + venderReais(aj.acrescimo) + " NA BAIXA - " : ""}${v.tipo === "ifood" ? "iFood " + v.pedido : "Balcao"} - ${paga} - site ${v.id}`), nome: v.tipo === "ifood" ? "IFOOD " + v.pedido : "BALCAO", centavos: v.centavos - aj.acrescimo, itens: itens.map((x) => ({ cod: x[0], nome: puro(x[1]), q: x[2], desc: sabe ? -(x[4] || 0) : Math.max(0, -(x[4] || 0)) })) } };
+  }
+  if (caminho === "/api/robo/vender/papel") {
+    const r = await db.prepare("UPDATE vendas_montadas SET papel=?, papel_det=?, papel_ms=? WHERE id=? AND papel='indo' RETURNING id").bind(d.ok === true ? "ok" : "erro", d.ok === true ? null : String(d.det || "A impressora não respondeu.").slice(0, 200), Date.now(), Number(d.id)).first();
+    return { ok: !!r };
   }
   // v2026.12.29zl: barrinha do Vender. Só anda para a frente, porque os avisos podem chegar fora de ordem
   if (caminho === "/api/robo/vender/andamento") {
@@ -10021,7 +10070,9 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
   }
   if (!pode) throw new Erro(403, "peça ao administrador para liberar a tela Vender");
   await venderTabela(db);
-  const ler = ({ origem, junto, ...v }) => ({ ...v, junto: !!junto, itens: JSON.parse(v.itens), pagos: v.pagos ? JSON.parse(v.pagos) : null });
+  // papel do pedido: quem ficou sem resposta do programinha aparece como erro, para a pessoa imprimir de novo
+  const comoPapel = (v) => (!v.papel ? {} : v.papel === "indo" && Date.now() - v.papel_ms > 60000 ? { papel: "erro", papel_det: "O computador do caixa não confirmou a impressão." } : v.papel === "fila" && Date.now() - v.papel_ms > 60000 ? { papel: "erro", papel_det: "O computador do caixa não pegou o papel. Veja se o programinha está aberto." } : { papel: v.papel, papel_det: v.papel_det });
+  const ler = ({ origem, papel, papel_ms, papel_det, junto, ...v }) => ({ ...v, ...comoPapel({ papel, papel_ms, papel_det }), junto: !!junto, itens: JSON.parse(v.itens), pagos: v.pagos ? JSON.parse(v.pagos) : null });
   const pcLigado = async () => Date.now() - ((await lerMeta(db, "vender_visto")) || 0) < 120000;
   if (metodo === "POST" && caminho === "/api/vender/ligar-pc") {
     exigirAdmin(sessao);
@@ -10078,9 +10129,26 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
   const mV = /^\/api\/vender\/(\d+)$/.exec(caminho);
   if (metodo === "GET" && mV) {
     await venderVencer(db);
-    const v = await db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, forma, pagos, itens, centavos, recebido, envio, envio_det, envio_pct, envio_passo, status, junto FROM vendas_montadas WHERE id=?").bind(Number(mV[1])).first();
+    const v = await db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, forma, pagos, itens, centavos, recebido, envio, envio_det, envio_pct, envio_passo, status, junto, papel, papel_ms, papel_det FROM vendas_montadas WHERE id=?").bind(Number(mV[1])).first();
     if (!v) throw new Erro(404, "venda não encontrada");
     return { venda: ler(v) };
+  }
+  // v2027.01.01k: botão "Imprimir pedido" na tela do pedido, a qualquer hora
+  const mI = /^\/api\/vender\/(\d+)\/imprimir$/.exec(caminho);
+  if (metodo === "POST" && mI) {
+    if (!(await pcLigado())) throw new Erro(409, "o programinha do caixa está desligado, abra ele no computador do caixa");
+    if (((await lerMeta(db, "vender_versao")) || 0) < VENDER_PAPEL) throw new Erro(409, "para imprimir, abra a versão " + VENDER_PAPEL + " do programinha no computador do caixa");
+    const r = await db.prepare("UPDATE vendas_montadas SET papel='fila', papel_ms=?, papel_det=NULL WHERE id=? AND status<>'cancelada' AND (papel IS NULL OR papel NOT IN ('fila','indo') OR papel_ms<?) RETURNING id").bind(Date.now(), Number(mI[1]), Date.now() - 60000).first();
+    if (!r && !(await db.prepare("SELECT id FROM vendas_montadas WHERE id=? AND status<>'cancelada'").bind(Number(mI[1])).first())) throw new Erro(404, "venda não encontrada");
+    return { ok: true };
+  }
+  // em qual impressora sai o papel; "nao" = o pedido do QR não imprime sozinho (o botão continua)
+  if (metodo === "POST" && caminho === "/api/vender/impressora") {
+    exigirAdmin(sessao);
+    const q = String((await corpo()).impressora || ""), i = await lerMeta(db, "vender_impressoras");
+    if (q !== "nao" && !((i && i.l) || []).includes(q)) throw new Erro(400, "essa impressora não está no computador do caixa");
+    await db.batch([sqlMeta(db, "vender_impressora", q), sqlRegistro(db, sessao.nome, null, "mudou a impressora do pedido do QR Code", { impressora: q === "nao" ? "não imprimir sozinho" : q })]);
+    return { ok: true };
   }
   // junto = "Lançar e dar baixa" (v2027.01.01i, pedido do Tálisson): guarda o nome do caixa da hora do toque. Mesma regra de quem dá baixa; só balcão
   const mE = /^\/api\/vender\/(\d+)\/enviar(-e-baixar)?$/.exec(caminho);
@@ -10117,11 +10185,11 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     const so = caminho !== "/api/vender";
     await venderVencer(db);
     const caixa = pcLigado().then(async (pc) => ({ pc, cx: await venderCaixa(db, sessao, pc) }));
-    const outros = so ? [] : Promise.all([lerMeta(db, "estoque_linx"), lerMeta(db, "pedido_qr_off"), lerMeta(db, "vender_pc"), lerMeta(db, "vender_versao"), lojaFora(db)]);
-    const lista = db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, forma, pagos, itens, centavos, recebido, envio, envio_det FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 50").all();
-    const [l, { pc, cx }, [e, qrOff, temPc, versaoPc, fora]] = await Promise.all([lista, caixa, outros]);
+    const outros = so ? [] : Promise.all([lerMeta(db, "estoque_linx"), lerMeta(db, "pedido_qr_off"), lerMeta(db, "vender_pc"), lerMeta(db, "vender_versao"), lojaFora(db), lerMeta(db, "vender_impressoras"), lerMeta(db, "vender_impressora")]);
+    const lista = db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, forma, pagos, itens, centavos, recebido, envio, envio_det, papel, papel_ms, papel_det FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 50").all();
+    const [l, { pc, cx }, [e, qrOff, temPc, versaoPc, fora, imps, impQuer]] = await Promise.all([lista, caixa, outros]);
     if (so) return { pc, caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, esperando: (l.results || []).map(ler) };
-    return { pc, caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, qr: !qrOff, temPc: !!temPc, versaoPc: versaoPc || 0, quando: (e && e.quando) || null, fora: Object.keys(fora), produtos: ((e && e.itens) || []).map((x) => [x[0], x[1], x[2], x[3] || null]), esperando: (l.results || []).map(ler) };
+    return { pc, caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, qr: !qrOff, temPc: !!temPc, versaoPc: versaoPc || 0, papel: imps && imps.l.length ? { l: imps.l, usa: impQuer === "nao" ? "nao" : papelImpressora(imps, impQuer) } : null, quando: (e && e.quando) || null, fora: Object.keys(fora), produtos: ((e && e.itens) || []).map((x) => [x[0], x[1], x[2], x[3] || null]), esperando: (l.results || []).map(ler) };
   }
   if (metodo === "POST" && caminho === "/api/vender") {
     const d = await corpo();
