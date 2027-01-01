@@ -48,6 +48,15 @@
   // v2027.01.01zc: pedidos de entrega (endereço, código e onde está), por número da venda
   var ENT = {}, QRS = {}, ONDE = { pegou: "Com o motoqueiro", rota: "Saiu para entrega", entregue: "Entregue", voltou: "Voltou para a loja" };
   function ent(x) { return ENT[x.id]; }
+  // v2027.01.01zp: quem está com o pedido e há quanto tempo. A loja tem 10 min para o motoqueiro sair, contados da chegada do pedido (Tálisson, 01/01)
+  function minTx(ms) { var m = Math.max(0, Math.floor(ms / 60000)); return m < 60 ? m + " min" : Math.floor(m / 60) + "h" + ("0" + m % 60).slice(-2); }
+  function htmlRel(id) {
+    var e = ENT[id], q = e && e.motoboy || "o motoqueiro";
+    if (!e || !e.chegou || e.estado === "voltou" || e.estado === "entregue") return "";
+    if (e.estado === "rota") return '<span class="vd-rel ' + (e.saiu && e.saiu - e.chegou > 600000 ? "r" : "g") + '">A caminho com ' + esc(q) + (e.saiu ? ", saiu em " + minTx(e.saiu - e.chegou) : "") + "</span>";
+    if (e.saiu) return ""; // já saiu uma vez e voltou: o tempo da meta não muda mais
+    return '<span class="vd-esp">' + window.relogioSaida.html(e.chegou) + "<span>" + (e.estado === "pegou" ? "<b>Com " + esc(q) + "</b>Ainda na loja" : "<b>Sem motoqueiro</b>Ninguém pegou ainda") + "</span></span>";
+  }
   function ehTaxa(i) { return /\btaxa\b/i.test(i[1]); }
   function cascos(x) { return x.cascos.n + (x.cascos.n === 1 ? " casco" : " cascos") + ": " + x.cascos.txt; }
   function foneDe(f) { return f ? "(" + f.slice(0, 2) + ") " + f.slice(2, 7) + "-" + f.slice(7) : ""; }
@@ -57,13 +66,13 @@
     var e = ent(x), a = e && e.endereco, q = QRS[x.id];
     if (!e) return "";
     if (q === undefined) { QRS[x.id] = null; api("GET", "/api/vender/" + x.id + "/qr").then(function (r) { QRS[x.id] = r.qr; if (vista === "feita" && feita && feita.id === x.id && $(".vd-qr")) $(".vd-qr").innerHTML = desenhaQr(r.qr); }, function () { delete QRS[x.id]; }); }
-    return '<div class="vd-ent"><div><h4>Entrega' + (e.estado ? ' <em class="' + e.estado + '">' + ONDE[e.estado] + (e.motoboy ? ", " + esc(e.motoboy) : "") + "</em>" : "") + "</h4>" + (a ? "<p><b>" + esc(a.rua + ", " + a.numero) + "</b><br>" + esc(a.bairro) + (a.complemento ? "<br>" + esc(a.complemento) : "") + (a.referencia ? "<br>" + esc(a.referencia) : "") + "</p>" : "<p>O cliente apagou o cadastro.</p>") +
+    return '<div class="vd-ent"><div><h4>Entrega' + (e.estado ? ' <em class="' + e.estado + '">' + ONDE[e.estado] + (e.motoboy ? ", " + esc(e.motoboy) : "") + "</em>" : "") + "</h4>" + htmlRel(x.id) + (a ? "<p><b>" + esc(a.rua + ", " + a.numero) + "</b><br>" + esc(a.bairro) + (a.complemento ? "<br>" + esc(a.complemento) : "") + (a.referencia ? "<br>" + esc(a.referencia) : "") + "</p>" : "<p>O cliente apagou o cadastro.</p>") +
       htmlFone(e.fone) + (e.obs ? "<p>Obs.: " + esc(e.obs) + "</p>" : "") + (e.troco ? "<p><b>Levar troco para " + brl(e.troco) + "</b></p>" : "") + '<p>Código do pedido<br><b class="vd-cod">' + esc(e.codigo) + '</b></p></div><div class="vd-qr">' + (q ? desenhaQr(q) : "") + "</div></div>";
   }
   function desenhaQr(l) { var p = ""; l.forEach(function (r, y) { for (var x = 0; x < r.length; x++) if (r[x] === "1") p += "M" + (x + 4) + " " + (y + 4) + "h1v1h-1z"; }); return '<svg viewBox="0 0 41 41" role="img" aria-label="QR Code do pedido" shape-rendering="crispEdges"><path fill="#fff" d="M0 0h41v41H0z"/><path d="' + p + '"/></svg>'; }
   function htmlQuadro(attr, o) {
     var it = o.itens.slice(0, 3), resto = o.itens.length - it.length;
-    return '<div class="vd-kc"><button class="vd-kt" type="button" ' + attr + '><span class="n"><b>' + esc(o.nome) + "</b><strong>" + brl(o.c) + '</strong></span><span class="m"><small class="' + o.cor + '">' + o.selo + "</small>" + (o.pg ? "<em>" + esc(o.pg) + "</em>" : "") + "</span>" + (o.ende ? '<span class="e">' + esc(o.ende) + "</span>" : "") + (o.fone ? '<span class="e">' + foneDe(o.fone) + "</span>" : "") + (o.casco ? '<span class="e">Receber ' + o.casco + "</span>" : "") + (o.det ? '<span class="w">' + esc(acento(o.det)) + "</span>" : "") +
+    return '<div class="vd-kc"><button class="vd-kt" type="button" ' + attr + '><span class="n"><b>' + esc(o.nome) + "</b><strong>" + brl(o.c) + '</strong></span><span class="m"><small class="' + o.cor + '">' + o.selo + "</small>" + (o.pg ? "<em>" + esc(o.pg) + "</em>" : "") + "</span>" + (o.rel || "") + (o.ende ? '<span class="e">' + esc(o.ende) + "</span>" : "") + (o.fone ? '<span class="e">' + foneDe(o.fone) + "</span>" : "") + (o.casco ? '<span class="e">Receber ' + o.casco + "</span>" : "") + (o.det ? '<span class="w">' + esc(acento(o.det)) + "</span>" : "") +
       '<span class="p">' + (it.length ? it.map(function (i) { return "<span><b>" + i[0] + "x</b> " + esc(i[1]) + "</span>"; }).join("") + (resto ? "<span>e mais " + resto + (resto === 1 ? " produto" : " produtos") + "</span>" : "") : "<span>Sem produtos</span>") + "</span></button>" + (o.pe || "") + "</div>";
   }
   function nomeCurto(cod, linx) { return F ? F.ficha(cod, linx).nome : linx; }
@@ -159,7 +168,7 @@
       var e = ent(x), a = e && e.endereco;
       var s = x.envio === "registrada" ? (x.envio_det ? ["Veja o aviso", "r"] : ["No Linx, falta dar baixa", "g"]) : x.envio ? [x.envio === "fila" && x.lote ? "Esperando a vez" : CURTO[x.envio], x.envio === "erro" ? "r" : "g"] : [(x.mudou_loja ? "Loja mudou" : x.alterou ? "Cliente alterou" : x.por === "QR Code" ? "Pedido " + x.id : "Esperando no caixa") + ", " + esc((x.criado_em || "").slice(11, 16)), x.alterou ? "y" : ""];
       if (e && e.estado && !/^(erro|fila|montando|bfila|bmontando)$/.test(x.envio)) s = [ONDE[e.estado] + (x.envio === "registrada" ? ", falta a baixa" : ""), e.estado === "voltou" ? "r" : "g"];
-      (e ? dl : l).push(htmlQuadro('data-vd-ver="' + x.id + '"', { nome: x.tipo === "ifood" ? "iFood " + x.pedido : x.cliente || "Venda " + x.id, c: x.centavos, selo: s[0], cor: s[1], pg: x.forma, det: x.envio === "erro" ? x.envio_det : "", casco: x.cascos ? cascos(x) : "", fone: x.fone, ende: a ? a.rua + ", " + a.numero + ", " + a.bairro : "", itens: x.itens.filter(function (i) { return !e || !ehTaxa(i); }).map(function (i) { return [i[2], nomeCurto(i[0], i[1])]; }), pe: htmlPe(x) }));
+      (e ? dl : l).push(htmlQuadro('data-vd-ver="' + x.id + '"', { nome: x.tipo === "ifood" ? "iFood " + x.pedido : x.cliente || "Venda " + x.id, c: x.centavos, selo: s[0], cor: s[1], pg: x.forma, det: x.envio === "erro" ? x.envio_det : "", casco: x.cascos ? cascos(x) : "", rel: htmlRel(x.id), fone: x.fone, ende: a ? a.rua + ", " + a.numero + ", " + a.bairro : "", itens: x.itens.filter(function (i) { return !e || !ehTaxa(i); }).map(function (i) { return [i[2], nomeCurto(i[0], i[1])]; }), pe: htmlPe(x) }));
     });
     var livres = [], grupos = d.entrega || dl.length;
     vagas.forEach(function (n, i) {
@@ -604,7 +613,7 @@
     if (v && v.vaga !== undefined) salvaVagas();
   }
   function falha(t) { erro = t; pinta(); var e = $("#vd-erro"); if (e) e.scrollIntoView({ block: "nearest" }); }
-  function poe(r) { d = r; Object.assign(ENT, r.entregas || {}); porCod = {}; r.produtos.forEach(function (p) { p.f = F.ficha(p[0], p[1]); p.off = (r.fora || []).indexOf(p[0].replace(/\D/g, "").replace(/^0+/, "") || p[0]) >= 0; porCod[p[0]] = p; }); }
+  function poe(r) { d = r; window.relogioSaida.acerta(r.t); Object.assign(ENT, r.entregas || {}); porCod = {}; r.produtos.forEach(function (p) { p.f = F.ficha(p[0], p[1]); p.off = (r.fora || []).indexOf(p[0].replace(/\D/g, "").replace(/^0+/, "") || p[0]) >= 0; porCod[p[0]] = p; }); }
   // v2026.12.30q: abre na hora com a última lista do Linx guardada neste aparelho; a lista nova chega por trás. O servidor confere o preço de novo na hora da venda
   function guardada() {
     try { var g = JSON.parse(localStorage.getItem("vd-lista") || "null"), s = sessao(); if (g && s && g.u === s.u.id && g.produtos.length) { g.esperando = []; g.velho = true; poe(g); } } catch (e) { d = null; }
@@ -623,6 +632,7 @@
     if (vista !== "inicio" || !d || d.velho || certeza || sim || todos || erro || document.hidden || document.activeElement && document.activeElement.closest(".vd-promo")) return;
     if (++voltas % 4 && !d.esperando.some(indo)) return; // com pedido andando no Linx, olha a cada 3 segundos
     api("GET", "/api/vender/lista").then(function (r) {
+      window.relogioSaida.acerta(r.t);
       if (vista !== "inicio" || !d || certeza || sim || todos || erro || JSON.stringify([d.pc, d.versaoPc, d.caixa, d.esperando, d.lote, d.entregas]) === JSON.stringify([r.pc, r.versaoPc, r.caixa, r.esperando, r.lote, r.entregas])) return;
       d.pc = r.pc; d.versaoPc = r.versaoPc; d.caixa = r.caixa; d.esperando = r.esperando; d.entregas = r.entregas; Object.assign(ENT, r.entregas || {}); d.lote = r.lote;
       var m = $("#modal"), y = m && m.scrollTop; pinta(); if (m) m.scrollTop = y;

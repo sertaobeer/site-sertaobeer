@@ -82,3 +82,12 @@ ul { list-style: none; margin: 0; padding: 0; }
 .dias th, .dias td { width: 56px; }
 .dias th:first-child, .dias td:first-child { width: auto; text-align: left; }
 .dias small { color: var(--cinza); }
+
+.metas li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--linha); }
+.metas small { display: block; color: var(--cinza); font-size: 14px; }
+.metas strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.metas .g { color: #12703a; }
+.metas .r { color: var(--ruim); }
+.peds .com { grid-template-columns: 68px 1fr auto; align-items: center; column-gap: 14px; }
+.peds .com .rlg { grid-row: span 2; }
+.relogio { display: flex; justify-content: center; margin: 18px 0 6px; }

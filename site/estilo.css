@@ -2999,3 +2999,10 @@ select.pill {
 .eg-link p { margin: 2px 0 10px; font-size: 14px; }
 .eg-link input { width: 100%; }
 .eg-link div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+/* v2027.01.01zp: tempo de saída do motoqueiro (aba App) */
+#eg .mb-st { margin-bottom: 8px; }
+.eg-t { flex: none; margin-left: auto; padding: 3px 8px; border-radius: 6px; background: #f1f1f3; color: #0e0e10; font-size: 13px; font-style: normal; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.eg-t.g { background: #e3f4e9; color: #12703a; }
+.eg-t.r { background: #fdecea; color: #b42318; }
+#eg .rlg { margin-left: auto; }

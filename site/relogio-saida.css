@@ -1,0 +1,19 @@
+/* v2027.01.01zp: relógio redondo da saída do motoqueiro. Cores: verde, amarelo (5 min), vermelho (2 min), vermelho cheio (atrasado) */
+.rlg { --c: #16843e; position: relative; display: inline-flex; flex: none; flex-direction: column; align-items: center; justify-content: center; width: 68px; height: 68px; color: #0e0e10; line-height: 1; }
+.rlg svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.rlg circle { fill: none; stroke-width: 10; }
+.rlg .f { stroke: #e6e6ea; }
+.rlg .a { stroke: var(--c); stroke-linecap: round; transition: stroke-dashoffset 1s linear, stroke .4s; }
+.rlg b { position: relative; font-size: 18px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.rlg small { display: none; }
+.rlg.y { --c: #ffc400; }
+.rlg.r { --c: #d92d20; color: #b42318; }
+.rlg.fim { --c: #d92d20; color: #fff; animation: rlg-pisca 1s ease-in-out infinite alternate; }
+.rlg.fim .f { fill: #d92d20; stroke: #d92d20; }
+.rlg.fim b { font-size: 16px; }
+.rlg.g { width: 176px; height: 176px; }
+.rlg.g b { font-size: 46px; }
+.rlg.g.fim b { font-size: 42px; }
+.rlg.g small { position: relative; display: block; margin-top: 6px; color: inherit; font-size: 14px; font-weight: 600; }
+@keyframes rlg-pisca { from { transform: scale(1); } to { transform: scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { .rlg.fim { animation: none; } .rlg .a { transition: none; } }
