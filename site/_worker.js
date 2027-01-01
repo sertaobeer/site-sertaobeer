@@ -5209,6 +5209,17 @@ async function ifoodNomes(db) {
   return n;
 }
 const IFOOD_PEDACO = 1000; // itens por linha do banco (o D1 limita o tamanho de cada valor)
+// v2027.01.01t: a linha do produto aparece no iFood antes do botão liga/desliga, e a extensão podia ler sem saber a situação (null). As telas
+// mostravam "não sei" como desativado (Michelob Ultra 350 e Itaipava 350, 01/01). Em "Em venda" todo produto está ativo; no catálogo
+// inteiro, vale a última lista "Em venda" e, sem ela, o que o catálogo anterior dizia.
+async function ifoodSemDuvida(db, modo, itens) {
+  if (!itens.some((x) => x[3] == null)) return itens;
+  const poe = (f) => itens.map((x) => (x[3] == null ? [x[0], x[1], x[2], f(x[0]), x[4]] : x));
+  if (modo === "ativos") return poe(() => 1);
+  const [at, antes] = await Promise.all([lerIfood(db, "ativos"), lerIfood(db, "todos")]);
+  const venda = new Set(((at && at.itens) || []).map((x) => x.id)), era = new Map(((antes && antes.itens) || []).map((x) => [x.id, x.ativo]));
+  return poe((id) => (venda.has(id) ? 1 : at && at.completo !== false ? 0 : era.get(id) == null ? null : +era.get(id)));
+}
 async function roboIfoodReceber(db, env, req, dados) {
   await exigirRoboIfood(db, env, req);
   if (dados.erro) {
@@ -5236,9 +5247,10 @@ async function roboIfoodReceber(db, env, req, dados) {
     String(x.preco || "").slice(0, 12),
   ]);
   if (!itens.length) throw new Erro(400, "lista vazia (o Catálogo do iFood não carregou?)");
+  const guardar = await ifoodSemDuvida(db, modo, itens);
   const pedacos = [];
-  for (let i = 0; i < itens.length; i += IFOOD_PEDACO) pedacos.push(itens.slice(i, i + IFOOD_PEDACO));
-  const info = { modo, quando: String(dados.quando || "").slice(0, 30) || new Date().toISOString(), recebido: agora(), total: itens.length, ativos: itens.filter((x) => x[3] === 1).length, pedacos: pedacos.length, completo: dados.completo !== false };
+  for (let i = 0; i < guardar.length; i += IFOOD_PEDACO) pedacos.push(guardar.slice(i, i + IFOOD_PEDACO));
+  const info = { modo, quando: String(dados.quando || "").slice(0, 30) || new Date().toISOString(), recebido: agora(), total: itens.length, ativos: guardar.filter((x) => x[3] === 1).length, pedacos: pedacos.length, completo: dados.completo !== false };
   const cmds = [db.prepare("DELETE FROM meta WHERE chave LIKE ?").bind(`ifood_${modo}_%`)];
   pedacos.forEach((p, i) => cmds.push(db.prepare("INSERT OR REPLACE INTO meta (chave, valor) VALUES (?, ?)").bind(`ifood_${modo}_${i}`, JSON.stringify(p))));
   cmds.push(db.prepare("INSERT OR REPLACE INTO meta (chave, valor) VALUES (?, ?)").bind(`ifood_${modo}`, JSON.stringify(info)));
