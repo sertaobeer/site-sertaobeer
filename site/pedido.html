@@ -6,6 +6,9 @@
     <meta name="theme-color" content="#ffcc00" />
     <meta name="robots" content="noindex" />
     <title>Faça seu pedido, Sertão Beer</title>
+    <link rel="manifest" href="/cliente.webmanifest" />
+    <meta name="apple-mobile-web-app-title" content="Sertão Beer" />
+    <link rel="apple-touch-icon" href="/icones/apple-touch-icon.png" />
     <link rel="icon" href="/icones/icone-192.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14,9 +17,10 @@
     <link rel="stylesheet" href="/marcas.css?v=2026.12.31w" />
   </head>
   <body>
-    <header class="topo"><b>sertão beer</b><span id="sub">faça seu pedido</span></header>
+    <header class="topo"><b>sertão beer</b><span id="sub">faça seu pedido</span><i id="loja" hidden></i></header>
     <main id="tela" aria-live="off"><p class="aviso">Carregando os produtos</p></main>
     <div id="barra" class="barra" hidden></div>
+    <nav id="nav" class="nav" aria-label="Menu" hidden></nav>
     <noscript><p class="aviso">Para pedir pelo celular, ligue o JavaScript do navegador ou faça o pedido no caixa.</p></noscript>
     <script src="/pedido-nomes.js?v=2026.12.31w"></script>
     <script src="/marcas.js?v=2026.12.31w"></script>

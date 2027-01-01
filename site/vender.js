@@ -103,9 +103,13 @@
     return aviso + (l.length > 1 && nega === -1 ? '<div class="vd-tb"><p class="w" role="alert">' + esc(porqueTodos()) + "</p></div>" : "");
   }
   // v2027.01.01y: título e botões na mesma fileira no computador; no celular iFood e finalizados descem para o fim
+  // v2027.01.01zb: abre e fecha a loja no aplicativo do cliente (Tálisson, 01/01). Quem vende pode mexer
+  function htmlLoja() { var on = d.qr !== false; return '<div class="vd-loja' + (on ? "" : " f") + '"><span><b>' + (on ? "Loja aberta" : "Loja fechada") + "</b><small>" + (on ? "O cliente consegue pedir pelo aplicativo" : "O cliente vê os produtos, mas não consegue pedir") + '</small></span><button type="button" data-vd-qr>' + (on ? "Fechar a loja" : "Abrir a loja") + "</button></div>"; }
+  // cliente esqueceu a senha do aplicativo: confere que é ele e passa o código
+  function htmlSenhaCli() { return '<details class="vd-quem"><summary>Cliente esqueceu a senha do aplicativo</summary><div class="vd-aj"><p class="vd-sub">Confira que é a própria pessoa, por exemplo ligando para este celular.</p><input class="vd-cs" type="tel" inputmode="numeric" maxlength="16" aria-label="Celular do cliente com DDD" placeholder="Celular do cliente com DDD"><button class="btn" type="button" data-vd-cs>Gerar código</button><p class="vd-teste" role="status" hidden></p></div></details>'; }
   function htmlBarra() {
     var n = paraTodos().length, q = d.esperando.length;
-    return '<div class="vd-bar"><h4>Pedidos abertos' + (q ? " <span>" + q + "</span>" : "") + '</h4><div class="vd-ifs"><button class="vd-if" type="button" data-vd-tipo="ifood">Pedido do iFood</button><button class="vd-if" type="button" data-vd-fins>Finalizados</button></div>' +
+    return htmlLoja() + '<div class="vd-bar"><h4>Pedidos abertos' + (q ? " <span>" + q + "</span>" : "") + '</h4><div class="vd-ifs"><button class="vd-if" type="button" data-vd-tipo="ifood">Pedido do iFood</button><button class="vd-if" type="button" data-vd-fins>Finalizados</button></div>' +
       (n > 1 && !todos && !lotando() ? '<button class="vd-tdb" type="button" data-vd-todos>Lançar e dar baixa em todos (' + n + ")</button>" : "") + "</div>";
   }
   function porqueTodos() { return d.pc && d.caixa && d.caixa.eu ? "Para lançar todos, abra a versão " + PC_NOVO.toFixed(1) + " do programinha no computador do caixa." : porqueNao(); }
@@ -290,7 +294,7 @@
       (window.pedidoAviso ? window.pedidoAviso() : "") + '</section><section class="vd-b">' + (!d.esperando.length ? (d.velho ? '<p class="vd-sub">Atualizando</p>' : "") : (deQuem() ? '<p class="vd-sub">' + esc(deQuem()) + "</p>" : "") + '<details class="vd-quem" data-vd-lista' + (lista ? " open" : "") + "><summary>Ver em lista</summary>" +
       htmlGrupo("Na plataforma, falta lançar no Linx", d.esperando.filter(function (x) { return !noLinx(x); })) +
       htmlGrupo("No Linx, falta dar baixa", d.esperando.filter(noLinx)) + "</details>") + "</section></div>" +
-      '<p class="vd-luz' + (d.pc ? " on" : "") + '"><i></i>' + (d.pc ? "Computador do caixa ligado" + (d.versaoPc ? ", versão " + Number(d.versaoPc).toFixed(1) : "") : "Computador do caixa desligado") + ". " + (d.quando ? "Preços do Linx lidos em " + lido() + "." : "A lista do Linx ainda não chegou.") + "</p>" + (!adm() ? "" : '<details class="vd-quem" data-vd-aj' + (ajustes || codigo || leitura || !temPreco ? " open" : "") + '><summary>Ajustes</summary><div class="vd-aj"><button class="btn" type="button" data-vd-ler>' + (leitura || "Ler preços do Linx") + "</button>" + htmlPc() + "</div>" +
+      '<p class="vd-luz' + (d.pc ? " on" : "") + '"><i></i>' + (d.pc ? "Computador do caixa ligado" + (d.versaoPc ? ", versão " + Number(d.versaoPc).toFixed(1) : "") : "Computador do caixa desligado") + ". " + (d.quando ? "Preços do Linx lidos em " + lido() + "." : "A lista do Linx ainda não chegou.") + "</p>" + htmlSenhaCli() + (!adm() ? "" : '<details class="vd-quem" data-vd-aj' + (ajustes || codigo || leitura || !temPreco ? " open" : "") + '><summary>Ajustes</summary><div class="vd-aj"><button class="btn" type="button" data-vd-ler>' + (leitura || "Ler preços do Linx") + "</button>" + htmlPc() + "</div>" +
         (pessoas ? '<details class="vd-quem"' + (pessoas.aberta ? " open" : "") + "><summary>Quem pode vender</summary>" + pessoas.map(function (f) { return '<label><input type="checkbox" data-vd-pode="' + f.id + '"' + (f.pode ? " checked" : "") + ">" + esc(f.nome) + "</label>"; }).join("") + '<p class="vd-sub">Administrador sempre pode.</p></details>' : "") + "</details>");
   }
   // v2026.12.31y: pedidos finalizados (já baixados). 31za: um dia por vez, escolhido em cima; tocar no pedido abre os detalhes. O total do dia é só do administrador
@@ -334,7 +338,7 @@
     return buscaFins(new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }));
   }
   function htmlPc() {
-    return '<button class="btn" type="button" data-vd-rel>Copiar relatório do programinha</button><button class="btn" type="button" data-vd-pc>' + (d.temPc ? "Gerar outro código" : "Gerar código do computador") + '</button><button class="btn" type="button" data-vd-qr>' + (d.qr === false ? "Ligar" : "Desligar") + " os pedidos pelo QR Code</button>" +
+    return '<button class="btn" type="button" data-vd-rel>Copiar relatório do programinha</button><button class="btn" type="button" data-vd-pc>' + (d.temPc ? "Gerar outro código" : "Gerar código do computador") + '</button>' +
       (d.papel ? '<label>Papel do pedido do QR Code<select data-vd-imp>' + d.papel.l.map(function (n) { return '<option value="' + esc(n) + '"' + (n === d.papel.usa ? " selected" : "") + ">Imprimir na " + esc(n) + "</option>"; }).join("") + '<option value="nao"' + (d.papel.usa === "nao" ? " selected" : "") + ">Não imprimir sozinho</option></select></label>" : "") +
       (codigo ? '<p class="vd-teste">Digite este código no programinha do caixa:<br><b class="vd-cod">' + codigo.replace(/(.{4})(?=.)/g, "$1 ") + "</b><br>Ele só aparece agora.</p>" : "");
   }
@@ -658,9 +662,13 @@
       if (d.temPc && !b.dataset.certeza) { b.dataset.certeza = "1"; b.textContent = "Sim, gerar outro. O código antigo para de valer"; return; }
       b.disabled = true;
       api("POST", "/api/vender/ligar-pc", {}).then(function (r) { codigo = r.codigo; d.temPc = true; pinta(); }, function (e) { falha(frase(e)); });
+    } else if (x.vdCs !== undefined) {
+      var cs = b.parentNode, ct = cs.querySelector(".vd-teste");
+      b.disabled = true;
+      api("POST", "/api/vender/cliente-senha", { fone: cs.querySelector(".vd-cs").value }).then(function (r) { ct.innerHTML = "Código de " + esc(r.nome) + ':<br><b class="vd-cod">' + r.codigo + "</b><br>Vale por 1 hora, uma vez só."; }, function (e) { ct.textContent = frase(e); }).then(function () { ct.hidden = false; b.disabled = false; });
     } else if (x.vdQr !== undefined) {
       b.disabled = true;
-      api("POST", "/api/vender/qr", { ligado: d.qr === false }).then(function (r) { d.qr = r.qr; ajustes = true; pinta(); }, function (e) { falha(frase(e)); });
+      api("POST", "/api/vender/qr", { ligado: d.qr === false }).then(function (r) { d.qr = r.qr; pinta(); }, function (e) { falha(frase(e)); });
     } else if (x.vdRel !== undefined) api("GET", "/api/vender/relatorio").then(function (r) {
       if (!r.relatorio) return falha("O programinha ainda não mandou relatório.");
       navigator.clipboard.writeText("Venda " + r.relatorio.id + ", " + r.relatorio.em + "\n" + r.relatorio.texto + (r.baixa && (r.baixa.em !== r.relatorio.em || r.baixa.id !== r.relatorio.id) ? "\n\nÚltima baixa: venda " + r.baixa.id + ", " + r.baixa.em + "\n" + r.baixa.texto : "")).then(function () { b.textContent = "Copiado. Cole na conversa com o Claude"; });

@@ -1,0 +1,17 @@
+{
+  "name": "Sertão Beer",
+  "short_name": "Sertão Beer",
+  "description": "Peça bebidas na Sertão Beer, para retirar na loja ou receber em casa. Venda proibida para menores de 18 anos.",
+  "id": "/pedido",
+  "start_url": "/pedido",
+  "scope": "/pedido",
+  "display": "standalone",
+  "background_color": "#ffcc00",
+  "theme_color": "#ffcc00",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "/icones/icone-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icones/icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icones/icone-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

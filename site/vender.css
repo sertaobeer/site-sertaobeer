@@ -509,3 +509,14 @@ body:not(.vd-pode) .pb-vender { display: none; }
   .vd-vagas .vd-vaga:nth-child(5n + 3) { grid-column: span 3; }
   .vd-vagas .vd-vaga:nth-child(5n + 4) { grid-column: span 2; }
 }
+
+/* v2027.01.01zb: loja aberta ou fechada no aplicativo do cliente */
+.vd-loja { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--line); border-left: 5px solid #15803d; border-radius: 10px; background: var(--surface); }
+.vd-loja.f { border-left-color: #b3261e; }
+.vd-loja span { flex: 1; min-width: 0; }
+.vd-loja b { display: block; font-size: 15px; color: #15803d; }
+.vd-loja.f b { color: #b3261e; }
+.vd-loja small { display: block; color: var(--muted); font-size: 12.5px; }
+.vd-loja button { flex: none; min-height: 44px; padding: 0 16px; border: 1px solid #c9cdd3; border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.vd-loja.f button { border-color: #0e0e10; background: #0e0e10; color: #fff; }
+.vd-cs { min-height: 46px; padding: 0 14px; border: 1px solid #9a9aa3; border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 16px; }

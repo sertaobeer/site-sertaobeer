@@ -8464,6 +8464,8 @@ async function api(req, env, url) {
   if (metodo === "GET" && caminho === "/api/equipe-publica")
     return (await equipe(db, false)).map((f) => ({ id: f.id, nome: f.nome, admin: f.admin, senha: f.senha }));
   if (caminho === "/api/pedido" && (metodo === "GET" || metodo === "POST")) return pedidoCliente(db, env, req, metodo, corpo); // v2026.12.31b QR Code da loja, sem login
+  if (caminho === "/api/pedido/conta" && (metodo === "GET" || metodo === "POST")) return pedidoConta(db, env, req, metodo, corpo); // v2027.01.01zb cadastro do cliente
+  if (caminho === "/api/pedido/meus" && metodo === "GET") return pedidoMeus(db, req);
   if (metodo === "POST" && caminho === "/api/login") return login(db, env, await corpo());
   if (metodo === "POST" && caminho === "/api/senha/cadastrar") return senhaCadastrar(db, req, await corpo()); // v2026.12.29a senha própria
   if (metodo === "POST" && caminho === "/api/senha/esqueci") return senhaEsqueci(db, await corpo());
@@ -9966,15 +9968,16 @@ async function venderTabela(db) {
   if (venderTabelaOk) return;
   // v2026.12.31e: já está tudo criado? Então não repete a criação a cada vez que o servidor acorda
   try {
-    await db.batch([db.prepare("SELECT origem, junto, papel, papel_ms, papel_det, alterou FROM vendas_montadas LIMIT 1"), db.prepare("SELECT id FROM vendas_montadas INDEXED BY vendas_lote WHERE lote=0 LIMIT 1"), db.prepare("SELECT id FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em>'9' LIMIT 1"), db.prepare("SELECT pago FROM pedido_push LIMIT 1")]);
+    await db.batch([db.prepare("SELECT origem, junto, papel, papel_ms, papel_det, alterou, quem FROM vendas_montadas LIMIT 1"), ...["pedido_clientes", "pedido_sessoes", "pedido_falhas", "pedido_entrega", "pedido_cli_push"].map((t) => db.prepare(`SELECT 1 FROM ${t} LIMIT 1`)), db.prepare("SELECT id FROM vendas_montadas INDEXED BY vendas_quem WHERE quem=0 LIMIT 1"), db.prepare("SELECT id FROM vendas_montadas INDEXED BY vendas_lote WHERE lote=0 LIMIT 1"), db.prepare("SELECT id FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em>'9' LIMIT 1"), db.prepare("SELECT pago FROM pedido_push LIMIT 1")]);
     venderTabelaOk = true;
     return;
   } catch { /* falta alguma coisa: cria abaixo */ }
   await db.prepare("CREATE TABLE IF NOT EXISTS vendas_montadas (id INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT UNIQUE NOT NULL, criado_em TEXT, por TEXT, tipo TEXT NOT NULL, pedido TEXT, forma TEXT NOT NULL, itens TEXT NOT NULL, centavos INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'esperando', mudou_em TEXT, mudou_por TEXT)").run();
   // v2026.12.29zf: envio ao Linx. '' = não enviada, fila, montando, registrada, erro
-  for (const col of ["envio TEXT NOT NULL DEFAULT ''", "envio_ms INTEGER NOT NULL DEFAULT 0", "envio_det TEXT", "recebido INTEGER NOT NULL DEFAULT 0", "envio_pct INTEGER NOT NULL DEFAULT 0", "envio_passo TEXT", "pagos TEXT", "cliente TEXT", "origem TEXT", "junto TEXT", "papel TEXT", "papel_ms INTEGER NOT NULL DEFAULT 0", "papel_det TEXT", "alterou INTEGER", "lote INTEGER"]) {
+  for (const col of ["envio TEXT NOT NULL DEFAULT ''", "envio_ms INTEGER NOT NULL DEFAULT 0", "envio_det TEXT", "recebido INTEGER NOT NULL DEFAULT 0", "envio_pct INTEGER NOT NULL DEFAULT 0", "envio_passo TEXT", "pagos TEXT", "cliente TEXT", "origem TEXT", "junto TEXT", "papel TEXT", "papel_ms INTEGER NOT NULL DEFAULT 0", "papel_det TEXT", "alterou INTEGER", "lote INTEGER", "quem INTEGER"]) {
     try { await db.prepare("ALTER TABLE vendas_montadas ADD COLUMN " + col).run(); } catch (e) { if (!/duplicate column/i.test(String((e && e.message) || e))) throw e; }
   }
+  for (const q of CLI_TABELAS) await db.prepare(q).run(); // v2027.01.01zb cadastro do cliente e entrega
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_envio ON vendas_montadas(envio)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_papel ON vendas_montadas(papel)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_lote ON vendas_montadas(lote)").run();
@@ -10094,11 +10097,13 @@ async function pedidoAvisar(db, env, origem, p) {
 // Só enquanto ninguém do caixa mexeu: lançado, alterado ou cancelado pela loja, o cliente é mandado falar com o caixa
 const PEDIDO_TROCA = "status='esperando' AND envio='' AND origem IS NOT NULL";
 const pedidoTravado = (v) => (v && v.status === "esperando" ? "o caixa já começou a atender o seu pedido, para mudar fale com o caixa" : "esse pedido já não está na lista do caixa, fale com o caixa ou faça outro pedido");
+async function pedidoRede(env, req) {
+  const ip = String(req.headers.get("cf-connecting-ip") || "").trim(), rede = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip;
+  return "qr" + (await resumoCodigo((env.ROBO_TOKEN || "") + "|" + rede)).slice(0, 24);
+}
 async function pedidoCliente(db, env, req, metodo, corpo) {
-  if (await lerMeta(db, "pedido_qr_off")) {
-    if (metodo === "GET") return { aberto: false, produtos: [] };
-    throw new Erro(409, "os pedidos pelo celular estão fechados agora, faça o pedido no caixa");
-  }
+  const fechada = !!(await lerMeta(db, "pedido_qr_off"));
+  if (fechada && metodo === "POST") throw new Erro(423, "a loja está fechada agora, o seu pedido não foi enviado");
   // a página pergunta se ainda dá para alterar, pela chave que só o aparelho do cliente tem
   const qual = metodo === "GET" ? new URL(req.url).searchParams.get("altera") : null;
   let trava = null;
@@ -10109,12 +10114,14 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
     if (!v || !v.pode) trava = pedidoTravado(v);
   }
   const fora = await lojaFora(db), naLoja = (await pedidoProdutos(db)).filter((x) => !fora[lojaCod(x[0])]);
-  if (metodo === "GET") return { aberto: true, produtos: naLoja.map((x) => [x[0], x[1], pedidoPreco(x[3])]), ...(trava ? { trava } : {}) };
+  if (metodo === "GET") return { aberto: true, loja: !fechada, produtos: naLoja.map((x) => [x[0], x[1], pedidoPreco(x[3])]), entrega: entregaPublica(await entregaCfg(db)), ...(trava ? { trava } : {}) };
   if (Number(req.headers.get("content-length") || 0) > 20000) throw new Erro(413, "pedido grande demais");
   const d = await corpo(), chave = String(d.chave || "");
   const troca = d.troca ? String(d.troca) : "";
   if (!/^[0-9a-f]{32}$/.test(chave) || (troca && (!/^[0-9a-f]{32}$/.test(troca) || troca === chave))) throw new Erro(400, "pedido inválido, abra a página de novo");
-  const nome = String(d.nome || "").normalize("NFC").replace(/[^\p{L} '-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 24).toLowerCase().replace(/(^|[ '-])\p{L}/gu, (x) => x.toUpperCase());
+  await venderTabela(db);
+  // com cadastro, o nome vem do perfil; entrega só com cadastro
+  const eu = await cliSessao(db, req), nome = cliNome(eu ? eu.nome : d.nome, 24);
   if ((nome.match(/\p{L}/gu) || []).length < 2) throw new Erro(400, "escreva o seu nome");
   // v2027.01.01g: o cliente paga em uma forma só (dividir em duas continua no Vender). Página antiga ainda aberta recebe o aviso
   if (d.pagos) throw new Erro(400, "o pagamento agora é em uma forma só, abra a página de novo");
@@ -10133,16 +10140,16 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
     centavos += p * q;
     itens.push([cod, x[1], q, x[3], p - Math.round(x[3] * 100)]);
   }
+  const ent = d.entrega === true ? await entregaConfere(db, eu, d, forma, itens, centavos) : null;
+  if (ent) centavos += ent.taxa;
   if (centavos !== Number(d.centavos)) throw new Erro(409, "um preço mudou agora, confira o total de novo");
-  await venderTabela(db);
   await venderVencer(db);
-  const ip = String(req.headers.get("cf-connecting-ip") || "").trim(), rede = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip;
-  const origem = "qr" + (await resumoCodigo((env.ROBO_TOKEN || "") + "|" + rede)).slice(0, 24);
+  const origem = await pedidoRede(env, req);
   const igual = (n) => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   // dois clientes com o mesmo nome: o segundo vira "João 2", para o caixa não trocar os pedidos. Limite e nome são conferidos na mesma gravação, então pedidos juntos não furam
   for (let vez = 0; vez < 40; vez++) {
-    const ja = await db.prepare("SELECT cliente, centavos, origem FROM vendas_montadas WHERE chave=?").bind(chave).first();
-    if (ja) { if (!ja.origem) throw new Erro(400, "pedido inválido, abra a página de novo"); return { ok: true, nome: ja.cliente, centavos: ja.centavos }; }
+    const ja = await db.prepare("SELECT v.cliente, v.centavos, v.origem, e.codigo, e.confirma FROM vendas_montadas v LEFT JOIN pedido_entrega e ON e.id=v.id WHERE v.chave=?").bind(chave).first();
+    if (ja) { if (!ja.origem) throw new Erro(400, "pedido inválido, abra a página de novo"); return { ok: true, nome: ja.cliente, centavos: ja.centavos, ...(ja.codigo ? { codigo: ja.codigo, confirma: ja.confirma } : {}) }; }
     const velho = troca ? await db.prepare(`SELECT id, cliente, status, (${PEDIDO_TROCA}) AS pode FROM vendas_montadas WHERE chave=?`).bind(troca).first() : null, id0 = velho ? velho.id : 0;
     if (troca && !(velho && velho.pode)) throw new Erro(409, pedidoTravado(velho));
     const desde = Date.now() - PEDIDO_JANELA;
@@ -10152,18 +10159,192 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
     // quem altera continua "João 2", para o caixa não perder o cliente de vista
     let cliente = velho && igual(String(velho.cliente).replace(/ \d+$/, "")) === igual(nome) ? velho.cliente : nome;
     for (let k = 2; usados.has(igual(cliente)); k++) cliente = nome + " " + k;
-    const grava = db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, forma, pagos, itens, centavos, cliente, origem, envio_ms, alterou) SELECT ?,?,'QR Code','balcao',?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM vendas_montadas WHERE status='esperando' AND cliente=? AND id<>?) AND (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND origem IS NOT NULL)<? AND (SELECT COUNT(*) FROM vendas_montadas WHERE origem=? AND envio_ms>?)<?" + (velho ? ` AND EXISTS (SELECT 1 FROM vendas_montadas WHERE id=${id0} AND ${PEDIDO_TROCA})` : "") + " ON CONFLICT(chave) DO NOTHING RETURNING id, cliente, centavos")
-      .bind(chave, agora(), forma, null, JSON.stringify(itens), centavos, cliente, origem, Date.now(), velho ? id0 : null, cliente, id0, PEDIDO_ABERTOS + (velho ? 1 : 0), origem, desde, PEDIDO_POR_REDE);
+    const grava = db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, forma, pagos, itens, centavos, cliente, origem, envio_ms, alterou, quem) SELECT ?,?,'QR Code','balcao',?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM vendas_montadas WHERE status='esperando' AND cliente=? AND id<>?) AND (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND origem IS NOT NULL)<? AND (SELECT COUNT(*) FROM vendas_montadas WHERE origem=? AND envio_ms>?)<?" + (velho ? ` AND EXISTS (SELECT 1 FROM vendas_montadas WHERE id=${id0} AND ${PEDIDO_TROCA})` : "") + " ON CONFLICT(chave) DO NOTHING RETURNING id, cliente, centavos")
+      .bind(chave, agora(), forma, null, JSON.stringify(itens), centavos, cliente, origem, Date.now(), velho ? id0 : null, eu ? eu.id : null, cliente, id0, PEDIDO_ABERTOS + (velho ? 1 : 0), origem, desde, PEDIDO_POR_REDE);
     // o antigo só sai se o novo entrou: as duas coisas valem juntas ou nenhuma vale
-    const v = velho
-      ? ((await db.batch([grava, db.prepare(`UPDATE vendas_montadas SET status='cancelada', mudou_em=?, mudou_por='o cliente alterou' WHERE id=? AND ${PEDIDO_TROCA} AND EXISTS (SELECT 1 FROM vendas_montadas WHERE chave=?)`).bind(agora(), id0, chave)]))[0].results || [])[0]
+    // entrega: endereço e código entram na mesma gravação do pedido
+    const cod = ent ? { codigo: entregaCodigo(), confirma: entregaConfirma() } : null;
+    const levar = ent ? [db.prepare("INSERT INTO pedido_entrega (id, codigo, confirma, fone, endereco, obs, taxa, troco) SELECT v.id,?,?,?,?,?,?,? FROM vendas_montadas v WHERE v.chave=? AND NOT EXISTS (SELECT 1 FROM pedido_entrega WHERE id=v.id)").bind(cod.codigo, cod.confirma, eu.fone, JSON.stringify(ent.endereco), ent.obs, ent.taxa, ent.troco, chave)] : [];
+    const v = velho || ent
+      ? ((await db.batch([grava, ...levar, ...(!velho ? [] : [db.prepare(`UPDATE vendas_montadas SET status='cancelada', mudou_em=?, mudou_por='o cliente alterou' WHERE id=? AND ${PEDIDO_TROCA} AND EXISTS (SELECT 1 FROM vendas_montadas WHERE chave=?)`).bind(agora(), id0, chave)])]))[0].results || [])[0]
       : await grava.first();
     // v2027.01.01k: o papel do pedido sai sozinho na impressora do caixa (pedido do Tálisson, 01/01). Se der errado aqui, o pedido do cliente vale do mesmo jeito
     if (v && (await lerMeta(db, "vender_impressora")) !== "nao") await db.prepare("UPDATE vendas_montadas SET papel='fila', papel_ms=? WHERE id=?").bind(Date.now(), v.id).run().catch(() => {});
-    if (v) return { ok: true, nome: v.cliente, centavos: v.centavos, _aviso: { id: v.id, cliente: v.cliente, un: itens.reduce((a, x) => a + x[2], 0), centavos: v.centavos, forma, itens, alterou: id0 } };
+    if (v) return { ok: true, nome: v.cliente, centavos: v.centavos, ...(cod || {}), _aviso: { id: v.id, cliente: v.cliente, un: itens.reduce((a, x) => a + x[2], 0), centavos: v.centavos, forma, itens, alterou: id0 } };
   }
   throw new Erro(503, "não consegui guardar o pedido, tente de novo");
 }
+// ------------------------------------------------------------ cadastro do cliente e entrega (v2027.01.01zb, pedido do Tálisson, 01/01/2027)
+// O cliente entra com celular e senha, sem mensagem paga. A sessão fica num cookie que o JavaScript da página não lê.
+// pedido_entrega é lida também pelo app do motoqueiro (/entrega): mesmo id de vendas_montadas. confirma (4 números) só aparece para o cliente.
+const CLI_TABELAS = [
+  "CREATE TABLE IF NOT EXISTS pedido_clientes (id INTEGER PRIMARY KEY AUTOINCREMENT, fone TEXT UNIQUE NOT NULL, nome TEXT NOT NULL, nasc TEXT NOT NULL, senha TEXT NOT NULL, sal TEXT NOT NULL, endereco TEXT, termos TEXT NOT NULL, termos_em TEXT NOT NULL, criado_em TEXT, criado_ms INTEGER NOT NULL, rede TEXT, erros INTEGER NOT NULL DEFAULT 0, trava INTEGER NOT NULL DEFAULT 0, codigo TEXT, codigo_ate INTEGER NOT NULL DEFAULT 0)",
+  "CREATE TABLE IF NOT EXISTS pedido_sessoes (resumo TEXT PRIMARY KEY, cliente INTEGER NOT NULL, expira INTEGER NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS pedido_sessoes_cliente ON pedido_sessoes(cliente)",
+  "CREATE TABLE IF NOT EXISTS pedido_falhas (rede TEXT PRIMARY KEY, n INTEGER NOT NULL, desde INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS pedido_entrega (id INTEGER PRIMARY KEY, codigo TEXT UNIQUE, confirma TEXT, fone TEXT, endereco TEXT, obs TEXT, taxa INTEGER, troco INTEGER)",
+  "CREATE TABLE IF NOT EXISTS pedido_cli_push (endpoint TEXT PRIMARY KEY, cliente INTEGER NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, aceitou_em TEXT NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS pedido_cli_push_cliente ON pedido_cli_push(cliente)",
+  "CREATE INDEX IF NOT EXISTS vendas_quem ON vendas_montadas(quem)",
+];
+const TERMOS_VERSAO = "2027-01-01", CLI_DIAS = 180, CLI_COOKIE = "sbcliente", ENTREGA_TAXA = 700;
+// cigarro não vai em entrega: só retirada no balcão, com documento
+const ENTREGA_FORA = /\b(cigarros?|palheiros?|charutos?|tabaco|fumo)\b/;
+const semAcento = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const cliNome = (n, max) => String(n || "").normalize("NFC").replace(/[^\p{L} '-]/gu, "").replace(/\s+/g, " ").trim().slice(0, max).trim().toLowerCase().replace(/(^|[ '-])\p{L}/gu, (x) => x.toUpperCase()).replace(/ (Da|De|Do|Das|Dos|E)(?= )/g, (x) => x.toLowerCase());
+const cliTexto = (t, max) => String(t || "").normalize("NFC").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+function cliFone(f) {
+  const n = String(f || "").replace(/\D/g, "").replace(/^55(?=\d{11}$)/, "");
+  if (!/^[1-9][1-9]9\d{8}$/.test(n)) throw new Erro(400, "escreva o celular com o DDD");
+  return n;
+}
+function cliSenha(s) {
+  if (typeof s !== "string" || s.length < 6 || s.length > 60) throw new Erro(400, "a senha precisa de pelo menos 6 letras ou números");
+  return s;
+}
+function cliMaior(nasc) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(String(nasc || "")), d = m && new Date(nasc + "T00:00:00Z");
+  if (!m || isNaN(d) || d.toISOString().slice(0, 10) !== nasc || Number(m[1]) < 1900) throw new Erro(400, "confira a data de nascimento");
+  if (`${Number(m[1]) + 18}-${m[2]}-${m[3]}` > agora().slice(0, 10)) throw new Erro(403, "o aplicativo é só para maiores de 18 anos");
+  return nasc;
+}
+const cliPublico = (c) => ({ nome: c.nome, fone: c.fone, nasc: c.nasc, endereco: c.endereco ? JSON.parse(c.endereco) : null });
+async function cliSessao(db, req) {
+  const t = new RegExp("(?:^|;\\s*)" + CLI_COOKIE + "=([\\w-]{43})").exec(req.headers.get("cookie") || "");
+  return t ? db.prepare("SELECT c.* FROM pedido_sessoes s JOIN pedido_clientes c ON c.id=s.cliente WHERE s.resumo=? AND s.expira>?").bind(await resumoCodigo(t[1]), Date.now()).first() : null;
+}
+const cliCookie = (t, dias) => `${CLI_COOKIE}=${t}; Path=/api/pedido; Max-Age=${dias * 86400}; HttpOnly; Secure; SameSite=Lax`;
+async function cliEntra(db, c) {
+  const t = tokenNovo();
+  await db.batch([db.prepare("DELETE FROM pedido_sessoes WHERE cliente=? AND expira<?").bind(c.id, Date.now()), db.prepare("INSERT INTO pedido_sessoes (resumo, cliente, expira) VALUES (?,?,?)").bind(await resumoCodigo(t), c.id, Date.now() + CLI_DIAS * 86400000)]);
+  return { conta: cliPublico(c), _cookie: cliCookie(t, CLI_DIAS) };
+}
+// 5 erros no mesmo celular travam 10 minutos; 40 erros na mesma internet em 15 minutos também. A tentativa é contada ANTES de conferir, para várias juntas não furarem
+async function cliTenta(db, env, req, fone, confere) {
+  const t = Date.now(), rede = await pedidoRede(env, req);
+  const f = await db.prepare("SELECT n FROM pedido_falhas WHERE rede=? AND desde>?").bind(rede, t - 900000).first();
+  if (f && f.n >= 40) throw new Erro(429, "muitas tentativas, espere 15 minutos");
+  const conta = "CASE WHEN trava>0 THEN 1 ELSE erros+1 END";
+  const c = await db.prepare(`UPDATE pedido_clientes SET erros=${conta}, trava=CASE WHEN ${conta}>=5 THEN ? ELSE 0 END WHERE fone=? AND trava<=? RETURNING *`).bind(t + 600000, fone, t).first();
+  if (!c && (await db.prepare("SELECT id FROM pedido_clientes WHERE fone=?").bind(fone).first())) throw new Erro(429, "muitas tentativas, espere 10 minutos ou peça ajuda na loja");
+  if (c && (await confere(c))) {
+    await db.prepare("UPDATE pedido_clientes SET erros=0, trava=0 WHERE id=?").bind(c.id).run();
+    return c;
+  }
+  await db.prepare("INSERT INTO pedido_falhas (rede, n, desde) VALUES (?,1,?) ON CONFLICT(rede) DO UPDATE SET n=CASE WHEN desde>? THEN n+1 ELSE 1 END, desde=CASE WHEN desde>? THEN desde ELSE ? END").bind(rede, t, t - 900000, t - 900000, t).run();
+  return null;
+}
+async function cliEndereco(db, e) {
+  const cfg = await entregaCfg(db), x = e || {};
+  const r = { cep: "", rua: cliTexto(x.rua, 90), numero: cliTexto(x.numero, 12), bairro: cliTexto(x.bairro, 50), cidade: cfg.cidade, complemento: cliTexto(x.complemento, 60), referencia: cliTexto(x.referencia, 90) };
+  if (r.rua.length < 3) throw new Erro(400, "escreva a rua");
+  if (!r.numero) throw new Erro(400, "escreva o número, ou S/N");
+  if (r.bairro.length < 2) throw new Erro(400, "escreva o bairro");
+  return r;
+}
+async function pedidoConta(db, env, req, metodo, corpo) {
+  await venderTabela(db);
+  const eu = await cliSessao(db, req);
+  if (metodo === "GET") return { conta: eu ? cliPublico(eu) : null };
+  if (Number(req.headers.get("content-length") || 0) > 5000) throw new Erro(413, "conteúdo grande demais");
+  const d = await corpo();
+  if (d.acao === "criar") {
+    const nome = cliNome(d.nome, 60), fone = cliFone(d.fone), nasc = cliMaior(d.nasc), senha = cliSenha(d.senha);
+    if (!/\p{L}{2,}.* \p{L}{2,}/u.test(nome)) throw new Erro(400, "escreva nome e sobrenome");
+    if (d.termos !== TERMOS_VERSAO) throw new Erro(400, "para se cadastrar, aceite os Termos de Uso e a Política de Privacidade");
+    const rede = await pedidoRede(env, req), t = Date.now();
+    if ((await db.prepare("SELECT COUNT(*) AS n FROM pedido_clientes WHERE rede=? AND criado_ms>?").bind(rede, t - 3600000).first()).n >= 30) throw new Erro(429, "muitos cadastros agora, tente de novo mais tarde");
+    const sal = aleatorioHex(16);
+    const c = await db.prepare("INSERT INTO pedido_clientes (fone, nome, nasc, senha, sal, termos, termos_em, criado_em, criado_ms, rede) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(fone) DO NOTHING RETURNING *").bind(fone, nome, nasc, await hashPin(senha, sal), sal, TERMOS_VERSAO, agora(), agora(), t, rede).first();
+    if (!c) throw new Erro(409, "esse celular já tem cadastro, toque em Já tenho cadastro");
+    return cliEntra(db, c);
+  }
+  if (d.acao === "entrar") {
+    const c = await cliTenta(db, env, req, cliFone(d.fone), (x) => confereHash(String(d.senha || "").slice(0, 60), x.sal, x.senha));
+    if (!c) throw new Erro(401, "celular ou senha não conferem");
+    return cliEntra(db, c);
+  }
+  if (d.acao === "nova-senha") {
+    const fone = cliFone(d.fone), senha = cliSenha(d.senha), veio = await resumoCodigo(fone + "|" + String(d.codigo || "").replace(/\D/g, ""));
+    const c = await cliTenta(db, env, req, fone, (x) => !!x.codigo && x.codigo_ate > Date.now() && iguais(veio, x.codigo));
+    if (!c) throw new Erro(401, "esse código não vale, peça outro na loja");
+    const sal = aleatorioHex(16);
+    await db.batch([db.prepare("UPDATE pedido_clientes SET senha=?, sal=?, codigo=NULL, codigo_ate=0 WHERE id=?").bind(await hashPin(senha, sal), sal, c.id), db.prepare("DELETE FROM pedido_sessoes WHERE cliente=?").bind(c.id)]);
+    return cliEntra(db, c);
+  }
+  if (!eu) throw new Erro(401, "entre de novo com o seu celular e senha");
+  if (d.acao === "salvar") {
+    const nome = d.nome === undefined ? eu.nome : cliNome(d.nome, 60);
+    if (!/\p{L}{2,}.* \p{L}{2,}/u.test(nome)) throw new Erro(400, "escreva nome e sobrenome");
+    const endereco = d.endereco === undefined ? eu.endereco : JSON.stringify(await cliEndereco(db, d.endereco));
+    return { conta: cliPublico(await db.prepare("UPDATE pedido_clientes SET nome=?, endereco=? WHERE id=? RETURNING *").bind(nome, endereco, eu.id).first()) };
+  }
+  // promoções no celular: cada aparelho aceita por si, e desligar apaga o endereço dele
+  if (d.acao === "avisos") {
+    if (!d.inscricao) return { chave: (await pixChavesPush(db)).pub };
+    const s = d.inscricao, k = s.keys || {};
+    if (!pixPushEndereco(s.endpoint) || !/^[\w-]{80,100}$/.test(k.p256dh || "") || !/^[\w-]{16,40}$/.test(k.auth || "")) throw new Erro(400, "este navegador não aceita notificações");
+    await db.batch([
+      db.prepare("INSERT OR REPLACE INTO pedido_cli_push (endpoint, cliente, p256dh, auth, aceitou_em) VALUES (?,?,?,?,?)").bind(s.endpoint, eu.id, k.p256dh, k.auth, agora()),
+      db.prepare("DELETE FROM pedido_cli_push WHERE cliente=? AND endpoint NOT IN (SELECT endpoint FROM pedido_cli_push WHERE cliente=? ORDER BY aceitou_em DESC LIMIT 5)").bind(eu.id, eu.id),
+    ]);
+    return { ok: true };
+  }
+  if (d.acao === "avisos-nao") {
+    await db.prepare("DELETE FROM pedido_cli_push WHERE endpoint=? AND cliente=?").bind(String(d.endpoint || ""), eu.id).run();
+    return { ok: true };
+  }
+  if (d.acao === "sair") {
+    const t = new RegExp(CLI_COOKIE + "=([\\w-]{43})").exec(req.headers.get("cookie") || "");
+    if (t) await db.prepare("DELETE FROM pedido_sessoes WHERE resumo=?").bind(await resumoCodigo(t[1])).run();
+    return { conta: null, _cookie: cliCookie("", 0) };
+  }
+  // LGPD: apaga o cadastro e tira nome, celular e endereço dos pedidos. Produtos e valores ficam, sem dizer de quem são
+  if (d.acao === "excluir") {
+    if (!(await cliTenta(db, env, req, eu.fone, (x) => confereHash(String(d.senha || "").slice(0, 60), x.sal, x.senha)))) throw new Erro(401, "a senha não confere");
+    if (await db.prepare("SELECT id FROM vendas_montadas WHERE quem=? AND status='esperando' LIMIT 1").bind(eu.id).first()) throw new Erro(409, "você tem um pedido em aberto, exclua o cadastro depois que ele terminar");
+    await db.batch([
+      db.prepare("UPDATE pedido_entrega SET fone=NULL, endereco=NULL, obs=NULL WHERE id IN (SELECT id FROM vendas_montadas WHERE quem=?)").bind(eu.id),
+      db.prepare("UPDATE vendas_montadas SET cliente='Cliente', quem=NULL WHERE quem=?").bind(eu.id),
+      db.prepare("DELETE FROM pedido_sessoes WHERE cliente=?").bind(eu.id),
+      db.prepare("DELETE FROM pedido_cli_push WHERE cliente=?").bind(eu.id),
+      db.prepare("DELETE FROM pedido_clientes WHERE id=?").bind(eu.id),
+    ]);
+    return { conta: null, _cookie: cliCookie("", 0) };
+  }
+  throw new Erro(400, "pedido inválido, abra a página de novo");
+}
+// pedidos do próprio cliente. O nome sai da lista de nomes da página; o preço da loja, que fica guardado junto, nunca vai
+async function pedidoMeus(db, req) {
+  await venderTabela(db);
+  const eu = await cliSessao(db, req);
+  if (!eu) throw new Erro(401, "entre de novo com o seu celular e senha");
+  const l = await db.prepare("SELECT v.criado_em, v.forma, v.itens, v.centavos, v.status, v.envio, e.taxa, e.confirma FROM vendas_montadas v LEFT JOIN pedido_entrega e ON e.id=v.id WHERE v.quem=? AND COALESCE(v.mudou_por,'')<>'o cliente alterou' ORDER BY v.id DESC LIMIT 20").bind(eu.id).all();
+  return { pedidos: (l.results || []).map((v) => ({ em: v.criado_em, forma: v.forma, centavos: v.centavos, entrega: v.taxa !== null, taxa: v.taxa || 0, estado: v.status === "lancada" && v.taxa === null ? "fim" : v.status === "cancelada" ? "cancelado" : v.envio || v.status === "lancada" ? "preparo" : "recebido", ...(v.confirma && v.status !== "cancelada" && v.criado_em > depoisDe(-86400000) ? { confirma: v.confirma } : {}), itens: JSON.parse(v.itens).map((x) => [x[0], x[1], x[2]]) })) };
+}
+// Entrega: começa DESLIGADA até a loja estar pronta para receber (administrador liga). Taxa única, só em Crateús, sem pedido mínimo; o motoqueiro leva a maquininha (Tálisson, 01/01).
+// Loja aberta ou fechada é o mesmo botão para tudo (meta pedido_qr_off): fechada, o cliente vê os produtos e não consegue enviar
+const entregaCfg = async (db) => ({ ligada: false, cidade: "Crateús", ...((await lerMeta(db, "entrega_cfg")) || {}) });
+const entregaPublica = (c) => (c.ligada ? { taxa: ENTREGA_TAXA, cidade: c.cidade } : null);
+async function entregaConfere(db, eu, d, forma, itens, produtos) {
+  const p = entregaPublica(await entregaCfg(db));
+  if (!eu) throw new Erro(401, "para entrega, entre com o seu celular e senha");
+  if (!p) throw new Erro(409, "a entrega está desligada agora, escolha retirada na loja");
+  if (!eu.endereco) throw new Erro(400, "coloque o endereço da entrega");
+  const endereco = await cliEndereco(db, JSON.parse(eu.endereco));
+  if (itens.some((x) => ENTREGA_FORA.test(semAcento(x[1])))) throw new Erro(400, "cigarro é só para retirada na loja, tire do pedido ou escolha retirada");
+  const total = produtos + ENTREGA_TAXA, troco = forma === "Dinheiro" ? Number(d.troco || 0) : 0;
+  if (!Number.isInteger(troco) || troco < 0 || troco > 1000000) throw new Erro(400, "confira o troco");
+  if (troco && troco < total) throw new Erro(400, "o valor para o troco é menor que o total");
+  return { taxa: ENTREGA_TAXA, endereco, obs: cliTexto(d.obs, 150), troco };
+}
+const ENTREGA_LETRAS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // 31 letras: sorteio sem puxar para nenhuma
+function entregaCodigo() {
+  let s = "";
+  while (s.length < 6) for (const x of crypto.getRandomValues(new Uint8Array(12))) if (x < 248 && s.length < 6) s += ENTREGA_LETRAS[x % 31];
+  return s;
+}
+const entregaConfirma = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, "0");
 // Papel do pedido do cliente: o site monta as linhas e o programinha do caixa (10.5 ou mais nova) só desenha. Estados: fila, indo, ok, erro. Passou de 30 min sem imprimir, não sai mais
 const PAPEL_VENCE = 30 * 60000;
 let nomesBonitos = null;
@@ -10343,10 +10524,17 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
   }
   // v2026.12.31b: liga e desliga os pedidos do cliente pelo QR Code
   if (metodo === "POST" && caminho === "/api/vender/qr") {
-    exigirAdmin(sessao);
     const ligado = (await corpo()).ligado === true;
-    await db.batch([sqlMeta(db, "pedido_qr_off", !ligado), sqlRegistro(db, sessao.nome, null, ligado ? "ligou os pedidos pelo QR Code" : "desligou os pedidos pelo QR Code", {})]);
+    await db.batch([sqlMeta(db, "pedido_qr_off", !ligado), sqlRegistro(db, sessao.nome, null, ligado ? "abriu a loja no aplicativo do cliente" : "fechou a loja no aplicativo do cliente", {})]);
     return { ok: true, qr: ligado };
+  }
+  // v2027.01.01zb: cliente esqueceu a senha do app; a loja confere que é ele e passa um código que vale 1 hora
+  if (metodo === "POST" && caminho === "/api/vender/cliente-senha") {
+    const fone = cliFone((await corpo()).fone), n = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000, codigo = String(n).padStart(6, "0");
+    const c = await db.prepare("UPDATE pedido_clientes SET codigo=?, codigo_ate=?, erros=0, trava=0 WHERE fone=? RETURNING nome").bind(await resumoCodigo(fone + "|" + codigo), Date.now() + 3600000, fone).first();
+    if (!c) throw new Erro(404, "esse celular não tem cadastro no aplicativo");
+    await db.batch([sqlRegistro(db, sessao.nome, null, "gerou código de senha para um cliente", { final: fone.slice(-4) })]);
+    return { codigo, nome: c.nome };
   }
   if (metodo === "GET" && caminho === "/api/vender/relatorio") { exigirAdmin(sessao); return { relatorio: await lerMeta(db, "vender_relatorio"), baixa: await lerMeta(db, "vender_relatorio_baixa") }; }
   // v2026.12.31y: pedidos finalizados (já baixados), 7 dias por vez, do dia pedido para trás. antes = último dia mais velho que ainda tem pedido
@@ -11007,6 +11195,8 @@ export default {
         delete r._pago;
         if (ctx && ctx.waitUntil) ctx.waitUntil(aviso);
       }
+      const cookie = r && r._cookie;
+      if (cookie) delete r._cookie;
       // v2026.12.14v vigia: robô falou com o site e deu certo → marca a hora (sem atrasar a resposta)
       if (url.pathname.startsWith("/api/robo/") && ctx && ctx.waitUntil && env.DB) ctx.waitUntil(vigiaDepoisRobo(env, req.method.toUpperCase(), url.pathname));
       if (ctx && ctx.waitUntil && Date.now() - cxAbChecado >= 5 * 60000) ctx.waitUntil(cxAberturaAuto(env)); // v2026.12.17f abertura sozinha
@@ -11019,7 +11209,7 @@ export default {
       if (ctx && ctx.waitUntil && Date.now() - igualChecado >= 60000) ctx.waitUntil(igualarPorTras(env)); // v2027.01.01za varredura: ativo no app, ativo na Loja
       if (ctx && ctx.waitUntil && url.pathname !== "/api/ze/vivo" && Date.now() - zvFundo >= 3 * 60000) ctx.waitUntil(zvPorTras(env)); // v2026.12.24c
       return new Response(JSON.stringify(r), {
-        headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...SEGURANCA },
+        headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...SEGURANCA, ...(cookie ? { "Set-Cookie": cookie } : {}) },
       });
     } catch (e) {
       const status = e instanceof Erro ? e.status : 500;
