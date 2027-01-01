@@ -69,6 +69,8 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-aj { display: flex; flex-wrap: wrap; gap: 8px; }
 .vd-aj .btn { min-height: 44px; }
 .vd-aj .vd-teste { width: 100%; }
+.vd-aj label { display: grid; gap: 4px; width: 100%; max-width: 360px; font-size: 14px; }
+.vd-aj select { min-height: 44px; font: inherit; font-size: 16px; }
 @media (min-width: 1001px) {
   .vd-cols { grid-template-columns: minmax(0, 3fr) minmax(400px, 2fr); gap: 28px; align-items: start; }
   .vd-tipo { padding: 34px 28px; }
