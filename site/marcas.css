@@ -1,7 +1,14 @@
 /* v2027.01.01w: logomarcas no Ativar/desativar e no pedido do cliente (marcas.js). Bolinha com o nome pequeno, em UMA fileira que corre para o lado (Tálisson, 01/01) */
 .ld-mv { min-width: 0; }
 .pn-p .ld-mv { grid-column: 1 / -1; --ring: #fff; }
-.ld-mv:has(.ld-marcas:empty) { display: none; }
+.ld-mv:empty { display: none; }
+/* categorias: um toque abre as logomarcas embaixo */
+.ld-cts { display: flex; gap: 6px; margin: 0 -6px; padding: 6px 6px 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.ld-cts::-webkit-scrollbar { display: none; }
+.ld-cts button { flex: none; min-height: 36px; padding: 0 13px; border: 1px solid #4a4d53; border-radius: 99px; background: transparent; color: inherit; font: inherit; font-size: 13.5px; font-weight: 600; white-space: nowrap; cursor: pointer; touch-action: manipulation; }
+#ld-corpo .ld-cts button { border-color: #d3d3d9; background: #fff; }
+.ld-cts [aria-expanded="true"], #ld-corpo .ld-cts [aria-expanded="true"] { border-color: #ffcc00; background: #ffcc00; color: #0e0e10; }
+.ld-cts button:focus-visible { outline: 3px solid var(--ring, #0e0e10); outline-offset: 1px; }
 .ld-marcas, .marcas { display: flex; gap: 6px; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .ld-marcas { margin: 0 -6px; padding: 9px 6px 4px; }
 .marcas { margin: 2px -16px 10px; padding: 7px 12px 4px; }
@@ -23,14 +30,8 @@
 .ld-marcas [aria-pressed="true"] b, .marcas [aria-pressed="true"] b { font-weight: 750; }
 .ld-marcas button:focus-visible, .marcas button:focus-visible { outline: 0; }
 .ld-marcas button:focus-visible .mk, .marcas button:focus-visible .mk { outline: 3px solid var(--ring, #0e0e10); outline-offset: 2px; }
-.ld-mtd { display: none; min-height: 30px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-@media (max-width: 600px) { #ld-corpo .ld-marcas { margin: 0 -16px; padding: 9px 10px 4px; } .pn-p .ld-marcas { margin: 0 -14px; padding: 7px 8px 4px; } }
-/* computador: o mouse não arrasta para o lado, então há o botão que abre todas */
-@media (min-width: 1001px) {
-  .ld-marcas { display: grid; grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 9px 4px; max-height: 84px; overflow: hidden; }
-  .ld-marcas button { width: auto; }
-  .ld-mv.todas .ld-marcas { max-height: none; }
-  .ld-mv:has(button:nth-child(14)) .ld-mtd { display: block; }
-}
+@media (max-width: 600px) { .pn-p .ld-cts { margin: 0 -14px; padding: 6px 14px 2px; } #ld-corpo .ld-cts { margin: 0 -16px; padding: 6px 16px 2px; } #ld-corpo .ld-marcas { margin: 0 -16px; padding: 9px 10px 4px; } .pn-p .ld-marcas { margin: 0 -14px; padding: 7px 8px 4px; } }
+/* computador: o mouse não arrasta para o lado, então quebra a linha e mostra tudo da categoria */
+@media (min-width: 1001px) { .ld-cts, .ld-marcas { flex-wrap: wrap; } .ld-marcas { gap: 9px 6px; } }
 @media (hover: hover) and (pointer: fine) { .marcas { scrollbar-width: thin; } }
 @media not ((hover: hover) and (pointer: fine)) { .marcas::-webkit-scrollbar { display: none; } }

@@ -461,6 +461,10 @@ window.PEDIDO_NOMES = {
 (function () {
   "use strict";
   var TIPOS = [["cervejas", "Cervejas"], ["drinks", "Ices e Beats"], ["destilados", "Destilados"], ["vinhos", "Vinhos"], ["refri", "Refrigerantes"], ["energeticos", "Energéticos"], ["agua", "Águas e sucos"], ["petiscos", "Petiscos"], ["tabacaria", "Tabacaria"], ["outros", "Gelo e outros"]];
+  // nas logomarcas, Destilados vira Whisky, Vodka, Gin... (página do cliente e Ativar/desativar)
+  var DESTILADOS = [["whisky", "Whisky", /whisk|jack daniel|johnnie|chivas|ballantine|jim beam|old parr|buchanan/], ["vodka", "Vodka", /vodka|absolut|smirnoff|orloff|kriskof/], ["gin", "Gin", /\bgin\b|tanqueray|gordon|beefeater|bombay/], ["cachaca", "Cachaça", /cachaca|caninha|aguardente|ypioca|\bpitu\b/], ["licores", "Licores e outros", /./]];
+  var TIPOS_M = TIPOS.reduce(function (l, t) { return l.concat(t[0] === "destilados" ? DESTILADOS : [t]); }, []);
+  function tipoM(f) { return f.tipo === "destilados" ? DESTILADOS.find(function (d) { return d[2].test(f.acha); })[0] : f.tipo; }
   // produto novo, que ainda não está na lista de nomes: o tipo sai das palavras do nome do Linx
   var PISTAS = [["tabacaria", /cigarro|isqueiro|\bseda\b|palheiro|charuto|tabaco/], ["petiscos", /ovinhos/], ["energeticos", /energ|red bull|monster|\btnt\b/], ["agua", /\bagua\b(?!.*tonica)|suco|isot|gatorade|kapo|coco/], ["drinks", /\bice\b|beats|coquetel/], ["vinhos", /vinho|espumante|\bvh\b/], ["destilados", /vodka|whisk|\bgin\b|cachaca|\brum\b|licor|conhaque|tequila|aguardente|aperitivo/], ["refri", /refri|\bref\b|guarana|pepsi|coca|fanta|soda|tonica|sprite|h2oh/], ["petiscos", /salg|amend|batata|ruffles|doritos|cheetos|choc|bala|chiclet|biscoito|halls|trident/], ["cervejas", /cerv|chopp|brahma|skol|heineken|amstel|stella|corona|budweiser|spaten|original|bohemia|itaipava/]];
   function limpo(s) { return String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
@@ -475,7 +479,7 @@ window.PEDIDO_NOMES = {
   }
   function img(cod) { return '<img src="/pedido-fotos/' + encodeURIComponent(cod) + '.webp" alt="" loading="lazy">'; }
   window.PRODUTO_FOTO = {
-    TIPOS: TIPOS, ficha: ficha,
+    TIPOS: TIPOS, TIPOS_M: TIPOS_M, tipoM: tipoM, ficha: ficha,
     html: function (cod, f) {
       return '<span class="foto">' + (f.foto ? img(cod) : '<svg viewBox="0 0 26 40" aria-hidden="true"><path d="' + (/petiscos|tabacaria|outros/.test(f.tipo) ? "M5 8h16v26H5zM5 13h16M5 29h16" : "M10 2h6v9c0 3 5 4 5 9v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V20c0-5 5-6 5-9z") + '"/></svg>') + "</span>";
     },
