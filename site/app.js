@@ -2945,7 +2945,7 @@
   const ldMeta = (app) => { const m = app === "ze" && PG_ADM.vivo && (PG_ADM.vivo.metas || []).find((x) => x.id === "idealPortfolioRate"); return (m && m.meta) || LD_META; };
   // quanto do portfólio ideal está ativo agora; tocar mostra só os produtos dele
   // v2026.12.31t: a tela diz qual extensão está no computador da loja e, se for antiga, troca os arquivos dela com um toque
-  const EXT_PRECISA = { ze: 1.1, ifood: 4.3 };
+  const EXT_PRECISA = { ze: 1.1, ifood: 4.4 };
   const ldExt = (app) => {
     const r = LD.r || {};
     if (app === "ze") return r.extZe && r.extZe.viva ? { v: r.extZe.versao || "1.0" } : null;

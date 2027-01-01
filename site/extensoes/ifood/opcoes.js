@@ -1,10 +1,9 @@
-const campos = ["site", "token", "intervalo", "horaIni", "horaFim", "completoHora"];
+const campos = ["site", "token", "horaIni", "horaFim"];
 const msg = document.getElementById("msg");
 chrome.storage.local.get(campos).then((v) => campos.forEach((c) => { if (v[c] !== undefined) document.getElementById(c).value = v[c]; }));
 document.getElementById("salvar").onclick = async () => {
   const v = Object.fromEntries(campos.map((c) => [c, document.getElementById(c).value.trim()]));
-  for (const n of ["intervalo", "horaIni", "horaFim", "completoHora"]) v[n] = Number(v[n]);
-  v.intervalo = Math.max(10, v.intervalo || 60);
+  for (const n of ["horaIni", "horaFim"]) v[n] = Number(v[n]);
   let origem;
   try { const u = new URL(v.site); origem = u.origin; v.site = u.origin; } catch { msg.textContent = "Endereço do site inválido (comece com https://)."; return; }
   // endereço próprio (fora do .pages.dev): o Chrome pede licença para a extensão falar com ele

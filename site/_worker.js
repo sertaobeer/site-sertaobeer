@@ -6448,9 +6448,40 @@ async function roboGelarIfoodPedidos(db, env, req) {
     ],
   };
 }
+// v2027.01.01m: a extensão 4.4 não lê mais o catálogo inteiro todo dia. O que ela acabou de ligar ou desligar entra direto na lista guardada,
+// para as telas e a comparação Zé × iFood continuarem certas sem ler o iFood de novo.
+async function ifoodMarcar(db, mudou) {
+  if (!mudou.size) return;
+  for (const modo of ["todos", "ativos"]) {
+    const info = await lerMeta(db, `ifood_${modo}`);
+    if (!info) continue;
+    const cmds = [], falta = new Map(modo === "ativos" ? [...mudou].filter(([, x]) => x.on) : []);
+    for (let i = 0; i < info.pedacos; i++) {
+      const l = (await lerMeta(db, `ifood_${modo}_${i}`)) || [];
+      let mexeu = false;
+      let novo = l.map((x) => {
+        const m = mudou.get(String(x[0]));
+        if (!m) return x;
+        falta.delete(String(x[0]));
+        if (modo === "todos") m.linha = x; // nome, código de barras e preço, para entrar também nos "Em venda"
+        if (x[3] === (m.on ? 1 : 0)) return x;
+        mexeu = true;
+        return [x[0], x[1], x[2], m.on ? 1 : 0, x[4]];
+      });
+      if (modo === "ativos") novo = novo.filter((x) => x[3] !== 0);
+      if (i === info.pedacos - 1 && falta.size) {
+        mexeu = true;
+        for (const [id, m] of falta) novo.push([id, m.linha ? m.linha[1] : m.nome, m.linha ? m.linha[2] : "", 1, m.linha ? m.linha[4] : ""]);
+      }
+      if (mexeu) cmds.push(sqlMeta(db, `ifood_${modo}_${i}`, novo));
+    }
+    if (cmds.length) await db.batch(cmds);
+  }
+}
 async function roboGelarIfoodResultado(db, env, req, dados) {
   await exigirRoboIfood(db, env, req);
-  const cmds = [];
+  const cmds = [], mudou = new Map();
+  const marca = (alvos, on) => { for (const a of jsonOu(alvos, null) || []) if (a && a.id) mudou.set(String(a.id), { on, nome: String(a.nome || "") }); };
   const lista = (Array.isArray(dados.itens) ? dados.itens : []).slice(0, 30);
   if (lista.some((x) => /saiu da conta/.test(String((x && x.detalhe) || "")))) cmds.push(sqlMeta(db, "ifood_deslogado", { em: agora(), fora: true }));
   const des = new Set();
@@ -6466,13 +6497,19 @@ async function roboGelarIfoodResultado(db, env, req, dados) {
       if (saiuDaConta) { cmds.push(db.prepare("UPDATE ligar SET status='pedido', res=NULL, atualizado_em=? WHERE id=? AND app='ifood' AND status IN ('pedido','ligando')").bind(agora(), id - LIGAR_BASE)); continue; }
       await ligarAchou(db, id - LIGAR_BASE, "ifood", x.achou);
       cmds.push(sqlLigarFim(db, id - LIGAR_BASE, "ifood", !!x.ok, res));
-      if (x.ok) cmds.push(...sqlLigarDepois(db, id - LIGAR_BASE, "ifood"));
+      if (x.ok) {
+        cmds.push(...sqlLigarDepois(db, id - LIGAR_BASE, "ifood"));
+        marca((await db.prepare("SELECT alvos FROM ligar WHERE id=? AND app='ifood'").bind(id - LIGAR_BASE).first() || {}).alvos, p === "ligado");
+      }
       continue;
     }
     if (saiuDaConta) continue; // deixa a bebida gelando como 'ligar' para tentar de novo
     cmds.push(db.prepare("UPDATE gelar SET ifood_res=?, atualizado_em=? WHERE id=? AND ifood_res='ligar'").bind(res, agora(), id));
+    if (x.ok) marca((await db.prepare("SELECT ifood FROM gelar WHERE id=?").bind(id).first() || {}).ifood, true);
   }
+  if (mudou.size) cmds.push(db.prepare("DELETE FROM meta WHERE chave='ifood_erro'")); // mexeu no iFood: ele está aberto e na conta
   if (cmds.length) await db.batch(cmds);
+  await ifoodMarcar(db, mudou).catch(() => {}); // a resposta do pedido já está gravada; a lista se acerta na próxima leitura
   return { ok: true };
 }
 // ------------------------------------------------------------ ligar um produto pelo site (v2026.12.29m), só administrador
