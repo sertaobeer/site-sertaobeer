@@ -45,9 +45,23 @@
     $("#modal").scrollTop = 0;
   }
   // v2027.01.01p: quadro do cliente igual ao aviso do canto: nome e valor em cima, produtos, pagamento e botões pequenos. Amarelo só no que pede atenção (Tálisson, 01/01)
+  // v2027.01.01zc: pedidos de entrega (endereço, código e onde está), por número da venda
+  var ENT = {}, QRS = {}, ONDE = { pegou: "Com o motoqueiro", rota: "Saiu para entrega", entregue: "Entregue", voltou: "Voltou para a loja" };
+  function ent(x) { return ENT[x.id]; }
+  function ehTaxa(i) { return /\btaxa\b/i.test(i[1]); }
+  function cascos(x) { return x.cascos.n + (x.cascos.n === 1 ? " casco" : " cascos") + ": " + x.cascos.txt; }
+  function foneDe(f) { return f ? "(" + f.slice(0, 2) + ") " + f.slice(2, 7) + "-" + f.slice(7) : ""; }
+  function htmlEntrega(x) {
+    var e = ent(x), a = e && e.endereco, q = QRS[x.id];
+    if (!e) return "";
+    if (q === undefined) { QRS[x.id] = null; api("GET", "/api/vender/" + x.id + "/qr").then(function (r) { QRS[x.id] = r.qr; if (vista === "feita" && feita && feita.id === x.id && $(".vd-qr")) $(".vd-qr").innerHTML = desenhaQr(r.qr); }, function () { delete QRS[x.id]; }); }
+    return '<div class="vd-ent"><div><h4>Entrega' + (e.estado ? ' <em class="' + e.estado + '">' + ONDE[e.estado] + (e.motoboy ? ", " + esc(e.motoboy) : "") + "</em>" : "") + "</h4>" + (a ? "<p><b>" + esc(a.rua + ", " + a.numero) + "</b><br>" + esc(a.bairro) + (a.complemento ? "<br>" + esc(a.complemento) : "") + (a.referencia ? "<br>" + esc(a.referencia) : "") + "</p>" : "<p>O cliente apagou o cadastro.</p>") +
+      (e.fone ? '<p><a href="tel:+55' + esc(e.fone) + '">' + foneDe(e.fone) + "</a></p>" : "") + (e.obs ? "<p>Obs.: " + esc(e.obs) + "</p>" : "") + (e.troco ? "<p><b>Levar troco para " + brl(e.troco) + "</b></p>" : "") + '<p>Código do pedido<br><b class="vd-cod">' + esc(e.codigo) + '</b></p></div><div class="vd-qr">' + (q ? desenhaQr(q) : "") + "</div></div>";
+  }
+  function desenhaQr(l) { var p = ""; l.forEach(function (r, y) { for (var x = 0; x < r.length; x++) if (r[x] === "1") p += "M" + (x + 4) + " " + (y + 4) + "h1v1h-1z"; }); return '<svg viewBox="0 0 41 41" role="img" aria-label="QR Code do pedido" shape-rendering="crispEdges"><path fill="#fff" d="M0 0h41v41H0z"/><path d="' + p + '"/></svg>'; }
   function htmlQuadro(attr, o) {
     var it = o.itens.slice(0, 3), resto = o.itens.length - it.length;
-    return '<div class="vd-kc"><button class="vd-kt" type="button" ' + attr + '><span class="n"><b>' + esc(o.nome) + "</b><strong>" + brl(o.c) + '</strong></span><span class="m"><small class="' + o.cor + '">' + o.selo + "</small>" + (o.pg ? "<em>" + esc(o.pg) + "</em>" : "") + "</span>" + (o.det ? '<span class="w">' + esc(acento(o.det)) + "</span>" : "") +
+    return '<div class="vd-kc"><button class="vd-kt" type="button" ' + attr + '><span class="n"><b>' + esc(o.nome) + "</b><strong>" + brl(o.c) + '</strong></span><span class="m"><small class="' + o.cor + '">' + o.selo + "</small>" + (o.pg ? "<em>" + esc(o.pg) + "</em>" : "") + "</span>" + (o.ende ? '<span class="e">' + esc(o.ende) + "</span>" : "") + (o.casco ? '<span class="e">Receber ' + o.casco + "</span>" : "") + (o.det ? '<span class="w">' + esc(acento(o.det)) + "</span>" : "") +
       '<span class="p">' + (it.length ? it.map(function (i) { return "<span><b>" + i[0] + "x</b> " + esc(i[1]) + "</span>"; }).join("") + (resto ? "<span>e mais " + resto + (resto === 1 ? " produto" : " produtos") + "</span>" : "") : "<span>Sem produtos</span>") + "</span></button>" + (o.pe || "") + "</div>";
   }
   function nomeCurto(cod, linx) { return F ? F.ficha(cod, linx).nome : linx; }
@@ -83,7 +97,7 @@
     }, function (e) { if (vista === "inicio" && $("#vd-corpo")) falha(frase(e)); });
   }
   // v2027.01.01s: lançar e dar baixa em todos (Tálisson, 01/01). Abre a lista para conferir quem pagou; o servidor faz um por vez e para se algum der problema
-  function paraTodos() { return d.esperando.filter(function (x) { return x.tipo === "balcao" && !x.envio; }).reverse(); }
+  function paraTodos() { return d.esperando.filter(function (x) { return x.tipo === "balcao" && !x.envio && !ent(x); }).reverse(); }
   function nomeDe(x) { return x.cliente || "Venda " + x.id; }
   function lotando() { return d.lote && !d.lote.fim; }
   function htmlTodos() {
@@ -103,9 +117,13 @@
     return aviso + (l.length > 1 && nega === -1 ? '<div class="vd-tb"><p class="w" role="alert">' + esc(porqueTodos()) + "</p></div>" : "");
   }
   // v2027.01.01y: título e botões na mesma fileira no computador; no celular iFood e finalizados descem para o fim
+  // v2027.01.01zc: abre e fecha a loja no aplicativo do cliente (Tálisson, 01/01). Quem vende pode mexer
+  function htmlLoja() { var on = d.qr !== false; return '<div class="vd-loja' + (on ? "" : " f") + '"><span><b>' + (on ? "Loja aberta" : "Loja fechada") + "</b><small>" + (on ? "O cliente consegue pedir pelo aplicativo" : "O cliente vê os produtos, mas não consegue pedir") + '</small></span><button type="button" data-vd-qr>' + (on ? "Fechar a loja" : "Abrir a loja") + "</button></div>"; }
+  // cliente esqueceu a senha do aplicativo: confere que é ele e passa o código
+  function htmlSenhaCli() { return '<details class="vd-quem"><summary>Cliente esqueceu a senha do aplicativo</summary><div class="vd-aj"><p class="vd-sub">Confira que é a própria pessoa, por exemplo ligando para este celular.</p><input class="vd-cs" type="tel" inputmode="numeric" maxlength="16" aria-label="Celular do cliente com DDD" placeholder="Celular do cliente com DDD"><button class="btn" type="button" data-vd-cs>Gerar código</button><p class="vd-teste" role="status" hidden></p></div></details>'; }
   function htmlBarra() {
     var n = paraTodos().length, q = d.esperando.length;
-    return '<div class="vd-bar"><h4>Pedidos abertos' + (q ? " <span>" + q + "</span>" : "") + '</h4><div class="vd-ifs"><button class="vd-if" type="button" data-vd-tipo="ifood">Pedido do iFood</button><button class="vd-if" type="button" data-vd-fins>Finalizados</button></div>' +
+    return htmlLoja() + '<div class="vd-bar"><h4>Pedidos abertos' + (q ? " <span>" + q + "</span>" : "") + '</h4><div class="vd-ifs"><button class="vd-if" type="button" data-vd-tipo="ifood">Pedido do iFood</button><button class="vd-if" type="button" data-vd-fins>Finalizados</button></div>' +
       (n > 1 && !todos && !lotando() ? '<button class="vd-tdb" type="button" data-vd-todos>Lançar e dar baixa em todos (' + n + ")</button>" : "") + "</div>";
   }
   function porqueTodos() { return d.pc && d.caixa && d.caixa.eu ? "Para lançar todos, abra a versão " + PC_NOVO.toFixed(1) + " do programinha no computador do caixa." : porqueNao(); }
@@ -115,17 +133,22 @@
     api("POST", "/api/vender/todos", { ids: ids }).then(function () { todos = null; carregar(); }, function (e) { todos = null; var t = frase(e); buscar().catch(function () {}).then(function () { if (vista === "inicio" && $("#vd-corpo")) falha(t); }); });
   }
   function htmlVagas() {
-    var l = d.esperando.slice().reverse().map(function (x) {
+    var dl = [], l = [];
+    d.esperando.slice().reverse().forEach(function (x) {
+      var e = ent(x), a = e && e.endereco;
       var s = x.envio === "registrada" ? (x.envio_det ? ["Veja o aviso", "r"] : ["No Linx, falta dar baixa", "g"]) : x.envio ? [x.envio === "fila" && x.lote ? "Esperando a vez" : CURTO[x.envio], x.envio === "erro" ? "r" : "g"] : [(x.alterou ? "Cliente alterou" : x.por === "QR Code" ? "QR Code" : "Esperando no caixa") + ", " + esc((x.criado_em || "").slice(11, 16)), x.alterou ? "y" : ""];
-      return htmlQuadro('data-vd-ver="' + x.id + '"', { nome: x.tipo === "ifood" ? "iFood " + x.pedido : x.cliente || "Venda " + x.id, c: x.centavos, selo: s[0], cor: s[1], pg: x.forma, det: x.envio === "erro" ? x.envio_det : "", itens: x.itens.map(function (i) { return [i[2], nomeCurto(i[0], i[1])]; }), pe: htmlPe(x) });
-    }), livres = [];
+      if (e && e.estado && !/^(erro|fila|montando|bfila|bmontando)$/.test(x.envio)) s = [ONDE[e.estado] + (x.envio === "registrada" ? ", falta a baixa" : ""), e.estado === "voltou" ? "r" : "g"];
+      (e ? dl : l).push(htmlQuadro('data-vd-ver="' + x.id + '"', { nome: x.tipo === "ifood" ? "iFood " + x.pedido : x.cliente || "Venda " + x.id, c: x.centavos, selo: s[0], cor: s[1], pg: x.forma, det: x.envio === "erro" ? x.envio_det : "", casco: x.cascos ? cascos(x) : "", ende: a ? a.rua + ", " + a.numero + ", " + a.bairro : "", itens: x.itens.filter(function (i) { return !e || !ehTaxa(i); }).map(function (i) { return [i[2], nomeCurto(i[0], i[1])]; }), pe: htmlPe(x) }));
+    });
+    var livres = [], grupos = d.entrega || dl.length;
     vagas.forEach(function (n, i) {
       if (!n) return livres.push(i);
       var un = 0, c = n.itens.reduce(function (s, y) { if (!porCod[y.cod]) return s; un += y.q; return s + preco(y) * y.q; }, 0);
       l.push(htmlQuadro('data-vd-vaga="' + i + '"', { nome: n.cliente.trim() || "Sem nome", c: c, selo: !un || n.passo < 2 ? "Escolhendo produtos" : n.passo === 2 ? "Falta o pagamento" : "Falta guardar", cor: "y", itens: n.itens.filter(function (y) { return porCod[y.cod]; }).map(function (y) { return [y.q, nomeCurto(y.cod, porCod[y.cod][1])]; }), pe: '<div class="vd-kp"><p>Não guardado</p><button type="button" data-vd-vaga="' + i + '">Continuar</button></div>' }));
     });
     // v2027.01.01y: uma vaga livre só, que preenche o resto da última fileira (no celular fica em cima); tocar abre a próxima livre, até dez ao mesmo tempo
-    return (l.length ? "" : '<p class="vd-sub">Nenhum pedido aberto agora.</p>') + '<div class="vd-vagas">' + l.join("") + (livres.length ? '<button class="vd-vaga" type="button" data-vd-vaga="' + livres[0] + '"><i aria-hidden="true">+</i><span>Novo cliente</span></button>' : "") + "</div>";
+    return (grupos ? '<h4 class="vd-gr">Retirada <span>' + l.length + "</span></h4>" : "") + (l.length ? "" : '<p class="vd-sub">' + (grupos ? "Nenhum pedido de retirada agora." : "Nenhum pedido aberto agora.") + "</p>") + '<div class="vd-vagas">' + l.join("") + (livres.length ? '<button class="vd-vaga" type="button" data-vd-vaga="' + livres[0] + '"><i aria-hidden="true">+</i><span>Novo cliente</span></button>' : "") + "</div>" +
+      (grupos ? '<h4 class="vd-gr">Delivery <span>' + dl.length + "</span></h4>" + (dl.length ? '<div class="vd-vagas">' + dl.join("") + "</div>" : '<p class="vd-sub">Nenhum pedido para entregar agora.</p>') : "");
   }
   // volta para a tela de montar com a venda pronta. No Linx ainda não: troca a venda. Já no Linx: abre outra só com o que o cliente pediu a mais
   function reabre(x) {
@@ -290,7 +313,7 @@
       (window.pedidoAviso ? window.pedidoAviso() : "") + '</section><section class="vd-b">' + (!d.esperando.length ? (d.velho ? '<p class="vd-sub">Atualizando</p>' : "") : (deQuem() ? '<p class="vd-sub">' + esc(deQuem()) + "</p>" : "") + '<details class="vd-quem" data-vd-lista' + (lista ? " open" : "") + "><summary>Ver em lista</summary>" +
       htmlGrupo("Na plataforma, falta lançar no Linx", d.esperando.filter(function (x) { return !noLinx(x); })) +
       htmlGrupo("No Linx, falta dar baixa", d.esperando.filter(noLinx)) + "</details>") + "</section></div>" +
-      '<p class="vd-luz' + (d.pc ? " on" : "") + '"><i></i>' + (d.pc ? "Computador do caixa ligado" + (d.versaoPc ? ", versão " + Number(d.versaoPc).toFixed(1) : "") : "Computador do caixa desligado") + ". " + (d.quando ? "Preços do Linx lidos em " + lido() + "." : "A lista do Linx ainda não chegou.") + "</p>" + (!adm() ? "" : '<details class="vd-quem" data-vd-aj' + (ajustes || codigo || leitura || !temPreco ? " open" : "") + '><summary>Ajustes</summary><div class="vd-aj"><button class="btn" type="button" data-vd-ler>' + (leitura || "Ler preços do Linx") + "</button>" + htmlPc() + "</div>" +
+      '<p class="vd-luz' + (d.pc ? " on" : "") + '"><i></i>' + (d.pc ? "Computador do caixa ligado" + (d.versaoPc ? ", versão " + Number(d.versaoPc).toFixed(1) : "") : "Computador do caixa desligado") + ". " + (d.quando ? "Preços do Linx lidos em " + lido() + "." : "A lista do Linx ainda não chegou.") + "</p>" + htmlSenhaCli() + (!adm() ? "" : '<details class="vd-quem" data-vd-aj' + (ajustes || codigo || leitura || !temPreco ? " open" : "") + '><summary>Ajustes</summary><div class="vd-aj"><button class="btn" type="button" data-vd-ler>' + (leitura || "Ler preços do Linx") + "</button>" + htmlPc() + "</div>" +
         (pessoas ? '<details class="vd-quem"' + (pessoas.aberta ? " open" : "") + "><summary>Quem pode vender</summary>" + pessoas.map(function (f) { return '<label><input type="checkbox" data-vd-pode="' + f.id + '"' + (f.pode ? " checked" : "") + ">" + esc(f.nome) + "</label>"; }).join("") + '<p class="vd-sub">Administrador sempre pode.</p></details>' : "") + "</details>");
   }
   // v2026.12.31y: pedidos finalizados (já baixados). 31za: um dia por vez, escolhido em cima; tocar no pedido abre os detalhes. O total do dia é só do administrador
@@ -324,6 +347,7 @@
   }
   function buscaFins(ate) {
     return api("GET", "/api/vender/finalizados/" + ate).then(function (r) {
+      Object.assign(ENT, r.entregas || {});
       if (vista !== "fins") return;
       if (fim) { fim.vendas = fim.vendas.concat(r.vendas); fim.antes = r.antes; fim.dia = ate; } else { fim = r; fim.dia = r.hoje; }
       erro = ""; pintaFins();
@@ -334,7 +358,7 @@
     return buscaFins(new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }));
   }
   function htmlPc() {
-    return '<button class="btn" type="button" data-vd-rel>Copiar relatório do programinha</button><button class="btn" type="button" data-vd-pc>' + (d.temPc ? "Gerar outro código" : "Gerar código do computador") + '</button><button class="btn" type="button" data-vd-qr>' + (d.qr === false ? "Ligar" : "Desligar") + " os pedidos pelo QR Code</button>" +
+    return '<button class="btn" type="button" data-vd-rel>Copiar relatório do programinha</button><button class="btn" type="button" data-vd-pc>' + (d.temPc ? "Gerar outro código" : "Gerar código do computador") + '</button><button class="btn" type="button" data-vd-ent>' + (d.entrega ? "Desligar" : "Ligar") + " a entrega no aplicativo do cliente</button>" +
       (d.papel ? '<label>Papel do pedido do QR Code<select data-vd-imp>' + d.papel.l.map(function (n) { return '<option value="' + esc(n) + '"' + (n === d.papel.usa ? " selected" : "") + ">Imprimir na " + esc(n) + "</option>"; }).join("") + '<option value="nao"' + (d.papel.usa === "nao" ? " selected" : "") + ">Não imprimir sozinho</option></select></label>" : "") +
       (codigo ? '<p class="vd-teste">Digite este código no programinha do caixa:<br><b class="vd-cod">' + codigo.replace(/(.{4})(?=.)/g, "$1 ") + "</b><br>Ele só aparece agora.</p>" : "");
   }
@@ -449,7 +473,7 @@
       (feita.papel === "erro" ? '<p class="vd-sub"><b>Não imprimiu.</b> ' + esc(acento(feita.papel_det || "")) + "</p>" : "") +
       (feita.envio === "registrada" && !(d.caixa && d.caixa.nome) && deQuem() ? '<p class="vd-sub">' + esc(deQuem()) + "</p>" : "") + (indo(feita) || feita.envio === "baixada" ? "" : '<div class="vd-larga">' + (certeza === feita.id ? '<button class="vd-link r" type="button" data-vd-fim="cancelada" data-id="' + feita.id + '">Sim, cancelar o pedido</button><button class="vd-link" type="button" data-vd-certeza="0">Não cancelar</button>' :
         '<button class="vd-link" type="button" data-vd-certeza="' + feita.id + '">Cancelar pedido</button>' + (feita.envio === "registrada" && podeJa() && !sumiu() ? '<button class="vd-link" type="button" data-vd-fim="lancada" data-id="' + feita.id + '">Já dei baixa no Linx</button>' : "")) + "</div>") + '</section><section class="vd-b">' +
-      (mao && !d.pc ? codigos : "<h4>Produtos</h4>" + itens + (feita.por ? '<p class="vd-sub">Lançada por ' + esc(feita.por) + (feita.criado_em ? " às " + esc(feita.criado_em.slice(11, 16)) : "") + ".</p>" : "") + (mao ? '<details class="vd-quem"><summary>Lançar à mão</summary>' + codigos + "</details>" : "")) + "</section></div>";
+      (mao && !d.pc ? codigos : htmlEntrega(feita) + (feita.cascos ? '<p class="vd-casco"><b>Receber ' + esc(cascos(feita)) + "</b></p>" : "") + "<h4>Produtos</h4>" + itens + (feita.por ? '<p class="vd-sub">Lançada por ' + esc(feita.por) + (feita.criado_em ? " às " + esc(feita.criado_em.slice(11, 16)) : "") + ".</p>" : "") + (mao ? '<details class="vd-quem"><summary>Lançar à mão</summary>' + codigos + "</details>" : "")) + "</section></div>";
   }
   // v2027.01.01k: papel do pedido na impressora do caixa (o do QR Code sai sozinho)
   function noPapel(x) { return x.papel === "fila" || x.papel === "indo"; }
@@ -531,7 +555,7 @@
     if (v && v.vaga !== undefined) salvaVagas();
   }
   function falha(t) { erro = t; pinta(); var e = $("#vd-erro"); if (e) e.scrollIntoView({ block: "nearest" }); }
-  function poe(r) { d = r; porCod = {}; r.produtos.forEach(function (p) { p.f = F.ficha(p[0], p[1]); p.off = (r.fora || []).indexOf(p[0].replace(/\D/g, "").replace(/^0+/, "") || p[0]) >= 0; porCod[p[0]] = p; }); }
+  function poe(r) { d = r; Object.assign(ENT, r.entregas || {}); porCod = {}; r.produtos.forEach(function (p) { p.f = F.ficha(p[0], p[1]); p.off = (r.fora || []).indexOf(p[0].replace(/\D/g, "").replace(/^0+/, "") || p[0]) >= 0; porCod[p[0]] = p; }); }
   // v2026.12.30q: abre na hora com a última lista do Linx guardada neste aparelho; a lista nova chega por trás. O servidor confere o preço de novo na hora da venda
   function guardada() {
     try { var g = JSON.parse(localStorage.getItem("vd-lista") || "null"), s = sessao(); if (g && s && g.u === s.u.id && g.produtos.length) { g.esperando = []; g.velho = true; poe(g); } } catch (e) { d = null; }
@@ -551,7 +575,7 @@
     if (++voltas % 4 && !d.esperando.some(indo)) return; // com pedido andando no Linx, olha a cada 3 segundos
     api("GET", "/api/vender/lista").then(function (r) {
       if (vista !== "inicio" || !d || certeza || sim || todos || erro || JSON.stringify([d.pc, d.versaoPc, d.caixa, d.esperando, d.lote]) === JSON.stringify([r.pc, r.versaoPc, r.caixa, r.esperando, r.lote])) return;
-      d.pc = r.pc; d.versaoPc = r.versaoPc; d.caixa = r.caixa; d.esperando = r.esperando; d.lote = r.lote;
+      d.pc = r.pc; d.versaoPc = r.versaoPc; d.caixa = r.caixa; d.esperando = r.esperando; Object.assign(ENT, r.entregas || {}); d.lote = r.lote;
       var m = $("#modal"), y = m && m.scrollTop; pinta(); if (m) m.scrollTop = y;
     }, function () {});
   }
@@ -658,9 +682,16 @@
       if (d.temPc && !b.dataset.certeza) { b.dataset.certeza = "1"; b.textContent = "Sim, gerar outro. O código antigo para de valer"; return; }
       b.disabled = true;
       api("POST", "/api/vender/ligar-pc", {}).then(function (r) { codigo = r.codigo; d.temPc = true; pinta(); }, function (e) { falha(frase(e)); });
+    } else if (x.vdCs !== undefined) {
+      var cs = b.parentNode, ct = cs.querySelector(".vd-teste");
+      b.disabled = true;
+      api("POST", "/api/vender/cliente-senha", { fone: cs.querySelector(".vd-cs").value }).then(function (r) { ct.innerHTML = "Código de " + esc(r.nome) + ':<br><b class="vd-cod">' + r.codigo + "</b><br>Vale por 1 hora, uma vez só."; }, function (e) { ct.textContent = frase(e); }).then(function () { ct.hidden = false; b.disabled = false; });
+    } else if (x.vdEnt !== undefined) {
+      b.disabled = true;
+      api("POST", "/api/vender/entrega", { ligada: !d.entrega }).then(function (r) { d.entrega = r.ligada; ajustes = true; pinta(); }, function (e) { ajustes = true; falha(frase(e)); });
     } else if (x.vdQr !== undefined) {
       b.disabled = true;
-      api("POST", "/api/vender/qr", { ligado: d.qr === false }).then(function (r) { d.qr = r.qr; ajustes = true; pinta(); }, function (e) { falha(frase(e)); });
+      api("POST", "/api/vender/qr", { ligado: d.qr === false }).then(function (r) { d.qr = r.qr; pinta(); }, function (e) { falha(frase(e)); });
     } else if (x.vdRel !== undefined) api("GET", "/api/vender/relatorio").then(function (r) {
       if (!r.relatorio) return falha("O programinha ainda não mandou relatório.");
       navigator.clipboard.writeText("Venda " + r.relatorio.id + ", " + r.relatorio.em + "\n" + r.relatorio.texto + (r.baixa && (r.baixa.em !== r.relatorio.em || r.baixa.id !== r.relatorio.id) ? "\n\nÚltima baixa: venda " + r.baixa.id + ", " + r.baixa.em + "\n" + r.baixa.texto : "")).then(function () { b.textContent = "Copiado. Cole na conversa com o Claude"; });
