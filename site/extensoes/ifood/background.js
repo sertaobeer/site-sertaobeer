@@ -8,6 +8,7 @@
 // 30 em 30 s que tem pedido, então começa logo em vez de esperar os 5 min.
 // v3.7: se o iFood cair na tela do botão "Acessar", espera o botão aparecer e clica (antes olhava uma vez só, cedo demais), também
 // nas chavinhas; e não precisa mais configurar: o endereço do site já vem pronto e o código chega do próprio site.
+// v4.2: deixa o Catálogo pronto antes do primeiro pedido (deixarPronto) e muda vários produtos da mesma marca de uma vez.
 // v4.0: o site avisa na hora que alguém pediu para ligar/desligar (vigiar), e o Catálogo fica aberto esperando o próximo.
 // v3.6: ligar/desligar mais rápido: um pedido novo entra na fila que já está andando, a página do Catálogo fica aberta uns 5 min
 // esperando o próximo, e a leitura dos pedidos do caixa não segura mais as chavinhas.
@@ -58,7 +59,7 @@ async function emAndamento(modo) {
 }
 
 chrome.alarms.onAlarm.addListener(async (a) => {
-  if (a.name === "gelar") return gelarVerificar();
+  if (a.name === "gelar") { await gelarVerificar(); return deixarPronto(); }
   if (a.name === "pedidos") {
     vigiar();
     soltarPresas().catch(() => {});
@@ -380,6 +381,21 @@ async function gelarComecar() {
   chrome.tabs.update(aba.id, { autoDiscardable: false }).catch(() => {});
   await chrome.storage.session.set({ gelar: { execId, tabId: aba.id, inicio: Date.now(), alvos, pedidos: pedidos.map((p) => p.id), quantos: quantosDe(pedidos) } });
   return gelarLer(execId, aba.id, alvos);
+}
+// v4.2: deixa o Catálogo aberto esperando, mesmo sem pedido: assim o primeiro produto do dia não paga os ~13 s de abrir o iFood.
+// Só com o iFood na conta, sem outra leitura andando, e no máximo 1 vez a cada 30 min (quem fechar a aba não a vê voltar na hora)
+async function deixarPronto() {
+  const c = await cfg(), { gelar, prontoEm = 0 } = await chrome.storage.session.get(["gelar", "prontoEm"]);
+  if (gelar || gelarVendo || !c.token || Date.now() - prontoEm < 30 * 60000 || (await lerEstado()).deslogado || Object.keys(await lerRodando()).length || (await lerPed())) return;
+  gelarVendo = true;
+  try {
+    await chrome.storage.session.set({ prontoEm: Date.now() });
+    const execId = Math.random().toString(36).slice(2);
+    const aba = await chrome.tabs.create({ url: URL_CATALOGO, active: false });
+    chrome.tabs.update(aba.id, { autoDiscardable: false }).catch(() => {});
+    await chrome.storage.session.set({ gelar: { execId, tabId: aba.id, inicio: Date.now(), alvos: [], pedidos: [], quantos: {} } });
+    gelarLer(execId, aba.id, []).catch(() => {});
+  } finally { gelarVendo = false; }
 }
 async function gelarLer(execId, tabId, alvos, prazos) {
   const pg = await esperarPagina(tabId, prazos);
