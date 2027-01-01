@@ -407,8 +407,8 @@
   function podeJunto(x) { return podeDois(x) && (!x.envio || x.envio === "erro"); }
   function podeDois(x) { return d.pc && d.versaoPc >= 9.7 && x.tipo === "balcao" && !!d.caixa && d.caixa.eu; }
   // versão do programinha que dá a baixa completa. Com uma mais velha no caixa, a tela avisa
-  var PC_NOVO = 11.3, PC_TODOS = 10.8;
-  function velho() { return d.pc && d.versaoPc && d.versaoPc < PC_NOVO ? '<p class="vd-teste"><b>Falta abrir a versão ' + PC_NOVO.toFixed(1) + " no computador do caixa.</b> Está ligada a " + Number(d.versaoPc).toFixed(1) + (d.versaoPc < 11.2 ? ", que não põe a taxa de entrega no Linx.</p>" : ", que ainda imprime o QR Code grande.</p>") : ""; }
+  var PC_NOVO = 11.5, PC_TODOS = 10.8;
+  function velho() { return d.pc && d.versaoPc && d.versaoPc < PC_NOVO ? '<p class="vd-teste"><b>Falta abrir a versão ' + PC_NOVO.toFixed(1) + " no computador do caixa.</b> Está ligada a " + Number(d.versaoPc).toFixed(1) + (d.versaoPc < 11.2 ? ", que não põe a taxa de entrega no Linx.</p>" : d.versaoPc < 11.5 ? ", que pode não achar o pedido nas outras páginas do Linx.</p>" : ", que ainda imprime o QR Code grande.</p>") : ""; }
   // baixa é só da Juliana e do Tallyson, no caixa de um ou do outro. Sem saber quem é, "Já dei baixa" fica para todos, como antes
   function podeJa() { return adm() || !d.caixa || !d.caixa.nome || d.caixa.eu; }
   function deQuem() { return !d.pc || !(d.versaoPc >= 9.7) || !d.caixa ? "" : d.caixa.nome ? "Caixa aberto no Linx: " + d.caixa.nome + "." + (d.caixa.eu ? "" : " Só Juliana e Tallyson dão baixa.") : "Não consegui ver no Linx de quem é o caixa. Deixe a tela em Caixa Livre."; }
