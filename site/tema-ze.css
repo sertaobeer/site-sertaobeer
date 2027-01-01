@@ -972,13 +972,6 @@ button.ch-na:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
 .ld-ext button { background: #ffcc00; color: #111; border: 0; border-radius: 4px; padding: 8px 12px; font-weight: 700; min-height: 36px; cursor: pointer; }
 .ld-ext button:disabled { opacity: .6; }
 
-/* v2027.01.01d: marcas embaixo da pesquisa, em uma linha que corre para o lado */
-.ld-marcas { display: flex; gap: 6px; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 8px 0 4px; }
-.ld-marcas::-webkit-scrollbar { display: none; }
-.ld-marcas:empty { display: none; }
-.ld-marcas button { flex: none; min-height: 34px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 17px; background: transparent; color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 550; white-space: nowrap; cursor: pointer; }
-.ld-marcas [aria-pressed="true"] { border-color: var(--ac); background: var(--ac); color: var(--no-ac); font-weight: 650; }
-.ld-marcas button:focus-visible { outline: 3px solid var(--ac); outline-offset: -3px; }
 /* iFood fora da conta: a chavinha mostra como vai ficar, mais clara e parada */
 .ld-cs .ch-ifood.indo.guarda[aria-checked] i { opacity: 0.45; }
 .ld-cs .ch-ifood.indo.guarda[aria-checked] i::after { left: 2px; margin-left: 0; border: 0; background: #fff; transform: none !important; animation: none; }
@@ -986,9 +979,7 @@ button.ch-na:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
 #ld-corpo .ld-indo.guarda { padding-bottom: 3px; }
 #ld-corpo .ld-indo.guarda::after { display: none; }
 @media (max-width: 600px) {
-  #ld-corpo .ld-marcas { margin: 0 -16px; padding: 7px 16px 2px; }
   /* os preços quebram de linha em vez de entrar embaixo dos botões */
   .ld-l > .lg-n { min-width: 0; overflow: hidden; }
   .ld-precos { gap: 4px; }
 }
-@media (min-width: 1001px) { .ld-marcas button { min-height: 28px; font-size: 12.5px; padding: 0 10px; } .ld-marcas { flex-wrap: wrap; overflow: visible; max-height: 74px; overflow: hidden; } }
