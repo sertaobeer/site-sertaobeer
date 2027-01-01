@@ -7708,6 +7708,15 @@ async function cxWhatsApi(db, env, sessao, metodo, caminho, corpo) {
   }
   throw new Erro(404, "endereço não encontrado");
 }
+// v2027.01.01e: a extensão do iFood sem código se liga sozinha com QUALQUER pessoa logada (antes só com administrador, e no
+// computador da loja quase sempre é a equipe). O código só vale nas rotas da extensão; ficam valendo os 12 últimos.
+async function ifoodExtLigar(db, sessao) {
+  const codigo = "if-" + tokenNovo();
+  const antes = (await lerMeta(db, "ext_ifood_codigo")) || {};
+  const auto = [...(antes.auto || []), { resumo: await resumoCodigo(codigo), em: agora(), por: sessao.nome }].slice(-12);
+  await db.batch([sqlMeta(db, "ext_ifood_codigo", { ...antes, auto }), sqlRegistro(db, sessao.nome, null, "ligou a extensão do iFood ao site", {})]);
+  return { codigo };
+}
 async function vigiaApi(db, env, sessao, metodo, caminho, corpo) {
   exigirAdmin(sessao);
   if (metodo === "GET" && caminho === "/api/vigia") {
@@ -7716,13 +7725,10 @@ async function vigiaApi(db, env, sessao, metodo, caminho, corpo) {
     return { ...est, whats: { ligado: vigiaWhatsLigado(env), ultimoEnvio: av.ultimoEnvio || null, erro: av.erro || null, erroEm: av.erroEm || null } };
   }
   if (metodo === "POST" && caminho === "/api/vigia/codigo-ifood") { // v2026.12.29j (vigiaApi já exige administrador)
+    // pedido pela própria extensão (telas abertas antes da 01e): soma aos que já valem. Gerado à mão: desliga todos os anteriores
+    if ((await corpo().catch(() => ({}))).auto === true) return ifoodExtLigar(db, sessao);
     const codigo = "if-" + tokenNovo();
-    const n = { resumo: await resumoCodigo(codigo), em: agora(), por: sessao.nome };
-    // pedido pela própria extensão (sem ninguém digitar): soma aos que já valem. Gerado à mão: desliga todos os anteriores
-    const auto = (await corpo().catch(() => ({}))).auto === true;
-    const antes = auto ? (await lerMeta(db, "ext_ifood_codigo")) || {} : {};
-    const g = auto ? { ...antes, auto: [...(antes.auto || []), n].slice(-5) } : n;
-    await db.batch([sqlMeta(db, "ext_ifood_codigo", g), sqlRegistro(db, sessao.nome, null, auto ? "ligou a extensão do iFood ao site" : "gerou código da extensão do iFood", {})]);
+    await db.batch([sqlMeta(db, "ext_ifood_codigo", { resumo: await resumoCodigo(codigo), em: agora(), por: sessao.nome }), sqlRegistro(db, sessao.nome, null, "gerou código da extensão do iFood", {})]);
     return { codigo };
   }
   if (metodo === "POST" && caminho === "/api/vigia/silenciar") {
@@ -8428,6 +8434,7 @@ async function api(req, env, url) {
   if (metodo === "GET" && caminho === "/api/vendas/vivo") { exigirAdmin(sessao); return vendasVivo(db, env, url); } // v2026.12.24e
   if (metodo === "POST" && caminho === "/api/ze/buscar") return zeBuscarPedidos(env, (await corpo()).dia);
   if (metodo === "POST" && caminho === "/api/ifood/buscar") return ifoodPedidosPedir(db, usuario, await corpo());
+  if (metodo === "POST" && caminho === "/api/ifood/ligar-extensao") return ifoodExtLigar(db, usuario);
   if (metodo === "GET" && caminho === "/api/ifood/buscar") return ifoodPedidosEstado(db, url);
   if (metodo === "POST" && caminho === "/api/ifood/cancelar") return ifoodPedidosCancelar(db, usuario);
   if (metodo === "GET" && caminho === "/api/stone/estado") return { pedido: await lerMeta(db, "stone_pedido"), estado: await lerMeta(db, "stone_robo"), visto: await lerMeta(db, "stone_visto"), andamento: await lerMeta(db, "stone_andamento"), agora: agora() };
