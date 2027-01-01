@@ -3875,7 +3875,7 @@
     const x = passosEquipe(id);
     const L = dLabel(id);
     return `<div class="pn-s">${pnNum('data-act="fechar-caixa"', `Caixa de ${L.wd} ${L.curto}`, x.fechado ? "Fechado" : "Fechar o turno", x.subFc)}${pnNum('data-act="receber"', "Pedidos", String(x.nZe + x.nIf), x.nZe || x.nIf ? `Zé ${x.nZe}, iFood ${x.nIf}` : "Toque para receber")}${pnMoto(v)}${pnNum(`data-act="puxar-linx" data-t="${id}"`, "Puxar do Linx", x.faltaSg ? "Falta lançar" : x.lido ? `Lido às ${x.lido}` : "Não lido", x.faltaSg ? "as sangrias, no fim da tela" : x.lido ? "" : "depois de fechar no PDV", x.faltaSg)}</div>
-      ${det("vivo", htmlPgVivo)}${escalaHoje()}
+      ${det("vivo", htmlPgVivo)}${escalaHoje(pnAb("escala"))}${det("escala", escalaDetalhe)}
       <div class="pn-d">${pnFalta()}${pnMetas(v)}${pnDinheiro(id)}<section class="pn-k"><h3>Mensagens do caixa</h3>${pnLin('data-act="abrir-caixa"', "Abertura", x.abEnv || x.semWpp ? "" : x.subAbr, x.abEnv ? `Enviada às ${x.abEnv}` : x.semWpp ? "Copiar" : "Automática")}${pnLin(`data-act="copiar-resumo" data-t="${id}"`, "Fechamento", x.envFech || x.semWpp ? "" : "sai ao fechar o turno", x.envFech ? `Enviada às ${x.envFech}` : x.semWpp ? "Copiar" : "Automática")}</section></div>${det("saidas", () => pnSaidas(id))}`;
   }
   // v2026.12.29zd: Vender fica escondido até o vender.js confirmar que a pessoa pode vender
@@ -3889,7 +3889,7 @@
     const quadro = (t, n) => `<section class="pn-k"><h3>${t}</h3>${`<div class="pn-l"><span>${os}</span><b>${os}</b></div>`.repeat(n)}</section>`;
     const mes = new Date().toLocaleDateString("pt-BR", { month: "long" });
     const nums = adm ? ["Vendas de hoje", "Caixa abriu", "Motoqueiros", ...(semMes() ? [] : [mes[0].toUpperCase() + mes.slice(1)])] : [`Caixa de ${L.wd} ${L.curto}`, "Pedidos", "Motoqueiros", "Puxar do Linx"];
-    const h = `<div class="pg pb-tela abrindo" aria-busy="true"><div class="pn">${pnTopo(L)}<div class="pn-s${nums.length === 3 ? " pn-3" : ""}">${nums.map(num).join("")}</div>${escalaHoje(true)}
+    const h = `<div class="pg pb-tela abrindo" aria-busy="true"><div class="pn">${pnTopo(L)}<div class="pn-s${nums.length === 3 ? " pn-3" : ""}">${nums.map(num).join("")}</div>${escalaHoje("disabled", true)}
       <div class="pn-d">${quadro("Para resolver", 4)}${quadro("Metas do Zé", 4)}${quadro("Dinheiro", adm ? 4 : 3)}${adm ? "" : quadro("Mensagens do caixa", 2)}</div></div><div>${htmlPgGrupos()}</div></div>`;
     try {
       localStorage.setItem("conf-abertura", JSON.stringify({ q: S.usuario.nome + "|" + adm, cel: window.innerWidth <= 1000, dia: new Date().toDateString(), h }));
@@ -3916,7 +3916,7 @@
     const caixa = pnNum(pnAb("caixa"), "Caixa abriu", c.abriu == null ? "—" : brl(c.abriu), n ? `${fechou}, ${n === 1 ? "falta 1 dia" : `faltam ${n} dias`}` : ruimDif ? `${brl(Math.abs(c.dif))} a ${c.dif > 0 ? "mais" : "menos"} que fechou` : c.dif != null ? "igual ao que fechou" : fechou, n > 0 || ruimDif);
     const m = semMes() ? null : pgMesD(id);
     const mes = !m ? "" : pnNum(pnAb("mes"), m.nome, brl(m.total), `${m.ant} ${m.antTotal == null ? "—" : brl(m.antTotal).replace(/^R\$\s*/, "")}`);
-    return `${topo}<div class="pn-s${m ? "" : " pn-3"}">${vendas}${caixa}${pnMoto(v)}${mes}</div>${det("vendas", () => htmlPgHoje(id))}${det("caixa", () => htmlPgCaixa(id))}${det("vivo", htmlPgVivo)}${m ? det("mes", () => m.html) : ""}${escalaHoje()}
+    return `${topo}<div class="pn-s${m ? "" : " pn-3"}">${vendas}${caixa}${pnMoto(v)}${mes}</div>${det("vendas", () => htmlPgHoje(id))}${det("caixa", () => htmlPgCaixa(id))}${det("vivo", htmlPgVivo)}${m ? det("mes", () => m.html) : ""}${escalaHoje(pnAb("escala"))}${det("escala", escalaDetalhe)}
       <div class="pn-d">${pnFalta()}${pnMetas(v)}${pnDinheiro(id, htmlPbValor())}</div>${det("saidas", () => pnSaidas(id))}`;
   }
   // só troca o que está na tela quando mudou, e devolve o foco ao mesmo bloco

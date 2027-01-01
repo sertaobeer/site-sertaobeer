@@ -51,18 +51,26 @@
     const l = Object.keys(NOME).filter((k) => s.d[k][i]).map((k) => {
       const g = faixas(s.d[k][i]), fixo = FIXO.includes(k) && g.length === 2, fim = g[g.length - 1][1];
       const estado = g.some(([a, b]) => a <= h && h < b) ? "agora" : fixo && g[0][1] <= h && h < g[1][0] ? "intervalo" : h >= fim ? "saiu" : "";
-      return { nome: NOME[k], ini: g[0][0], estado, hora: fixo ? fx([g[0][0], fim]) : g.map(fx).join(" e "), pausa: fixo ? fx([g[0][1], g[1][0]]) : "" };
+      return { nome: NOME[k], ini: g[0][0], estado, curta: (fixo ? [[g[0][0], fim]] : g).map((v) => v.map(hora).join("–")).join(" e "), hora: fixo ? fx([g[0][0], fim]) : g.map(fx).join(" e "), pausa: fixo ? fx([g[0][1], g[1][0]]) : "" };
     }).sort((a, b) => a.ini - b.ini);
     return { data: new Date(INICIO + n * 86400000).toISOString().slice(0, 10), semana: s.nome, manha: l.filter((x) => x.ini < NOITE), noite: l.filter((x) => x.ini >= NOITE), folga: EQUIPE.filter((k) => !s.d[k][i]).map((k) => NOME[k]) };
   }
   const TX = { agora: "agora", intervalo: "no intervalo", saiu: "terminou" };
+  // na tela inicial: uma linha para a manhã e uma para a noite (o Tálisson pediu para ocupar pouco espaço); tocar abre o resto.
   // semAgora: na tela de abertura, que pode ser mostrada de novo mais tarde
-  function html(semAgora) {
+  function html(attr, semAgora) {
     const D = dia(Date.now());
-    const p = (x) => { const e = semAgora ? "" : x.estado; return `<li${e ? ` class="${e}"` : ""}><b>${x.nome}</b>${e ? `<em>${TX[e]}</em>` : ""}<span>${x.hora}${x.pausa ? `<small>intervalo ${x.pausa}</small>` : ""}</span></li>`; };
-    const col = (t, l) => `<div><h4>${t}</h4>${l.length ? `<ul>${l.map(p).join("")}</ul>` : "<p>Ninguém na escala</p>"}</div>`;
-    return `<section class="pn-k pn-esc"><h3>Escala de hoje<small>semana: ${D.semana}</small></h3><div class="esc-g">${col("Manhã", D.manha)}${col("Noite", D.noite)}</div>${D.folga.length ? `<p class="esc-f">Folga: <b>${D.folga.join(", ")}</b></p>` : ""}</section>`;
+    const p = (x) => `<span${!semAgora && x.estado ? ` class="${x.estado}"` : ""}><b>${x.nome.replace("Carlos ", "")}</b> ${x.curta}</span>`;
+    const lin = (t, l) => `<span class="esc-l"><i>${t}</i><span>${l.map(p).join(" ") || "ninguém"}</span></span>`;
+    return `<button class="pn-k pn-esc" type="button" ${attr} aria-label="Escala de hoje, ver intervalos e folgas">${lin("Manhã", D.manha)}${lin("Noite", D.noite)}</button>`;
+  }
+  // aberto: intervalos, quem está de folga e de quem é a semana
+  function detalhe() {
+    const D = dia(Date.now());
+    const p = (x) => `<li${x.estado ? ` class="${x.estado}"` : ""}><b>${x.nome}</b>${x.estado ? `<em>${TX[x.estado]}</em>` : ""}<span>${x.hora}${x.pausa ? `<small>intervalo ${x.pausa}</small>` : ""}</span></li>`;
+    return `<section class="pg-card esc-d"><h3>Escala de hoje<small>semana: ${D.semana}</small></h3><ul>${[...D.manha, ...D.noite].map(p).join("")}</ul>${D.folga.length ? `<p>Folga: <b>${D.folga.join(", ")}</b></p>` : ""}</section>`;
   }
   window.escalaHoje = html;
+  window.escalaDetalhe = detalhe;
   window.escalaDia = dia;
 })();
