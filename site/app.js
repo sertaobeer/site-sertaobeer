@@ -2515,9 +2515,17 @@
       LD.mcDe = LD.S;
     }
     const n = ldNorm(q).trim();
-    return LD.mc.map(({ m }) => { const on = n === ldNorm(m) || n.startsWith(ldNorm(m) + " "); return `<button type="button" data-ld-marca="${esc(m)}" aria-pressed="${on}">${esc(m)}</button>`; }).join("");
+    return LD.mc.map(({ m }) => { const on = n === ldNorm(m) || n.startsWith(ldNorm(m) + " "); return `<button type="button" data-ld-marca="${esc(m)}" aria-pressed="${on}">${window.MARCAS ? window.MARCAS.html(m) : `<b>${esc(m)}</b>`}</button>`; }).join("");
   }
-  const ldMarcasDiv = (id, q) => `<div class="ld-marcas" id="${id}" role="group" aria-label="Marcas">${ldMarcas(q)}</div>`;
+  // v2027.01.01t: cada marca com a logomarca (marcas.js). No computador cabem duas linhas; o botão abre o resto
+  const ldMarcasDiv = (id, q) => `<div class="ld-mv${LD.mcTd ? " todas" : ""}"><div class="ld-marcas" id="${id}" role="group" aria-label="Marcas">${ldMarcas(q)}</div><button class="ld-mtd" type="button" data-ld-mtd aria-expanded="${!!LD.mcTd}">${LD.mcTd ? "Mostrar menos marcas" : "Ver todas as marcas"}</button></div>`;
+  // a marca escolhida fica à vista na fileira que corre para o lado
+  const ldMarcaVista = () => document.querySelectorAll(".ld-marcas").forEach((c) => { const b = c.querySelector('[aria-pressed="true"]'); if (b) c.scrollLeft = b.offsetLeft - c.offsetLeft - (c.clientWidth - b.offsetWidth) / 2; });
+  document.addEventListener("click", (ev) => {
+    if (!(ev.target.closest && ev.target.closest("[data-ld-mtd]"))) return;
+    LD.mcTd = !LD.mcTd;
+    document.querySelectorAll(".ld-mv").forEach((v) => { v.classList.toggle("todas", LD.mcTd); const b = v.querySelector("[data-ld-mtd]"); b.textContent = LD.mcTd ? "Mostrar menos marcas" : "Ver todas as marcas"; b.setAttribute("aria-expanded", LD.mcTd); });
+  });
   // o toque na marca não tira o cursor da pesquisa (no celular a tela fecharia antes do toque valer)
   document.addEventListener("mousedown", (ev) => { if (ev.target.closest && ev.target.closest("[data-ld-marca]")) ev.preventDefault(); });
   document.addEventListener("click", (ev) => {
@@ -2528,10 +2536,11 @@
     LD.conf = LD.busca = null;
     LD.erro = LD.erroK = "";
     clearTimeout(LD.tq);
-    if (!tela) { LD.pbq = q; pbPintar(); return void ($("#pb-q") && $("#pb-q").blur()); }
+    if (!tela) { LD.pbq = q; pbPintar(); if ($("#pb-q")) $("#pb-q").blur(); return ldMarcaVista(); }
     Object.assign(LD, { q, lado: "", max: 80 });
     if (i) i.blur();
     ldPintar();
+    ldMarcaVista();
     const m = $("#modal"), t = m && m.querySelector(".ld-topo"), res = $("#ld-res");
     if (m && res && res.getBoundingClientRect().top < t.getBoundingClientRect().bottom) m.scrollTop += res.getBoundingClientRect().top - t.getBoundingClientRect().bottom;
   });
