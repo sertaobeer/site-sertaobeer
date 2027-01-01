@@ -8466,6 +8466,7 @@ async function api(req, env, url) {
   if (caminho === "/api/pedido" && (metodo === "GET" || metodo === "POST")) return pedidoCliente(db, env, req, metodo, corpo); // v2026.12.31b QR Code da loja, sem login
   if (caminho === "/api/pedido/conta" && (metodo === "GET" || metodo === "POST")) return pedidoConta(db, env, req, metodo, corpo); // v2027.01.01zc cadastro do cliente
   if (caminho === "/api/pedido/meus" && metodo === "GET") return pedidoMeus(db, req);
+  if (caminho.startsWith("/api/entrega/")) return entregaApi(db, env, req, metodo, caminho, corpo, url.origin); // v2027.01.01zb motoqueiros, com login próprio
   if (metodo === "POST" && caminho === "/api/login") return login(db, env, await corpo());
   if (metodo === "POST" && caminho === "/api/senha/cadastrar") return senhaCadastrar(db, req, await corpo()); // v2026.12.29a senha própria
   if (metodo === "POST" && caminho === "/api/senha/esqueci") return senhaEsqueci(db, await corpo());
@@ -8680,6 +8681,7 @@ async function api(req, env, url) {
   if (caminho === "/api/pix" || caminho.startsWith("/api/pix/")) return pixApi(db, env, sessao, metodo, caminho, url, corpo); // v2026.12.24a
   if (caminho === "/api/devolucoes" || caminho.startsWith("/api/devolucoes/")) return devolucoes(db, sessao, metodo, caminho, url, corpo);
   if (caminho === "/api/vasilhames" || caminho.startsWith("/api/vasilhames/")) return vasilhames(db, sessao, metodo, caminho, url, corpo);
+  if (caminho === "/api/entregadores") return entregadores(db, sessao, metodo, corpo); // v2027.01.01zb
   if (caminho === "/api/motoboys" || caminho.startsWith("/api/motoboys/")) return motoboys(db, env, sessao, metodo, caminho, corpo, url.origin);
 
   // equipe (só administrador)
@@ -9364,11 +9366,21 @@ function mbPresenteDia(doc, dia, pix) {
   return out;
 }
 const mbPresentes = (doc, pix) => Object.fromEntries(mbDias(doc.segunda).filter((d) => MB_PRESENTE[d]).map((d) => [d, mbPresenteDia(doc, d, pix)]));
-const mbSaidaPix = async (db, doc) => ({ ...mbSaida(doc), pixDia: await mbPixLancado(db, doc.segunda, mbMais(doc.segunda, 6)), presente: mbPresentes(doc, (await lerMeta(db, MB_PIX)) || {}) });
+// v2027.01.01zb: entregas do nosso app (pedido do cliente pelo site). Não ficam no documento da semana: são contadas de entrega_rota, uma linha por pedido, então não repetem.
+// Valor (Tálisson, 01/01): R$ 5,50 no dia e R$ 1,50 na segunda se a semana bater a meta; sem extra, como o iFood
+const MB_APP = { dia: 5.5, meta: 1.5 };
+async function mbApp(db, de, ate) {
+  const out = {};
+  try {
+    for (const x of (await db.prepare("SELECT dia, motoboy, COUNT(*) AS n FROM entrega_rota WHERE dia>=? AND dia<=? AND estado='entregue' GROUP BY dia, motoboy").bind(de, ate).all()).results || []) (out[x.dia] = out[x.dia] || {})[x.motoboy] = x.n;
+  } catch (e) { if (!entSemTabela(e)) throw e; }
+  return out;
+}
+const mbSaidaPix = async (db, doc) => ({ ...mbSaida(doc), appPorDia: await mbApp(db, doc.segunda, mbMais(doc.segunda, 6)), pixDia: await mbPixLancado(db, doc.segunda, mbMais(doc.segunda, 6)), presente: mbPresentes(doc, (await lerMeta(db, MB_PIX)) || {}) });
 // quanto o motoboy tem a receber no dia: fixo e extra do Zé, o fixo do iFood e o adicional digitado em reais
-function mbDevido(doc, dia, k, pix) {
+function mbDevido(doc, dia, k, pix, app) {
   const ze = mbZeDoDia(doc, dia)[k] || 0, ifood = ((doc.ifoodPorDia || {})[dia] || {})[k] || 0, adicional = ((doc.adicPorDia || {})[dia] || {})[k] || 0, presente = mbPresenteDia(doc, dia, pix)[k] || 0, v = mbValorDia(dia);
-  return { ze, ifood, adicional, presente, valor: Math.round((ze * (v.fixo + v.extra) + ifood * v.ifood + adicional + presente) * 100) / 100 };
+  return { ze, ifood, app, adicional, presente, valor: Math.round((ze * (v.fixo + v.extra) + ifood * v.ifood + app * MB_APP.dia + adicional + presente) * 100) / 100 };
 }
 async function motoboys(db, env, sessao, metodo, caminho, corpo, origem) {
   if (!(await mbPode(db, sessao))) throw new Erro(403, "peça ao administrador para liberar as Entregas Motoboy para você");
@@ -9389,7 +9401,8 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo, origem) {
     const lancado = await mbPixLancado(db, semanas[semanas.length - 1].segunda, mbMais(atual, 6));
     const doPix = (seg) => Object.fromEntries(mbDias(seg).filter((x) => lancado[x]).map((x) => [x, lancado[x]]));
     const pix = (await lerMeta(db, MB_PIX)) || {};
-    return { semanas: semanas.map((x) => ({ ...mbSaida(x), pixDia: doPix(x.segunda), presente: mbPresentes(x, pix) })), anterior, atual, hoje: mbHojeAs6(), extra: MB_EXTRA, pix };
+    const app = await mbApp(db, semanas[semanas.length - 1].segunda, mbMais(atual, 6)), doApp = (seg) => Object.fromEntries(mbDias(seg).filter((x) => app[x]).map((x) => [x, app[x]]));
+    return { app: MB_APP, semanas: semanas.map((x) => ({ ...mbSaida(x), appPorDia: doApp(x.segunda), pixDia: doPix(x.segunda), presente: mbPresentes(x, pix) })), anterior, atual, hoje: mbHojeAs6(), extra: MB_EXTRA, pix };
   }
   if (metodo === "POST" && caminho === "/api/motoboys/pix") {
     const d = await corpo();
@@ -9476,18 +9489,19 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo, origem) {
       await db.batch([sqlRegistro(db, sessao.nome, null, "entregas motoboy: adicional do dia", { dia, motoboy: k, adicional: v })]);
       return { ok: true, semana: await mbSaidaPix(db, doc) };
     }
+    const doApp = async () => ((await mbApp(db, dia, dia))[dia] || {})[k] || 0;
     const doPix = async () => ((await mbPixLancado(db, dia, dia))[dia] || {})[k] || { pago: 0 };
     // lança (ou acerta) o Pix do que falta pagar; a chave e o valor saem do servidor, não da tela
     if (caminho === "/api/motoboys/dia-pix") {
       const l = await db.prepare("SELECT valor FROM meta WHERE chave=?").bind(mbChave(seg)).first();
-      const ant = lida(l && JSON.parse(l.valor)), pix = (await lerMeta(db, MB_PIX)) || {}, c = mbDevido(ant, dia, k, pix), px = await doPix(), ja = ((ant.pagos || {})[dia] || {})[k];
+      const ant = lida(l && JSON.parse(l.valor)), pix = (await lerMeta(db, MB_PIX)) || {}, c = mbDevido(ant, dia, k, pix, await doApp()), px = await doPix(), ja = ((ant.pagos || {})[dia] || {})[k];
       const quem = pix[k] || {}, nome = quem.nome || k.split("@")[0];
       if (!quem.chave) throw new Erro(400, "falta cadastrar a chave Pix dele; peça ao administrador");
       const jaPago = Math.round(((ja ? ja.valor : 0) + px.pago) * 100) / 100, falta = Math.round((c.valor - jaPago) * 100) / 100;
       if (Math.abs(c.valor - Number(d.valor)) > 0.001 || Math.abs(jaPago - (Number(d.jaPago) || 0)) > 0.001) throw new Erro(409, "o valor mudou; atualize e confira de novo");
       if (!(falta > 0)) throw new Erro(409, "não falta pagar nada a ele nesse dia");
       if (px.pend && px.pend.valor === falta) throw new Erro(409, `${px.pend.por} já lançou este Pix às ${px.pend.em.slice(11, 16)}`);
-      const centavos = Math.round(falta * 100), detalhe = `Entregas de ${dia.slice(8)}/${dia.slice(5, 7)}: ${c.ze} Zé${c.ifood ? ` + ${c.ifood} iFood` : ""}${c.adicional ? ` + ${pixBrl(Math.round(c.adicional * 100))} de adicional` : ""}${c.presente ? ` + ${pixBrl(c.presente * 100)} de ano novo` : ""}${jaPago ? ` (só a diferença, já recebeu ${pixBrl(Math.round(jaPago * 100))})` : ""}`;
+      const centavos = Math.round(falta * 100), detalhe = `Entregas de ${dia.slice(8)}/${dia.slice(5, 7)}: ${c.ze} Zé${c.ifood ? ` + ${c.ifood} iFood` : ""}${c.app ? ` + ${c.app} do nosso app` : ""}${c.adicional ? ` + ${pixBrl(Math.round(c.adicional * 100))} de adicional` : ""}${c.presente ? ` + ${pixBrl(c.presente * 100)} de ano novo` : ""}${jaPago ? ` (só a diferença, já recebeu ${pixBrl(Math.round(jaPago * 100))})` : ""}`;
       // só grava se as entregas e os pagamentos do dia continuam como foram lidos aqui em cima
       let r = null;
       try {
@@ -9507,14 +9521,14 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo, origem) {
       const ant = lida(x), doDia = { ...((ant.pagos || {})[dia] || {}) };
       if (d.desfazer) delete doDia[k];
       else {
-        const { ze, ifood, adicional, presente, valor: total } = mbDevido(ant, dia, k, (await lerMeta(db, MB_PIX)) || {}), ja = doDia[k], px = await doPix();
+        const { ze, ifood, app, adicional, presente, valor: total } = mbDevido(ant, dia, k, (await lerMeta(db, MB_PIX)) || {}, await doApp()), ja = doDia[k], px = await doPix();
         if (px.pend) throw new Erro(409, `este pagamento já está no contas a pagar, lançado por ${px.pend.por}`);
         const antes = Math.round(((ja ? ja.valor : 0) + px.pago) * 100) / 100;
         valor = Math.round((total - px.pago) * 100) / 100; // a parte que não foi pelo Pix lançado
         if (ja && antes === total) throw new Erro(409, `${ja.por} já marcou este pagamento às ${ja.em.slice(11, 16)}`);
         // só marca o mesmo valor (e o mesmo já pago) que estava na tela
         if (Math.abs(total - Number(d.valor)) > 0.001 || Math.abs(antes - (Number(d.jaPago) || 0)) > 0.001 || valor <= 0) throw new Erro(409, "o valor mudou; atualize e confira de novo");
-        doDia[k] = { ze, ifood, ...(adicional ? { adicional } : {}), ...(presente ? { presente } : {}), valor, forma: "dinheiro", em: agora(), por: sessao.nome };
+        doDia[k] = { ze, ifood, ...(app ? { app } : {}), ...(adicional ? { adicional } : {}), ...(presente ? { presente } : {}), valor, forma: "dinheiro", em: agora(), por: sessao.nome };
       }
       return { ...ant, pagos: { ...ant.pagos, [dia]: doDia } };
     }, d.desfazer ? "" : mbPixRef(dia, k));
@@ -9831,8 +9845,9 @@ function zvUmaVez(db, env, idadeMs) {
 // GET /api/ze/vivo (qualquer pessoa logada: não tem valor de venda)
 async function zeVivo(db, env) {
   if (!zvLigado(env)) return { ligado: false };
-  const d = await zvUmaVez(db, env, 55000);
+  const lido = await zvUmaVez(db, env, 55000);
   const t = Date.now();
+  const d = await entNoVivo(db, lido, t);
   const velho = !d.em || t - d.em > 5 * 60000;
   // em rota agora + visto em rota + entregou, tudo nos últimos 30 minutos, cada pessoa uma vez
   const loja = [
@@ -11230,6 +11245,246 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
     return { ok: true };
   }
   throw new Erro(404, "endereço não encontrado");
+}
+
+// ------------------------------------------------------------ v2027.01.01zb: motoqueiros da loja (página /entrega; Tálisson, 01/01)
+// O motoqueiro entra com celular e senha, lê o QR do pedido de entrega (ou digita o código) e vê SÓ os pedidos que estão com ele.
+// pedido_entrega (código, endereço, telefone, taxa, troco) é criada pelo pedido do cliente; aqui só se lê. O que é do motoqueiro fica em entrega_rota, com o mesmo id:
+// estado 'pegou' (leu o QR, ainda na loja), 'rota', 'entregue' ou 'voltou' (não conseguiu entregar: outro pode pegar). Nada aqui lança nem dá baixa no Linx.
+// motoboy = a mesma chave das Entregas Motoboy (login do Zé ou nome), para as entregas caírem na pessoa certa. Horas em milissegundos.
+const ENT_SESSAO = 30 * 86400000, ENT_CONVITE = 48 * 3600000, ENT_TRAVA = 5 * 60000;
+let entTabelaOk = false;
+async function entTabela(db) {
+  if (entTabelaOk) return;
+  await db.batch([
+    db.prepare("CREATE TABLE IF NOT EXISTS entrega_gente (motoboy TEXT PRIMARY KEY, nome TEXT NOT NULL, fone TEXT UNIQUE, senha TEXT, sal TEXT, convite TEXT, convite_ate INTEGER NOT NULL DEFAULT 0, erros INTEGER NOT NULL DEFAULT 0, trava_ate INTEGER NOT NULL DEFAULT 0, criado_em TEXT)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS entrega_sessao (token TEXT PRIMARY KEY, motoboy TEXT NOT NULL, expira INTEGER NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS entrega_rota (id INTEGER PRIMARY KEY, motoboy TEXT NOT NULL, nome TEXT, estado TEXT NOT NULL, pegou_em INTEGER, saiu_em INTEGER, entregue_em INTEGER, dia TEXT, sem_codigo INTEGER NOT NULL DEFAULT 0, motivo TEXT, erros INTEGER NOT NULL DEFAULT 0, trava_ate INTEGER NOT NULL DEFAULT 0)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS entrega_rota_quem ON entrega_rota(motoboy, estado)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS entrega_rota_estado ON entrega_rota(estado, entregue_em)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS entrega_rota_dia ON entrega_rota(dia)"),
+  ]);
+  entTabelaOk = true;
+}
+const entChave = (v) => String(v ?? "").trim().toLowerCase().slice(0, 120);
+function entFone(v) {
+  let n = String(v ?? "").replace(/\D/g, "");
+  if (n.length === 13 && n.startsWith("55")) n = n.slice(2);
+  if (!/^[1-9]\d9\d{8}$/.test(n)) throw new Erro(400, "escreva o celular com DDD, são 11 números");
+  return n;
+}
+// antes de existir o primeiro pedido de entrega, a tabela do cliente pode não estar criada
+const entSemTabela = (e) => /no such table/i.test(String((e && e.message) || e));
+const ENT_PEDIDO = "SELECT r.estado, r.pegou_em, r.saiu_em, r.entregue_em, r.sem_codigo, p.id, p.codigo, p.fone, p.endereco, p.obs, p.taxa, p.troco, v.cliente, v.forma, v.pagos, v.itens, v.centavos, v.status FROM entrega_rota r JOIN pedido_entrega p ON p.id=r.id JOIN vendas_montadas v ON v.id=r.id ";
+// depois de entregue, endereço e telefone do cliente somem da tela do motoqueiro
+function entMostra(x, nomes) {
+  const e = jsonOu(x.endereco, {}), b = { id: x.id, codigo: x.codigo, estado: x.estado, cliente: x.cliente || "Cliente", bairro: String(e.bairro || ""), total: x.centavos, forma: x.forma, pegou: x.pegou_em, saiu: x.saiu_em, entregue: x.entregue_em, cancelado: x.status === "cancelada" };
+  if (x.estado === "entregue" || b.cancelado) return b;
+  const t = (k) => String(e[k] || "").slice(0, 200), dinheiro = x.pagos ? 0 : x.forma === "Dinheiro" ? x.centavos : 0;
+  return { ...b, fone: String(x.fone || "").replace(/\D/g, ""), rua: t("rua"), numero: t("numero"), cidade: t("cidade"), cep: t("cep"), complemento: t("complemento"), referencia: t("referencia"), obs: String(x.obs || "").slice(0, 400), taxa: x.taxa || 0, pagos: x.pagos ? jsonOu(x.pagos, null) : null, recebe: dinheiro && x.troco > dinheiro ? x.troco : 0, itens: jsonOu(x.itens, []).map((i) => [papelNome(i, nomes), i[2]]) };
+}
+// a semana dele, dia a dia, como no Zé Entregador: o nosso app na hora; Zé e iFood como estão nas Entregas Motoboy (null = a loja ainda não leu aquele dia)
+async function entSemana(db, k, seg, hoje) {
+  const [doc, app] = await Promise.all([lerMeta(db, mbChave(seg)), mbApp(db, seg, mbMais(seg, 6))]), x = doc || {};
+  const dias = mbDias(seg).map((dia) => {
+    const ze = mbZeDoDia(x, dia);
+    return { dia, app: (app[dia] || {})[k] || 0, ze: ze ? ze[k] || 0 : null, ifood: ((x.ifoodPorDia || {})[dia] || {})[k] || 0 };
+  });
+  const p = seg <= mbAnterior() ? { valor: x.liberacao, meta: x.meta } : x.parcial || {};
+  return { dias, hoje, meta: p.valor == null ? null : { valor: p.valor, meta: p.meta ?? 82, em: p.em || null } };
+}
+async function entMeus(db, env, origem, eu) {
+  const dia = mbHojeAs6(), atual = mbMais(mbAnterior(), 7);
+  const [nomes, semana, passada] = await Promise.all([papelNomes(env, origem), entSemana(db, eu.motoboy, atual, dia), entSemana(db, eu.motoboy, mbMais(atual, -7), dia)]);
+  let l = [];
+  try {
+    l = (await db.prepare(ENT_PEDIDO + "WHERE r.motoboy=? AND (r.estado IN ('pegou','rota') OR (r.estado='entregue' AND r.dia=?)) ORDER BY r.pegou_em").bind(eu.motoboy, dia).all()).results || [];
+  } catch (e) { if (!entSemTabela(e)) throw e; }
+  const m = l.map((x) => entMostra(x, nomes));
+  return { ok: true, nome: eu.nome, semana, passada, pedidos: m.filter((x) => x.estado !== "entregue"), entregues: m.filter((x) => x.estado === "entregue").sort((a, b) => b.entregue - a.entregue) };
+}
+async function entEntrar(db, g) {
+  const token = tokenNovo();
+  await db.batch([
+    db.prepare("UPDATE entrega_gente SET erros=0, trava_ate=0 WHERE motoboy=?").bind(g.motoboy),
+    db.prepare("DELETE FROM entrega_sessao WHERE expira<?").bind(Date.now()),
+    db.prepare("INSERT INTO entrega_sessao VALUES (?,?,?)").bind(await resumoCodigo(token), g.motoboy, Date.now() + ENT_SESSAO),
+  ]);
+  return { token, nome: g.nome };
+}
+async function entEu(db, req) {
+  const t = String(req.headers.get("x-entrega") || "");
+  const g = /^[\w-]{43}$/.test(t) ? await db.prepare("SELECT g.motoboy, g.nome, g.erros, g.trava_ate, s.token, s.expira FROM entrega_sessao s JOIN entrega_gente g ON g.motoboy=s.motoboy WHERE s.token=? AND s.expira>? AND g.senha IS NOT NULL").bind(await resumoCodigo(t), Date.now()).first() : null;
+  if (!g) throw new Erro(401, "entre de novo");
+  if (g.expira < Date.now() + ENT_SESSAO - 86400000) await db.prepare("UPDATE entrega_sessao SET expira=? WHERE token=?").bind(Date.now() + ENT_SESSAO, g.token).run();
+  return g;
+}
+// 5 erros seguidos travam por 5 minutos. A conta soma no banco, então tentativas juntas não furam
+async function entErrou(db, tabela, campo, qual, maximo) {
+  await db.prepare(`UPDATE ${tabela} SET trava_ate=CASE WHEN erros+1>=${maximo} THEN ? ELSE trava_ate END, erros=CASE WHEN erros+1>=${maximo} THEN 0 ELSE erros+1 END WHERE ${campo}=?`).bind(Date.now() + ENT_TRAVA, qual).run();
+}
+async function entregaApi(db, env, req, metodo, caminho, corpo, origem) {
+  await entTabela(db);
+  if (metodo === "POST" && (caminho === "/api/entrega/convite" || caminho === "/api/entrega/cadastrar")) {
+    const d = await corpo(), c = String(d.convite || "");
+    const g = /^[0-9a-f]{32}$/.test(c) ? await db.prepare("SELECT motoboy, nome, convite FROM entrega_gente WHERE convite=? AND convite_ate>?").bind(await resumoCodigo(c), Date.now()).first() : null;
+    if (!g) throw new Erro(410, "esse link já foi usado ou venceu, peça outro na loja");
+    if (caminho.endsWith("convite")) return { ok: true, nome: g.nome };
+    const fone = entFone(d.fone), senha = validarSenhaNova(d.senha), sal = aleatorioHex(16), guarda = await hashPin(senha, sal);
+    let r;
+    try {
+      r = await db.prepare("UPDATE entrega_gente SET fone=?, senha=?, sal=?, convite=NULL, convite_ate=0 WHERE motoboy=? AND convite=? RETURNING motoboy, nome").bind(fone, guarda, sal, g.motoboy, g.convite).first();
+    } catch (e) {
+      if (/unique/i.test(String((e && e.message) || e))) throw new Erro(409, "esse celular já está no acesso de outro motoqueiro");
+      throw e;
+    }
+    if (!r) throw new Erro(410, "esse link já foi usado, peça outro na loja");
+    await db.batch([db.prepare("DELETE FROM entrega_sessao WHERE motoboy=?").bind(g.motoboy), sqlRegistro(db, g.nome, null, "motoqueiro criou a senha do app de entregas", null)]);
+    return entEntrar(db, r);
+  }
+  if (metodo === "POST" && caminho === "/api/entrega/entrar") {
+    const d = await corpo(), g = await db.prepare("SELECT * FROM entrega_gente WHERE fone=? AND senha IS NOT NULL").bind(entFone(d.fone)).first();
+    if (g && g.trava_ate > Date.now()) throw new Erro(429, "muitas tentativas erradas, espere 5 minutos");
+    if (!g || !(await confereHash(String(d.senha ?? "").trim(), g.sal, g.senha))) {
+      if (g) await entErrou(db, "entrega_gente", "motoboy", g.motoboy, 5);
+      throw new Erro(403, "celular ou senha incorretos");
+    }
+    return entEntrar(db, g);
+  }
+  const eu = await entEu(db, req), t = Date.now();
+  const meus = () => entMeus(db, env, origem, eu);
+  if (metodo === "GET" && caminho === "/api/entrega/eu") return meus();
+  if (metodo !== "POST") throw new Erro(404, "endereço não encontrado");
+  if (caminho === "/api/entrega/sair") {
+    await db.prepare("DELETE FROM entrega_sessao WHERE token=?").bind(eu.token).run();
+    return { ok: true };
+  }
+  if (caminho === "/api/entrega/ler") {
+    if (eu.trava_ate > t) throw new Erro(429, "muitos códigos errados, espere 5 minutos");
+    const codigo = String((await corpo()).codigo || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    let p = null;
+    if (/^[A-Z2-9]{6}$/.test(codigo)) try {
+      p = await db.prepare("SELECT p.id, v.status, r.estado, r.motoboy, r.nome FROM pedido_entrega p JOIN vendas_montadas v ON v.id=p.id LEFT JOIN entrega_rota r ON r.id=p.id WHERE p.codigo=?").bind(codigo).first();
+    } catch (e) { if (!entSemTabela(e)) throw e; }
+    if (!p) {
+      await entErrou(db, "entrega_gente", "motoboy", eu.motoboy, 10);
+      throw new Erro(404, "não achei pedido de entrega com esse código, confira no papel");
+    }
+    if (p.status === "cancelada") throw new Erro(409, "esse pedido foi cancelado, devolva os produtos no caixa");
+    if (p.estado === "entregue") throw new Erro(409, "esse pedido já foi entregue");
+    const meu = p.motoboy === eu.motoboy && (p.estado === "pegou" || p.estado === "rota");
+    if (!meu) {
+      // dois motoqueiros lendo o mesmo papel: só um fica com o pedido
+      const r = await db.prepare("INSERT INTO entrega_rota (id, motoboy, nome, estado, pegou_em) VALUES (?,?,?,'pegou',?) ON CONFLICT(id) DO UPDATE SET motoboy=excluded.motoboy, nome=excluded.nome, estado='pegou', pegou_em=excluded.pegou_em, saiu_em=NULL, motivo=NULL, erros=0, trava_ate=0 WHERE entrega_rota.estado='voltou' RETURNING id").bind(p.id, eu.motoboy, eu.nome, t).first();
+      if (!r) {
+        const q = await db.prepare("SELECT nome FROM entrega_rota WHERE id=?").bind(p.id).first();
+        throw new Erro(409, `esse pedido já está com ${(q && q.nome) || "outro motoqueiro"}`);
+      }
+      await sqlRegistro(db, eu.nome, null, "motoqueiro pegou a entrega", { id: p.id, codigo }).run();
+    }
+    if (eu.erros) await db.prepare("UPDATE entrega_gente SET erros=0 WHERE motoboy=?").bind(eu.motoboy).run();
+    return { ...(await meus()), abre: p.id };
+  }
+  // saiu da loja: vale para todos os pedidos que ele já leu, como uma rota só
+  if (caminho === "/api/entrega/saiu") {
+    const r = (await db.prepare("UPDATE entrega_rota SET estado='rota', saiu_em=? WHERE motoboy=? AND estado='pegou' AND id IN (SELECT id FROM vendas_montadas WHERE status<>'cancelada') RETURNING id").bind(t, eu.motoboy).all()).results || [];
+    if (r.length) await sqlRegistro(db, eu.nome, null, "motoqueiro saiu para entrega", { pedidos: r.map((x) => x.id) }).run();
+    return meus();
+  }
+  const m = /^\/api\/entrega\/(\d{1,12})\/(entregue|voltou|devolver)$/.exec(caminho);
+  if (!m) throw new Erro(404, "endereço não encontrado");
+  const id = Number(m[1]), d = await corpo(), naoEMais = () => new Erro(409, "esse pedido não está mais com você, atualize a tela");
+  const x = await db.prepare("SELECT r.estado, r.trava_ate, p.confirma, v.status FROM entrega_rota r JOIN pedido_entrega p ON p.id=r.id JOIN vendas_montadas v ON v.id=r.id WHERE r.id=? AND r.motoboy=?").bind(id, eu.motoboy).first();
+  if (!x) throw naoEMais();
+  if (m[2] === "entregue") {
+    if (x.estado === "entregue") return meus(); // toque repetido com a internet ruim
+    if (x.status === "cancelada") throw new Erro(409, "esse pedido foi cancelado, devolva os produtos no caixa");
+    if (x.estado !== "rota") throw new Erro(409, "toque primeiro em Saí para entrega");
+    const sem = d.semCodigo === true;
+    if (x.confirma && !sem) {
+      if (x.trava_ate > t) throw new Erro(429, "muitos números errados, espere 5 minutos");
+      if (!iguais(String(d.confirma || "").replace(/\D/g, ""), String(x.confirma))) {
+        await entErrou(db, "entrega_rota", "id", id, 5);
+        throw new Erro(400, "os 4 números não conferem, peça de novo ao cliente");
+      }
+    }
+    const r = await db.prepare("UPDATE entrega_rota SET estado='entregue', entregue_em=?, dia=?, sem_codigo=? WHERE id=? AND motoboy=? AND estado='rota' RETURNING id").bind(t, mbHojeAs6(), x.confirma && sem ? 1 : 0, id, eu.motoboy).first();
+    if (!r) throw naoEMais();
+    await sqlRegistro(db, eu.nome, null, sem && x.confirma ? "motoqueiro entregou sem o código do cliente" : "motoqueiro entregou", { id }).run();
+    return meus();
+  }
+  if (m[2] === "devolver") {
+    const r = await db.prepare("DELETE FROM entrega_rota WHERE id=? AND motoboy=? AND estado='pegou' RETURNING id").bind(id, eu.motoboy).first();
+    if (!r) throw naoEMais();
+    await sqlRegistro(db, eu.nome, null, "motoqueiro devolveu o pedido antes de sair", { id }).run();
+    return meus();
+  }
+  const motivo = String(d.motivo || "").replace(/\s+/g, " ").trim().slice(0, 120);
+  if (!motivo) throw new Erro(400, "diga o que aconteceu");
+  const r = await db.prepare("UPDATE entrega_rota SET estado='voltou', motivo=? WHERE id=? AND motoboy=? AND estado='rota' RETURNING id").bind(motivo, id, eu.motoboy).first();
+  if (!r) throw naoEMais();
+  await sqlRegistro(db, eu.nome, null, "motoqueiro não conseguiu entregar", { id, motivo }).run();
+  return meus();
+}
+// tela da loja (Entregas Motoboy > App dos motoqueiros): quem tem acesso e o que está na rua. Criar e tirar acesso é só do administrador
+async function entregadores(db, sessao, metodo, corpo) {
+  if (!(await mbPode(db, sessao))) throw new Erro(403, "peça ao administrador para liberar as Entregas Motoboy para você");
+  await entTabela(db);
+  let link = null;
+  if (metodo === "POST") {
+    const d = await corpo();
+    if (d.acao === "soltar") {
+      const id = Number(d.id) || 0, r = await db.prepare("UPDATE entrega_rota SET estado='voltou', motivo='a loja tirou do motoqueiro' WHERE id=? AND estado IN ('pegou','rota') RETURNING nome").bind(id).first();
+      if (!r) throw new Erro(409, "esse pedido já não está com o motoqueiro");
+      await sqlRegistro(db, sessao.nome, null, "tirou a entrega do motoqueiro", { id, motoqueiro: r.nome }).run();
+    } else {
+      exigirAdmin(sessao);
+      const k = entChave(d.motoboy);
+      if (!k) throw new Erro(400, "motoqueiro inválido");
+      if (d.acao === "convite") {
+        const nome = String(d.nome || "").replace(/\s+/g, " ").trim().slice(0, 60);
+        if (nome.length < 2) throw new Erro(400, "escreva o nome do motoqueiro");
+        link = aleatorioHex(16);
+        // acesso novo derruba o antigo: serve para quem esqueceu a senha ou trocou de celular
+        await db.batch([
+          db.prepare("INSERT INTO entrega_gente (motoboy, nome, convite, convite_ate, criado_em) VALUES (?,?,?,?,?) ON CONFLICT(motoboy) DO UPDATE SET nome=excluded.nome, fone=NULL, senha=NULL, sal=NULL, convite=excluded.convite, convite_ate=excluded.convite_ate, erros=0, trava_ate=0").bind(k, nome, await resumoCodigo(link), Date.now() + ENT_CONVITE, agora()),
+          db.prepare("DELETE FROM entrega_sessao WHERE motoboy=?").bind(k),
+          sqlRegistro(db, sessao.nome, null, "criou acesso de motoqueiro", { motoqueiro: nome }),
+        ]);
+      } else if (d.acao === "tirar") {
+        await db.batch([
+          db.prepare("DELETE FROM entrega_sessao WHERE motoboy=?").bind(k),
+          db.prepare("DELETE FROM entrega_gente WHERE motoboy=?").bind(k),
+          sqlRegistro(db, sessao.nome, null, "tirou acesso de motoqueiro", { motoqueiro: k.split("@")[0] }),
+        ]);
+      } else throw new Erro(400, "ação inválida");
+    }
+  } else if (metodo !== "GET") throw new Erro(404, "endereço não encontrado");
+  const atual = mbMais(mbAnterior(), 7), dia = mbHojeAs6();
+  const [pix, s1, s2, gente, rota] = await Promise.all([
+    lerMeta(db, MB_PIX), lerMeta(db, mbChave(atual)), lerMeta(db, mbChave(mbMais(atual, -7))),
+    db.prepare("SELECT motoboy, nome, fone, senha IS NOT NULL AS tem, convite_ate FROM entrega_gente").all(),
+    db.prepare("SELECT r.id, r.nome, r.estado, r.pegou_em, r.saiu_em, r.entregue_em, r.sem_codigo, r.motivo, v.cliente, v.centavos FROM entrega_rota r JOIN vendas_montadas v ON v.id=r.id WHERE r.estado IN ('pegou','rota') OR (r.estado='voltou' AND r.pegou_em>?) OR (r.estado='entregue' AND r.dia=?) ORDER BY r.pegou_em DESC LIMIT 80").bind(Date.now() - 36 * 3600000, dia).all(),
+  ]);
+  const g = new Map((gente.results || []).map((x) => [x.motoboy, x])), ks = new Set([...Object.keys(pix || {}), ...g.keys()]);
+  for (const s of [s1, s2]) for (const por of [s && s.ze, ...Object.values((s && s.zeDias) || {}), ...Object.values((s && s.zeParcial) || {}).map((x) => x.por)]) for (const k of Object.keys(por || {})) ks.add(k);
+  const lista = [...ks].map((k) => {
+    const x = g.get(k) || {};
+    return { motoboy: k, nome: ((pix || {})[k] || {}).nome || x.nome || "", login: k.includes("@") ? k.split("@")[0] : "", fone: x.fone || "", acesso: x.tem ? "sim" : x.convite_ate > Date.now() ? "convite" : "" };
+  });
+  return { ok: true, link, lista, rota: rota.results || [], admin: !!sessao.admin };
+}
+// quadro Motoqueiros: quem está com entrega nossa também conta como em rota, junto com o que o Zé informa
+async function entNoVivo(db, d, t) {
+  let l = [];
+  try { l = (await db.prepare("SELECT id, motoboy, estado, saiu_em, entregue_em FROM entrega_rota WHERE estado='rota' OR (estado='entregue' AND entregue_em>?)").bind(t - ZV_JANELA).all()).results || []; } catch (e) { if (!entSemTabela(e)) throw e; }
+  if (!l.length) return d;
+  const r = { ...d, rota: { ...d.rota }, entregas: { ...d.entregas } };
+  for (const x of l) {
+    if (x.estado === "rota") r.rota[x.motoboy] = (r.rota[x.motoboy] || 0) + 1;
+    else r.entregas["app" + x.id] = [x.motoboy, x.entregue_em, x.saiu_em];
+  }
+  return r;
 }
 
 // ------------------------------------------------------------ entrada

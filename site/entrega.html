@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffcc00" />
+    <meta name="robots" content="noindex" />
+    <meta name="apple-mobile-web-app-title" content="Entregas" />
+    <title>Entregas, Sertão Beer</title>
+    <link rel="manifest" href="/entrega.webmanifest" />
+    <link rel="icon" href="/icones/icone-192.png" />
+    <link rel="apple-touch-icon" href="/icones/icone-192.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap" />
+    <link rel="stylesheet" href="/entrega.css" />
+  </head>
+  <body>
+    <header class="topo"><b>sertão beer</b><span id="sub">entregas</span></header>
+    <main id="tela"><p class="aviso">Carregando</p></main>
+    <div id="barra" class="barra" hidden></div>
+    <div id="camera" class="camera" hidden>
+      <video playsinline muted></video><i></i>
+      <p id="cam-st" role="status">Aponte para o QR Code do papel</p>
+      <button type="button" data-cam-fecha>Fechar</button>
+    </div>
+    <noscript><p class="aviso">Ligue o JavaScript do navegador para usar.</p></noscript>
+    <script src="/entrega.js"></script>
+  </body>
+</html>
