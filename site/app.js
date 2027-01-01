@@ -3773,7 +3773,8 @@
     if (!(S.usuario && S.usuario.admin)) return topo + htmlPbEquipe(id, det, v);
     const q = pgVendas(id);
     const chegou = q.ze.em || q.ifd.em || q.temLinx;
-    const canal = [["Zé", q.ze.em, q.ze.total], ["iFood", q.ifd.em, q.ifd.total], ["Loja", q.temLinx, q.balcao]].filter((x) => x[1]).map(([n, , t]) => `<span>${n} ${brl(t).replace(/^R\$\s*/, "")}</span>`).join(" ");
+    // v2027.01.01v: uma linha por plataforma, com o faturamento e quantos pedidos saíram (os mesmos da soma: Zé só concluídos, iFood sem os cancelados)
+    const canal = [["Zé", q.ze.em, q.ze.total, q.ze.n], ["iFood", q.ifd.em, q.ifd.total, q.ifd.n], ["Loja", q.temLinx, q.balcao]].filter((x) => x[1]).map(([n, , t, k]) => `<span class="pn-nm">${n} ${brl(t).replace(/^R\$\s*/, "")}${k == null ? "" : ` · <b>${k} ${k === 1 ? "pedido" : "pedidos"}</b>`}</span>`).join("");
     const vendas = pnNum(pnAb("vendas"), `Vendas de ${id === turnoHojeCal() ? "hoje" : dia(id)}`, chegou ? brl(q.total) : "—", chegou ? canal : "ainda sem pedidos");
     const c = pgCaixaD(id);
     const n = c.sem.length;
