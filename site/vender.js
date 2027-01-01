@@ -69,7 +69,7 @@
   }
   function htmlVagas() {
     var l = d.esperando.slice().reverse().map(function (x) {
-      var s = x.envio === "registrada" ? (x.envio_det ? ["Veja o aviso", "r"] : ["Falta dar baixa", "g"]) : x.envio ? [CURTO[x.envio], x.envio === "erro" ? "r" : "g"] : [x.por === "QR Code" ? "Pediu pelo QR Code" : "Esperando no caixa", "y"];
+      var s = x.envio === "registrada" ? (x.envio_det ? ["Veja o aviso", "r"] : ["Falta dar baixa", "g"]) : x.envio ? [CURTO[x.envio], x.envio === "erro" ? "r" : "g"] : [x.alterou ? "Cliente alterou o pedido" : x.por === "QR Code" ? "Pediu pelo QR Code" : "Esperando no caixa", "y"];
       return htmlRapido(x, htmlVaga('data-vd-ver="' + x.id + '"', x.tipo === "ifood" ? "iFood " + x.pedido : x.cliente || "Venda " + x.id, x.itens.reduce(function (n, i) { return n + i[2]; }, 0), x.centavos, s[0], s[1]));
     }), livres = [];
     vagas.forEach(function (n, i) {

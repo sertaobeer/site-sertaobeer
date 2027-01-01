@@ -38,14 +38,14 @@
   // o pedido inteiro; os outros que estão esperando ficam em uma linha e abrem ao clicar
   function htmlPedido(p) {
     var it = p.itens || [], resto = (p.tipos || 0) - it.length, pergunta = junto && sim === p.id;
-    return '<div class="qa-c qa-q"><div class="qa-h"><small>Chegou um pedido</small><b>' + esc(p.cliente) + "</b></div>" + fecha(p.id, p.cliente) +
+    return '<div class="qa-c qa-q"><div class="qa-h"><small>' + (p.alterou ? "O cliente alterou o pedido" : "Chegou um pedido") + '</small><b>' + esc(p.cliente) + "</b></div>" + fecha(p.id, p.cliente) +
       (it.length ? "<ul>" + it.map(function (i) { return "<li><b>" + i[2] + "x</b><span>" + esc(nomeDe(i)) + "</span></li>"; }).join("") + (resto > 0 ? "<li><b></b><span>e mais " + resto + (resto === 1 ? " produto" : " produtos") + "</span></li>" : "") + "</ul>" : "") +
       '<dl><div><dt>Pagamento</dt><dd>' + esc(p.forma || "Veja no pedido") + "</dd></div><div><dt>" + p.un + (p.un === 1 ? " item" : " itens") + "</dt><dd>" + brl(p.centavos) + "</dd></div></dl>" +
       (p.erro ? '<p class="qa-e">' + esc(p.erro) + "</p>" : "") +
       (pergunta ? '<p class="qa-s">Recebeu ' + brl(p.centavos) + " em " + esc(p.forma) + '? A nota sai na hora.</p><div class="qa-f"><button type="button" data-qa-nsim>Ainda não</button><button type="button" class="p" data-qa-sim="' + p.id + '">Confirmar</button></div>'
         : '<div class="qa-f"><button type="button" class="' + (junto ? "" : "p") + '" data-qa="' + p.id + '">Abrir pedido</button>' + (junto ? '<button type="button" class="p" data-qa-junto="' + p.id + '">Lançar e dar baixa</button>' : "") + "</div>") + "</div>";
   }
-  function htmlLinha(p) { return '<div class="qa-c qa-o"><button type="button" data-qa-foco="' + p.id + '"><b>' + esc(p.cliente) + "</b><span>" + brl(p.centavos) + (p.forma ? ", " + esc(p.forma) : "") + "</span></button>" + fecha(p.id, p.cliente) + "</div>"; }
+  function htmlLinha(p) { return '<div class="qa-c qa-o"><button type="button" data-qa-foco="' + p.id + '"><b>' + esc(p.cliente) + "</b><span>" + (p.alterou ? "Alterado, " : "") + brl(p.centavos) + (p.forma ? ", " + esc(p.forma) : "") + "</span></button>" + fecha(p.id, p.cliente) + "</div>"; }
   function htmlIndo(p) {
     var e = p.envio, ruim = e === "erro" || e === "registrada", fim = e === "baixada", dois = e === "bfila" || e === "bmontando";
     return '<div class="qa-c qa-i' + (ruim ? " r" : fim ? " g" : "") + '"><div><b>' + esc(p.cliente) + ", " + brl(p.centavos) + "</b><span>" +
@@ -174,10 +174,10 @@
   // a mesma notificação que chega pelo servidor: a etiqueta igual faz uma ficar no lugar da outra
   function foraDoSite(p) {
     if (permissao() !== "granted") return; // sempre, mesmo com o site na frente (dois monitores)
-    var t = "Chegou um pedido: " + p.cliente, o = { body: texto(p) + (p.forma ? ", " + p.forma : "") + ". Clique para abrir.", icon: "/icones/icone-192.png" };
+    var t = (p.alterou ? "Pedido alterado: " : "Chegou um pedido: ") + p.cliente, o = { body: texto(p) + (p.forma ? ", " + p.forma : "") + ". Clique para abrir.", icon: "/icones/icone-192.png" };
     function direto() { try { var n = new Notification(t, o); n.onclick = function () { n.close(); window.focus(); abre(p.id); }; } catch (e) { /* sem notificação neste navegador */ } }
     if (!reg || !reg.active) return direto();
-    reg.active.postMessage({ mostra: { pedido: p.id, cliente: p.cliente, un: p.un, centavos: p.centavos, forma: p.forma, tipos: p.tipos, itens: (p.itens || []).map(function (i) { return [i[0], nomeDe(i), i[2]]; }) }, som: !mudo });
+    reg.active.postMessage({ mostra: { pedido: p.id, cliente: p.cliente, un: p.un, centavos: p.centavos, forma: p.forma, alterou: p.alterou, tipos: p.tipos, itens: (p.itens || []).map(function (i) { return [i[0], nomeDe(i), i[2]]; }) }, som: !mudo });
   }
   // fecha as notificações de pedido que alguém já abriu
   function limpa() {
@@ -223,7 +223,8 @@
   function chegou(p) {
     var s = sessao(), g = le();
     if (!s || !g || !document.body.classList.contains("vd-pode")) return Promise.resolve(false);
-    var x = { id: p.pedido, cliente: p.cliente, un: p.un, centavos: p.centavos, forma: p.forma, itens: p.itens, tipos: p.tipos };
+    var x = { id: p.pedido, cliente: p.cliente, un: p.un, centavos: p.centavos, forma: p.forma, alterou: p.alterou, itens: p.itens, tipos: p.tipos };
+    if (x.alterou) lista = lista.filter(function (y) { return y.id !== x.alterou; }); // o antigo sai na hora
     if (!lista.some(function (y) { return y.id === x.id; })) lista = lista.concat([x]);
     if (x.id <= g.ate) { pinta(); return Promise.resolve(!mudo); }
     g.ate = x.id; grava(g); pinta();

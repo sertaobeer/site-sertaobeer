@@ -82,3 +82,11 @@ ul { list-style: none; margin: 0; padding: 0; }
 .resumo li.total { border: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; }
 .outro { width: 100%; min-height: 48px; margin-top: 14px; border: 1px solid #b9b9c1; border-radius: 8px; background: #fff; font-weight: 600; }
 .lei { margin: 22px 0 8px; color: var(--cinza); font-size: 13px; text-align: center; }
+.outro.forte { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 54px; border-color: var(--ink); background: var(--ink); color: #fff; font-size: 16px; font-weight: 700; }
+.outro.forte svg { width: 20px; height: 20px; fill: none; stroke: var(--y); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.outro.forte:disabled { opacity: 0.6; }
+.outro.forte + .lei { margin: 10px 0 4px; }
+.altera { margin: 14px 0; padding: 12px 14px 6px; border: 1.5px solid var(--ink); border-radius: 10px; }
+.altera p { margin: 0; }
+.altera b { display: block; margin-bottom: 4px; }
+.altera button { min-height: 44px; padding: 0; border: 0; background: none; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
