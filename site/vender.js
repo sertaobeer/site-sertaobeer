@@ -431,7 +431,7 @@
     if (feita.junto && indo(feita)) t = (baixando(feita) ? "2 de 2: " : "1 de 2: ") + t;
     return '<div class="vd-env ' + (e === "baixada" ? "registrada" : e || "") + '"><div class="vd-env-t"><b role="status">' + t + "</b>" + (e === "erro" ? "" : '<b id="vd-pct">' + n + "%</b>") + "</div>" +
       (e === "erro" ? "" : '<div class="vd-barra" role="progressbar" aria-label="' + t + '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + n + '"><i style="width:' + n + '%"></i></div>') +
-      '<span id="vd-passo">' + esc(e === "erro" ? acento(feita.envio_det || "") : e === "baixada" ? "Venda finalizada no Linx" + (feita.tipo === "balcao" ? "." : ", sem imprimir o comprovante.") : e === "registrada" ? "O pedido está na aba Delivery. Já pode mexer no computador." + (podeBaixar(feita) ? " Quando receber, toque em Recebi, dar baixa." : d.caixa && d.caixa.nome && !d.caixa.eu ? " Falta dar baixa." : " Falta dar baixa.") + (feita.envio_det ? " " + feita.envio_det : "") : passo()) + "</span></div>";
+      '<span id="vd-passo">' + esc(e === "erro" ? acento(feita.envio_det || "") : e === "baixada" ? "Venda finalizada no Linx" + (feita.tipo === "balcao" ? "." : ", sem imprimir o comprovante.") + (noPapel(feita) ? "" : " Voltando para os pedidos.") : e === "registrada" ? "O pedido está na aba Delivery. Já pode mexer no computador." + (podeBaixar(feita) ? " Quando receber, toque em Recebi, dar baixa." : d.caixa && d.caixa.nome && !d.caixa.eu ? " Falta dar baixa." : " Falta dar baixa.") + (feita.envio_det ? " " + feita.envio_det : "") : passo()) + "</span></div>";
   }
   // enquanto procura o pedido dá para parar; depois que começou a cobrar no Linx (45%), não
   function podeParar() { return baixando(feita) && andou() < 45 && (podeJa() || feita.baixou || feita.junto); }
@@ -442,9 +442,18 @@
     if (pr && !podeParar()) pr.remove();
     b.setAttribute("aria-valuenow", n); b.firstChild.style.width = n + "%"; $("#vd-pct").textContent = n + "%"; $("#vd-passo").textContent = passo();
   }
+  // v2027.01.01o: terminou a baixa, mostra "Baixa feita" por 2 segundos e volta para os pedidos (Tálisson, 01/01). Quem mandou imprimir nesse meio tempo fica
+  function voltaSo(id) {
+    relogio = setTimeout(function () {
+      if (vista !== "feita" || !feita || feita.id !== id || !$("#vd-corpo") || noPapel(feita)) return;
+      if (d) d.esperando = d.esperando.filter(function (y) { return y.id !== id; });
+      vista = "inicio"; feita = null; certeza = 0; $("#modal").scrollTop = 0; carregar();
+    }, 2000);
+  }
   // acompanha o pedido até o programinha responder
   function seguir() {
     clearTimeout(relogio);
+    if (vista === "feita" && feita && feita.envio === "baixada") return voltaSo(feita.id);
     if (vista !== "feita" || !feita || !indo(feita)) return;
     relogio = setTimeout(function () {
       if (vista !== "feita" || !feita || !$("#vd-corpo")) return;
