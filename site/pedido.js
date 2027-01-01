@@ -18,7 +18,6 @@
   function limpo(s) { return String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
   function brl(c) { return "R$\u00a0" + (c / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function svg(d) { return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + DES[d] + '"/></svg>'; }
-  function quadro(d, nome, attr, cor) { return '<button class="quadro ' + (cor || "") + '" type="button" ' + attr + ">" + svg(d) + "<span>" + nome + "</span></button>"; }
   function noPedido() { return Object.keys(rascunho.itens).filter(function (c) { return porCod[c]; }).map(function (c) { return [porCod[c], rascunho.itens[c]]; }); }
   function total() { return noPedido().reduce(function (s, x) { return s + x[0].preco * x[1]; }, 0); }
   function levar() { return !!entrega && rascunho.modo === "entrega"; }
@@ -46,7 +45,7 @@
   function qtosCascos(n) { return n === 1 ? "1 casco vazio" : n + " cascos vazios"; }
   function htmlCascos() {
     var k = cascos();
-    return k ? '<section class="casco"><h2>Cerveja retornável</h2><p>' + (levar() ? "O motoqueiro recebe os cascos na entrega. Sem eles, ele volta com o pedido." : "Traga os cascos e troque no caixa.") + '</p><label class="aceite"><input type="checkbox" id="casco"' + (rascunho.tem === k.n ? " checked" : "") + "><span><b>Tenho " + qtosCascos(k.n) + "</b><small>" + esc(k.txt) + '</small></span></label><button class="apaga" type="button" data-semcasco>Não tenho, tirar do pedido</button></section>' : "";
+    return k ? '<section class="casco marca"><label class="aceite"><input type="checkbox" id="casco"' + (rascunho.tem === k.n ? " checked" : "") + "><span><b>Tenho " + qtosCascos(k.n) + "</b><small>" + esc(k.txt) + (levar() ? ". Sem eles, o motoqueiro volta com o pedido." : ". Traga e troque no caixa.") + '</small></span></label><button class="apaga" type="button" data-semcasco aria-label="Não tenho os cascos, tirar do pedido">Não tenho</button></section>' : "";
   }
   function perguntaCasco(p, sim) {
     var d = document.createElement("dialog"); d.className = "pergunta"; d.setAttribute("aria-labelledby", "pergunta-t");
@@ -159,7 +158,7 @@
   // floquinho: toda cerveja da loja sai gelada (Tálisson, 01/01)
   function gelada(p) { return p.tipo === "cervejas" ? '<small class="gelo">' + svg("gelo") + "Cerveja gelada</small>" : ""; }
   function htmlCartao(p) {
-    return "<li>" + F.html(p.cod, p) + '<span class="nome">' + esc(p.nome) + gelada(p) + "</span><b>" + brl(p.preco) + '</b><span class="qtd" data-q="' + esc(p.cod) + '">' + htmlQtd(p) + "</span></li>";
+    return "<li>" + F.html(p.cod, p) + '<span class="nome">' + esc(p.nome) + gelada(p) + "</span><span class=\"pe\"><b>" + brl(p.preco) + '</b><span class="qtd" data-q="' + esc(p.cod) + '">' + htmlQtd(p) + "</span></span></li>";
   }
   function htmlLinha(p) {
     return "<li>" + F.html(p.cod, p) + '<span class="nome">' + esc(p.nome) + gelada(p) + "<b>" + brl(p.preco) + '</b></span><span class="qtd" data-q="' + esc(p.cod) + '">' + htmlQtd(p) + "</span></li>";
