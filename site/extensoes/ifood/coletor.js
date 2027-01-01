@@ -71,6 +71,8 @@ export function coletarIfood(modo, execId) {
       const maxPag = modo === "ideal" ? 150 : modo === "ativos" ? 300 : 3000;
       for (let pag = 1; pag <= maxPag; pag++) {
         if (modo === "ideal" && !(await esperaAte(comEtiqueta, 40000))) break; // página que não carregou: manda como incompleto
+        // v4.5: o botão liga/desliga aparece um pouco depois do nome; sem esperar, o produto ativo ia para o site como desligado
+        await esperaAte(() => { const l = linhas(); return l.length > 0 && l.every((x) => x.ativo !== null); }, 8000);
         linhas().forEach((x) => { if (!vistos.has(x.id)) { vistos.add(x.id); todos.push(x); } });
         document.title = `⏳ Lendo p/ Sertão Beer: pág. ${pag} (${todos.length}) – NÃO FECHE`;
         if (pag === 1 || pag % 5 === 0) progresso(`página ${pag}, ${todos.length} produtos`);
