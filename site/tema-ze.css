@@ -872,6 +872,7 @@ button.ch-na:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
 @keyframes nt-desl { from { transform: translateX(13px); } }
 @keyframes nt-gira { to { transform: rotate(360deg); } }
 @media (max-width: 600px) {
+  .ld-nt.desl:not(.ruim) { border-color: #9aa3af; } /* o painel do celular também é preto */
   .ld-nts { left: 10px; right: 10px; bottom: auto; top: calc(10px + env(safe-area-inset-top)); width: auto; }
   @keyframes nt-entra { from { opacity: 0; transform: translateY(-24px); } }
 }
