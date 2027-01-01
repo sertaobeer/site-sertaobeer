@@ -834,11 +834,18 @@ button.ch-na:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
 .ld-pb { min-height: 44px; padding: 0 2px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 600; text-decoration: underline; cursor: pointer; }
 .ld-pb:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; border-radius: 6px; }
 #ld-ped h4 { margin: 10px 0 4px; }
-.ld-aviso { position: fixed; z-index: 60; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); max-width: 620px; margin: 0 auto; display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-radius: 8px; background: #0e0e10; color: #fff; font-size: 14.5px; line-height: 1.35; }
-.ld-aviso.ruim { box-shadow: 0 0 0 3px #ffcc00; }
-.ld-aviso span { flex: 1; }
-.ld-aviso b { display: block; }
-.ld-aviso button { flex: none; min-width: 44px; min-height: 44px; border: 0; border-radius: 8px; background: transparent; color: #ffcc00; font: inherit; font-weight: 650; cursor: pointer; }
+.ld-nts { position: fixed; z-index: 60; left: 12px; right: 12px; bottom: calc(16px + env(safe-area-inset-bottom)); max-width: 440px; margin: 0 auto; display: grid; gap: 8px; pointer-events: none; }
+.ld-nt { pointer-events: auto; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 4px 6px 14px; border-radius: 10px; background: #0e0e10; color: #fff; font-size: 14.5px; line-height: 1.3; animation: ld-nt .18s ease-out; }
+.ld-nt span { flex: 1; min-width: 0; }
+.ld-nt b { display: block; }
+.ld-nt svg { flex: none; fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.ld-nt.ok svg { stroke: #4ade80; }
+.ld-nt.ruim { background: #b3261e; }
+.ld-nt button { flex: none; min-width: 44px; min-height: 44px; border: 0; border-radius: 8px; background: transparent; color: #fff; font: inherit; font-size: 18px; cursor: pointer; }
+.ld-nt button[data-act] { font-size: 14.5px; font-weight: 650; text-decoration: underline; }
+@keyframes ld-nt { from { opacity: 0; transform: translateY(8px); } }
+@media (max-width: 1000px) { body:has(.pn-bar):not(:has(.modal)) .ld-nts { bottom: calc(70px + env(safe-area-inset-bottom)); } }
+@media (prefers-reduced-motion: reduce) { .ld-nt { animation: none; } }
 /* barra de pesquisa de produto, na tela inicial e na janela (v2026.12.29x) */
 .pb-mudar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 14px; border-radius: 8px; background: var(--surface); color: var(--ink); }
 .pb-mudar > div { flex: 0 1 auto; min-width: 0; }
