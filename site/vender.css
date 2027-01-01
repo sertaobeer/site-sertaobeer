@@ -566,7 +566,7 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-ent .vd-rel { display: inline-block; margin: 0 0 8px; }
 .vd-esp { display: flex; align-items: center; gap: 12px; margin: 8px 0 6px; font-size: 14px; text-align: left; }
 .vd-esp > span:last-child > b { display: block; font-size: 15.5px; font-weight: 800; }
-/* v2027.01.01zq: lançar de novo a venda que não está no Linx */
+/* v2027.01.01zr: lançar de novo a venda que não está no Linx */
 .vd-tiles > .vd-falta.vd-rel { flex: 1 1 100%; margin: 0; padding: 14px; background: #fff3c4; }
 .vd-tiles > .vd-rel p { font-weight: 400; }
 .vd-rel .b { display: flex; flex-wrap: wrap; gap: 8px; }

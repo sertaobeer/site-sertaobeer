@@ -288,7 +288,7 @@
     if (d.chegouPedido) chegou(d.chegouPedido).then(function (ok) { if (e.ports[0]) e.ports[0].postMessage(ok); });
   });
   window.pedidoVisto = visto;
-  // v2027.01.01zq: o Vender avisa o que mandou para o Linx. Se der problema, o aviso vermelho aparece em qualquer tela do site (Tálisson, 01/01)
+  // v2027.01.01zr: o Vender avisa o que mandou para o Linx. Se der problema, o aviso vermelho aparece em qualquer tela do site (Tálisson, 01/01)
   window.pedidoSegue = function (v) {
     indo = indo.filter(function (p) { return p.id !== v.id; }).concat([{ id: v.id, cliente: v.cliente || (v.pedido ? "iFood " + v.pedido : "Venda " + v.id), centavos: v.centavos, envio: v.envio, so: 1, bx: !!v.junto || v.envio === "bfila" }]);
     gravaIndo(); pinta(); segue();

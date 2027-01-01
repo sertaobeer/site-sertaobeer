@@ -10082,7 +10082,7 @@ function venderRecebido(d, pagos, forma, centavos) {
 // Programinha no computador do caixa: pega um pedido por vez e REGISTRA (guarda na aba Delivery). Baixa só quando alguém toca em "Recebi, dar baixa" (v9.5 ou mais nova): envio bfila, bmontando e, no fim, baixada.
 // Pedido que ninguém pegou em 5 min vence, para não ser montado depois de já lançado à mão. O que começou a ser montado nunca volta sozinho para a fila.
 const VENDER_VENCE = 5 * 60000, VENDER_MONTA = 6 * 60000;
-// v2027.01.01zq: "Lançar de novo" uma venda que o site achava que estava no Linx e a baixa não encontrou (venda 94, Tálisson, 01/01).
+// v2027.01.01zr: "Lançar de novo" uma venda que o site achava que estava no Linx e a baixa não encontrou (venda 94, Tálisson, 01/01).
 // O programinha guarda o número do que já registrou e não lança o mesmo número duas vezes, então cada nova vez vai com outro: 94, 100094, 200094. No site continua 94.
 const VENDER_VEZ = 100000, VENDER_SUMIU = /ja pode ter sido baixada|nao vi nenhum pedido nela/i;
 const numLinx = (v) => v.id + (v.vez || 0) * VENDER_VEZ;
@@ -10895,7 +10895,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     if (!v) throw new Erro(409, "esse pedido já foi enviado ou saiu da lista");
     return { ok: true, venda: ler(v) };
   }
-  // v2027.01.01zq: lança de novo a venda que a baixa não achou no Linx. Só nesse caso, e a tela pede antes para a pessoa olhar no Linx, para não vender duas vezes
+  // v2027.01.01zr: lança de novo a venda que a baixa não achou no Linx. Só nesse caso, e a tela pede antes para a pessoa olhar no Linx, para não vender duas vezes
   const mL = /^\/api\/vender\/(\d+)\/lancar-de-novo$/.exec(caminho);
   if (metodo === "POST" && mL) {
     if (!(await pcLigado())) throw new Erro(409, "o programinha do caixa está desligado, abra ele no computador do caixa");

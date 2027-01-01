@@ -567,7 +567,7 @@
   // enquanto procura o pedido dá para parar; depois que começou a cobrar no Linx (45%), não
   function podeParar() { return baixando(feita) && andou() < 45 && (podeJa() || feita.baixou || feita.junto); }
   function sumiu() { return sumida(feita); }
-  // v2027.01.01zq: a baixa não achou o pedido no Linx / achou e não terminou. Recado para a hora da baixa não é erro
+  // v2027.01.01zr: a baixa não achou o pedido no Linx / achou e não terminou. Recado para a hora da baixa não é erro
   function sumida(x) { return x.envio === "registrada" && /ja pode ter sido baixada|nao vi nenhum pedido nela/i.test(x.envio_det || ""); }
   function semBaixa(x) { return x.envio === "registrada" && !!x.envio_det && !/^Na baixa|some R|use .*trocou|aumento/.test(x.envio_det); }
   function segueFora(x) { if (window.pedidoSegue) window.pedidoSegue(x); }
