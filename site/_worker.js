@@ -10234,7 +10234,7 @@ const CLI_TABELAS = [
   "CREATE INDEX IF NOT EXISTS vendas_quem ON vendas_montadas(quem)",
 ];
 const TERMOS_VERSAO = "2027-01-01", CLI_DIAS = 180, CLI_COOKIE = "sbcliente", ENTREGA_TAXA = 700;
-// v2027.01.01zl (pedido do Tálisson): a taxa faz parte do pedido no Linx, como acréscimo, igual ao iFood. Não precisa de produto cadastrado.
+// v2027.01.01zm (pedido do Tálisson): a taxa faz parte do pedido no Linx, como acréscimo, igual ao iFood. Não precisa de produto cadastrado.
 // Aqui ela é o item de código TAXA; o programinha 11.2 põe os R$ 7,00 no campo Desconto $ (com menos na frente) do produto de maior valor
 const TAXA_FORA = "TAXA", TAXA_FORA_ITEM = [TAXA_FORA, "TAXA DE ENTREGA", 0, ENTREGA_TAXA / 100];
 const PRECISA_TAXA = `Para a taxa de entrega entrar no Linx, abra a versão ${VENDER_TAXA} do programinha no computador do caixa.`;
