@@ -10010,7 +10010,7 @@ const venderPode = (quem, f) => !!f.admin || (Array.isArray(quem) ? quem.include
 const venderEmDinheiro = (pagos, forma, centavos) => pagos ? (pagos.find((p) => p[0] === "Dinheiro") || [0, 0])[1] : forma === "Dinheiro" ? centavos : 0;
 const venderReais = (c) => (c / 100).toFixed(2).replace(".", ",");
 // v2026.12.29zl: quem vende pode mudar o preço de cada unidade em até 70 centavos (Tálisson, 29/12). Item = [código, nome, quantidade, preço do Linx, ajuste em centavos]
-const VENDER_AJUSTE = 70, VENDER_ACRESCIMO = 9, VENDER_BAIXA = 9.7, VENDER_PAPEL = 10.5, VENDER_TODOS = 10.8, VENDER_QR = 11, VENDER_TAXA = 11.2;
+const VENDER_AJUSTE = 70, VENDER_ACRESCIMO = 9, VENDER_BAIXA = 9.7, VENDER_PAPEL = 10.5, VENDER_TODOS = 10.8, VENDER_QR = 11, VENDER_TAXA = 11.2, VENDER_MEIO = 11.3;
 // v2026.12.30x: todos lançam, mas a baixa é só da Juliana e do Tallyson, com o caixa do Linx no nome de um dos dois (Tálisson, 30/12). O programinha lê o nome na tela "Caixa Livre" e confere de novo antes de cada baixa
 const venderPalavras = (n) => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z]+/).filter((x) => x && !/^(d[aeo]s?|e)$/.test(x)).map((x) => x.replace(/th/g, "t").replace(/y/g, "i").replace(/(.)\1/g, "$1")); // Tallyson, Thalisson e Tálisson dão a mesma palavra
 async function venderCaixa(db, sessao, ligado) {
@@ -10621,23 +10621,40 @@ function papelNome(x, nomes) {
   const limpo = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), n = nomes.get(String(x[0])), puro = limpo(x[1]);
   return n && limpo(n).split(/[^a-z0-9]+/).some((w) => w.length > 1 && !/^(\d+(ml|g|l)?|cerveja|lata|long|neck|vinho|de|do|da|com|sem)$/.test(w) && puro.includes(w)) ? n : x[1];
 }
-function papelLinhas(v, nomes, e, qr) {
+// v2027.01.01zt (Tálisson): papel do delivery pela metade. K = QR Code de 17 mm com o código ao lado, só a versão 11.3 desenha
+function papelEntrega(v, nomes, e, qr, meio) {
   const itens = JSON.parse(v.itens), pagos = v.pagos ? JSON.parse(v.pagos) : [[v.forma, v.centavos]], rs = (c) => "R$ " + venderReais(c), un = itens.reduce((a, x) => a + (ehTaxa(x) ? 0 : x[2]), 0);
-  const l = [["T", v.alterou || v.mudou_loja ? "PEDIDO ALTERADO" : e ? "ENTREGA" : v.origem ? "PEDIDO DO QR CODE" : v.tipo === "ifood" ? "PEDIDO DO IFOOD" : "PEDIDO DO BALCÃO", String(v.criado_em || "").replace(/^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d).*$/, "$2/$1 $3")], ["C", v.tipo === "ifood" ? "iFood " + v.pedido : v.cliente || "Venda " + v.id, ""], ...(v.origem ? [["N", "Pedido " + v.id, ""]] : []), ...(v.fone && !e ? [["N", `Celular: (${v.fone.slice(0, 2)}) ${v.fone.slice(2, 7)}-${v.fone.slice(7)}`, ""]] : []), ...(v.alterou || v.mudou_loja ? [["N", "Jogue fora o papel anterior", ""]] : []), ["H", "", ""]];
-  if (e) {
-    const a = e.endereco || {}, f = e.fone || "";
-    l.push(["I", `${a.rua}, ${a.numero}`, ""], ["I", a.bairro || "", ""]);
-    for (const t of [a.complemento, a.referencia && "Ref.: " + a.referencia, f && `Celular: (${f.slice(0, 2)}) ${f.slice(2, 7)}-${f.slice(7)}`, e.obs && "Obs.: " + e.obs]) if (t) l.push(["N", t, ""]);
-    l.push(["H", "", ""]);
-  }
+  const a = e.endereco || {}, f = e.fone || v.fone || "", rua = String(a.rua || "").trim(), num = String(a.numero || "").trim(), mudou = v.alterou || v.mudou_loja;
+  const l = [["T", (mudou ? "ALTERADO " : "ENTREGA ") + v.id, String(v.criado_em || "").replace(/^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d).*$/, "$2/$1 $3")], ["G", v.cliente || "Venda " + v.id, ""]];
+  if (mudou) l.push(["N", "Jogue fora o papel anterior", ""]);
+  // quem repete o número no fim da rua não sai com ele duas vezes
+  l.push(["I", [rua, num && !rua.split(/[\s,]+/).slice(1).includes(num) ? num : "", a.bairro].filter(Boolean).join(", "), ""]);
+  const ref = [a.complemento, a.referencia && "Ref.: " + a.referencia].filter(Boolean).join(". ");
+  const fone = f && `(${f.slice(0, 2)}) ${f.slice(2, 7)}-${f.slice(7)}`;
+  if (ref || fone) l.push(ref ? ["N", ref, fone] : ["N", "Celular: " + fone, ""]);
+  if (e.obs) l.push(["I", "Obs.: " + e.obs, ""]);
+  l.push(["H", "", ""]);
+  for (const x of itens) l.push(ehTaxa(x) ? ["N", "Taxa de entrega", rs((Math.round(x[3] * 100) + (x[4] || 0)) * x[2])] : ["I", `${x[2]}x ${papelNome(x, nomes)}`, rs((Math.round(x[3] * 100) + (x[4] || 0)) * x[2])]);
+  l.push(["H", "", ""], ["G", "Total", rs(v.centavos)]);
+  pagos.forEach((p, i) => l.push(["I", "Pagamento: " + p[0], pagos.length > 1 ? rs(p[1]) : i ? "" : un + (un === 1 ? " item" : " itens")]));
+  if (v.recebido) l.push(["I", "Levar troco para " + rs(v.recebido), "Troco " + rs(v.recebido - venderEmDinheiro(v.pagos ? pagos : null, v.forma, v.centavos))]);
+  const cs = cascosDe(itens);
+  if (cs) l.push(["I", `Receber ${cs.n} ${cs.n === 1 ? "casco" : "cascos"}: ${cs.txt}`, ""]);
+  l.push(["H", "", ""]);
+  if (qr && meio) l.push(["K", qr.join("/"), e.codigo + "|Motoqueiro: leia o QR ou digite|Só maiores de 18: ver documento"]);
+  else l.push(["G", "Código " + e.codigo, ""], ...(qr ? [["Q", qr.join("/"), ""]] : []), ["N", "Só para maiores de 18: confira o documento", ""]);
+  return l;
+}
+function papelLinhas(v, nomes, e, qr, meio) {
+  if (e) return papelEntrega(v, nomes, e, qr, meio);
+  const itens = JSON.parse(v.itens), pagos = v.pagos ? JSON.parse(v.pagos) : [[v.forma, v.centavos]], rs = (c) => "R$ " + venderReais(c), un = itens.reduce((a, x) => a + (ehTaxa(x) ? 0 : x[2]), 0);
+  const l = [["T", v.alterou || v.mudou_loja ? "PEDIDO ALTERADO" : v.origem ? "PEDIDO DO QR CODE" : v.tipo === "ifood" ? "PEDIDO DO IFOOD" : "PEDIDO DO BALCÃO", String(v.criado_em || "").replace(/^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d).*$/, "$2/$1 $3")], ["C", v.tipo === "ifood" ? "iFood " + v.pedido : v.cliente || "Venda " + v.id, ""], ...(v.origem ? [["N", "Pedido " + v.id, ""]] : []), ...(v.fone ? [["N", `Celular: (${v.fone.slice(0, 2)}) ${v.fone.slice(2, 7)}-${v.fone.slice(7)}`, ""]] : []), ...(v.alterou || v.mudou_loja ? [["N", "Jogue fora o papel anterior", ""]] : []), ["H", "", ""]];
   for (const x of itens) l.push(["I", `${x[2]}x ${papelNome(x, nomes)}`, rs((Math.round(x[3] * 100) + (x[4] || 0)) * x[2])]);
   l.push(["H", "", ""], ["G", "Total", rs(v.centavos)], ["N", un + (un === 1 ? " unidade" : " unidades"), ""]);
   for (const p of pagos) l.push(["P", "Pagamento: " + p[0], pagos.length > 1 ? rs(p[1]) : ""]);
   const cs = v.por === "QR Code" ? cascosDe(itens) : null;
   if (cs) l.push(["P", `Receber ${cs.n} ${cs.n === 1 ? "casco" : "cascos"}: ${cs.txt}`, ""]);
-  if (v.recebido) l.push(["N", e ? "Levar troco para " + rs(v.recebido) : "Deu " + rs(v.recebido), "Troco " + rs(v.recebido - venderEmDinheiro(v.pagos ? pagos : null, v.forma, v.centavos))]);
-  // o desenho do QR Code só a versão 11.0 do programinha sabe imprimir; nas outras sai o código escrito
-  if (e) l.push(["H", "", ""], ["N", "Motoqueiro: leia o QR Code ou digite o código", ""], ["C", "Código " + e.codigo, ""], ...(qr ? [["Q", qr.join("/"), ""]] : []), ["N", "Confira o documento: venda proibida para menores de 18 anos", ""]);
+  if (v.recebido) l.push(["N", "Deu " + rs(v.recebido), "Troco " + rs(v.recebido - venderEmDinheiro(v.pagos ? pagos : null, v.forma, v.centavos))]);
   return l;
 }
 // v2027.01.01zo (pedido do Tálisson): o pedido de delivery sai na DELIVERY; sem ela no computador, sai junto com a retirada
@@ -10677,7 +10694,7 @@ async function venderPrograma(db, req, caminho, d, env) {
     const pp = papeis ? await db.prepare("UPDATE vendas_montadas SET papel='indo', papel_ms=?, papel_det=NULL WHERE papel='fila' AND id=(SELECT id FROM vendas_montadas WHERE papel='fila' AND papel_ms>? AND status<>'cancelada' ORDER BY papel_ms LIMIT 1) RETURNING *").bind(Date.now(), vivo).first() : null;
     if (pp) {
       const [i, quer, querEnt, nomes] = await Promise.all([lerMeta(db, "vender_impressoras"), lerMeta(db, "vender_impressora"), lerMeta(db, "vender_impressora_ent"), papelNomes(env, new URL(req.url).origin)]), e = (await entregasDe(db, [pp.id]))[pp.id];
-      return { venda: null, esperou: true, papel: { id: pp.id, impressora: e ? papelImpressoraEnt(i, querEnt, quer) : papelImpressora(i, quer), linhas: papelLinhas(pp, nomes, e, e && versao >= VENDER_QR ? entregaQr(new URL(req.url).origin, e.codigo) : null).map((x) => ({ e: x[0], a: x[1], b: x[2] })) } };
+      return { venda: null, esperou: true, papel: { id: pp.id, impressora: e ? papelImpressoraEnt(i, querEnt, quer) : papelImpressora(i, quer), linhas: papelLinhas(pp, nomes, e, e && versao >= VENDER_QR ? entregaQr(new URL(req.url).origin, e.codigo) : null, versao >= VENDER_MEIO).map((x) => ({ e: x[0], a: x[1], b: x[2] })) } };
     }
     const v0 = await db.prepare(`UPDATE vendas_montadas SET envio=CASE envio WHEN 'bfila' THEN 'bmontando' ELSE 'montando' END, envio_ms=?, envio_det=NULL, envio_pct=10, envio_passo=NULL WHERE id=(SELECT id FROM vendas_montadas WHERE envio IN ${filas} AND status='esperando' ORDER BY envio='bfila' DESC, envio_ms, id LIMIT 1) AND envio IN ${filas} RETURNING *`).bind(Date.now()).first();
     if (!v0) return { venda: null, esperou: esperar };
