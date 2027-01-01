@@ -1,0 +1,92 @@
+/* v2027.01.01zk: tela de entrada com a logomarca oficial e o Menu em duas colunas (pedidos do Tálisson, 01/01/2027) */
+
+/* ---------- entrada ---------- */
+body:has(.entrada) .top, body:has(.entrada) .aba-turnos, body:has(.entrada) .turnos { display: none !important; }
+body:has(.entrada) .wrap { max-width: none; padding: 0 !important; }
+body:has(.entrada) .layout { display: block; margin: 0; padding: 0; }
+body:has(.entrada) .main { max-width: none; margin: 0; padding: 0; }
+.entrada { display: flex; flex-direction: column; align-items: center; min-height: 100vh; min-height: 100dvh; box-sizing: border-box; padding: calc(7vh + env(safe-area-inset-top, 0px)) 20px calc(20px + env(safe-area-inset-bottom, 0px)); }
+.ent-marca img { display: block; width: 168px; height: 168px; }
+.login { display: flex; flex-direction: column; flex: 1; width: 100%; max-width: 380px; margin-top: 26px; }
+.login h2 { margin: 0 0 14px; font-size: 21px; font-weight: 700; letter-spacing: -0.02em; text-align: center; }
+.login .lead { margin: 0 0 12px; color: var(--muted); text-align: center; }
+.login .aviso { margin: 0 0 12px; color: var(--bad); font-weight: 600; text-align: center; }
+.login .aviso.bom { color: var(--ok); }
+.login .aviso:empty { display: none; }
+.login .nomes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.login .chip { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 52px; padding: 7px 12px 7px 8px; border: 1px solid #d9d9de; border-radius: 12px; background: #fff; color: #0e0e10; font-size: 15.5px; font-weight: 600; text-align: left; transform: none; transition: none; }
+.login .chip:hover { border-color: #0e0e10; background: #fff; transform: none; }
+.login .chip i { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #0e0e10; color: #fc0; font-size: 15px; font-style: normal; font-weight: 700; }
+.login .chip span { min-width: 0; overflow-wrap: anywhere; line-height: 1.15; }
+.login .chip:focus-visible, .login .l-troca:focus-visible, .login .reserva:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+.login.tem .nomes { grid-template-columns: 1fr auto; align-items: center; margin-bottom: 14px; }
+.login.tem .chip[aria-pressed="false"], .login:not(.tem) .l-troca { display: none; }
+.login.tem .chip { border-color: transparent; padding-left: 0; background: none; color: inherit; font-size: 18px; }
+.login .l-troca { min-height: 44px; padding: 0 4px; border: 0; background: none; color: inherit; font: inherit; font-size: 14.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.login .l-corpo { align-items: stretch; gap: 12px; }
+.login .l-corpo h4 { font-size: 17px; }
+.login .l-corpo .lead { margin: 0; text-align: left; }
+.login .l-corpo .pin, .login .l-corpo .btn.primary { max-width: none; }
+.login .l-corpo .pin span { margin-left: 0; color: inherit; font-size: 14px; }
+.login .l-corpo .pin input { min-height: 52px; padding: 8px 16px !important; border: 1px solid #b9b9c0; border-radius: 12px !important; background: #fff; color: #0e0e10; font-size: 17px; }
+.login .l-corpo .btn.primary { min-height: 52px; border-radius: 12px; font-size: 16.5px; font-weight: 700; }
+.login .ver-senha { color: inherit; min-height: 32px; }
+.login .reserva { align-self: center; min-height: 44px; padding: 0 8px; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.login .emerg { margin-top: auto; opacity: 0.75; font-size: 13px; }
+.login.tem .emerg { display: none; }
+
+/* opção A, branca */
+.ent-a { background: #fff; }
+
+/* opção B, amarela com o caneco */
+.ent-b { padding: 0; background: #fc0; }
+.ent-b .ent-marca { display: grid; place-items: end center; width: 100%; height: calc(33vh + env(safe-area-inset-top, 0px)); min-height: 210px; overflow: hidden; }
+.ent-b .ent-marca img { width: auto; height: max(190px, calc(33vh - 20px)); }
+.ent-b .login { box-sizing: border-box; max-width: none; margin: 0; padding: 26px 20px calc(14px + env(safe-area-inset-bottom, 0px)); border-top: 4px solid #0e0e10; background: #fff; }
+.ent-b .login > * { width: 100%; max-width: 380px; margin-left: auto; margin-right: auto; }
+.ent-b .login .reserva { width: auto; }
+
+/* opção C, preta */
+.ent-c { background: #0e0e10; color: #fff; }
+.ent-c .login h2, .ent-c .login h4 { color: #fff; }
+.ent-c .login .lead { color: #c9c9d0; }
+.ent-c .login .aviso { color: #ff9d94; }
+.ent-c .login .aviso.bom { color: #7fe0a3; }
+.ent-c .login .chip { border-color: #3a3a40; background: #1b1b1f; color: #fff; }
+.ent-c .login .chip:hover { border-color: #fc0; }
+.ent-c .login .chip i { background: #fc0; color: #0e0e10; }
+.ent-c .login.tem .chip { border-color: transparent; background: none; }
+.ent-c .login .btn.primary { border-color: #fc0; background: #fc0; color: #0e0e10; }
+
+@media (min-width: 900px) {
+  .entrada { flex-direction: row; justify-content: center; padding: 0; }
+  .ent-marca, .ent-b .ent-marca { flex: 0 0 44%; display: grid; place-items: center; width: auto; height: auto; align-self: stretch; }
+  .ent-marca img { width: min(360px, 30vw); height: auto; }
+  .ent-b .ent-marca { place-items: end center; }
+  .ent-b .ent-marca img { width: auto; height: 78vh; }
+  .login { flex: 0 1 400px; max-width: 400px; margin: auto; padding: 40px 0; }
+  .ent-b .login { flex: 1; display: flex; justify-content: center; align-self: stretch; margin: 0; padding: 40px; border-top: 0; border-left: 4px solid #0e0e10; }
+  .login .emerg, .ent-b .login .emerg { margin-top: 18px; }
+}
+
+/* ---------- Menu ---------- */
+.menu { width: 440px; }
+.menu-troca { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin: 0 0 8px; padding: 3px; border-radius: 12px; background: #ececef; }
+.menu-troca button { min-height: 40px; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: #3f3f46; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.menu-troca [aria-pressed="true"] { background: #0e0e10; color: #fff; }
+.menu-troca button:focus-visible { outline: 3px solid var(--ink); outline-offset: 1px; }
+.menu-g { display: grid; grid-template-columns: 1fr 1fr; gap: 0 4px; }
+.menu-g + .menu-g { margin-top: 5px; padding-top: 7px; }
+.menu-lbl { grid-column: 1 / -1; margin: 0 8px 1px; color: var(--muted); font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.menu .mi { min-height: 40px; padding: 3px 8px; gap: 9px; border-radius: 9px; }
+.menu .mi-ic { width: 20px !important; height: 20px !important; border: 0; background: none; color: inherit; }
+.menu .mi-ic svg { width: 19px !important; height: 19px !important; }
+.menu .mi-t b { font-size: 14px; font-weight: 550; line-height: 1.15; }
+.menu-pe { display: grid; grid-template-columns: 1fr 1fr; gap: 0 4px; margin: 0; padding: 0; border: 0; }
+.menu-pe .mi { width: 100%; }
+.menu-pe .versao { order: 9; grid-column: 1 / -1; margin: 4px 8px 0; }
+@media (max-width: 1000px) {
+  .menu { width: calc(100vw - 16px); max-width: 560px; }
+  .menu .mi { min-height: 36px; padding-top: 2px; padding-bottom: 2px; }
+  .menu-g + .menu-g { margin-top: 3px; padding-top: 5px; }
+}

@@ -1067,163 +1067,6 @@ input.money {
 }
 
 /* ---------- tela de entrada ---------- */
-.entrada {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 40px;
-  padding-bottom: 24px;
-}
-.palco {
-  position: relative;
-  overflow: hidden;
-  width: 100vw;
-  margin: -26px calc(50% - 50vw) 0;
-  padding: 56px 16px 72px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  border-bottom: 1px solid var(--line);
-  background-image:
-    linear-gradient(var(--grid) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-  background-size: 76px 76px;
-  background-position: center -1px;
-}
-.palco::before,
-.palco::after {
-  content: "";
-  position: absolute;
-  border-radius: 50%;
-  pointer-events: none;
-}
-.palco::before {
-  width: 640px;
-  height: 640px;
-  left: -330px;
-  top: -340px;
-  background: radial-gradient(circle at 70% 70%, color-mix(in srgb, var(--line-strong) 75%, transparent), var(--bg) 70%);
-}
-.palco::after {
-  width: 560px;
-  height: 560px;
-  right: -300px;
-  bottom: -330px;
-  background: radial-gradient(circle at 30% 30%, color-mix(in srgb, var(--line-strong) 75%, transparent), var(--bg) 70%);
-}
-.palco > * {
-  position: relative;
-  z-index: 1;
-}
-.manuscrito {
-  font-family: var(--script);
-  font-weight: 400;
-  font-size: clamp(110px, 17vw, 210px);
-  line-height: 0.95;
-  letter-spacing: 0;
-  color: var(--ink);
-  -webkit-text-stroke: clamp(2px, 0.35vw, 4px) currentColor;
-  margin: 0 0 8px;
-  animation: escreve 1.4s var(--ease) both;
-}
-.palco h2 {
-  font-size: clamp(32px, 5vw, 58px);
-  font-weight: 500;
-  letter-spacing: -0.04em;
-  line-height: 1.08;
-  color: var(--headline);
-  max-width: 18ch;
-}
-.palco h2 em {
-  color: var(--ink);
-  font-weight: 600;
-}
-.login {
-  width: 100%;
-  max-width: 680px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 18px;
-  animation: sobe 0.7s 0.25s var(--ease) both;
-}
-.login h3 {
-  font-size: 22px;
-}
-.login .nomes {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-}
-.login .linha {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-  align-items: center;
-  width: 100%;
-}
-.login .pin {
-  position: relative;
-  flex: 1 1 280px;
-  max-width: 420px;
-}
-.login .pin input {
-  width: 100%;
-  border-radius: 999px !important;
-  min-height: 50px;
-  padding: 10px 20px 10px 48px !important;
-  font-size: 16px;
-  letter-spacing: 0.2em;
-}
-.login .pin::before {
-  content: "";
-  position: absolute;
-  left: 18px;
-  top: 50%;
-  width: 16px;
-  height: 16px;
-  margin-top: -9px;
-  background: currentColor;
-  color: var(--muted);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2.5'/%3E%3Cpath d='M8 11V8a4 4 0 0 1 8 0v3'/%3E%3C/svg%3E")
-    center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2.5'/%3E%3Cpath d='M8 11V8a4 4 0 0 1 8 0v3'/%3E%3C/svg%3E")
-    center / contain no-repeat;
-  z-index: 1;
-}
-.login .btn.primary {
-  min-height: 50px;
-  padding: 12px 30px;
-  font-size: 15.5px;
-}
-.login .aviso {
-  color: var(--bad);
-  font-weight: 500;
-  margin: 0;
-}
-.login .reserva {
-  background: none;
-  border: 0;
-  padding: 4px 8px;
-  font: inherit;
-  font-size: 13px;
-  color: var(--muted);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.login .reserva:hover {
-  color: var(--ink, currentColor);
-}
-.login .lead {
-  color: var(--muted);
-  margin: 0;
-  max-width: 52ch;
-}
 
 /* pedidos cancelados ou expirados */
 tr.fora td {
@@ -1544,10 +1387,6 @@ tr.fora td.num {
 .fonte-card:hover .tile img,
 .com-selo:hover .tile img,
 .receber .rc-topo .tile img,
-.integra:hover .tile img {
-  filter: none;
-  opacity: 1;
-}
 .fontes-txt {
   display: flex;
   flex-direction: column;
@@ -2041,66 +1880,6 @@ body.sem-rolagem {
 }
 
 /* ---------- tela de entrada: sol do sertão e cartão flutuante ---------- */
-.palco::before {
-  background: radial-gradient(circle at 70% 70%, rgba(242, 171, 26, 0.28), transparent 68%);
-}
-.palco::after {
-  background: radial-gradient(circle at 30% 30%, rgba(242, 171, 26, 0.2), transparent 68%);
-}
-.palco {
-  padding-bottom: 120px;
-}
-.integra {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  margin: 22px 0 0;
-  padding: 6px 16px 6px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface) 80%, transparent);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-  font-size: 14px;
-  color: var(--muted);
-  animation: sobe 0.7s 0.5s var(--ease) both;
-}
-.integra .tile {
-  --t: 28px;
-}
-.integra:hover .pilha .tile {
-  transform: none;
-}
-.entrada {
-  gap: 0;
-}
-.login {
-  position: relative;
-  z-index: 2;
-  margin-top: -78px;
-  max-width: 640px;
-  padding: 30px 28px 24px;
-  border-radius: 28px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  box-shadow: 0 40px 80px -42px rgba(14, 14, 16, 0.45);
-}
-.login::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 0%), var(--accent-soft), transparent 70%);
-  opacity: 0;
-  transition: opacity 0.4s ease;
-  pointer-events: none;
-}
-.login:hover::before {
-  opacity: 1;
-}
-.login > * {
-  position: relative;
-}
 
 /* ---------- caixas que respondem ao mouse ---------- */
 .gaveta {
@@ -2147,10 +1926,6 @@ body.sem-rolagem {
   .rc-passo .atalho-btn {
     grid-column: 1 / -1;
     justify-self: start;
-  }
-  .login {
-    margin-top: -60px;
-    padding: 24px 18px 20px;
   }
 }
 @media (max-width: 520px) {

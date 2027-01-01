@@ -775,6 +775,13 @@
         ${p.senha === "confirmar" ? `<button type="button" class="reserva" data-esqueci>Não lembro o PIN antigo</button>` : ""}
         ${p.conectado ? `<button type="button" class="reserva" data-nao-sou>Não sou ${nome}</button>` : ""}`;
   }
+  // v2027.01.01zk: entrada com a logomarca oficial; escolheu o nome, os outros somem e fica só a senha
+  const ENT_MARCA = '<div class="ent-marca"><img src="/icones/selo.svg" alt="Sertão Beer" width="200" height="200"></div>';
+  function entTitulo() {
+    const t = $("#l-tit");
+    const p = t && (S.pessoas || []).find((x) => x.id === $("#l-quem").value);
+    if (t) t.textContent = !p ? "Quem vai entrar?" : p.senha === "ok" ? "Digite sua senha" : p.senha === "chave" ? "Digite a chave" : "Falta a sua senha";
+  }
   const focaSenha = () => {
     const i = document.querySelector(".login .pin input");
     if (i) i.focus();
@@ -811,7 +818,7 @@
     fecharModal();
     document.body.classList.remove("em-ajustes");
     mostrarUsuario();
-    $("#main").innerHTML = `<div class="entrada so-senha"><form class="login" id="f-login" autocomplete="off"><input type="hidden" id="l-quem" value="${p.id}"><div class="l-corpo" id="l-corpo">${htmlSenha(p)}</div></form></div>`;
+    $("#main").innerHTML = `<div class="entrada ent-a so-senha">${ENT_MARCA}<form class="login tem" id="f-login" autocomplete="off"><input type="hidden" id="l-quem" value="${p.id}"><div class="l-corpo" id="l-corpo">${htmlSenha(p)}</div></form></div>`;
   }
   async function enviarLogin() {
     const id = $("#l-quem").value;
@@ -885,33 +892,26 @@
     const chips = pessoas
       .map(
         (p) =>
-          `<button type="button" class="chip" data-quem="${esc(p.id)}" aria-pressed="${p.id === marcado ? "true" : "false"}">${esc(p.nome)}</button>`,
+          `<button type="button" class="chip" data-quem="${esc(p.id)}" aria-pressed="${p.id === marcado ? "true" : "false"}"><i aria-hidden="true">${esc(p.nome.charAt(0).toUpperCase())}</i><span>${esc(p.nome)}</span></button>`,
       )
       .join("");
     const vazio = !lista.length
       ? `<p class="lead">Nenhum funcionário cadastrado ainda. O administrador entra primeiro e cadastra a equipe no menu, em <b>Equipe e ajustes</b>.</p>`
       : "";
-    $("#main").innerHTML = `<div class="entrada">
-      <section class="palco">
-        <p class="manuscrito" aria-hidden="true">caixa</p>
-        <h2>Onde o caixa do Zé e do iFood <em>fecha certo.</em></h2>
-        <p class="integra"><span class="pilha">${selo("ze")}${selo("ifood")}</span><span>Zé Delivery e iFood, num caixa só</span></p>
-      </section>
-      <form class="login" id="f-login" autocomplete="off">
-        <h3>Quem está usando agora?</h3>
-        <p class="lead">Toque no seu nome. Tudo o que você lançar fica registrado com ele.</p>
+    $("#main").innerHTML = `<div class="entrada ent-a">
+      ${ENT_MARCA}
+      <form class="login${marcado ? " tem" : ""}" id="f-login" autocomplete="off">
+        <h2 id="l-tit">${marcado ? "Digite sua senha" : "Quem vai entrar?"}</h2>
         ${vazio}${aviso ? `<p class="aviso${avisoOk ? " bom" : ""}" role="status">${esc(aviso)}</p>` : ""}
         <input type="hidden" id="l-quem" value="${marcado}">
-        <div class="nomes" role="group" aria-label="Seu nome">${chips}</div>
+        <div class="nomes" role="group" aria-label="Seu nome">${chips}${so1 ? "" : `<button type="button" class="l-troca" data-l-troca>Trocar</button>`}</div>
         <div class="l-corpo" id="l-corpo">${htmlSenha(pessoas.find((p) => p.id === marcado))}</div>
-        ${comReserva ? "" : `<button type="button" class="reserva" data-reserva>Acesso de emergência</button>`}
+        ${comReserva ? "" : `<button type="button" class="reserva emerg" data-reserva>Acesso de emergência</button>`}
       </form>
     </div>`;
-    pintaMarcas();
+    entTitulo();
     setTimeout(() => {
-      const c = document.querySelector(".login .chip");
       if (marcado !== "" && document.querySelector(".login .pin input")) focaSenha();
-      else if (c) c.focus({ preventScroll: true });
     }, 50);
   }
   function mostrarUsuario() {
@@ -979,7 +979,7 @@
       S.view = "painel";
       guardarSessao();
       mostrarUsuario();
-      msg(`Olá, ${esc(r.nome)}. Na troca de turno, clique em <b>Trocar usuário</b> no alto da página.`, "ok");
+      msg(`Olá, ${esc(r.nome)}. Na troca de turno, toque em <b>Trocar usuário</b> no Menu.`, "ok");
       await carregar();
       if (r.admin) {
         let eq = [];
@@ -1005,6 +1005,7 @@
     } catch (_) {}
     S.sessao = "";
     S.usuario = null;
+    S.ultimoQuem = ""; // trocar usuário mostra todos os nomes
     S.roboChecado = false;
     guardarSessao();
     msg("");
@@ -4006,7 +4007,7 @@
     if (nome === "Caixa" && !adm) return x(`data-act="puxar-linx" data-t="${id}"`, IC_INI.lx, "Puxar do Linx") + x('data-act="abrir-caixa"', IC_ABR, "Abertura do caixa") + x(`data-act="copiar-resumo" data-t="${id}"`, IC_INI.wpp, "Mensagem do fechamento");
     if (nome === "Produtos no Zé e iFood") return x('data-act="desativado"', IC_DES, "Avisar produto desativado");
     if (nome === "Caixa") return x(`data-act="puxar-linx" data-t="${id}"`, IC_INI.lx, "Puxar do Linx") + x('data-ver="resumo"', IC_INI.res, "Resumo de hoje");
-    if (nome === "Pedidos") return x('data-ver="pedidos"', IC_INI.ped, "Ver pedidos");
+    if (nome === "Pedidos e entregas") return x('data-ver="pedidos"', IC_INI.ped, "Ver pedidos");
     if (nome === "Financeiro") return ult ? x(`data-act="copiar-resumo" data-semana="1" data-t="${ult}"`, IC_INI.wpp, "Resumo da semana") : "";
     if (nome === "Compras e estoque" && adm)
       return `<a class="pg-gi" href="https://inventario-sertao.nobrelar.workers.dev" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true">${IC_INI.inv}</svg><span>Inventário</span></a>`;
@@ -4015,7 +4016,7 @@
   // grupo com uma tela só abre direto; em Ajustes o botão Robôs entra um pouco depois, então ele sempre mostra a lista
   const pgDireto = (g) => g.itens.length === 1 && g.nome !== "Ajustes" && !pgExtras(g.nome);
   const PN_CASA = '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z" />';
-  const PG_CURTO = { "Compras e estoque": "Compras", "Produtos no Zé e iFood": "Produtos" };
+  const PG_CURTO = { "Pedidos e entregas": "Pedidos", "Compras e estoque": "Compras", "Produtos no Zé e iFood": "Produtos" };
   function htmlPgGrupos() {
     const G = pgGrupos();
     const pix = $("#btn-pix .px-n");
@@ -4038,7 +4039,7 @@
     const mi = (id, tx) => { const el = $("#" + id); return el && !el.hidden ? `<button class="pg-gi" type="button" data-pg-mi="${id}"><span>${tx}</span></button>` : ""; };
     return `<nav class="pn-lado" aria-label="Menu"><button class="pn-logo" type="button" data-pn-inicio aria-label="sertão beer, ir para o início">sertão beer</button><button class="pg-gb on" type="button" data-pn-inicio><i>${sv(PN_CASA)}</i><span>Início</span></button>${G.map((g) => {
       return `${g.nome === antes ? contas : ""}<button class="pg-gb" type="button" data-pg-g="${esc(g.nome)}"${pgDireto(g) ? "" : ` aria-expanded="${g === ab}"`} aria-label="${esc(g.nome)}"><i>${svg(g.itens[g.nome === "Ajustes" ? g.itens.length - 1 : 0])}</i><span>${esc(PG_CURTO[g.nome] || g.nome)}</span></button>${g === ab ? lista : ""}`;
-    }).join("")}<button class="pg-gb" type="button" data-pn-turnos><i>${sv('<rect x="4" y="5" width="16" height="15" rx="2" /><path d="M8 3v4M16 3v4M4 10h16" />')}</i><span>Turnos</span></button>${!(S.usuario && S.usuario.admin) ? "" : `<button class="pg-gb" type="button" data-pg-hist aria-expanded="${!!PG_ADM.hist}"><i>${sv('<path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4M12 8v4.5l3 1.8" />')}</i><span>Histórico</span></button>`}<div class="pn-pe"><button class="pg-gb" type="button" data-pg-g="conta" aria-expanded="${conta}"><i>${sv('<circle cx="12" cy="8" r="3.5" /><path d="M5 20c.6-4 3.3-6 7-6s6.4 2 7 6" />')}</i><span>${esc((S.usuario && S.usuario.nome) || "")}</span></button>${conta ? `<div class="pg-gl">${mi("btn-minha-senha", "Trocar minha senha")}${mi("btn-instalar", "Instalar aplicativo")}${mi("btn-sair", "Trocar usuário")}<small>${esc(($("#menu .versao") || {}).textContent || "")}</small></div>` : ""}</div></nav>`;
+    }).join("")}<button class="pg-gb" type="button" data-pn-turnos><i>${sv('<rect x="4" y="5" width="16" height="15" rx="2" /><path d="M8 3v4M16 3v4M4 10h16" />')}</i><span>Turnos</span></button>${!(S.usuario && S.usuario.admin) ? "" : `<button class="pg-gb" type="button" data-pg-hist aria-expanded="${!!PG_ADM.hist}"><i>${sv('<path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4M12 8v4.5l3 1.8" />')}</i><span>Histórico</span></button>`}<div class="pn-pe"><button class="pg-gb" type="button" data-app-cliente><i>${sv('<path d="M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2" />')}</i><span>App do cliente</span></button><button class="pg-gb" type="button" data-pg-g="conta" aria-expanded="${conta}"><i>${sv('<circle cx="12" cy="8" r="3.5" /><path d="M5 20c.6-4 3.3-6 7-6s6.4 2 7 6" />')}</i><span>${esc((S.usuario && S.usuario.nome) || "")}</span></button>${conta ? `<div class="pg-gl">${mi("btn-minha-senha", "Trocar minha senha")}${mi("btn-instalar", "Instalar aplicativo")}${mi("btn-sair", "Trocar usuário")}<small>${esc(($("#menu .versao") || {}).textContent || "")}</small></div>` : ""}</div></nav>`;
   }
   document.addEventListener("click", (ev) => {
     if (ev.target.closest && ev.target.closest("[data-pg-hist]")) {
@@ -12721,7 +12722,25 @@
       $("#l-corpo").innerHTML = htmlSenha(p);
       const av = document.querySelector(".login > .aviso");
       if (av) av.remove();
+      $("#f-login").classList.add("tem");
+      entTitulo();
       focaSenha();
+      return;
+    }
+    if (b && b.dataset.lTroca !== undefined) {
+      const q = $("#l-quem").value;
+      $("#l-quem").value = "";
+      $("#l-corpo").innerHTML = "";
+      $("#f-login").classList.remove("tem");
+      document.querySelectorAll(".login .chip").forEach((c) => { c.setAttribute("aria-pressed", "false"); if (c.dataset.quem === q) c.focus(); });
+      entTitulo();
+      return;
+    }
+    // só neste aparelho: abre o aplicativo do cliente; a faixa de lá (pedido.js) traz de volta
+    if (b && b.dataset.painelLoja !== undefined) return fecharMenu();
+    if (b && b.dataset.appCliente !== undefined) {
+      try { sessionStorage.setItem("do-painel", "1"); } catch (_) {}
+      location.href = "/pedido";
       return;
     }
     if (b && b.dataset.esqueci !== undefined) return void esqueciSenha();

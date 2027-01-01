@@ -395,4 +395,11 @@
     Promise.all([busque(), conversa("GET", "conta").then(function (r) { conta = r.conta; if (conta && podeAvisar() && Notification.permission === "granted") return inscricao().then(function (s) { avisoLigado = !!s; }); }).catch(function () {})]).then(function (l) { if (l[0]) vai(feito ? "feito" : "lista", true); }, function (e) { tela.innerHTML = '<p class="aviso">' + esc(frase(e)) + '</p><button class="outro" type="button" data-denovo>Tentar de novo</button>'; });
   }
   comeca();
+  // v2027.01.01zk: quem veio do Menu do painel da loja volta por aqui. O cliente nunca vê esta faixa
+  try {
+    if (sessionStorage.getItem("do-painel") && localStorage.getItem("conf-sessao")) {
+      document.body.classList.add("do-painel");
+      document.body.insertAdjacentHTML("afterbegin", '<div class="faixa-painel"><span>App do cliente</span><a href="/">Voltar ao painel</a></div>');
+    }
+  } catch (e) { /* sem memória do navegador: fica sem a faixa */ }
 })();
