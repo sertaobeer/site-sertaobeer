@@ -303,13 +303,15 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-kt small.y { color: #7a5b00; font-weight: 600; }
 .vd-kt small.g { color: #12703a; font-weight: 600; }
 .vd-kt small.r { color: #b42318; font-weight: 700; }
+.vd-kt .w { color: #b42318; font-size: 13px; line-height: 1.35; }
 .vd-kt .p { display: grid; gap: 2px; margin-top: 7px; font-size: 13.5px; line-height: 1.35; }
 .vd-kt .p > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vd-kt .p b { display: inline-block; min-width: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .vd-kp { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 14px; padding: 8px 0 11px; border-top: 1px solid #e4e4e8; }
 .vd-kp p { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 700; }
 .vd-kp.s p { flex: 1 0 100%; }
-.vd-kp.s button { flex: 1; }
+.vd-kp.s button { flex: 1 1 auto; padding: 0 8px; }
+.vd-kp p.w { color: #b42318; font-size: 13px; font-weight: 600; line-height: 1.35; white-space: normal; }
 .vd-kp button { min-height: 34px; padding: 0 12px; border: 1px solid #0e0e10; border-radius: 8px; background: #fff; color: #0e0e10; font: inherit; font-size: 13px; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .vd-kp button.k { background: #0e0e10; color: #fff; }
 .vd-kp button:disabled { opacity: .5; }

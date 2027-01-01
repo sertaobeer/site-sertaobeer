@@ -10263,7 +10263,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     const outros = so ? [] : Promise.all([lerMeta(db, "estoque_linx"), lerMeta(db, "pedido_qr_off"), lerMeta(db, "vender_pc"), lerMeta(db, "vender_versao"), lojaFora(db), lerMeta(db, "vender_impressoras"), lerMeta(db, "vender_impressora")]);
     const lista = db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, forma, pagos, itens, centavos, recebido, envio, envio_det, papel, papel_ms, papel_det, alterou FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 50").all();
     const [l, { pc, cx }, [e, qrOff, temPc, versaoPc, fora, imps, impQuer]] = await Promise.all([lista, caixa, outros]);
-    if (so) return { pc, caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, esperando: (l.results || []).map(ler) };
+    if (so) return { pc, versaoPc: (await lerMeta(db, "vender_versao")) || 0, caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, esperando: (l.results || []).map(ler) };
     return { pc, caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, qr: !qrOff, temPc: !!temPc, versaoPc: versaoPc || 0, papel: imps && imps.l.length ? { l: imps.l, usa: impQuer === "nao" ? "nao" : papelImpressora(imps, impQuer) } : null, quando: (e && e.quando) || null, fora: Object.keys(fora), produtos: ((e && e.itens) || []).map((x) => [x[0], x[1], x[2], x[3] || null]), esperando: (l.results || []).map(ler) };
   }
   if (metodo === "POST" && caminho === "/api/vender") {

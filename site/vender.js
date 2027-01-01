@@ -5,7 +5,7 @@
   "use strict";
   var FORMAS = { balcao: ["Dinheiro", "Débito", "Crédito", "Pix"], ifood: ["Pago no app", "Dinheiro", "Débito", "Crédito", "Pix"] };
   var NOME = { balcao: "Venda balcão", ifood: "Pedido do iFood" };
-  var d = null, porCod = {}, vista = "inicio", v = null, feita = null, resumo = "", certeza = 0, mais = 0, ocupado = false, sim = 0, simEm = 0, simAte = 0, voltas = 0, erro = "", leitura = "", pessoas = null, sessaoVista = "", relogio = 0, codigo = "", ajustes = false, vagas = [], olho = 0, larga = false, lista = false, tipo = "", cesta = false, fim = null, F = window.PRODUTO_FOTO;
+  var d = null, porCod = {}, vista = "inicio", v = null, feita = null, resumo = "", certeza = 0, mais = 0, ocupado = false, sim = 0, nega = 0, simEm = 0, simAte = 0, voltas = 0, erro = "", leitura = "", pessoas = null, sessaoVista = "", relogio = 0, codigo = "", ajustes = false, vagas = [], olho = 0, larga = false, lista = false, tipo = "", cesta = false, fim = null, F = window.PRODUTO_FOTO;
   var CURTO = { fila: "Indo para o caixa", montando: "Montando no Linx", bfila: "Dando baixa", bmontando: "Dando baixa", erro: "Não foi para o Linx" };
 
   function $(s) { return document.querySelector(s); }
@@ -47,17 +47,27 @@
   // v2027.01.01p: quadro do cliente igual ao aviso do canto: nome e valor em cima, produtos, pagamento e botões pequenos. Amarelo só no que pede atenção (Tálisson, 01/01)
   function htmlQuadro(attr, o) {
     var it = o.itens.slice(0, 3), resto = o.itens.length - it.length;
-    return '<div class="vd-kc"><button class="vd-kt" type="button" ' + attr + '><span class="n"><b>' + esc(o.nome) + "</b><strong>" + brl(o.c) + '</strong></span><small class="' + o.cor + '">' + o.selo + "</small>" +
+    return '<div class="vd-kc"><button class="vd-kt" type="button" ' + attr + '><span class="n"><b>' + esc(o.nome) + "</b><strong>" + brl(o.c) + '</strong></span><small class="' + o.cor + '">' + o.selo + "</small>" + (o.det ? '<span class="w">' + esc(acento(o.det)) + "</span>" : "") +
       '<span class="p">' + (it.length ? it.map(function (i) { return "<span><b>" + i[0] + "x</b> " + esc(i[1]) + "</span>"; }).join("") + (resto ? "<span>e mais " + resto + (resto === 1 ? " produto" : " produtos") + "</span>" : "") : "<span>Sem produtos</span>") + "</span></button>" + (o.pe || "") + "</div>";
   }
   function nomeCurto(cod, linx) { return F ? F.ficha(cod, linx).nome : linx; }
   // v2027.01.01j: lançar e dar baixa (ou só a baixa) direto no quadro do cliente. O 1º toque pergunta se recebeu, o 2º faz. Com aviso do Linx, precisa abrir o pedido
+  // v2027.01.01r: os dois botões aparecem sempre, para todos (Tálisson, 01/01). Quando não dá para dar baixa, o toque diz o motivo no próprio quadro
+  function podeRapido(x) { return podeJunto(x) || podeBaixar(x); }
+  function porqueNao() {
+    var s = sessao(), c = d.caixa;
+    return d.velho ? "Ainda atualizando. Toque de novo em alguns segundos." : !d.pc ? "O programinha do caixa está desligado. Abra no computador do caixa e tente de novo." : !(d.versaoPc >= 9.7) ? "Abra a versão " + PC_NOVO.toFixed(1) + " do programinha no computador do caixa." :
+      !c || !c.nome ? "Não consegui ver no Linx de quem é o caixa. Deixe o Linx em Caixa Livre e tente em 1 minuto." : !c.deles ? "O caixa do Linx está no nome de " + c.nome + ". Só dá baixa com o caixa de Juliana ou de Tallyson." : "Você entrou como " + (s ? s.u.nome : "outra pessoa") + ", e esse acesso não dá baixa. Entre como Juliana ou Tallyson.";
+  }
   function htmlPe(x) {
-    var junto = !x.envio && podeJunto(x), faz = junto || (podeBaixar(x) && !x.envio_det);
-    if (faz && sim === x.id) return '<div class="vd-kp s"><p>Recebeu ' + brl(x.centavos) + " em " + esc(x.forma) + '?</p><button type="button" data-vd-nsim>Ainda não</button><button class="k" type="button" data-vd-rap="' + x.id + '">Confirmar</button></div>';
-    return '<div class="vd-kp"><p>' + esc(x.forma) + "</p>" + (faz ? '<button class="k" type="button" data-vd-rap="' + x.id + '">' + (junto ? "Lançar e dar baixa" : "Recebi, dar baixa") + "</button>" : '<button type="button" data-vd-ver="' + x.id + '">Abrir pedido</button>') + "</div>";
+    var reg = x.envio === "registrada", tem = reg ? !x.envio_det : x.tipo === "balcao" && (!x.envio || x.envio === "erro"), faz = tem && podeRapido(x);
+    if (faz && sim === x.id) return '<div class="vd-kp s">' + "<p>Recebeu " + brl(x.centavos) + " em " + esc(x.forma) + '?</p><button type="button" data-vd-nsim>Ainda não</button><button class="k" type="button" data-vd-rap="' + x.id + '">Confirmar</button></div>';
+    return '<div class="vd-kp s"><p>' + esc(x.forma) + "</p>" + (tem && !faz && nega === x.id ? '<p class="w" role="alert">' + esc(porqueNao()) + "</p>" : "") + '<button type="button" data-vd-ver="' + x.id + '">Abrir pedido</button>' + (tem ? '<button class="k" type="button" data-vd-rap="' + x.id + '">' + (reg ? "Recebi, dar baixa" : "Lançar e dar baixa") + "</button>" : "") + "</div>";
   }
   function rapido(id, b) {
+    var q = d.esperando.find(function (y) { return y.id === id; });
+    if (q && !podeRapido(q)) { sim = 0; nega = id; voltas = 3; pinta('.vd-vagas [data-vd-rap="' + id + '"]'); return olhar(); }
+    nega = 0;
     if (sim !== id) {
       sim = id; simEm = Date.now(); pinta(b.closest(".vd-esp") ? '.vd-esp [data-vd-rap="' + id + '"]' : "[data-vd-nsim]");
       clearTimeout(simAte); simAte = setTimeout(function () { if (sim !== id) return; sim = 0; if (vista === "inicio" && $("#vd-corpo")) pinta(); }, 6000);
@@ -75,7 +85,7 @@
   function htmlVagas() {
     var l = d.esperando.slice().reverse().map(function (x) {
       var s = x.envio === "registrada" ? (x.envio_det ? ["Veja o aviso", "r"] : ["No Linx, falta dar baixa", "g"]) : x.envio ? [CURTO[x.envio], x.envio === "erro" ? "r" : "g"] : [(x.alterou ? "Cliente alterou" : x.por === "QR Code" ? "QR Code" : "Esperando no caixa") + ", " + esc((x.criado_em || "").slice(11, 16)), x.alterou ? "y" : ""];
-      return htmlQuadro('data-vd-ver="' + x.id + '"', { nome: x.tipo === "ifood" ? "iFood " + x.pedido : x.cliente || "Venda " + x.id, c: x.centavos, selo: s[0], cor: s[1], itens: x.itens.map(function (i) { return [i[2], nomeCurto(i[0], i[1])]; }), pe: htmlPe(x) });
+      return htmlQuadro('data-vd-ver="' + x.id + '"', { nome: x.tipo === "ifood" ? "iFood " + x.pedido : x.cliente || "Venda " + x.id, c: x.centavos, selo: s[0], cor: s[1], det: x.envio === "erro" ? x.envio_det : "", itens: x.itens.map(function (i) { return [i[2], nomeCurto(i[0], i[1])]; }), pe: htmlPe(x) });
     }), livres = [];
     vagas.forEach(function (n, i) {
       if (!n) return livres.push(i);
@@ -509,8 +519,8 @@
     if (vista !== "inicio" || !d || d.velho || certeza || sim || erro || document.hidden) return;
     if (++voltas % 4 && !d.esperando.some(indo)) return; // com pedido andando no Linx, olha a cada 3 segundos
     api("GET", "/api/vender/lista").then(function (r) {
-      if (vista !== "inicio" || !d || certeza || sim || erro || JSON.stringify([d.pc, d.caixa, d.esperando]) === JSON.stringify([r.pc, r.caixa, r.esperando])) return;
-      d.pc = r.pc; d.caixa = r.caixa; d.esperando = r.esperando;
+      if (vista !== "inicio" || !d || certeza || sim || erro || JSON.stringify([d.pc, d.versaoPc, d.caixa, d.esperando]) === JSON.stringify([r.pc, r.versaoPc, r.caixa, r.esperando])) return;
+      d.pc = r.pc; d.versaoPc = r.versaoPc; d.caixa = r.caixa; d.esperando = r.esperando;
       var m = $("#modal"), y = m && m.scrollTop; pinta(); if (m) m.scrollTop = y;
     }, function () {});
   }
@@ -588,7 +598,7 @@
     var x = b.dataset;
     if (x.vdRap) return rapido(Number(x.vdRap), b);
     if (x.vdNsim !== undefined) { sim = 0; return pinta(); }
-    sim = 0;
+    sim = 0; nega = 0;
     if (x.vdDenovo !== undefined) carregar();
     else if (x.vdTipo) { v = nova(x.vdTipo); vista = "montar"; erro = ""; pinta(x.vdTipo === "ifood" ? "#vd-ped" : "#vd-q"); }
     else if (x.vdFins !== undefined) abreFins();
@@ -722,7 +732,7 @@
     var s = sessao(), velho = $("#modal"), div = document.createElement("div");
     if (!s) return;
     if (velho) velho.remove();
-    d = null; guardada(); v = null; feita = null; vista = "inicio"; erro = ""; leitura = ""; certeza = 0; sim = 0; voltas = 0; ocupado = false; codigo = ""; ajustes = false; larga = false; tipo = ""; cesta = false; leVagas();
+    d = null; guardada(); v = null; feita = null; vista = "inicio"; erro = ""; leitura = ""; certeza = 0; sim = 0; nega = 0; voltas = 0; ocupado = false; codigo = ""; ajustes = false; larga = false; tipo = ""; cesta = false; leVagas();
     div.id = "modal";
     div.className = "modal";
     div.innerHTML = '<div class="modal-box vd-box" role="dialog" aria-modal="true" aria-labelledby="vd-t"><h3 id="vd-t">Vender</h3><div id="vd-corpo" class="vd"></div></div>';
