@@ -111,7 +111,7 @@
   function cab(p) { return '<div class="cab"><button class="liga" type="button" data-a="lista">Voltar</button><b>' + esc(p.codigo) + "</b></div>"; }
   function htmlEntregar(p) {
     return '<div class="cab"><button class="liga" type="button" data-a="pedido">Voltar</button><b>' + esc(p.codigo) + "</b></div>" + htmlCobra(p) + htmlCascos(p) +
-      '<h1>Peça os 4 números ao cliente</h1><p class="fraco">Aparecem no pedido, no celular dele. Receba o pagamento antes de finalizar.</p><form data-f="entregue"><input class="nums" name="confirma" aria-label="4 números do cliente" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">' + htmlErro() +
+      '<h1>Peça os 4 números ao cliente</h1><p class="fraco">São o dia e o ano em que ele nasceu. Quem nasceu em 01/05/1993 diz 0193. Também aparecem no celular dele. Receba o pagamento antes de finalizar.</p><form data-f="entregue"><input class="nums" name="confirma" aria-label="4 números do cliente" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">' + htmlErro() +
       '<button class="bt sim">Finalizar entrega</button></form><button class="liga" type="button" data-a="semcodigo">O cliente não tem os números</button>';
   }
   function htmlSem(p) {
