@@ -267,7 +267,7 @@
       var un = 0, c = n.itens.reduce(function (s, y) { if (!porCod[y.cod]) return s; un += y.q; return s + preco(y) * y.q; }, 0);
       l.push(htmlQuadro('data-vd-vaga="' + i + '"', { nome: n.cliente.trim() || "Sem nome", c: c, selo: !un || n.passo < 2 ? "Escolhendo produtos" : n.passo === 2 ? "Falta o pagamento" : "Falta guardar", cor: "y", itens: n.itens.filter(function (y) { return porCod[y.cod]; }).map(function (y) { return [y.q, nomeCurto(y.cod, porCod[y.cod][1])]; }), pe: '<div class="vd-kp"><p>Não guardado</p><button type="button" data-vd-vaga="' + i + '">Continuar</button></div>' }));
     });
-    // v2027.01.01zy: um botão só, largo e preto, sempre em cima dos pedidos (Tálisson, 01/01); tocar abre a próxima livre, até dez ao mesmo tempo
+    // v2027.01.01zz: um botão só, largo e preto, sempre em cima dos pedidos (Tálisson, 01/01); tocar abre a próxima livre, até dez ao mesmo tempo
     return (livres.length ? '<button class="vd-vaga" type="button" data-vd-vaga="' + livres[0] + '"><i aria-hidden="true">+</i><span>Fazer novo pedido</span></button>' : "") + (grupos ? '<h4 class="vd-gr">Retirada <span>' + l.length + "</span></h4>" : "") + (l.length ? "" : '<p class="vd-sub">' + (grupos ? "Nenhum pedido de retirada agora." : "Nenhum pedido aberto agora.") + "</p>") + '<div class="vd-vagas">' + l.join("") + "</div>" +
       (grupos ? '<h4 class="vd-gr">Delivery <span>' + dl.length + "</span></h4>" + (dl.length ? '<div class="vd-vagas">' + dl.join("") + "</div>" : '<p class="vd-sub">Nenhum pedido para entregar agora.</p>') : "");
   }
