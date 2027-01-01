@@ -455,7 +455,7 @@
     return '<details class="vd-fin"><summary><span class="vd-hora">' + esc(x.mudou_em.slice(11, 16)) + "</span><b>" + esc(nomeFim(x)) + "</b><strong>" + brl(x.centavos) + '</strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg><span class="vd-its2">' + x.itens.slice(0, cabe).map(nome).join("<br>") + (n > cabe ? "<br>e mais " + (n - cabe) + " produtos" : "") + "</span><small>" + (x.pagos ? x.pagos.map(function (p) { return "<i>" + esc(p[0]) + "</i>"; }).join("") : "<i>" + esc(x.forma) + "</i>") + '</small></summary><div class="vd-find"><ul class="vd-res">' +
       x.itens.map(function (i) { return li(nome(i) + (i[2] > 1 ? "<small>" + brl(cent(i[3]) + (i[4] || 0)) + " cada</small>" : ""), brl((cent(i[3]) + (i[4] || 0)) * i[2])); }).join("") +
       (x.pagos ? x.pagos.map(function (p) { return li("Pago em " + esc(p[0]), brl(p[1])); }).join("") : "") + (x.recebido ? li("O cliente deu " + brl(x.recebido), "Troco " + brl(troco(x))) : "") +
-      '</ul><p class="vd-sub">Venda ' + x.id + ", às " + esc(x.criado_em.slice(11, 16)) + (x.por ? ", por " + esc(x.por) : "") + (x.mudou_por ? "<br>Finalizada por " + esc(x.mudou_por) : "") + "</p></div></details>";
+      '</ul><p class="vd-sub">Venda ' + x.id + ", às " + esc(x.criado_em.slice(11, 16)) + (x.por ? ", por " + esc(x.por) : "") + (x.mudou_por ? "<br>Finalizada por " + esc(x.mudou_por) : "") + "</p>" + htmlTeste(x) + "</div></details>";
   }
   function htmlFins() {
     if (!fim) return '<p class="vd-sub">' + (erro ? '<button class="btn" type="button" data-vd-fins>Tentar de novo</button>' : "Carregando os pedidos") + "</p>";
@@ -601,6 +601,8 @@
     var ditos = m.map(function (x) { return x[3] === 0 ? bonito(x) + ": não temos agora" : x[3] < x[2] ? bonito(x) + ": só temos " + x[3] + " de " + x[2] : bonito(x) + ": agora são " + x[3]; }), f = feita.fone || (ent(feita) || {}).fone, ok = avisado && avisado.id === feita.id && avisado.foi;
     return '<div class="vd-falta" role="status"><h4>Pedido mudado pela loja</h4><p>' + ditos.map(esc).join("<br>") + "</p>" + (ok ? "<p><b>O cliente recebe o aviso na notificação do celular.</b></p>" : avisado && avisado.id === feita.id ? "<p><b>O cliente não ligou as notificações. Avise pelo WhatsApp.</b></p>" : "") + (f ? '<a class="btn" target="_blank" rel="noopener" href="https://wa.me/55' + esc(f) + "?text=" + encodeURIComponent("Olá, " + String(feita.cliente || "").replace(/ \d+$/, "") + "! Aqui é da Sertão Beer. Sobre o seu pedido " + feita.id + ", " + ditos.join("; ") + ".\n\nNovo total: " + brl(feita.centavos) + ".\n\nPodemos seguir assim?") + '">Avisar no WhatsApp</a>' : "") + "</div>";
   }
+  // pedido de teste do nosso app: o administrador apaga de todo lugar. O 1º toque pergunta, o 2º apaga
+  function htmlTeste(x) { return adm() && x.por === "QR Code" ? '<button class="vd-link" type="button" data-vd-teste="' + x.id + '">Era teste, apagar pedido</button>' : ""; }
   function podeFalta(x) { return x.por === "QR Code" && !x.pagos && !/^(pegou|rota|entregue)$/.test((ent(x) || {}).estado || ""); }
   function pede(x) { return x.envio === "registrada" && x.tipo === "balcao"; }
   function htmlFeita() {
@@ -623,7 +625,7 @@
       (mao || feita.envio === "registrada" ? quadro("volta", "Voltar", "data-vd-inicio") : quadro("mais", "Nova venda", "data-vd-inicio", "preto primary")) + "</div>" +
       (feita.papel === "erro" ? '<p class="vd-sub"><b>Não imprimiu.</b> ' + esc(acento(feita.papel_det || "")) + "</p>" : "") +
       (feita.envio === "registrada" && !(d.caixa && d.caixa.nome) && deQuem() ? '<p class="vd-sub">' + esc(deQuem()) + "</p>" : "") + (indo(feita) || feita.envio === "baixada" ? "" : '<div class="vd-larga">' + (certeza === feita.id ? '<button class="vd-link r" type="button" data-vd-fim="cancelada" data-id="' + feita.id + '">' + (pagou(feita) ? "Devolva " + brl(pagou(feita)) + " ao cliente. Cancelar o pedido" : "Sim, cancelar o pedido") + '</button><button class="vd-link" type="button" data-vd-certeza="0">Não cancelar</button>' :
-        '<button class="vd-link" type="button" data-vd-certeza="' + feita.id + '">Cancelar pedido</button>' + (feita.envio === "registrada" && podeJa() && !sumiu() ? '<button class="vd-link" type="button" data-vd-fim="lancada" data-id="' + feita.id + '">Já dei baixa no Linx</button>' : "")) + "</div>") + '</section><section class="vd-b">' + (mao && htmlFalta() || htmlMudou()) +
+        '<button class="vd-link" type="button" data-vd-certeza="' + feita.id + '">Cancelar pedido</button>' + (feita.envio === "registrada" && podeJa() && !sumiu() ? '<button class="vd-link" type="button" data-vd-fim="lancada" data-id="' + feita.id + '">Já dei baixa no Linx</button>' : "") + htmlTeste(feita)) + "</div>") + '</section><section class="vd-b">' + (mao && htmlFalta() || htmlMudou()) +
       (mao && !d.pc ? codigos : (htmlEntrega(feita) || (feita.fone ? "<h4>Celular do cliente</h4>" + htmlFone(feita.fone) : "")) + (feita.cascos ? '<p class="vd-casco"><b>Receber ' + esc(cascos(feita)) + "</b></p>" : "") + "<h4>Produtos</h4>" + itens + (feita.por ? '<p class="vd-sub">Lançada por ' + esc(feita.por) + (feita.criado_em ? " às " + esc(feita.criado_em.slice(11, 16)) : "") + ".</p>" : "") + (mao ? '<details class="vd-quem"><summary>Lançar à mão</summary>' + codigos + "</details>" : "")) + "</section></div>";
   }
   // v2027.01.01k: papel do pedido na impressora do caixa (o do QR Code sai sozinho)
@@ -945,6 +947,11 @@
         if (ja) { vista = "inicio"; feita = null; return carregar(); }
         feita = r.venda; pinta();
       }).catch(function (e) { b.disabled = false; falha(frase(e)); });
+    }
+    else if (x.vdTeste) {
+      if (!x.sim) { x.sim = "1"; b.classList.add("r"); b.textContent = "Apagar o pedido " + x.vdTeste + "? Sai do motoqueiro e do cliente. Se já entrou no Linx, cancele lá também. Toque de novo para apagar"; return; }
+      b.disabled = true;
+      api("POST", "/api/vender/" + x.vdTeste + "/teste", {}).then(function () { if (vista === "fins") return abreFins(); certeza = 0; vista = "inicio"; feita = null; return carregar(); }).catch(function (e) { b.disabled = false; falha(frase(e)); });
     }
     else if (x.vdFim) {
       b.disabled = true;
