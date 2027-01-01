@@ -861,6 +861,12 @@ button.ch-na:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
 .ld-nt button { flex: none; display: grid; place-items: center; min-width: 44px; min-height: 44px; margin-top: -10px; border: 0; border-radius: 10px; background: transparent; color: #4b5563; font: inherit; cursor: pointer; }
 .ld-nt button:hover { background: rgba(14, 14, 16, .08); }
 .ld-nt button[data-act] { color: #0e0e10; font-size: 15px; font-weight: 650; text-decoration: underline; }
+.ld-nt.desl:not(.ruim) { border-color: #0e0e10; background: #0e0e10; color: #fff; }
+.ld-nt.desl:not(.ruim) .nt-ic { background: #6b7280; }
+.ld-nt.desl:not(.ruim) .nt-tx > small { color: #c9ced6; }
+.ld-nt.desl:not(.ruim) .nt-ld i { background: #33363d; }
+.ld-nt.desl:not(.ruim) button { color: #fff; }
+.ld-nt.desl:not(.ruim) button:hover { background: rgba(255, 255, 255, .14); }
 @keyframes nt-entra { from { opacity: 0; transform: translateX(40px); } }
 @keyframes nt-liga { from { transform: translateX(-13px); } }
 @keyframes nt-desl { from { transform: translateX(13px); } }
