@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Sertão Beer - Ler produtos do iFood",
-  "version": "4.2",
+  "version": "4.3",
   "description": "Lê sozinha os produtos do Catálogo do iFood e manda ao site da conferência; liga e desliga os produtos que o site pedir; e, quando alguém aperta \"Buscar pedidos agora\" no site, copia a lista da página Pedidos e manda ao site (só lê).",
   "permissions": [
     "scripting",

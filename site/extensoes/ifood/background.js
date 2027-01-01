@@ -8,6 +8,7 @@
 // 30 em 30 s que tem pedido, então começa logo em vez de esperar os 5 min.
 // v3.7: se o iFood cair na tela do botão "Acessar", espera o botão aparecer e clica (antes olhava uma vez só, cedo demais), também
 // nas chavinhas; e não precisa mais configurar: o endereço do site já vem pronto e o código chega do próprio site.
+// v4.3: a página Pedidos também fica aberta entre uma leitura e outra (pegarPronta): o caixa lê em 2 a 3 s em vez de quase 1 min.
 // v4.2: deixa o Catálogo pronto antes do primeiro pedido (deixarPronto) e muda vários produtos da mesma marca de uma vez.
 // v4.0: o site avisa na hora que alguém pediu para ligar/desligar (vigiar), e o Catálogo fica aberto esperando o próximo.
 // v3.6: ligar/desligar mais rápido: um pedido novo entra na fila que já está andando, a página do Catálogo fica aberta uns 5 min
@@ -66,7 +67,10 @@ chrome.alarms.onAlarm.addListener(async (a) => {
     // v3.7: o Chrome só acorda a extensão de 30 em 30 s; pergunta de novo no meio, para a chavinha começar antes
     await pedidosVerificar();
     await esperar(15000);
-    return pedidosVerificar();
+    await pedidosVerificar();
+    const ho = horaLocal(), co = await cfg();
+    if (ho >= co.horaIni && ho <= co.horaFim) await deixarPedidosPronto().catch(() => {});
+    return;
   }
   if (a.name !== "ler") return;
   const c = await cfg();
@@ -335,12 +339,13 @@ async function vigiar() {
   vigiando = true;
   try {
     for (;;) {
-      const { ultimoLigar = 0 } = await chrome.storage.session.get("ultimoLigar"); // chamar o Chrome aqui também mantém a extensão acordada
+      const { ultimoLigar = 0, ultimoPed = "" } = await chrome.storage.session.get(["ultimoLigar", "ultimoPed"]); // chamar o Chrome aqui também mantém a extensão acordada
       const c = await cfg();
       if (!c.token) return;
-      const r = await fetch(c.site.replace(/\/+$/, "") + "/api/robo/ligar/espera?app=ifood&desde=" + ultimoLigar, { headers: { "x-robo-token": c.token }, signal: AbortSignal.timeout(28000) });
+      const r = await fetch(c.site.replace(/\/+$/, "") + "/api/robo/ligar/espera?app=ifood&desde=" + ultimoLigar + "&ped=" + encodeURIComponent(ultimoPed), { headers: { "x-robo-token": c.token }, signal: AbortSignal.timeout(28000) });
       if (!r.ok) return; // o alarme de 30 s continua valendo
-      const { id } = await r.json();
+      const { id, ped } = await r.json();
+      if (ped) { await chrome.storage.session.set({ ultimoPed: ped }); pedidosVerificar().catch(() => {}); } // v4.3: apertaram Puxar, mesmo do celular
       if (id > ultimoLigar) { await chrome.storage.session.set({ ultimoLigar: id }); gelarVerificar().catch(() => {}); }
     }
   } catch (_) { /* sem internet: o alarme chama de novo */ } finally { vigiando = false; }
@@ -473,6 +478,37 @@ async function sitePedidos(metodo, corpo) {
 }
 const lerPed = async () => (await chrome.storage.session.get("pedidos")).pedidos;
 const gravarPed = (p) => chrome.storage.session.set({ pedidos: p });
+// v4.3: a aba de Pedidos que ficou aberta da última leitura. Devolve { id, pronta } ou null
+async function pegarPronta() {
+  const { pedPronta } = await chrome.storage.session.get("pedPronta");
+  if (!pedPronta) return null;
+  const t = await chrome.tabs.get(pedPronta.tabId).catch(() => null);
+  const url = String((t && (t.url || t.pendingUrl)) || "");
+  // a pessoa levou a aba para outra página do iFood: é dela agora
+  if (!t || !url.startsWith(URL_PEDIDOS)) { await chrome.storage.session.remove("pedPronta"); return null; }
+  return { id: t.id, pronta: t.status === "complete" };
+}
+// guarda a aba para a próxima vez; de 2 em 2 horas recarrega por trás, para não envelhecer
+async function guardarPronta(tabId) {
+  const t = await chrome.tabs.get(tabId).catch(() => null);
+  if (!t || !String(t.url || "").startsWith(URL_PEDIDOS)) return false;
+  const { pedPronta } = await chrome.storage.session.get("pedPronta");
+  if (pedPronta && pedPronta.tabId !== tabId) chrome.tabs.remove(pedPronta.tabId).catch(() => {});
+  let desde = pedPronta && pedPronta.tabId === tabId ? pedPronta.desde : Date.now();
+  if (Date.now() - desde > 2 * 3600000 && !t.active) { desde = Date.now(); chrome.tabs.reload(tabId).catch(() => {}); }
+  await chrome.storage.session.set({ pedPronta: { tabId, desde } });
+  return true;
+}
+// abre a aba antes do primeiro pedido do dia, sem outra leitura andando. No máximo 1 vez a cada 30 min (quem fechar não a vê voltar na hora)
+async function deixarPedidosPronto() {
+  const c = await cfg(), { pedPronta, pedProntoEm = 0, gelar } = await chrome.storage.session.get(["pedPronta", "pedProntoEm", "gelar"]);
+  const abrindoCatalogo = gelar && Date.now() - gelar.inicio < 60000; // um de cada vez: os dois juntos deixam o computador lento
+  if (pedPronta || abrindoCatalogo || !c.token || Date.now() - pedProntoEm < 30 * 60000 || (await lerEstado()).deslogado || Object.keys(await lerRodando()).length || (await lerPed())) return;
+  await chrome.storage.session.set({ pedProntoEm: Date.now() });
+  const aba = await chrome.tabs.create({ url: URL_PEDIDOS, active: false });
+  chrome.tabs.update(aba.id, { autoDiscardable: false }).catch(() => {});
+  await chrome.storage.session.set({ pedPronta: { tabId: aba.id, desde: Date.now() } });
+}
 const LIMITE_PED = (p) => (p.login ? 15 : 8) * 60000;
 let verificando = false; // o alarme e o botão podem chegar juntos
 async function pedidosVerificar() {
@@ -501,21 +537,49 @@ async function pedidosVerificar() {
       const travou = Date.now() - p1.inicio > LIMITE_PED(p1);
       // v3.0: a leitura do painel (automática) sai da frente quando alguém aperta o botão
       if (!travou && !(pedido && !pedido.auto && pedido.em !== p1.pedidoEm)) return;
+      // v4.3: a leitura do painel já está no meio e serve: passa a valer para quem apertou o botão, sem começar outra
+      if (!travou && pedido.dia && p1.dia && p1.dia <= pedido.dia) {
+        await gravarPed({ ...p1, pedidoEm: pedido.em, auto: false, inicio: Date.now() });
+        recado({ pedidoEm: pedido.em, andamento: "lendo os pedidos" });
+        return;
+      }
+      // v4.3: pediram outro dia com a leitura do painel no meio: ela acaba em segundos e deixa a página pronta (pedidosTerminar chama de novo)
+      if (!travou && Date.now() - p1.inicio < 90000) { await chrome.storage.session.set({ pedEspera: true }); return; }
       await chrome.storage.session.remove("pedidos");
       chrome.tabs.remove(p1.tabId).catch(() => {});
     }
     if (!pedido) return;
     const execId = Math.random().toString(36).slice(2);
-    recado({ pedidoEm: pedido.em, andamento: "abrindo a página Pedidos do iFood" });
-    const aba = await chrome.tabs.create({ url: URL_PEDIDOS, active: false });
+    const aberta = await pegarPronta();
+    recado({ pedidoEm: pedido.em, andamento: aberta && aberta.pronta ? "lendo os pedidos" : "abrindo a página Pedidos do iFood" });
+    const aba = aberta || (await chrome.tabs.create({ url: URL_PEDIDOS, active: false }));
     chrome.tabs.update(aba.id, { autoDiscardable: false }).catch(() => {});
-    await gravarPed({ execId, tabId: aba.id, inicio: Date.now(), pedidoEm: pedido.em, auto: !!pedido.auto, dia: pedido.dia || "" });
+    await gravarPed({ execId, tabId: aba.id, inicio: Date.now(), pedidoEm: pedido.em, auto: !!pedido.auto, dia: pedido.dia || "", ...(aberta && aberta.pronta ? { pronta: true } : {}) });
     pedidosLer(execId); // segue sozinho; a trava de cima já pode soltar
   } finally { verificando = false; }
+}
+// a aba que estava pronta não serviu (saiu da conta, menu mudou...): abre a página do zero, como sempre foi
+async function pedidosDoZero(execId) {
+  const p = await lerPed();
+  if (!p || p.execId !== execId || !p.pronta) return;
+  await gravarPed({ ...p, pronta: false });
+  await chrome.storage.session.remove("pedPronta");
+  if (!(await chrome.tabs.update(p.tabId, { url: URL_PEDIDOS }).catch(() => null))) return pedidosTerminar(execId, { erro: "a aba do iFood foi fechada antes de terminar" });
+  await esperar(1000);
+  return pedidosLer(execId);
 }
 async function pedidosLer(execId) {
   const p = await lerPed();
   if (!p || p.execId !== execId) return;
+  if (p.pronta) {
+    const foi = await porLeitor(p.tabId, lerPedidosIfood, [execId, p.dia, true]).then(() => true, () => false);
+    for (let i = 0; foi && i < 20; i++) { // o relógio fica aqui: o Chrome segura os relógios das abas de trás
+      await esperar(1000);
+      const a = await lerPed();
+      if (!a || a.execId !== execId || a.viva || !a.pronta) return;
+    }
+    return pedidosDoZero(execId);
+  }
   // tudo junto precisa caber em menos de 5 min: depois disso o site já fez outro pedido
   const pg = await esperarPagina(p.tabId, p.repetiu ? [40000] : [40000, 50000]);
   if (pg === "fechada") return pedidosTerminar(execId, { erro: "a aba do iFood foi fechada antes de terminar" });
@@ -578,10 +642,13 @@ chrome.tabs.onUpdated.addListener(async (tabId, m) => {
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   const p = await lerPed();
   if (p && p.tabId === tabId) pedidosTerminar(p.execId, { erro: "a aba do iFood foi fechada antes de terminar" });
+  const { pedPronta } = await chrome.storage.session.get("pedPronta");
+  if (pedPronta && pedPronta.tabId === tabId) chrome.storage.session.remove("pedPronta");
 });
 async function pedidosTerminar(execId, m) {
   const p = (await chrome.storage.session.get("pedidos")).pedidos;
   if (!p || p.execId !== execId) return;
+  if (m.erro && p.pronta && !/fechada/.test(m.erro)) return pedidosDoZero(execId);
   if (m.erro && VAZIA.test(m.erro) && !p.repetiu) {
     await gravarPed({ ...p, repetiu: true });
     await chrome.tabs.reload(p.tabId).catch(() => {});
@@ -589,15 +656,18 @@ async function pedidosTerminar(execId, m) {
     return pedidosLer(execId);
   }
   await chrome.storage.session.remove("pedidos");
-  await fecharAba(p.tabId);
+  if (m.erro || !(await guardarPronta(p.tabId))) await fecharAba(p.tabId);
   const corpo = m.erro ? { pedidoEm: p.pedidoEm, erro: m.erro } : { pedidoEm: p.pedidoEm, texto: m.texto, url: m.url, paginas: m.paginas || 1, diag: m.diag || "" };
   let erroEnvio = null;
   await comTentativas(() => sitePedidos("POST", corpo)).catch((e) => { erroEnvio = e.message; });
   await estado({ pedidos: { quando: new Date().toISOString(), erro: m.erro || (erroEnvio ? "li a página mas não consegui mandar ao site: " + erroEnvio : null), chars: m.texto ? m.texto.length : 0, paginas: m.paginas || 0, diag: m.diag || "" } });
+  const { pedEspera } = await chrome.storage.session.get("pedEspera");
+  if (pedEspera) { await chrome.storage.session.remove("pedEspera"); return pedidosVerificar(); }
 }
 
 chrome.runtime.onMessage.addListener((m, _s, responder) => {
   if (m.tipo === "pedidos-resultado") { pedidosTerminar(m.execId, m); return; }
+  if (m.tipo === "pedidos-viva") { lerPed().then((p) => { if (p && p.execId === m.execId) gravarPed({ ...p, viva: true }); }); return; }
   if (m.tipo === "pedidos-login") { pedidosLogin(m.execId); return; }
   if (m.tipo === "pedidos-agora") { pedidosVerificar().finally(() => responder({ ok: true })); return true; }
   if (m.tipo === "pedidos-andamento") { chrome.storage.session.get("pedidos").then(({ pedidos: p }) => { if (p && p.execId === m.execId && !p.login) recado({ pedidoEm: p.pedidoEm, andamento: m.texto }); }); return; }

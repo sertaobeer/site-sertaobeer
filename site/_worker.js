@@ -6918,8 +6918,15 @@ async function roboLigar(db, env, req, metodo, corpo) {
 async function roboLigarEspera(db, env, req) {
   await exigirRoboIfood(db, env, req);
   const q = new URL(req.url).searchParams, app = q.get("app") === "ze" ? "ze" : "ifood", desde = Number(q.get("desde")) || 0;
+  const ped = app === "ifood" ? q.get("ped") : null; // v2027.01.01h (extensão 4.3): volta na hora também quando apertam Puxar, de qualquer aparelho
   for (let i = 0; i < 20; i++) {
     if (i) await new Promise((r) => setTimeout(r, 1000));
+    if (ped != null) {
+      const y = await db.prepare("SELECT (SELECT MAX(id) FROM ligar WHERE status='pedido' AND app='ifood' AND id>?) AS id, (SELECT valor FROM meta WHERE chave='ifoodped_pedido') AS p").bind(desde).first();
+      const p = jsonOu(y && y.p, null), novo = p && !p.auto && !p.atendidoEm && String(p.em) > ped ? p.em : "";
+      if ((y && y.id) || novo) return { id: (y && y.id) || 0, ped: novo };
+      continue;
+    }
     const x = await db.prepare("SELECT MAX(id) AS id FROM ligar WHERE status='pedido' AND app=? AND id>?").bind(app, desde).first();
     if (x && x.id) return { id: x.id };
   }
