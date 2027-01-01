@@ -4,7 +4,7 @@
   "use strict";
   var FORMAS = ["Dinheiro", "Débito", "Crédito", "Pix"], MAX = 99;
   var F = window.PRODUTO_FOTO, M = window.MARCAS;
-  // v2027.01.01t: aqui "Destilados" vira Whisky, Vodka, Gin, Cachaça e o resto, como o cliente procura (no Vender continua junto)
+  // v2027.01.01w: aqui "Destilados" vira Whisky, Vodka, Gin, Cachaça e o resto, como o cliente procura (no Vender continua junto)
   var DESTILADOS = [["whisky", "Whisky", /whisk|jack daniel|johnnie|chivas|ballantine|jim beam|old parr|buchanan/], ["vodka", "Vodka", /vodka|absolut|smirnoff|orloff|kriskof/], ["gin", "Gin", /\bgin\b|tanqueray|gordon|beefeater|bombay/], ["cachaca", "Cachaça", /cachaca|caninha|aguardente|ypioca|\bpitu\b/], ["licores", "Licores e outros", /./]];
   var TIPOS = F.TIPOS.reduce(function (l, t) { return l.concat(t[0] === "destilados" ? DESTILADOS : [t]); }, []);
   var DES = { mais: "M12 5v14M5 12h14", menos: "M5 12h14", volta: "M19 12H5M12 19l-7-7 7-7", cesta: "M6 8h12l1 12H5zM9 8a3 3 0 0 1 6 0", guarda: "M5 13l4 4L19 7", lapis: "M4 20l4.5-1L20 7.5 16.5 4 5 15.5 4 20z" };

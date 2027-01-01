@@ -5209,6 +5209,17 @@ async function ifoodNomes(db) {
   return n;
 }
 const IFOOD_PEDACO = 1000; // itens por linha do banco (o D1 limita o tamanho de cada valor)
+// v2027.01.01t: a linha do produto aparece no iFood antes do botão liga/desliga, e a extensão podia ler sem saber a situação (null). As telas
+// mostravam "não sei" como desativado (Michelob Ultra 350 e Itaipava 350, 01/01). Em "Em venda" todo produto está ativo; no catálogo
+// inteiro, vale a última lista "Em venda" e, sem ela, o que o catálogo anterior dizia.
+async function ifoodSemDuvida(db, modo, itens) {
+  if (!itens.some((x) => x[3] == null)) return itens;
+  const poe = (f) => itens.map((x) => (x[3] == null ? [x[0], x[1], x[2], f(x[0]), x[4]] : x));
+  if (modo === "ativos") return poe(() => 1);
+  const [at, antes] = await Promise.all([lerIfood(db, "ativos"), lerIfood(db, "todos")]);
+  const venda = new Set(((at && at.itens) || []).map((x) => x.id)), era = new Map(((antes && antes.itens) || []).map((x) => [x.id, x.ativo]));
+  return poe((id) => (venda.has(id) ? 1 : at && at.completo !== false ? 0 : era.get(id) == null ? null : +era.get(id)));
+}
 async function roboIfoodReceber(db, env, req, dados) {
   await exigirRoboIfood(db, env, req);
   if (dados.erro) {
@@ -5236,9 +5247,10 @@ async function roboIfoodReceber(db, env, req, dados) {
     String(x.preco || "").slice(0, 12),
   ]);
   if (!itens.length) throw new Erro(400, "lista vazia (o Catálogo do iFood não carregou?)");
+  const guardar = await ifoodSemDuvida(db, modo, itens);
   const pedacos = [];
-  for (let i = 0; i < itens.length; i += IFOOD_PEDACO) pedacos.push(itens.slice(i, i + IFOOD_PEDACO));
-  const info = { modo, quando: String(dados.quando || "").slice(0, 30) || new Date().toISOString(), recebido: agora(), total: itens.length, ativos: itens.filter((x) => x[3] === 1).length, pedacos: pedacos.length, completo: dados.completo !== false };
+  for (let i = 0; i < guardar.length; i += IFOOD_PEDACO) pedacos.push(guardar.slice(i, i + IFOOD_PEDACO));
+  const info = { modo, quando: String(dados.quando || "").slice(0, 30) || new Date().toISOString(), recebido: agora(), total: itens.length, ativos: guardar.filter((x) => x[3] === 1).length, pedacos: pedacos.length, completo: dados.completo !== false };
   const cmds = [db.prepare("DELETE FROM meta WHERE chave LIKE ?").bind(`ifood_${modo}_%`)];
   pedacos.forEach((p, i) => cmds.push(db.prepare("INSERT OR REPLACE INTO meta (chave, valor) VALUES (?, ?)").bind(`ifood_${modo}_${i}`, JSON.stringify(p))));
   cmds.push(db.prepare("INSERT OR REPLACE INTO meta (chave, valor) VALUES (?, ?)").bind(`ifood_${modo}`, JSON.stringify(info)));
@@ -5301,7 +5313,7 @@ async function atualVer(db) {
 // v2026.12.29l: a extensão manda os "Em venda" de hora em hora (3.3); cada lista nova já chama a comparação Zé × iFood.
 // O horário do próprio GitHub (produtos.yml) atrasa e pula rodadas, então ele fica só de reserva.
 async function produtosComparar(db, env, agoraMesmo = false) {
-  const recente = (s) => !!s && Date.now() - msDe(s) < 20 * 60000;
+  const recente = (s) => !!s && Date.now() - msDe(s) < 50 * 60000; // o iFood é lido de 30 em 30 min, mas o robô do GitHub continua de hora em hora (v2027.01.01u)
   const [chamou, info] = [await lerMeta(db, "produtos_chamado"), await lerMeta(db, "produtos_info")];
   if (!agoraMesmo && (recente(chamou && chamou.em) || recente(info && info.recebido))) return false;
   await db.batch([sqlMeta(db, "produtos_chamado", { em: agora() })]);
@@ -8046,6 +8058,18 @@ async function ifoodPedidosEstado(db, url) {
   }
   return out;
 }
+// v2027.01.01u (Tálisson, 01/01): o site pede os "Em venda" de 30 em 30 min, das 8h à meia-noite. Só eles, nunca o catálogo inteiro: quem não está na
+// lista está desativado. É o mesmo pedido do "Atualizar agora", então vale para a extensão que já está no computador da loja.
+const IFOOD_LER_MIN = 29; // a extensão pergunta a cada 15 ou 30 s, então a leitura sai perto dos 30
+async function ifoodHoraDeLer(db) {
+  const h = Number(agora().slice(11, 13));
+  if (h < 8) return false;
+  const [lido, pediu] = [await lerMeta(db, "ifood_ativos"), await lerMeta(db, "ifood_auto_pedido")];
+  const faz = (q) => !!q && Date.now() - msDe(q) < IFOOD_LER_MIN * 60000;
+  if (faz(lido && lido.recebido) || faz(pediu && pediu.em)) return false;
+  await db.batch([sqlMeta(db, "ifood_auto_pedido", { em: agora() })]);
+  return true;
+}
 async function roboIfoodPedidosVer(db, env, req) {
   await exigirRoboIfood(db, env, req);
   const pedido = await lerMeta(db, "ifoodped_pedido");
@@ -8055,7 +8079,7 @@ async function roboIfoodPedidosVer(db, env, req) {
   // v2026.12.29u: extensão 3.1 pergunta aqui a cada 30 s; assim o ligar/desligar começa logo, sem esperar os 5 min
   const lg = extDesliga(req.headers.get("x-extensao")) && (await db.prepare("SELECT id FROM ligar WHERE status='pedido' AND app='ifood' LIMIT 1").first());
   const at = extDesliga(req.headers.get("x-extensao"), 3) ? await atualAberto(db) : null;
-  const produtos = !!at && at.ifood === "pedido" && (await atualPassa(db, at, { ifood: "lendo" }));
+  const produtos = (!!at && at.ifood === "pedido" && (await atualPassa(db, at, { ifood: "lendo" }))) || (extDesliga(req.headers.get("x-extensao"), 3) && (await ifoodHoraDeLer(db)));
   return { ok: true, ligar: !!lg, produtos, pedido: pedido && !pedido.atendidoEm && (Date.now() - msDe(pedido.em)) / 60000 < 10 ? pedido : null };
 }
 async function roboIfoodPedidosReceber(db, env, req, dados) {

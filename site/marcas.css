@@ -1,67 +1,36 @@
-/* v2027.01.01t: logomarcas no Ativar/desativar e no pedido do cliente (marcas.js) */
-.ld-marcas button, .marcas button { position: relative; box-sizing: border-box; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; touch-action: manipulation; }
-.mk { position: relative; display: grid; place-items: center; box-sizing: border-box; width: 100%; aspect-ratio: 3 / 2; padding: 11%; border-radius: 9px; background: #fff; overflow: hidden; font-style: normal; }
-.mk img { position: absolute; inset: 11%; width: 78%; height: 78%; object-fit: contain; }
-.mk[style] img { inset: 0; width: 100%; height: 100%; }
-.mk.cheio img { object-fit: cover; }
-.mk.letra { padding: 4px; color: #0e0e10; font-size: 12.5px; font-weight: 700; line-height: 1.1; text-align: center; overflow-wrap: anywhere; }
+/* v2027.01.01w: logomarcas no Ativar/desativar e no pedido do cliente (marcas.js). Bolinha com o nome pequeno, em UMA fileira que corre para o lado (Tálisson, 01/01) */
 .ld-mv { min-width: 0; }
-.ld-mtd { display: none; }
-.ld-mv { --lin: 2; }
-.pn-p .ld-mv { grid-column: 1 / -1; }
-.ld-marcas { display: grid; grid-auto-flow: column; grid-template-rows: repeat(var(--lin), auto); justify-content: start; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 8px 3px 5px; margin: 0 -3px; }
-.ld-marcas::-webkit-scrollbar, .marcas::-webkit-scrollbar { display: none; }
-.ld-marcas:empty, .ld-mv:has(.ld-marcas:empty) { display: none; }
-/* marca escolhida: no celular fica uma fileira só, para os produtos subirem */
-@media (max-width: 1000px) { .ld-mv:has([aria-pressed="true"]) { --lin: 1; } .ld-marcas { scroll-padding: 0 20px; } }
-@media (max-width: 600px) { #ld-corpo .ld-mv { margin: 0 -16px; } #ld-corpo .ld-marcas { margin: 0; padding: 8px 16px 5px; } .pn-p .ld-marcas { margin: 0 -14px; padding: 6px 14px 5px; } }
+.pn-p .ld-mv { grid-column: 1 / -1; --ring: #fff; }
+.ld-mv:has(.ld-marcas:empty) { display: none; }
+.ld-marcas, .marcas { display: flex; gap: 6px; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.ld-marcas { margin: 0 -6px; padding: 9px 6px 4px; }
+.marcas { margin: 2px -16px 10px; padding: 7px 12px 4px; }
+.ld-marcas::-webkit-scrollbar { display: none; }
+.ld-marcas button, .marcas button { flex: none; display: grid; justify-items: center; align-content: start; gap: 5px; width: 66px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; touch-action: manipulation; }
+.marcas { gap: 4px; }
+.marcas button { width: 66px; }
+.ld-marcas b, .marcas b { max-width: 100%; overflow: hidden; font-size: 11px; font-weight: 500; line-height: 1.2; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.marcas b { white-space: normal; }
+.mk { position: relative; display: grid; place-items: center; box-sizing: border-box; width: 52px; height: 52px; border-radius: 50%; background: #fff; overflow: hidden; font-style: normal; }
+.marcas .mk { width: 60px; height: 60px; }
+#ld-corpo .mk, .marcas .mk { box-shadow: inset 0 0 0 1px #dcdce1; }
+.mk img { position: absolute; inset: 13%; width: 74%; height: 74%; object-fit: contain; }
+/* rótulo com fundo de cor: as pontas somem na cor da bolinha */
+.mk[style] img { inset: 7%; width: 86%; height: 86%; -webkit-mask: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent); mask: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent); }
+.mk.letra { padding: 3px; color: #0e0e10; font-size: 10px; font-weight: 700; line-height: 1.1; text-align: center; }
+.ld-marcas [aria-pressed="true"] .mk { outline: 3px solid #ffcc00; outline-offset: 1px; }
+#ld-corpo .ld-marcas [aria-pressed="true"] .mk, .marcas [aria-pressed="true"] .mk { outline: 2.5px solid #0e0e10; outline-offset: 1px; }
+.ld-marcas [aria-pressed="true"] b, .marcas [aria-pressed="true"] b { font-weight: 750; }
 .ld-marcas button:focus-visible, .marcas button:focus-visible { outline: 0; }
 .ld-marcas button:focus-visible .mk, .marcas button:focus-visible .mk { outline: 3px solid var(--ring, #0e0e10); outline-offset: 2px; }
-.pn-p .ld-mv { --ring: #fff; }
-.ld-mtd { min-height: 32px; margin-top: 2px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.ld-mtd { display: none; min-height: 30px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+@media (max-width: 600px) { #ld-corpo .ld-marcas { margin: 0 -16px; padding: 9px 10px 4px; } .pn-p .ld-marcas { margin: 0 -14px; padding: 7px 8px 4px; } }
+/* computador: o mouse não arrasta para o lado, então há o botão que abre todas */
 @media (min-width: 1001px) {
-  .ld-marcas { grid-auto-flow: row; grid-template-rows: none; grid-template-columns: repeat(auto-fill, minmax(var(--larg), 1fr)); justify-content: stretch; overflow: hidden; max-height: calc(var(--alt) * 2 + 8px + 13px); }
+  .ld-marcas { display: grid; grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 9px 4px; max-height: 84px; overflow: hidden; }
+  .ld-marcas button { width: auto; }
   .ld-mv.todas .ld-marcas { max-height: none; }
-  .ld-mv:has(button:nth-child(19)) .ld-mtd { display: inline-block; }
+  .ld-mv:has(button:nth-child(14)) .ld-mtd { display: block; }
 }
-.marcas { display: grid; gap: 8px; margin: 8px 0 14px; }
-#ld-corpo .mk, .marcas .mk { box-shadow: inset 0 0 0 1px #dcdce1; }
-
-/* cliente: com a marca escolhida, as logos viram uma fileira e os produtos sobem */
-.marcas:has([aria-pressed="true"]) { display: flex !important; margin: 4px -16px 10px; padding: 5px 16px; overflow-x: auto; scrollbar-width: none; }
-.marcas:has([aria-pressed="true"]) button { flex: none; width: 84px; }
-[data-mk="3"] .marcas:has([aria-pressed="true"]) button { width: auto; }
-/* ===== 1 vitrine ===== */
-[data-mk="1"] :is(.ld-marcas, .marcas) b { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-[data-mk="1"] .ld-mv { --larg: 84px; --alt: 54px; }
-[data-mk="1"] .ld-marcas .mk { aspect-ratio: auto; height: 54px; }
-@media (max-width: 1000px) { [data-mk="1"] .ld-marcas button { width: 84px; } }
-[data-mk="1"] .marcas { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-[data-mk="1"] [aria-pressed="true"] .mk { outline: 3px solid #ffcc00; outline-offset: 0; }
-[data-mk="1"] .marcas [aria-pressed="true"] .mk { outline-color: #0e0e10; }
-/* ===== 2 bolinha com nome ===== */
-[data-mk="2"] :is(.ld-marcas, .marcas) button { display: grid; justify-items: center; align-content: start; gap: 5px; }
-[data-mk="2"] :is(.ld-marcas, .marcas) b { max-width: 100%; font-size: 11.5px; font-weight: 600; line-height: 1.15; text-align: center; }
-[data-mk="2"] .ld-marcas b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-[data-mk="2"] .mk.letra { font-size: 11px; }
-[data-mk="2"] .mk { width: 54px; height: 54px; aspect-ratio: auto; border-radius: 50%; }
-[data-mk="2"] .mk img, [data-mk="2"] .mk[style] img { inset: 15%; width: 70%; height: 70%; object-fit: contain; border-radius: 3px; }
-[data-mk="2"] .ld-mv { --larg: 72px; --alt: 73px; }
-@media (max-width: 1000px) { [data-mk="2"] .ld-marcas button { width: 68px; } }
-[data-mk="2"] .marcas { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 6px; }
-[data-mk="2"] .marcas .mk { width: 66px; height: 66px; }
-[data-mk="2"] [aria-pressed="true"] .mk { outline: 3px solid #ffcc00; outline-offset: 2px; }
-[data-mk="2"] .marcas [aria-pressed="true"] .mk { outline-color: #0e0e10; }
-/* ===== 3 ficha com logo e nome ===== */
-[data-mk="3"] :is(.ld-marcas, .marcas) button { display: flex; align-items: center; gap: 9px; padding: 4px 10px 4px 4px; border-radius: 9px; background: #262a2f; }
-[data-mk="3"] :is(#ld-corpo, .marcas) button { }
-[data-mk="3"] #ld-corpo .ld-marcas button, [data-mk="3"] .marcas button { background: #f1f1f3; }
-[data-mk="3"] .mk { flex: none; width: 54px; height: 36px; aspect-ratio: auto; border-radius: 6px; }
-[data-mk="3"] .mk.letra { font-size: 10px; }
-[data-mk="3"] :is(.ld-marcas, .marcas) b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 600; text-align: left; white-space: nowrap; }
-[data-mk="3"] .ld-mv { --larg: 148px; --alt: 44px; }
-@media (max-width: 1000px) { [data-mk="3"] .ld-marcas button { width: 142px; } }
-[data-mk="3"] .marcas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-[data-mk="3"] .marcas .mk { width: 66px; height: 44px; }
-[data-mk="3"] .marcas b { font-size: 14px; white-space: normal; }
-[data-mk="3"] :is(.ld-marcas, .marcas) [aria-pressed="true"] { background: #ffcc00 !important; color: #0e0e10; }
+@media (hover: hover) and (pointer: fine) { .marcas { scrollbar-width: thin; } }
+@media not ((hover: hover) and (pointer: fine)) { .marcas::-webkit-scrollbar { display: none; } }
