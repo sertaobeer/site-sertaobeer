@@ -2485,9 +2485,20 @@
       PG_EST.falhou = false;
       PG_EST.em = Date.now();
       pgContarEst(false);
+      ldMapa();
     } finally {
       PG_EST.buscando = false;
     }
+  }
+  // v2027.01.01za: conta ao site qual produto do Linx é qual no Zé e no iFood, para a varredura de 30 em 30 min. Só manda quando mudou
+  function ldMapa() {
+    const l = (LD.S || []).filter((x) => x.ze.length || x.ifood.length).map((x) => [x.cod, x.nome, x.ze.map((p) => p.id).sort(), x.ifood.map((p) => p.id).sort()]).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+    if (!l.length) return;
+    let n = 5381;
+    for (const c of JSON.stringify(l)) n = (n * 33 + c.charCodeAt(0)) >>> 0;
+    const h = l.length + "-" + n.toString(36);
+    if (h === PG_EST.D.mapaH) return;
+    api("POST", "/api/desligados/mapa", { h, itens: l }).then(() => (PG_EST.D.mapaH = h), () => {}); // não deu: tenta na próxima leitura
   }
   function pgBuscarEst() {
     if (PG_EST.buscando || !S.usuario || document.hidden || Date.now() - PG_EST.em < 30 * 60000) return;
@@ -2951,6 +2962,19 @@
     const fora = LD.S.filter((x) => (!LD.cat || x.cat === LD.cat) && ldNoFiltro(x) && !x.oculto && ldSit(x[v[0]]) === false && !v[1].includes(x)).length;
     return `<div class="lg-conf"><p><b>Ativar ${v[1].length === 1 ? "1 produto" : `${v[1].length} produtos`} no ${LG_NOME[v[0]]} de uma vez?</b> Todos têm estoque na loja.${fora ? ` ${fora === 1 ? "1 fica" : `${fora} ficam`} de fora, para ativar um por um: gelando, já pedido, desativado por alguém no site ou com mais de um cadastro no app.` : ""}</p><div class="lg-bts"><button class="btn primary" type="button" data-lg-todos-sim>Ativar ${v[1].length}</button><button class="btn" type="button" data-ld-nao>Cancelar</button></div></div>`;
   }
+  // v2027.01.01za: o que a varredura de 30 em 30 min fez, e um toque para igualar o Zé e o iFood
+  function ldHtmlVar() {
+    const v = LD.D && LD.D.igualar;
+    if (!v || !LD.S) return "";
+    const adm = !!(S.usuario && S.usuario.admin), g = [LD.f, LD.po, LD.cat];
+    [LD.f, LD.po, LD.cat] = ["um", "", ""];
+    const falta = ["ze", "ifood"].map((app) => [app, ldLote(app).length]).filter(([, n]) => n);
+    [LD.f, LD.po, LD.cat] = g;
+    const f = v.feitos || [], nomes = (l) => l.slice(0, 4).map((x) => esc(ldBonito(x.nome))).join(", ") + (l.length > 4 ? ` e mais ${l.length - 4}` : "");
+    const fez = ["Loja", "Zé", "iFood"].map((em) => [em, f.filter((x, i) => x.em === em && f.findIndex((y) => y.em === em && y.nome === x.nome) === i)]).filter(([, l]) => l.length).map(([em, l]) => `<small><b>${em === "Loja" ? "Ativei na Loja" : `Mandei ativar no ${em}`}:</b> ${nomes(l)}</small>`).join("");
+    const bt = adm && !v.auto ? falta.map(([app, n]) => `<button class="ld-dois" type="button" data-ld-igualar="${app}">Ativar ${n} no ${LG_NOME[app]}</button>`).join("") : "";
+    return `<section class="ld-var" aria-label="Varredura de 30 em 30 minutos"><div><b>Varredura de 30 em 30 min</b><small>${v.t ? `Última ${atHora(v.t)}. ` : ""}Ativo no Zé ou no iFood, ativo na Loja${v.auto ? ". Zé e iFood também se igualam" : ""}.</small>${fez}</div>${adm ? `<span class="ld-vb">${bt}<label>${chave(v.auto, "Igualar o Zé e o iFood sozinho", 'data-ld-auto="1"')}Zé e iFood sozinhos</label></span>` : ""}</section>`;
+  }
   const LD_ABAS = [["", "Todos"], ["off", "Desativados"], ["um", "Em um só"], ["on", "Ativos"]];
   const LD_OUTROS = [["lj", "Ativados só na Loja"], ["loja", "Desativados na Loja"], ["sem", "Ativos sem estoque"], ["gel", "Gelando"], ["erro", "Erro de cadastro"], ["na", "Fora dos apps"]];
   // os produtos da tela antes da aba: estoque da loja (ou o resultado da pesquisa) e, no filtro do portfólio, também os sem estoque, para a conta bater com a do app
@@ -3276,7 +3300,7 @@
     }
     const l = LD.M && ldProcura(), b = LD.M && (l || LD.S.length) ? ldBase(l) : null;
     const poe = (id, t) => { const e = $(id); if (e._h !== t) { const k = e.contains(document.activeElement) ? [...e.querySelectorAll("button")].indexOf(document.activeElement) : -1; e.innerHTML = e._h = t; if (k >= 0) (e.querySelectorAll("button")[k] || e).focus({ preventScroll: true }); } };
-    poe("#ld-conect", ldHtmlConectar() + ldHtmlExt());
+    poe("#ld-conect", ldHtmlConectar() + ldHtmlExt() + ldHtmlVar());
     poe("#ld-bars", b ? ldHtmlBarras() : "");
     poe("#ld-mc", ldMarcas(LD.q));
     poe("#ld-abas", b ? ldHtmlAbas(b) : "");
@@ -3537,6 +3561,7 @@
       pbPintar();
     } catch (e) {
       LD.erro = "Não consegui: " + (e.message || e);
+      bt.disabled = false;
     }
     ldPintar();
     if (LD.erro) $("#ld-res").scrollIntoView({ block: "nearest" });
@@ -3758,6 +3783,15 @@
         if (d.dceOcultar) o[cod] = { nome: x ? x.nome : "" };
         else delete o[cod];
       });
+    } else if (d.ldIgualar) {
+      Object.assign(LD, { f: "um", po: "", cat: "", q: "", lado: "", max: 80, ordem: null, conf: null, pts: "", todos: d.ldIgualar });
+      if ($("#ld-q")) $("#ld-q").value = "";
+      ldPintar();
+      const sim = $("[data-lg-todos-sim]");
+      if (sim) { sim.scrollIntoView({ block: "center" }); sim.focus({ preventScroll: true }); }
+    } else if (d.ldAuto) {
+      const auto = !LD.D.igualar.auto;
+      ldGravar(b, "/api/desligados/igualar", { auto }, () => (PG_EST.D.igualar.auto = auto));
     } else if (d.lgTodos) {
       LD.todos = d.lgTodos;
       conf(null, "[data-lg-todos-sim]");
