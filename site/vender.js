@@ -49,6 +49,7 @@
   var ENT = {}, QRS = {}, ONDE = { pegou: "Com o motoqueiro", rota: "Saiu para entrega", entregue: "Entregue", voltou: "Voltou para a loja" };
   function ent(x) { return ENT[x.id]; }
   function ehTaxa(i) { return /\btaxa\b/i.test(i[1]); }
+  function cascos(x) { return x.cascos.n + (x.cascos.n === 1 ? " casco" : " cascos") + ": " + x.cascos.txt; }
   function foneDe(f) { return f ? "(" + f.slice(0, 2) + ") " + f.slice(2, 7) + "-" + f.slice(7) : ""; }
   function htmlEntrega(x) {
     var e = ent(x), a = e && e.endereco, q = QRS[x.id];
@@ -60,7 +61,7 @@
   function desenhaQr(l) { var p = ""; l.forEach(function (r, y) { for (var x = 0; x < r.length; x++) if (r[x] === "1") p += "M" + (x + 4) + " " + (y + 4) + "h1v1h-1z"; }); return '<svg viewBox="0 0 41 41" role="img" aria-label="QR Code do pedido" shape-rendering="crispEdges"><path fill="#fff" d="M0 0h41v41H0z"/><path d="' + p + '"/></svg>'; }
   function htmlQuadro(attr, o) {
     var it = o.itens.slice(0, 3), resto = o.itens.length - it.length;
-    return '<div class="vd-kc"><button class="vd-kt" type="button" ' + attr + '><span class="n"><b>' + esc(o.nome) + "</b><strong>" + brl(o.c) + '</strong></span><span class="m"><small class="' + o.cor + '">' + o.selo + "</small>" + (o.pg ? "<em>" + esc(o.pg) + "</em>" : "") + "</span>" + (o.ende ? '<span class="e">' + esc(o.ende) + "</span>" : "") + (o.det ? '<span class="w">' + esc(acento(o.det)) + "</span>" : "") +
+    return '<div class="vd-kc"><button class="vd-kt" type="button" ' + attr + '><span class="n"><b>' + esc(o.nome) + "</b><strong>" + brl(o.c) + '</strong></span><span class="m"><small class="' + o.cor + '">' + o.selo + "</small>" + (o.pg ? "<em>" + esc(o.pg) + "</em>" : "") + "</span>" + (o.ende ? '<span class="e">' + esc(o.ende) + "</span>" : "") + (o.casco ? '<span class="e">Receber ' + o.casco + "</span>" : "") + (o.det ? '<span class="w">' + esc(acento(o.det)) + "</span>" : "") +
       '<span class="p">' + (it.length ? it.map(function (i) { return "<span><b>" + i[0] + "x</b> " + esc(i[1]) + "</span>"; }).join("") + (resto ? "<span>e mais " + resto + (resto === 1 ? " produto" : " produtos") + "</span>" : "") : "<span>Sem produtos</span>") + "</span></button>" + (o.pe || "") + "</div>";
   }
   function nomeCurto(cod, linx) { return F ? F.ficha(cod, linx).nome : linx; }
@@ -137,7 +138,7 @@
       var e = ent(x), a = e && e.endereco;
       var s = x.envio === "registrada" ? (x.envio_det ? ["Veja o aviso", "r"] : ["No Linx, falta dar baixa", "g"]) : x.envio ? [x.envio === "fila" && x.lote ? "Esperando a vez" : CURTO[x.envio], x.envio === "erro" ? "r" : "g"] : [(x.alterou ? "Cliente alterou" : x.por === "QR Code" ? "QR Code" : "Esperando no caixa") + ", " + esc((x.criado_em || "").slice(11, 16)), x.alterou ? "y" : ""];
       if (e && e.estado && !/^(erro|fila|montando|bfila|bmontando)$/.test(x.envio)) s = [ONDE[e.estado] + (x.envio === "registrada" ? ", falta a baixa" : ""), e.estado === "voltou" ? "r" : "g"];
-      (e ? dl : l).push(htmlQuadro('data-vd-ver="' + x.id + '"', { nome: x.tipo === "ifood" ? "iFood " + x.pedido : x.cliente || "Venda " + x.id, c: x.centavos, selo: s[0], cor: s[1], pg: x.forma, det: x.envio === "erro" ? x.envio_det : "", ende: a ? a.rua + ", " + a.numero + ", " + a.bairro : "", itens: x.itens.filter(function (i) { return !e || !ehTaxa(i); }).map(function (i) { return [i[2], nomeCurto(i[0], i[1])]; }), pe: htmlPe(x) }));
+      (e ? dl : l).push(htmlQuadro('data-vd-ver="' + x.id + '"', { nome: x.tipo === "ifood" ? "iFood " + x.pedido : x.cliente || "Venda " + x.id, c: x.centavos, selo: s[0], cor: s[1], pg: x.forma, det: x.envio === "erro" ? x.envio_det : "", casco: x.cascos ? cascos(x) : "", ende: a ? a.rua + ", " + a.numero + ", " + a.bairro : "", itens: x.itens.filter(function (i) { return !e || !ehTaxa(i); }).map(function (i) { return [i[2], nomeCurto(i[0], i[1])]; }), pe: htmlPe(x) }));
     });
     var livres = [], grupos = d.entrega || dl.length;
     vagas.forEach(function (n, i) {
@@ -472,7 +473,7 @@
       (feita.papel === "erro" ? '<p class="vd-sub"><b>Não imprimiu.</b> ' + esc(acento(feita.papel_det || "")) + "</p>" : "") +
       (feita.envio === "registrada" && !(d.caixa && d.caixa.nome) && deQuem() ? '<p class="vd-sub">' + esc(deQuem()) + "</p>" : "") + (indo(feita) || feita.envio === "baixada" ? "" : '<div class="vd-larga">' + (certeza === feita.id ? '<button class="vd-link r" type="button" data-vd-fim="cancelada" data-id="' + feita.id + '">Sim, cancelar o pedido</button><button class="vd-link" type="button" data-vd-certeza="0">Não cancelar</button>' :
         '<button class="vd-link" type="button" data-vd-certeza="' + feita.id + '">Cancelar pedido</button>' + (feita.envio === "registrada" && podeJa() && !sumiu() ? '<button class="vd-link" type="button" data-vd-fim="lancada" data-id="' + feita.id + '">Já dei baixa no Linx</button>' : "")) + "</div>") + '</section><section class="vd-b">' +
-      (mao && !d.pc ? codigos : htmlEntrega(feita) + "<h4>Produtos</h4>" + itens + (feita.por ? '<p class="vd-sub">Lançada por ' + esc(feita.por) + (feita.criado_em ? " às " + esc(feita.criado_em.slice(11, 16)) : "") + ".</p>" : "") + (mao ? '<details class="vd-quem"><summary>Lançar à mão</summary>' + codigos + "</details>" : "")) + "</section></div>";
+      (mao && !d.pc ? codigos : htmlEntrega(feita) + (feita.cascos ? '<p class="vd-casco"><b>Receber ' + esc(cascos(feita)) + "</b></p>" : "") + "<h4>Produtos</h4>" + itens + (feita.por ? '<p class="vd-sub">Lançada por ' + esc(feita.por) + (feita.criado_em ? " às " + esc(feita.criado_em.slice(11, 16)) : "") + ".</p>" : "") + (mao ? '<details class="vd-quem"><summary>Lançar à mão</summary>' + codigos + "</details>" : "")) + "</section></div>";
   }
   // v2027.01.01k: papel do pedido na impressora do caixa (o do QR Code sai sozinho)
   function noPapel(x) { return x.papel === "fila" || x.papel === "indo"; }

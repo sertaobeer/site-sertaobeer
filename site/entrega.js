@@ -94,10 +94,12 @@
     else det = "no <strong>" + esc(p.forma) + "</strong>, leve a maquininha";
     return '<div class="cobra"><span>Cobrar do cliente</span><b>' + brl(p.total) + "</b><span>" + det + "</span></div>";
   }
+  // cerveja retornável: sem os cascos, não entrega
+  function htmlCascos(p) { return p.cascos ? '<p class="nota"><b>Receber ' + p.cascos.n + (p.cascos.n === 1 ? " casco" : " cascos") + "</b><br>" + esc(p.cascos.txt) + ". Se o cliente não tiver, não entregue e volte com o pedido.</p>" : ""; }
   function htmlPedido(p) {
     if (p.cancelado) return cab(p) + '<p class="erro">Esse pedido foi cancelado. Devolva os produtos no caixa.</p>';
     var alvo = encodeURIComponent([p.rua + (p.numero ? ", " + p.numero : ""), p.bairro, p.cidade && p.cidade + ", CE", p.cep].filter(Boolean).join(", ")), n = p.itens.reduce(function (s, x) { return s + x[1]; }, 0);
-    return cab(p) + htmlErro() + htmlCobra(p) +
+    return cab(p) + htmlErro() + htmlCobra(p) + htmlCascos(p) +
       "<h2>Endereço</h2><p class=\"onde\">" + esc(p.rua) + (p.numero ? ", " + esc(p.numero) : "") + '</p><p class="fraco">' + esc([p.bairro, p.cidade, p.cep && "CEP " + p.cep].filter(Boolean).join(", ")) + "</p>" +
       [p.complemento && "Complemento: " + p.complemento, p.referencia && "Referência: " + p.referencia, p.obs && "Recado do cliente: " + p.obs].filter(Boolean).map(function (t) { return '<p class="nota">' + esc(t) + "</p>"; }).join("") +
       '<div class="dois"><a class="bt" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=' + alvo + '">' + svg("mapa") + 'Google Maps</a><a class="bt" target="_blank" rel="noopener" href="https://waze.com/ul?navigate=yes&q=' + alvo + '">' + svg("mapa") + "Waze</a></div>" +
@@ -108,7 +110,7 @@
   }
   function cab(p) { return '<div class="cab"><button class="liga" type="button" data-a="lista">Voltar</button><b>' + esc(p.codigo) + "</b></div>"; }
   function htmlEntregar(p) {
-    return '<div class="cab"><button class="liga" type="button" data-a="pedido">Voltar</button><b>' + esc(p.codigo) + "</b></div>" + htmlCobra(p) +
+    return '<div class="cab"><button class="liga" type="button" data-a="pedido">Voltar</button><b>' + esc(p.codigo) + "</b></div>" + htmlCobra(p) + htmlCascos(p) +
       '<h1>Peça os 4 números ao cliente</h1><p class="fraco">Aparecem no pedido, no celular dele. Receba o pagamento antes de finalizar.</p><form data-f="entregue"><input class="nums" name="confirma" aria-label="4 números do cliente" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">' + htmlErro() +
       '<button class="bt sim">Finalizar entrega</button></form><button class="liga" type="button" data-a="semcodigo">O cliente não tem os números</button>';
   }
@@ -117,7 +119,7 @@
   }
   function htmlNaoDeu(p) {
     return '<div class="cab"><button class="liga" type="button" data-a="pedido">Voltar</button><b>' + esc(p.codigo) + "</b></div><h1>O que aconteceu?</h1><p class=\"fraco\">Ligue para o cliente antes. Depois, leve os produtos de volta para a loja.</p>" + htmlErro() + '<div class="motivos">' +
-      ["Ninguém atendeu", "Não achei o endereço", "O cliente desistiu", "O cliente é menor de idade", "Problema com o produto", "Problema com a moto"].map(function (t) { return '<button class="bt" type="button" data-motivo="' + t + '">' + t + "</button>"; }).join("") + "</div>";
+      ["Ninguém atendeu", "Não achei o endereço", "O cliente desistiu", "O cliente não tem os cascos", "O cliente é menor de idade", "Problema com o produto", "Problema com a moto"].map(function (t) { return '<button class="bt" type="button" data-motivo="' + t + '">' + t + "</button>"; }).join("") + "</div>";
   }
   var pintou = "";
   function pinta() {

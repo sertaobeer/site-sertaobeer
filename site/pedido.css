@@ -177,3 +177,15 @@ a { color: inherit; font-weight: 600; text-underline-offset: 3px; }
 .dica.c { text-align: center; }
 .passos { margin: 8px 0 0; padding-left: 22px; }
 .passos li { margin: 8px 0; }
+.casco { margin: 22px 0 0; padding: 14px 16px 6px; border: 1.5px solid var(--ink); border-radius: 12px; background: #fff8dc; }
+.casco h2 { margin: 0; font-size: 17px; }
+.casco p { margin: 4px 0 8px; }
+.casco .aceite { margin-top: 10px; }
+.casco .aceite small { display: block; color: var(--cinza); font-size: 14px; }
+.pergunta { width: min(400px, calc(100vw - 32px)); padding: 22px 18px 18px; border: 0; border-radius: 16px; color: var(--ink); }
+.pergunta::backdrop { background: rgba(14, 14, 16, .55); }
+.pergunta h2 { margin: 0 0 8px; font-size: 22px; letter-spacing: -0.03em; }
+.pergunta p { margin: 0 0 6px; }
+.pergunta .outro { margin-top: 10px; }
+.nome .gelo { display: flex; align-items: center; gap: 3px; margin-top: 3px; color: #0b66a8; font-size: 12px; font-weight: 600; line-height: 1.2; }
+.nome .gelo svg { flex: none; width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

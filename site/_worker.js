@@ -10118,6 +10118,23 @@ async function pedidoRede(env, req) {
   const ip = String(req.headers.get("cf-connecting-ip") || "").trim(), rede = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip;
   return "qr" + (await resumoCodigo((env.ROBO_TOKEN || "") + "|" + rede)).slice(0, 24);
 }
+// v2027.01.01zc: cerveja de garrafa retornável só sai com o casco vazio na troca (Tálisson, 01/01). Devolve o tamanho ("600 ml") ou ""
+// Vale pelo nome do Linx. CASCO_NAO = vem com a garrafa ou é descartável; CASCO_SIM = retornável mesmo que o nome do Linx não mostre
+const CASCO_NAO = new Set(["7891991297554", "7891991295239", "7891991308762"]);
+const CASCO_SIM = { 78905276: "600 ml", 78905344: "600 ml", 78905351: "600 ml", 7891149010400: "600 ml", 7891149000142: "600 ml", 7891991010870: "600 ml", 7891991306577: "600 ml", 7891149108442: "600 ml", 7891149200405: "600 ml", 7891991297547: "600 ml", 7891991295109: "600 ml", 7891991307390: "600 ml", 7891991012409: "300 ml", 7891149105151: "300 ml", 7891991295192: "300 ml", 7891149000012: "300 ml", 7891149105175: "300 ml" };
+function cascoDe(cod, nome) {
+  const c = String(cod).replace(/^0+/, ""), n = semAcento(nome);
+  if (CASCO_NAO.has(c) || /\bone ?way\b|\bow\b|descart|vasilhame|casco|\blata\b|\bpet\b/.test(n)) return "";
+  if (CASCO_SIM[c]) return CASCO_SIM[c];
+  const m = /\b(300|600|990|1000) ?ml\b|\b1 ?(?:l|lt|litro)\b/.exec(n), cerveja = /\b(cerv\w*|brahma|skol|antarctica|bohemia|original|budweiser|bud|stella|spaten|heineken|amstel|eisenbahn|devassa|serramalte|itaipava|corona|litrao|litrinho)\b/.test(n) && !/\b(guarana|refri\w*|soda|tonica|agua|suco|beats|chopeira|copo|taca|vodka|whisky|gin|rum|cachaca|vinho)\b/.test(n);
+  return m && cerveja ? (m[1] && m[1] !== "990" && m[1] !== "1000" ? m[1] + " ml" : "1 litro") : /\bretor\w*/.test(n) ? "garrafa retornável" : "";
+}
+// { n: 18, txt: "6 de 600 ml e 12 de 300 ml" } ou null
+function cascosDe(itens) {
+  const t = {}; let n = 0;
+  for (const x of itens) { const c = cascoDe(x[0], x[1]); if (c) { t[c] = (t[c] || 0) + x[2]; n += x[2]; } }
+  return n ? { n, txt: Object.entries(t).map(([c, q]) => `${q} de ${c}`).join(" e ") } : null;
+}
 async function pedidoCliente(db, env, req, metodo, corpo) {
   const fechada = !!(await lerMeta(db, "pedido_qr_off"));
   if (fechada && metodo === "POST") throw new Erro(423, "a loja está fechada agora, o seu pedido não foi enviado");
@@ -10131,7 +10148,7 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
     if (!v || !v.pode) trava = pedidoTravado(v);
   }
   const fora = await lojaFora(db), naLoja = (await pedidoProdutos(db)).filter((x) => !fora[lojaCod(x[0])]);
-  if (metodo === "GET") return { aberto: true, loja: !fechada, produtos: naLoja.map((x) => [x[0], x[1], pedidoPreco(x[3])]), entrega: entregaPublica(await entregaCfg(db)), ...(trava ? { trava } : {}) };
+  if (metodo === "GET") return { aberto: true, loja: !fechada, produtos: naLoja.map((x) => { const c = cascoDe(x[0], x[1]); return [x[0], x[1], pedidoPreco(x[3]), ...(c ? [c] : [])]; }), entrega: entregaPublica(await entregaCfg(db)), ...(trava ? { trava } : {}) };
   if (Number(req.headers.get("content-length") || 0) > 20000) throw new Erro(413, "pedido grande demais");
   const d = await corpo(), chave = String(d.chave || "");
   const troca = d.troca ? String(d.troca) : "";
@@ -10157,6 +10174,8 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
     centavos += p * q;
     itens.push([cod, x[1], q, x[3], p - Math.round(x[3] * 100)]);
   }
+  const cascos = cascosDe(itens);
+  if (cascos && Number(d.cascos) !== cascos.n) throw new Erro(400, `tem cerveja retornável no pedido, confirme que você tem os cascos vazios: ${cascos.txt}`);
   const ent = d.entrega === true ? await entregaConfere(db, eu, d, forma, itens, centavos) : null;
   if (ent) centavos += ent.taxa;
   if (centavos !== Number(d.centavos)) throw new Erro(409, "um preço mudou agora, confira o total de novo");
@@ -10340,7 +10359,7 @@ async function pedidoMeus(db, req) {
   const eu = await cliSessao(db, req);
   if (!eu) throw new Erro(401, "entre de novo com o seu celular e senha");
   const l = await db.prepare("SELECT v.criado_em, v.forma, v.itens, v.centavos, v.status, v.envio, e.taxa, e.confirma, r.estado AS rota FROM vendas_montadas v LEFT JOIN pedido_entrega e ON e.id=v.id LEFT JOIN entrega_rota r ON r.id=v.id WHERE v.quem=? AND COALESCE(v.mudou_por,'')<>'o cliente alterou' AND COALESCE(v.mudou_por,'') NOT LIKE '% (alterou)' ORDER BY v.id DESC LIMIT 20").bind(eu.id).all();
-  return { pedidos: (l.results || []).map((v) => ({ em: v.criado_em, forma: v.forma, centavos: v.centavos, entrega: v.taxa !== null, taxa: v.taxa || 0, estado: v.status === "cancelada" ? "cancelado" : v.rota === "rota" || v.rota === "entregue" || v.rota === "voltou" ? v.rota : v.status === "lancada" && v.taxa === null ? "fim" : v.rota || v.envio || v.status === "lancada" ? "preparo" : "recebido", ...(v.confirma && v.status !== "cancelada" && v.rota !== "entregue" && v.criado_em > depoisDe(-86400000) ? { confirma: v.confirma } : {}), itens: JSON.parse(v.itens).filter((x) => v.taxa === null || !ehTaxa(x)).map((x) => [x[0], x[1], x[2]]) })) };
+  return { pedidos: (l.results || []).map((v) => ({ em: v.criado_em, forma: v.forma, centavos: v.centavos, entrega: v.taxa !== null, taxa: v.taxa || 0, estado: v.status === "cancelada" ? "cancelado" : v.rota === "rota" || v.rota === "entregue" || v.rota === "voltou" ? v.rota : v.status === "lancada" && v.taxa === null ? "fim" : v.rota || v.envio || v.status === "lancada" ? "preparo" : "recebido", ...(v.status !== "cancelada" && v.status !== "lancada" && v.rota !== "entregue" && cascosDe(JSON.parse(v.itens)) ? { cascos: cascosDe(JSON.parse(v.itens)).txt } : {}), ...(v.confirma && v.status !== "cancelada" && v.rota !== "entregue" && v.criado_em > depoisDe(-86400000) ? { confirma: v.confirma } : {}), itens: JSON.parse(v.itens).filter((x) => v.taxa === null || !ehTaxa(x)).map((x) => [x[0], x[1], x[2]]) })) };
 }
 // Entrega: começa DESLIGADA até a loja estar pronta para receber (administrador liga). Taxa única, só em Crateús, sem pedido mínimo; o motoqueiro leva a maquininha (Tálisson, 01/01).
 // A taxa entra no pedido como um produto do Linx ("TAXA DE ENTREGA", R$ 7,00), então o lançamento, os códigos e o total funcionam sem mudar o programinha do caixa.
@@ -10441,6 +10460,8 @@ function papelLinhas(v, nomes, e, qr) {
   for (const x of itens) l.push(["I", `${x[2]}x ${papelNome(x, nomes)}`, rs((Math.round(x[3] * 100) + (x[4] || 0)) * x[2])]);
   l.push(["H", "", ""], ["G", "Total", rs(v.centavos)], ["N", un + (un === 1 ? " unidade" : " unidades"), ""]);
   for (const p of pagos) l.push(["P", "Pagamento: " + p[0], pagos.length > 1 ? rs(p[1]) : ""]);
+  const cs = v.por === "QR Code" ? cascosDe(itens) : null;
+  if (cs) l.push(["P", `Receber ${cs.n} ${cs.n === 1 ? "casco" : "cascos"}: ${cs.txt}`, ""]);
   if (v.recebido) l.push(["N", e ? "Levar troco para " + rs(v.recebido) : "Deu " + rs(v.recebido), "Troco " + rs(v.recebido - venderEmDinheiro(v.pagos ? pagos : null, v.forma, v.centavos))]);
   // o desenho do QR Code só a versão 11.0 do programinha sabe imprimir; nas outras sai o código escrito
   if (e) l.push(["H", "", ""], ["N", "Motoqueiro: leia o QR Code ou digite o código", ""], ["C", "Código " + e.codigo, ""], ...(qr ? [["Q", qr.join("/"), ""]] : []), ["N", "Confira o documento: venda proibida para menores de 18 anos", ""]);
@@ -10554,7 +10575,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
   await venderTabela(db);
   // papel do pedido: quem ficou sem resposta do programinha aparece como erro, para a pessoa imprimir de novo
   const comoPapel = (v) => (!v.papel ? {} : v.papel === "indo" && Date.now() - v.papel_ms > 60000 ? { papel: "erro", papel_det: "O computador do caixa não confirmou a impressão." } : v.papel === "fila" && Date.now() - v.papel_ms > 60000 ? { papel: "erro", papel_det: "O computador do caixa não pegou o papel. Veja se o programinha está aberto." } : { papel: v.papel, papel_det: v.papel_det });
-  const ler = ({ origem, papel, papel_ms, papel_det, junto, ...v }) => ({ ...v, ...comoPapel({ papel, papel_ms, papel_det }), junto: !!junto, itens: JSON.parse(v.itens), pagos: v.pagos ? JSON.parse(v.pagos) : null });
+  const ler = ({ origem, papel, papel_ms, papel_det, junto, ...v }) => ({ ...v, ...comoPapel({ papel, papel_ms, papel_det }), junto: !!junto, itens: JSON.parse(v.itens), ...(v.por === "QR Code" && cascosDe(JSON.parse(v.itens)) ? { cascos: cascosDe(JSON.parse(v.itens)) } : {}), pagos: v.pagos ? JSON.parse(v.pagos) : null });
   const pcLigado = async () => Date.now() - ((await lerMeta(db, "vender_visto")) || 0) < 120000;
   if (metodo === "POST" && caminho === "/api/vender/ligar-pc") {
     exigirAdmin(sessao);
@@ -11282,7 +11303,7 @@ function entMostra(x, nomes) {
   const e = jsonOu(x.endereco, {}), b = { id: x.id, codigo: x.codigo, estado: x.estado, cliente: x.cliente || "Cliente", bairro: String(e.bairro || ""), total: x.centavos, forma: x.forma, pegou: x.pegou_em, saiu: x.saiu_em, entregue: x.entregue_em, cancelado: x.status === "cancelada" };
   if (x.estado === "entregue" || b.cancelado) return b;
   const t = (k) => String(e[k] || "").slice(0, 200), dinheiro = x.pagos ? 0 : x.forma === "Dinheiro" ? x.centavos : 0;
-  return { ...b, fone: String(x.fone || "").replace(/\D/g, ""), rua: t("rua"), numero: t("numero"), cidade: t("cidade"), cep: t("cep"), complemento: t("complemento"), referencia: t("referencia"), obs: String(x.obs || "").slice(0, 400), taxa: x.taxa || 0, pagos: x.pagos ? jsonOu(x.pagos, null) : null, recebe: dinheiro && x.troco > dinheiro ? x.troco : 0, itens: jsonOu(x.itens, []).filter((i) => !ehTaxa(i)).map((i) => [papelNome(i, nomes), i[2]]) };
+  return { ...b, fone: String(x.fone || "").replace(/\D/g, ""), rua: t("rua"), numero: t("numero"), cidade: t("cidade"), cep: t("cep"), complemento: t("complemento"), referencia: t("referencia"), obs: String(x.obs || "").slice(0, 400), taxa: x.taxa || 0, pagos: x.pagos ? jsonOu(x.pagos, null) : null, recebe: dinheiro && x.troco > dinheiro ? x.troco : 0, cascos: cascosDe(jsonOu(x.itens, [])), itens: jsonOu(x.itens, []).filter((i) => !ehTaxa(i)).map((i) => [papelNome(i, nomes), i[2]]) };
 }
 // a semana dele, dia a dia, como no Zé Entregador: o nosso app na hora; Zé e iFood como estão nas Entregas Motoboy (null = a loja ainda não leu aquele dia)
 async function entSemana(db, k, seg, hoje) {
