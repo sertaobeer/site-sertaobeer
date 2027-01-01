@@ -2823,8 +2823,10 @@
   async function ldLoja(x, ativo) {
     LD.lojaIndo = LD.lojaIndo || new Set();
     if (LD.lojaIndo.has(x.k)) return;
+    const nt = { st: "indo" };
+    ntLado(x.k, ldNome(x), ativo ? "ligar" : "desligar", "loja", nt);
     LD.lojaIndo.add(x.k); LD.erro = LD.erroK = ""; ldPintar();
-    try { LD.D.lojaFora = (await api("POST", "/api/loja/produto", { cod: x.cod, nome: x.nome, ativo })).lojaFora; } catch (e) { LD.erro = `Não consegui mudar na Loja: ${e.message}`; LD.erroK = x.k; }
+    try { LD.D.lojaFora = (await api("POST", "/api/loja/produto", { cod: x.cod, nome: x.nome, ativo })).lojaFora; nt.st = "ok"; } catch (e) { nt.st = "erro"; nt.por = e.message; LD.erro = `Não consegui mudar na Loja: ${e.message}`; LD.erroK = x.k; }
     LD.lojaIndo.delete(x.k); ldPintar();
   }
   function ldHtmlLinha(x) {
@@ -3204,7 +3206,8 @@
     ldPintarAtual();
     if ($("#pb-r")) pbPintar(); // mantém a busca do painel em dia depois de cada ação
     const a = $("#ld-ped"), el = $("#ld-res");
-    if (!a || !el) return ldAviso();
+    ntVer();
+    if (!a || !el) return;
     // quem está escrevendo na busca do par não perde o que digitou
     const f = document.activeElement;
     const dig = f && (f.id === "ld-q2" || f.id === "ld-obs") ? [f.selectionStart, f.selectionEnd] : null;
@@ -3250,26 +3253,109 @@
       if (dig && $("#" + f.id)) { $("#" + f.id).focus({ preventScroll: true }); $("#" + f.id).setSelectionRange(...dig); }
     }
   }
-  // com a janela fechada, o resultado aparece embaixo da tela
-  function ldAviso() {
-    if ($("#ld-corpo")) return;
-    const G = ldGrupos().filter((g) => LD.meus.has(g.k));
-    const fim = G.filter((g) => ldFrase(g).fim);
-    fim.forEach((g) => LD.meus.delete(g.k));
-    const g = fim.find((x) => ldFrase(x).ruim) || fim[0];
-    if (!g) return;
-    const f = ldFrase(g);
-    let el = $("#ld-aviso");
+  /* v2027.01.01r (pedido do Tálisson): aviso de lado na tela com a chavinha, o nome do produto e onde mudou, "Ativado nos 3", "Desativado no iFood".
+     Um aviso por produto: os lados que terminam depois entram no mesmo aviso. Deu certo, some sozinho; não deu, fica até fechar. */
+  const NT_MS = 6000, NT_LADO = { ze: "no Zé", ifood: "no iFood", loja: "na Loja" };
+  const ntNome = (n) => ldBonito(String(n || "Produto")).replace(/^(cerv|refrig|ref)\.? +/i, "");
+  // junta no aviso que ainda está andando para o mesmo produto e a mesma ação, ou começa outro
+  function ntLado(k, nome, acao, app, lado) {
+    LD.nts = LD.nts || [];
+    let n = LD.nts.find((y) => y.k === k && y.acao === acao && (Object.values(y.lados).some((l) => l.st === "indo") || y.tudo === "abrindo"));
+    if (!n) {
+      LD.nts = LD.nts.filter((y) => y.k !== k); // o aviso antigo deste produto já não vale
+      LD.nts.push((n = { id: (LD.ntN = (LD.ntN || 0) + 1), k, nome: ntNome(nome), acao, lados: {}, tx: "", ate: 0 }));
+    }
+    if (app) n.lados[app] = lado;
+    return n;
+  }
+  // "Ativar nos 3": o lado que já estava certo também conta, e o que não existe no app é dito
+  function ntTudo(x, acao) {
+    const liga = acao === "ligar", n = ntLado(x.k, ldNome(x), acao);
+    n.tudo = "abrindo";
+    for (const app of ["ze", "ifood"]) if (!x[app].length) n.falta = [...(n.falta || []), app]; else if (!x[app].some((p) => ldAtivo(p) !== liga)) n.lados[app] = { st: "ok", ja: 1 };
+    if (ldNaLoja(x) === liga) n.lados.loja = { st: "ok", ja: 1 };
+    return n;
+  }
+  // os pedidos que este toque manda ao Zé e ao iFood
+  function ntPedido(c, k) {
+    if (!c.acao) return [];
+    const quais = { ze: c.ze || [], ifood: c.ifood || [] }, l = [];
+    for (const app of ["ze", "ifood"]) if (quais[app].length || (c.sem || []).includes(app) || (c.porNome && c.porNome.app === app)) {
+      const lado = { st: "indo", ids: new Set(quais[app].map(String)), cod: c.cod || "", nome: c.nome };
+      ntLado(k || (c.cod ? "s" + c.cod : "n" + c.nome), c.nome, c.acao, app, lado);
+      l.push(lado);
+    }
+    return l;
+  }
+  function ntTexto(n) {
+    const liga = n.acao === "ligar", de = (st) => ["ze", "ifood", "loja"].filter((a) => n.lados[a] && n.lados[a].st === st), junta = (l) => l.map((a) => NT_LADO[a]).join(", ").replace(/, ([^,]*)$/, " e $1");
+    const ok = de("ok"), nao = de("erro"), vai = de("indo"), guardado = vai.includes("ifood") && n.lados.ifood.guarda, obs = [];
+    // ainda não terminou nada do que foi pedido: espera para falar
+    if (vai.length && !nao.length && !guardado && ok.every((a) => n.lados[a].ja)) return { tx: "", ruim: false, fim: false };
+    const tit = nao.length ? `Não ${liga ? "ativou" : "desativou"} ${junta(nao)}` : vai.length && !ok.some((a) => !n.lados[a].ja) ? (liga ? "Ativando" : "Desativando") : `${liga ? "Ativado" : "Desativado"} ${ok.length === 3 ? "nos 3" : junta(ok)}`;
+    for (const a of nao) if (n.lados[a].por) obs.push(ldMai(n.lados[a].por));
+    if (n.tudo && n.falta) obs.push(`Não achei ${junta(n.falta)}`);
+    if (guardado) obs.push(`iFood ${liga ? "ativa" : "desativa"} quando conectar`);
+    const resto = vai.filter((a) => !(a === "ifood" && guardado));
+    if (resto.length) obs.push(`Falta ${junta(resto)}`);
+    return { tit, obs: obs.join(". "), tx: [tit, ...obs].join(". "), ruim: nao.length > 0, fim: !vai.length };
+  }
+  const ntAnda = () => (LD.nts || []).some((n) => Object.values(n.lados).some((l) => l.st === "indo"));
+  function ntVer() {
+    LD.nts = LD.nts || [];
+    LD.ntVi = LD.ntVi || new Set();
+    const ps = (LD.r && LD.r.pedidos) || [];
+    const poe = (l, p) => { l.pid = p.id; LD.ntVi.add(p.id); l.guarda = p.app === "ifood" && p.status === "pedido" && ldSemIfood(); l.st = ldAndando(p) ? "indo" : ldRuim(p) ? "erro" : "ok"; l.por = l.st !== "erro" ? "" : ldNaoAchou(p) ? "não achei o produto" : ldMotivo(p); };
+    for (const n of LD.nts) for (const [app, l] of Object.entries(n.lados)) {
+      if (l.st !== "indo" || !l.foi) continue; // só depois que o site respondeu ao toque
+      const p = l.pid ? ps.find((y) => y.id === l.pid) : ps.filter((y) => y.app === app && y.acao === n.acao && y.status !== "resolvido" && ((y.alvos || []).some((a) => l.ids.has(String(a.id)) || (l.cod && a.cod === l.cod)) || y.nome === l.nome)).sort((a, b) => b.id - a.id)[0];
+      if (p) { l.sumiu = 0; poe(l, p); }
+      else if (Date.now() - (l.sumiu = l.sumiu || Date.now()) > 12000) delete n.lados[app]; // apertaram Parar (espera um pouco: pode ser só uma resposta atrasada)
+    }
+    LD.nts = LD.nts.filter((n) => Object.keys(n.lados).length);
+    // pedido meu que já estava andando antes de abrir esta página
+    if (!LD.ocupado) for (const g of ldGrupos().filter((y) => LD.meus.has(y.k) && ldFrase(y).fim)) {
+      LD.meus.delete(g.k);
+      if (g.l.some((p) => LD.ntVi.has(p.id))) continue;
+      for (const p of g.l) { const l = {}; ntLado("g" + g.k, g.nome, g.acao, p.app, l).tudo = "abrindo"; poe(l, p); }
+    }
+    for (const n of LD.nts) {
+      if (n.tudo === "abrindo") n.tudo = n.falta ? "sim" : "";
+      const t = ntTexto(n);
+      if (t.tx === n.tx) continue;
+      Object.assign(n, t, { ate: t.ruim ? Infinity : Date.now() + NT_MS });
+    }
+    ntPintar();
+  }
+  function ntPintar() {
+    const ja = Date.now();
+    LD.nts = (LD.nts || []).filter((n) => !n.fim || !n.tx || n.ate > ja);
+    const l = LD.nts.filter((n) => n.tx && n.ate > ja).slice(LD_CEL.matches ? -1 : -3); // no celular, um por vez para não cobrir a busca
+    let el = $("#ld-nts");
+    if (!l.length) { if (el) el.replaceChildren(); return; }
     if (!el) {
       el = document.createElement("div");
-      el.id = "ld-aviso";
+      el.id = "ld-nts";
+      el.className = "ld-nts";
       el.setAttribute("role", "status");
       document.body.appendChild(el);
     }
-    el.className = "ld-aviso" + (f.ruim ? " ruim" : "");
-    el.innerHTML = `<span><b>${esc(g.nome)}</b>${esc(f.ok)}.${f.motivos.length ? ` ${esc(f.motivos.map(ldMai).join(". "))}.` : ""}</span><button type="button" data-act="mudar-produtos">Ver</button><button type="button" data-ld-fechar aria-label="Fechar aviso">×</button>`;
-    clearTimeout(LD.tAviso);
-    if (!f.ruim) LD.tAviso = setTimeout(() => el.remove(), 15000);
+    for (const c of [...el.children]) if (!l.some((n) => String(n.id) === c.dataset.nt)) c.remove();
+    for (const n of l) {
+      let c = el.querySelector(`[data-nt="${n.id}"]`);
+      if (!c) { c = document.createElement("div"); c.dataset.nt = n.id; el.appendChild(c); }
+      if (c._t === n.tx) continue;
+      c._t = n.tx;
+      const liga = n.acao === "ligar";
+      c.className = `ld-nt ${liga ? "liga" : "desl"}${n.ruim ? " ruim" : n.fim ? " ok" : ""}`;
+      // a chavinha vai para o lado novo na frente da pessoa; embaixo, cada lugar com o seu sinal
+      const SINAL = { ok: "M5 12.5l4.5 4.5L19 7.5", erro: "M6.5 6.5l11 11M17.5 6.5l-11 11", indo: "M12 3.5a8.5 8.5 0 1 0 8.5 8.5" };
+      const lados = ["ze", "ifood", "loja"].filter((a) => n.lados[a]).map((a) => `<i class="nt-${a} ${n.lados[a].st}"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="${SINAL[n.lados[a].st]}"/></svg>${{ ze: "Zé", ifood: "iFood", loja: "Loja" }[a]}</i>`).join("");
+      c.innerHTML = `<div class="nt-ic" aria-hidden="true">${n.ruim ? '<svg viewBox="0 0 24 24" width="30" height="30"><path d="M12 6v7.5M12 18v.1"/></svg>' : "<u></u>"}</div><div class="nt-tx"><strong>${esc(n.tit)}</strong><b>${esc(n.nome)}</b>${n.obs ? `<small>${esc(n.obs)}</small>` : ""}<span class="nt-ld">${lados}</span></div>${n.ruim && !$("#ld-corpo") ? '<button type="button" data-act="mudar-produtos">Ver</button>' : ""}<button type="button" data-ld-fechar="${n.id}" aria-label="Fechar aviso"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
+    }
+    clearTimeout(LD.ntT);
+    const prox = Math.min(...l.map((n) => n.ate));
+    if (prox < Infinity) LD.ntT = setTimeout(ntPintar, prox - ja + 30);
   }
   function ldReceber(r) {
     LD.r = r;
@@ -3279,7 +3365,7 @@
   }
   async function ldBuscar() {
     clearTimeout(LD.t);
-    if (!S.usuario || (!$("#ld-corpo") && !LD.meus.size)) return;
+    if (!S.usuario || (!$("#ld-corpo") && !LD.meus.size && !ntAnda())) return;
     try {
       LD.r = await api("GET", "/api/mudar-produtos");
     } catch (e) {} // sem internet por um instante: tenta de novo daqui a pouco
@@ -3302,7 +3388,7 @@
     if (nao) ldAbrirEns(nao, nao.app, null), (LD.busca.cod = (ldDono(nao) || {}).cod || "");
     ldPintar();
     if (antes && !LD.meus.size) fhBuscar(true);
-    if (LD.meus.size || ($("#ld-corpo") && ldLendo()) || ldGrupos().some((g) => g.l.some(ldAndando))) LD.t = setTimeout(ldBuscar, Date.now() - (LD.mandou || 0) < 45000 ? 2000 : $("#ld-corpo") ? 8000 : 20000); // acabou de pedir: olha de 2 em 2 s
+    if (LD.meus.size || ntAnda() || ($("#ld-corpo") && ldLendo()) || ldGrupos().some((g) => g.l.some(ldAndando))) LD.t = setTimeout(ldBuscar, Date.now() - (LD.mandou || 0) < 45000 ? 2000 : $("#ld-corpo") ? 8000 : 20000); // acabou de pedir: olha de 2 em 2 s
   }
   // a loja ensinou um nome: junta de novo, sem mexer na ordem da tela
   function ldAprendeu(nomes) {
@@ -3346,18 +3432,20 @@
   // v2027.01.01d: cada toque vai na hora, até 4 ao mesmo tempo (antes um esperava o outro terminar)
   async function ldMandar(corpo, k) {
     if (k && (LD.indo.has(k) || LD.vez.some((y) => y[1] === k)) && !corpo._vez) return;
+    const nts = corpo._nt || ntPedido(corpo, k);
     if (LD.ocupado >= 4) {
-      LD.vez.push([{ ...corpo, _vez: 1 }, k]);
+      LD.vez.push([{ ...corpo, _vez: 1, _nt: nts }, k]);
       if (k) { LD.indo.set(k, corpo); ldPintar(); }
       return;
     }
     LD.ocupado++;
     LD.erro = LD.erroK = "";
-    const { _vez, ...vai } = corpo;
+    const { _vez, _nt, ...vai } = corpo;
     if (k) { LD.indo.set(k, vai); ldPintar(); }
     const saiu = (LD.nMandou = (LD.nMandou || 0) + 1);
     try {
       const r = await api("POST", "/api/mudar-produtos", vai);
+      for (const l of nts) l.foi = true;
       // respostas podem chegar fora de ordem: a mais antiga não apaga o que a mais nova já mostrou
       if (saiu > (LD.nChegou || 0)) { LD.nChegou = saiu; ldReceber(r); } else ldReceber(ldJunta(LD.r, r));
       if (r.nomes) ldAprendeu(r.nomes);
@@ -3367,6 +3455,7 @@
       // se o site está aberto no computador da loja, a extensão já começa
       window.postMessage({ sbIfoodAgora: 1 }, location.origin);
     } catch (e) {
+      for (const l of nts) Object.assign(l, { st: "erro", por: e.message || String(e) });
       LD.erro = "Não consegui: " + (e.message || e);
       LD.erroK = k || "";
     }
@@ -3439,8 +3528,6 @@
   }
   async function abrirMudar(q, avisos) {
     fecharModal();
-    const av = $("#ld-aviso");
-    if (av) av.remove();
     Object.assign(LD, { lado: "", troca: new Set(), q: q || "", f: "", po: "", cat: "", folha: false, av: !!avisos, max: 80, pts: "", ordem: null, todos: "", conf: null, busca: null, erro: "", falhou: "" });
     const div = document.createElement("div");
     div.id = "modal";
@@ -3519,7 +3606,7 @@
       fecharMenu();
       return void abrirMudar("", b.classList.contains("pb-ruim")); // veio de "não mudaram como pedido": já abre a lista deles
     }
-    if (d.ldFechar !== undefined) return void $("#ld-aviso").remove();
+    if (d.ldFechar !== undefined) { LD.nts = LD.nts.filter((n) => String(n.id) !== d.ldFechar); return void ntPintar(); }
     // a busca do painel (sem o modal aberto) também mexe nas chavinhas (v2026.12.30ze)
     const noModal = !$("#ld-corpo");
     if (noModal && !$("#pb-r")) return;
@@ -3544,12 +3631,14 @@
       const muda = (app) => (so && so !== app ? 0 : x[app].filter((p) => ldAtivo(p) !== (acao === "ligar")).length);
       const duvida = x.est ? muda("ze") > 1 || muda("ifood") > 1 : so === "ze" ? false : (x.como === "nome" && ldFalta(x, acao).includes("ifood")) || x.talvez.some((p) => ldAtivo(p) !== (acao === "ligar"));
       if (!duvida) {
+        if (d.ldTudo) ntTudo(x, acao);
         if (lojaMuda) ldLoja(x, liga);
         if (!d.ldTudo || ldFalta(x, acao).length) ldPedir(x, acao, null, so);
+        else ntVer();
         return;
       }
       // do estoque, só vem marcado o app que tem um cadastro só; nos outros a pessoa escolhe
-      conf({ k: x.k, acao, so, loja: lojaMuda, marcado: new Set(["ze", "ifood"].filter((app) => !x.est || muda(app) === 1).flatMap((app) => x[app].map((p) => p.app + p.id))) }, "[data-ld-sim]");
+      conf({ k: x.k, acao, so, loja: lojaMuda, tudo: !!d.ldTudo, marcado: new Set(["ze", "ifood"].filter((app) => !x.est || muda(app) === 1).flatMap((app) => x[app].map((p) => p.app + p.id))) }, "[data-ld-sim]");
     } else if (d.ldF !== undefined || d.ldCat !== undefined || d.ldPo !== undefined || d.ldLimpar !== undefined) {
       const muda = d.ldLimpar !== undefined ? { f: "", po: "", cat: "" } : d.ldF !== undefined ? { f: d.ldF } : d.ldCat !== undefined ? { cat: d.ldCat } : { po: d.ldPo };
       Object.assign(LD, muda, { lado: "", max: 80, ordem: null, conf: null, todos: "", pts: "" });
@@ -3638,6 +3727,7 @@
     } else if (d.ldSim !== undefined) {
       const x = achaX(LD.conf.k);
       const cf = LD.conf;
+      if (x && cf.tudo) ntTudo(x, cf.acao);
       if (x && cf.loja) ldLoja(x, cf.acao === "ligar");
       if (x) ldPedir(x, cf.acao, cf.marcado, cf.so);
     } else if (d.ldNao !== undefined) {
@@ -3773,7 +3863,8 @@
     if (!(S.usuario && S.usuario.admin)) return topo + htmlPbEquipe(id, det, v);
     const q = pgVendas(id);
     const chegou = q.ze.em || q.ifd.em || q.temLinx;
-    const canal = [["Zé", q.ze.em, q.ze.total], ["iFood", q.ifd.em, q.ifd.total], ["Loja", q.temLinx, q.balcao]].filter((x) => x[1]).map(([n, , t]) => `<span>${n} ${brl(t).replace(/^R\$\s*/, "")}</span>`).join(" ");
+    // v2027.01.01v: uma linha por plataforma, com o faturamento e quantos pedidos saíram (os mesmos da soma: Zé só concluídos, iFood sem os cancelados)
+    const canal = [["Zé", q.ze.em, q.ze.total, q.ze.n], ["iFood", q.ifd.em, q.ifd.total, q.ifd.n], ["Loja", q.temLinx, q.balcao]].filter((x) => x[1]).map(([n, , t, k]) => `<span class="pn-nm">${n} ${brl(t).replace(/^R\$\s*/, "")}${k == null ? "" : ` · <b>${k} ${k === 1 ? "pedido" : "pedidos"}</b>`}</span>`).join("");
     const vendas = pnNum(pnAb("vendas"), `Vendas de ${id === turnoHojeCal() ? "hoje" : dia(id)}`, chegou ? brl(q.total) : "—", chegou ? canal : "ainda sem pedidos");
     const c = pgCaixaD(id);
     const n = c.sem.length;
