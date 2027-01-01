@@ -7,7 +7,7 @@
   var F = window.PRODUTO_FOTO, M = window.MARCAS;
   // v2027.01.01w: aqui "Destilados" vira Whisky, Vodka, Gin, Cachaça e o resto, como o cliente procura (no Vender continua junto)
   var TIPOS = F.TIPOS_M;
-  var DES = { gelo: "M12 2.5v19M3.8 7.2l16.4 9.6M20.2 7.2L3.8 16.8M9.5 4L12 6.5 14.5 4M9.5 20l2.5-2.5 2.5 2.5M3.6 10.8l3.4-.9-.9-3.4M20.4 13.2l-3.4.9.9 3.4M20.4 10.8l-3.4-.9.9-3.4M3.6 13.2l3.4.9-.9 3.4", mais: "M12 5v14M5 12h14", menos: "M5 12h14", volta: "M19 12H5M12 19l-7-7 7-7", cesta: "M6 8h12l1 12H5zM9 8a3 3 0 0 1 6 0", guarda: "M5 13l4 4L19 7", lapis: "M4 20l4.5-1L20 7.5 16.5 4 5 15.5 4 20z", casa: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", papel: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", pessoa: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6 8-6s8 2 8 6", moto: "M5.5 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18.5 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.5 17h5l3-7M13 6h3l2.5 8M4 10h7v4", loja: "M4 10v10h16V10M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM10 20v-5h4v5", lugar: "M12 21s7-6.5 7-11.5A7 7 0 0 0 5 9.5C5 14.5 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z", seta: "M9 5l7 7-7 7", sino: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4", sai: "M10 4H5v16h5M15 8l4 4-4 4M19 12H9" };
+  var DES = { lixo: "M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7M10.5 10.5v5.5M13.5 10.5v5.5", gelo: "M12 2.5v19M3.8 7.2l16.4 9.6M20.2 7.2L3.8 16.8M9.5 4L12 6.5 14.5 4M9.5 20l2.5-2.5 2.5 2.5M3.6 10.8l3.4-.9-.9-3.4M20.4 13.2l-3.4.9.9 3.4M20.4 10.8l-3.4-.9.9-3.4M3.6 13.2l3.4.9-.9 3.4", mais: "M12 5v14M5 12h14", menos: "M5 12h14", volta: "M19 12H5M12 19l-7-7 7-7", cesta: "M6 8h12l1 12H5zM9 8a3 3 0 0 1 6 0", guarda: "M5 13l4 4L19 7", lapis: "M4 20l4.5-1L20 7.5 16.5 4 5 15.5 4 20z", casa: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", papel: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", pessoa: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6 8-6s8 2 8 6", moto: "M5.5 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18.5 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.5 17h5l3-7M13 6h3l2.5 8M4 10h7v4", loja: "M4 10v10h16V10M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM10 20v-5h4v5", lugar: "M12 21s7-6.5 7-11.5A7 7 0 0 0 5 9.5C5 14.5 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z", seta: "M9 5l7 7-7 7", sino: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4", sai: "M10 4H5v16h5M15 8l4 4-4 4M19 12H9" };
   var produtos = [], porCod = {}, tipo = "", marca = "", busca = "", vista = "lista", erro = "", mandando = false, aviso = "", abrindo = false, rascunho = novo(), feito = null, conta = null, entrega = null, loja = true, depois = "", meus = null;
   var tela = document.getElementById("tela"), barra = document.getElementById("barra"), nav = document.getElementById("nav");
 
@@ -55,11 +55,20 @@
     d.addEventListener("close", function () { d.remove(); });
     document.body.append(d); d.showModal();
   }
-  // "Vai mais alguma coisa?": gelo primeiro, depois petiscos e refrigerantes que ainda não estão na sacola
+  // "Vai mais alguma coisa?": um de cada tipo, sorteado a cada vez que a sacola abre (Tálisson, 01/01). Cigarro fica de fora: a lei não deixa oferecer
+  var CADA = [/torcida|doritos|cheetos|cebolitos|salgadinho|amendoim|ovinhos/, /\bhalls\b/, /\btrident\b/, /^(?!.*(tonica|coco|15 ?l|20 ?l)).*\bagua\b/, /\bbis\b|chocolate|sonho de valsa|ouro branco/, /\bgelo\b/, /red bull|monster|\btnt\b|energetico/, /coca|guarana|pepsi|fanta|sprite|sukita/], sorte = null;
   function htmlMais() {
-    var o = ["outros", "petiscos", "refri"], por = o.map(function (t) { return produtos.filter(function (p) { return p.tipo === t && p.foto && !p.casco && !rascunho.itens[p.cod] && (t !== "outros" || /gelo|carvao/.test(p.acha)); }); }), l = [];
-    for (var i = 0; i < 3; i++) por.forEach(function (g) { if (g[i]) l.push(g[i]); });
-    return l.length < 2 ? "" : '<h2>Vai mais alguma coisa?</h2><ul class="grade mais">' + l.slice(0, 8).map(htmlCartao).join("") + "</ul>";
+    if (!sorte) {
+      var usado = {};
+      sorte = CADA.map(function (re, n) {
+        var g = produtos.filter(function (p) { return re.test(p.acha) && /^(petiscos|agua|outros|energeticos|refri)$/.test(p.tipo) && !p.casco && !usado[p.cod] && !rascunho.itens[p.cod]; }), f = g.filter(function (p) { return p.foto; });
+        if (f.length) g = f;
+        var p = g[Math.floor(Math.random() * g.length)]; if (p) usado[p.cod] = 1;
+        return p && p.cod;
+      }).filter(Boolean);
+    }
+    var l = sorte.filter(function (c) { return porCod[c] && !rascunho.itens[c]; });
+    return l.length ? '<h2>Vai mais alguma coisa?</h2><ul class="grade mais">' + l.map(function (c) { return htmlCartao(porCod[c]); }).join("") + "</ul>" : "";
   }
   function htmlObs() { return levar() ? '<label class="campo">Observações<textarea id="obs" rows="3" maxlength="150" placeholder="Ex.: o interfone não funciona, ligue quando chegar">' + esc(rascunho.obs) + "</textarea></label>" : ""; }
   function htmlTotal() { return '<dl class="conta"><div><dt>' + un(unidades()) + "</dt><dd>" + brl(total()) + "</dd></div><div><dt>" + (levar() ? "Entrega" : "Retirada na loja") + "</dt><dd>" + (levar() ? brl(taxa()) : "Grátis") + '</dd></div><div class="t"><dt>Total a pagar</dt><dd>' + brl(total() + taxa()) + "</dd></div></dl>"; }
@@ -141,9 +150,10 @@
       return (porCod[x[0]] = { cod: x[0], nome: f.nome, preco: x[2], casco: x[3] || "", tipo: t, foto: f.foto, acha: f.acha + " " + limpo(m), marca: m });
     }).sort(function (a, b) { return b.foto - a.foto || a.nome.localeCompare(b.nome, "pt-BR"); });
   }
+  // v2027.01.01ze: só o "+" sobre a foto; com quantidade vira "menos, número, mais" numa peça só. Na sacola, o último vira lixeira
   function htmlQtd(p) {
-    var q = rascunho.itens[p.cod] || 0, c = ' data-cod="' + esc(p.cod) + '"';
-    return (q ? '<button type="button" data-mais="-1"' + c + ' aria-label="Um a menos de ' + esc(p.nome) + '">' + svg("menos") + "</button><output>" + q + "</output>" : "") + '<button type="button" data-mais="1"' + c + (q ? ' class="tem"' : ' class="poe"') + (q >= MAX ? " disabled" : "") + ' aria-label="' + (q ? "Mais um de " : "Adicionar ") + esc(p.nome) + '">' + (q || vista === "pedido" ? svg("mais") : "Adicionar") + "</button>";
+    var q = rascunho.itens[p.cod] || 0, c = ' data-cod="' + esc(p.cod) + '"', tira = q === 1 && vista === "pedido";
+    return (q ? '<button type="button" data-mais="-1"' + c + ' aria-label="' + (tira ? "Tirar " : "Um a menos de ") + esc(p.nome) + '">' + svg(tira ? "lixo" : "menos") + "</button><output>" + q + "</output>" : "") + '<button type="button" data-mais="1"' + c + ' class="' + (q ? "tem" : "poe") + '"' + (q >= MAX ? " disabled" : "") + ' aria-label="' + (q ? "Mais um de " : "Adicionar ") + esc(p.nome) + '">' + svg("mais") + "</button>";
   }
   // cartão da lista: foto, nome, preço e Adicionar
   // floquinho: toda cerveja da loja sai gelada (Tálisson, 01/01)
@@ -180,18 +190,21 @@
     nav.innerHTML = "<div>" + [["lista", "casa", "Início"], ["meus", "papel", "Pedidos"], ["conta", "pessoa", conta ? "Perfil" : "Entrar"]].map(function (x) { return '<button type="button" data-vista="' + x[0] + '"' + (vista === x[0] || vista === "feito" && x[0] === "lista" ? ' aria-current="page"' : "") + ">" + svg(x[1]) + "<span>" + x[2] + "</span></button>"; }).join("") + "</div>";
     document.body.dataset.pe = (barra.hidden ? "" : "b") + (nav.hidden ? "" : "n");
     if (barra.hidden) return;
-    if (vista !== "pedido") { barra.innerHTML = '<div><button class="sacola" type="button" data-ver><span>Ver sacola (' + n + ")</span><b>" + brl(total()) + "</b></button></div>"; return; }
-    barra.innerHTML = '<div><div class="soma"><span>Total' + (levar() ? " com entrega" : "") + "</span><b>" + brl(total() + taxa()) + "</b></div>" + (quadro("volta", "Voltar", "data-volta") + quadro("guarda", mandando ? "Enviando" : rascunho.antes ? "Enviar de novo" : "Enviar pedido", "data-manda" + (mandando || !loja ? " disabled" : ""), "amarelo")) + "</div>";
+    if (vista !== "pedido") { barra.innerHTML = '<div><button class="sacola" type="button" data-ver><i>' + n + "</i><span>Ver sacola</span><b>" + brl(total()) + "</b></button></div>"; return; }
+    barra.innerHTML = '<div><div class="soma"><span>Total' + (levar() ? " com entrega" : "") + "</span><b>" + brl(total() + taxa()) + "</b></div>" + '<button class="envia" type="button" data-manda' + (mandando || !loja ? " disabled" : "") + ">" + (mandando ? "Enviando" : rascunho.antes ? "Enviar de novo" : "Enviar pedido") + "</button>" + "</div>";
   }
   function pinta() {
     var lj = document.getElementById("loja"); lj.hidden = false; lj.textContent = loja ? "Loja aberta" : "Loja fechada"; lj.className = loja ? "" : "f";
+    // telas sem o menu de baixo ganham a seta de voltar no alto, sempre à vista
+    var so = /^(pedido|endereco|nome|excluir)$/.test(vista) || vista === "conta" && !conta && !!depois;
+    document.getElementById("volta").hidden = !so; document.body.classList.toggle("so", so);
     var fe = loja ? "" : '<p class="fechada"><b>A loja está fechada agora.</b> ' + (vista === "pedido" ? "A sacola fica guardada por 3 horas neste celular." : "Você pode olhar os produtos e os preços.") + "</p>";
     document.getElementById("sub").textContent = vista === "feito" ? (feito.mudou ? "pedido alterado" : "pedido enviado") : rascunho.antes ? "alterando o pedido" : vista === "pedido" ? "sua sacola" : conta ? "olá, " + conta.nome.split(" ")[0] : "faça seu pedido";
     var e = erro ? '<p class="erro" role="alert">' + esc(erro) + "</p>" : "";
     // alterando: o pedido já enviado continua valendo até tocar em Enviar de novo
     var m = rascunho.antes && vista !== "feito" ? '<div class="altera"><p>' + (aviso ? "<b>" + esc(aviso) + "</b> " : "") + 'O pedido que você já enviou vale até você tocar em Enviar de novo.</p><button type="button" data-desiste>Não quero mais alterar</button></div>' : "";
     if (vista === "lista") tela.innerHTML = m + e + fe + '<div class="acha"><div><input id="busca" type="search" autocomplete="off" enterkeyhint="search" aria-label="Procurar produto" placeholder="Procurar produto" value="' + esc(busca) + '"></div><div class="tipos">' + htmlTipos() + '</div></div><div id="produtos">' + htmlProdutos() + "</div>";
-    else if (vista === "pedido") tela.innerHTML = '<h1>' + (rascunho.antes ? "Altere seu pedido" : "Sua sacola") + "</h1>" + fe + m + '<ul class="lista">' + noPedido().map(function (x) { return htmlLinha(x[0]); }).join("") + "</ul>" + '<button class="outro" type="button" data-volta>Colocar outro produto</button>' + htmlMais() + htmlCascos() + htmlReceber() + (conta || levar() ? "" : '<label class="campo">Seu nome<input id="nome" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" maxlength="24" placeholder="Ex.: João" value="' + esc(rascunho.nome) + '"></label><button class="apaga" type="button" data-conta="criar">Criar cadastro e salvar os meus dados</button>') + htmlPagar() + htmlObs() + htmlTotal() + e + '<p class="lei">Venda proibida para menores de 18 anos. Apresente um documento com foto na ' + (levar() ? "entrega" : "retirada") + '.</p><p class="lei">A loja só recebe o seu pedido depois que você tocar em Enviar ' + (rascunho.antes ? "de novo" : "pedido") + ".</p>";
+    else if (vista === "pedido") tela.innerHTML = '<h1>' + (rascunho.antes ? "Altere seu pedido" : "Sua sacola") + "</h1>" + fe + m + '<ul class="lista">' + noPedido().map(function (x) { return htmlLinha(x[0]); }).join("") + "</ul>" + '<button class="maisum" type="button" data-volta>' + svg("mais") + 'Colocar outro produto</button>' + htmlMais() + htmlCascos() + htmlReceber() + (conta || levar() ? "" : '<label class="campo">Seu nome<input id="nome" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" maxlength="24" placeholder="Ex.: João" value="' + esc(rascunho.nome) + '"></label><button class="apaga" type="button" data-conta="criar">Criar cadastro e salvar os meus dados</button>') + htmlPagar() + htmlObs() + htmlTotal() + e + '<p class="lei">Venda proibida para menores de 18 anos. Apresente um documento com foto na ' + (levar() ? "entrega" : "retirada") + '.</p><p class="lei">A loja só recebe o seu pedido depois que você tocar em Enviar ' + (rascunho.antes ? "de novo" : "pedido") + ".</p>";
     else if (vista === "conta") tela.innerHTML = htmlConta();
     else if (vista === "endereco") tela.innerHTML = htmlEndereco();
     else if (vista === "nome") tela.innerHTML = "<h1>Mudar o nome</h1>" + form("nome", campo("nome", "Nome e sobrenome", 'value="' + esc(conta.nome) + '" autocomplete="name" autocapitalize="words" maxlength="60" required'), "Salvar");
@@ -202,6 +215,7 @@
     pintaBarra();
   }
   function vai(v, semHistorico) {
+    if (v === "pedido" && vista === "lista") sorte = null;
     vista = v; erro = "";
     if (v === "meus" && conta) { meus = null; conversa("GET", "meus").then(function (r) { meus = r.pedidos; if (vista === "meus") pinta(); }, function (e) { if (e.status === 401) { conta = null; meus = null; } if (vista === "meus") { if (e.status === 401) pinta(); else tela.innerHTML = '<h1>Meus pedidos</h1><p class="aviso">' + esc(frase(e)) + "</p>"; } }); }
     if (!semHistorico && v !== "lista" && v !== "feito") history.pushState({ v: v }, "", "");
@@ -292,7 +306,7 @@
     poe("pedido-rascunho", rascunho);
     if (vista === "pedido" && q <= 0) { if (!unidades()) return history.back(); return pinta(); }
     // sugestão escolhida na sacola: sobe para a lista do pedido
-    if (vista === "pedido" && novo) { var nm = document.getElementById("nome"); if (nm) rascunho.nome = nm.value; var ul = document.querySelector(".mais"), sl = ul && ul.scrollLeft, sy = scrollY; pinta(); ul = document.querySelector(".mais"); if (ul) ul.scrollLeft = sl; scrollTo(0, sy + document.querySelector(".lista").lastChild.offsetHeight); return; }
+    if (vista === "pedido" && novo) { var nm = document.getElementById("nome"); if (nm) rascunho.nome = nm.value; var ul = document.querySelector(".grade.mais"), sl = ul && ul.scrollLeft, sy = scrollY; pinta(); ul = document.querySelector(".grade.mais"); if (ul) ul.scrollLeft = sl; scrollTo(0, sy + document.querySelector(".lista").lastChild.offsetHeight); return; }
     var c = document.querySelector('[data-q="' + CSS.escape(x.cod) + '"]'); c.innerHTML = htmlQtd(porCod[x.cod]);
     var f = c.querySelector('[data-mais="' + x.mais + '"]') || c.querySelector("button"); if (f) f.focus({ preventScroll: true });
     pintaBarra();
