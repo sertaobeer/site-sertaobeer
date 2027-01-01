@@ -572,3 +572,27 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-rel .b { display: flex; flex-wrap: wrap; gap: 8px; }
 .vd-rel .b .btn { min-height: 48px; }
 .vd-rel .b .vd-lanca { flex: 1; }
+/* v2027.01.01zu: receber, com troco e por partes */
+.vd-tot.ok { background: #15803d; }
+.vd-tot.ok b { color: #fff; }
+.vd-tot small { display: block; font-size: 13px; opacity: .8; }
+.vd-kt .m em.g { color: #12703a; }
+.vd-kt .m em.r { color: #b42318; }
+.vd-rc { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.vd-rc h4 { margin: 0; }
+.vd-rc .vd-f { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.vd-rc .vd-f.n { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.vd-rcv { display: flex; align-items: flex-end; gap: 8px; }
+.vd .vd-rcv label { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; }
+.modal .vd .vd-rcv input { width: 100%; height: 48px; margin: 4px 0 0; font-size: 20px; font-weight: 700; }
+.vd-rcv button { min-height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+#vd-rc-c { display: grid; gap: 6px; }
+#vd-rc-c:empty { display: none; }
+#vd-rc-c .vd-troco { padding: 10px 14px; }
+#vd-rc-c .f { background: #fff3c4; }
+#vd-rc-c .r { background: none; padding: 0; color: #b42318; font-weight: 600; }
+.vd-rc .vd-rcb { width: 100%; min-height: 50px; border-color: #0e0e10; background: #0e0e10; color: #fff; font-size: 16px; }
+.vd-rcl { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.vd .vd-rcl li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0; border: 0; }
+.vd .vd-rcl li + li { padding-top: 8px; border-top: 1px solid var(--line); }
+.vd-rcl small { display: block; color: var(--muted); font-size: 13px; }

@@ -70,7 +70,7 @@
   function resumo(p) {
     var end = [p.rua && p.rua + (p.numero ? ", " + p.numero : ""), p.bairro].filter(Boolean).join(", ");
     var rel = htmlPrazo(p);
-    return "<li><button" + (rel ? ' class="com"' : "") + ' type="button" data-abre="' + p.id + '">' + rel + "<b>" + esc(p.cliente) + "</b><b>" + brl(p.total) + "</b><small>" + esc(p.cancelado ? "Cancelado, devolva no caixa" : end) + "</small><small>" + esc(p.codigo) + "</small></button></li>";
+    return "<li><button" + (rel ? ' class="com"' : "") + ' type="button" data-abre="' + p.id + '">' + rel + "<b>" + esc(p.cliente) + "</b><b>" + (p.pago ? "Já pago" : brl(p.total - (p.pagou || 0))) + "</b><small>" + esc(p.cancelado ? "Cancelado, devolva no caixa" : end) + "</small><small>" + esc(p.codigo) + "</small></button></li>";
   }
   function htmlLista() {
     var l = dados.pedidos, loja = l.filter(function (p) { return p.estado === "pegou"; }), rua = l.filter(function (p) { return p.estado === "rota"; }), f = dados.entregues;
@@ -97,6 +97,8 @@
   }
   function htmlCobra(p) {
     var det;
+    if (p.pago) return '<div class="cobra pago"><span>Pagamento</span><b>Já pago</b><span>Não cobre nada do cliente</span></div>';
+    if (p.pagou) return '<div class="cobra"><span>Cobrar só o que falta</span><b>' + brl(p.total - p.pagou) + "</b><span>O cliente já pagou " + brl(p.pagou) + " na loja. Confirme a forma com ele</span></div>";
     if (p.pagos) det = p.pagos.map(function (x) { return esc(x[0]) + " " + brl(x[1]); }).join(" e ");
     else if (p.forma === "Dinheiro") det = "em <strong>dinheiro</strong>" + (p.recebe ? ". O cliente dá " + brl(p.recebe) + ", leve <strong>" + brl(p.recebe - p.total) + " de troco</strong>" : ", sem troco");
     else if (/^(D[ée]bito|Cr[ée]dito)$/.test(p.forma)) det = "no <strong>" + esc(p.forma.toLowerCase()) + "</strong>, leve a maquininha";
