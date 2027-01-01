@@ -39,7 +39,7 @@
   function htmlMeio(p) {
     var it = p.itens || [], resto = (p.tipos || 0) - it.length, pergunta = junto && sim === p.id;
     return (it.length ? "<ul>" + it.map(function (i) { return "<li><b>" + i[2] + "x</b><span>" + esc(nomeDe(i)) + "</span></li>"; }).join("") + (resto > 0 ? "<li><b></b><span>e mais " + resto + (resto === 1 ? " produto" : " produtos") + "</span></li>" : "") + "</ul>" : "") +
-      (p.entrega ? '<p class="qa-n2 m"><b>Entrega:</b> ' + esc(p.entrega) + "</p>" : "") + '<dl><div><dt>Pagamento</dt><dd>' + esc(p.forma || "Veja no pedido") + "</dd></div><div><dt>" + p.un + (p.un === 1 ? " item" : " itens") + "</dt><dd>" + brl(p.centavos) + "</dd></div></dl>" +
+      (p.entrega ? '<p class="qa-n2 m"><b>Entrega:</b> ' + esc(p.entrega) + "</p>" : "") + (p.fone ? '<p class="qa-n2 m"><b>Celular:</b> (' + p.fone.slice(0, 2) + ") " + p.fone.slice(2, 7) + "-" + p.fone.slice(7) + "</p>" : "") + '<dl><div><dt>Pagamento</dt><dd>' + esc(p.forma || "Veja no pedido") + "</dd></div><div><dt>" + p.un + (p.un === 1 ? " item" : " itens") + "</dt><dd>" + brl(p.centavos) + "</dd></div></dl>" +
       (p.erro ? '<p class="qa-e">' + esc(p.erro) + "</p>" : "") +
       (pergunta ? '<p class="qa-s">Recebeu ' + brl(p.centavos) + " em " + esc(p.forma) + '? A nota sai na hora.</p><div class="qa-f"><button type="button" data-qa-nsim>Ainda não</button><button type="button" class="p" data-qa-sim="' + p.id + '">Confirmar</button></div>'
         : '<div class="qa-f"><button type="button" class="' + (junto ? "" : "p") + '" data-qa="' + p.id + '">Abrir pedido</button>' + (junto ? '<button type="button" class="p" data-qa-junto="' + p.id + '">Lançar e dar baixa</button>' : "") + "</div>" + (porque ? '<p class="qa-n2">' + esc(porque) + "</p>" : ""));

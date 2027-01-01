@@ -213,6 +213,9 @@ a { color: inherit; font-weight: 600; text-underline-offset: 3px; }
 .grade.mais .nome { font-size: 12px; }
 .grade.mais .pe > b { font-size: 14px; }
 .grade.mais .foto { height: 72px; }
+.zap { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; text-decoration: none; font-size: 14px; }
+.zap svg { flex: none; width: 21px; height: 21px; fill: none; stroke: #0c8043; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ped > .zap { margin: 12px -14px -14px; border-top: 1px solid var(--linha); }
 .maisum { display: flex; align-items: center; gap: 7px; min-height: 44px; margin: 4px 0 0; padding: 0; border: 0; background: none; font-weight: 700; }
 .maisum svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 #volta { display: grid; place-items: center; width: 44px; height: 44px; margin: -12px -6px -12px -12px; padding: 0; border: 0; background: none; }
