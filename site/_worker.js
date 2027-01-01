@@ -9915,13 +9915,16 @@ async function lojaProduto(db, sessao, corpo) {
   return { ok: true, lojaFora: await lojaFora(db) };
 }
 // v2026.12.31e: notificação do sistema nos computadores de quem pode vender (sw-pedido.js). Vale 30 minutos: depois disso o pedido já não é novidade
-async function pedidoAvisar(db, origem, p) {
+// v2027.01.01n: o aviso leva os 5 primeiros produtos [código, nome, quantidade] e quantos são ao todo
+const avisoItens = (itens, nome) => ({ itens: itens.slice(0, 5).map((x) => [x[0], String(nome ? nome(x) : x[1]).slice(0, 80), x[2]]), tipos: itens.length });
+async function pedidoAvisar(db, env, origem, p) {
   const [quem, l] = await Promise.all([lerMeta(db, "vender_quem"), db.prepare("SELECT p.*, f.id AS id, f.nome AS fnome, f.admin AS admin FROM pedido_push p LEFT JOIN funcionarios f ON f.id=p.func_id WHERE p.func_id=0 OR f.ativo=1").all()]);
   const vao = (l.results || []).filter((s) => s.func_id === 0 || venderPode(quem, { id: s.id, nome: s.fnome, admin: s.admin }));
   if (!vao.length) return;
-  const chaves = await pixChavesPush(db);
+  const [chaves, nomes] = await Promise.all([pixChavesPush(db), papelNomes(env, origem)]);
+  const aviso = { pedido: p.id, cliente: p.cliente, un: p.un, centavos: p.centavos, forma: p.forma, ...avisoItens(p.itens, (x) => papelNome(x, nomes)) };
   await Promise.allSettled(vao.map(async (s) => {
-    const r = await pixPushUm(chaves, origem, s, { pedido: p.id, cliente: p.cliente, un: p.un, centavos: p.centavos }, 1800);
+    const r = await pixPushUm(chaves, origem, s, aviso, 1800);
     if (r.status === 404 || r.status === 410) await db.prepare("DELETE FROM pedido_push WHERE endpoint=?").bind(s.endpoint).run();
   }));
 }
@@ -9974,7 +9977,7 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
       .bind(chave, agora(), forma, null, JSON.stringify(itens), centavos, cliente, origem, Date.now(), cliente, PEDIDO_ABERTOS, origem, desde, PEDIDO_POR_REDE).first();
     // v2027.01.01k: o papel do pedido sai sozinho na impressora do caixa (pedido do Tálisson, 01/01). Se der errado aqui, o pedido do cliente vale do mesmo jeito
     if (v && (await lerMeta(db, "vender_impressora")) !== "nao") await db.prepare("UPDATE vendas_montadas SET papel='fila', papel_ms=? WHERE id=?").bind(Date.now(), v.id).run().catch(() => {});
-    if (v) return { ok: true, nome: v.cliente, centavos: v.centavos, _aviso: { id: v.id, cliente: v.cliente, un: itens.reduce((a, x) => a + x[2], 0), centavos: v.centavos } };
+    if (v) return { ok: true, nome: v.cliente, centavos: v.centavos, _aviso: { id: v.id, cliente: v.cliente, un: itens.reduce((a, x) => a + x[2], 0), centavos: v.centavos, forma, itens } };
   }
   throw new Erro(503, "não consegui guardar o pedido, tente de novo");
 }
@@ -10120,8 +10123,11 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
   }
   // v2026.12.31d: pedidos do QR Code que ninguém abriu ainda, para o aviso com som no computador (avisos-pedido.js pergunta a cada 10 s)
   if (metodo === "GET" && caminho === "/api/vender/novos") {
-    const l = await db.prepare("SELECT id, cliente, itens, centavos FROM vendas_montadas WHERE status='esperando' AND envio='' AND origem IS NOT NULL ORDER BY id LIMIT 30").all();
-    return { pedidos: (l.results || []).map((x) => ({ id: x.id, cliente: x.cliente, un: JSON.parse(x.itens).reduce((s, i) => s + i[2], 0), centavos: x.centavos })) };
+    const l = await db.prepare("SELECT id, cliente, forma, itens, centavos FROM vendas_montadas WHERE status='esperando' AND envio='' AND origem IS NOT NULL ORDER BY id LIMIT 30").all();
+    const pedidos = (l.results || []).map((x) => { const itens = JSON.parse(x.itens); return { id: x.id, cliente: x.cliente, un: itens.reduce((s, i) => s + i[2], 0), centavos: x.centavos, forma: x.forma, ...avisoItens(itens) }; });
+    // v2027.01.01n: "Lançar e dar baixa" no próprio aviso, com a mesma regra do Vender (podeJunto)
+    const junto = pedidos.length > 0 && (await pcLigado()) && ((await lerMeta(db, "vender_versao")) || 0) >= VENDER_BAIXA && (await venderCaixa(db, sessao, true)).eu;
+    return { pedidos, junto };
   }
   // v2026.12.31e: este computador recebe a notificação do sistema quando chega pedido, mesmo com o site fechado
   if (caminho === "/api/vender/avisos") {
@@ -10784,7 +10790,7 @@ export default {
       const r = await api(req, env, url);
       // v2026.12.31e: pedido novo do QR Code avisa os computadores, sem segurar a resposta do cliente
       if (r && r._aviso) {
-        const aviso = pedidoAvisar(env.DB, url.origin, r._aviso).catch(() => {});
+        const aviso = pedidoAvisar(env.DB, env, url.origin, r._aviso).catch(() => {});
         delete r._aviso;
         if (ctx && ctx.waitUntil) ctx.waitUntil(aviso);
       }
