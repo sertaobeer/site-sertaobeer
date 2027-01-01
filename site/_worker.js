@@ -10063,7 +10063,7 @@ async function venderLote(db, parar) {
 // v2026.12.31b: pedido que o próprio cliente monta pelo QR Code da loja (página /pedido, sem login; Tálisson, 30/12).
 // A resposta pública leva só código, nome e o preço sugerido: nunca o estoque, o preço da loja nem outra venda. O pedido entra na lista do Vender com o nome do cliente
 // e nada vai para o Linx sozinho. origem = resumo do endereço de internet, só para o limite (nunca sai do servidor); envio_ms = hora do pedido.
-const PEDIDO_VENCE = 3 * 3600000, PEDIDO_ABERTOS = 25, PEDIDO_POR_REDE = 20, PEDIDO_JANELA = 10 * 60000;
+const PEDIDO_VENCE = 3 * 3600000, PEDIDO_ABERTOS = 200, PEDIDO_POR_REDE = 80, PEDIDO_POR_FONE = 5, PEDIDO_JANELA = 10 * 60000;
 // fora da página do cliente (30/12): casco vazio e carne por quilo. "Vasilhame incluso" é cerveja e aparece.
 // Cigarro aparece por decisão do Tálisson (30/12), avisado de que a RDC Anvisa 840/2023 proíbe oferecer pela internet. Para tirar: chavinha Loja de cada um, ou "cigarros?" de volta aqui
 const PEDIDO_FORA = /^(vasilhame|casco|caucao|carne|picanha|fraldinha|maminha)\b|\b(teste|taxa|frete|entrega)\b/;
@@ -10192,12 +10192,15 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
     const velho = troca ? await db.prepare(`SELECT id, cliente, status, (${PEDIDO_TROCA}) AS pode FROM vendas_montadas WHERE chave=?`).bind(troca).first() : null, id0 = velho ? velho.id : 0;
     if (troca && !(velho && velho.pode)) throw new Erro(409, pedidoTravado(velho));
     const desde = Date.now() - PEDIDO_JANELA;
-    const n = await db.prepare("SELECT (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND origem IS NOT NULL) AS abertos, (SELECT COUNT(*) FROM vendas_montadas WHERE origem=? AND envio_ms>?) AS rede").bind(origem, desde).first();
-    if (n.abertos - (velho ? 1 : 0) >= PEDIDO_ABERTOS || n.rede >= PEDIDO_POR_REDE) throw new Erro(429, "tem muitos pedidos agora, faça o seu direto no caixa");
+    const n = await db.prepare("SELECT (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND origem IS NOT NULL) AS abertos, (SELECT COUNT(*) FROM vendas_montadas WHERE origem=? AND envio_ms>?) AS rede, (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND fone=? AND id<>?) AS fone").bind(origem, desde, fone, id0).first();
+    // teste de carga de 01/01: 25 abertos e 20 por internet barravam o movimento de um dia forte. Agora quem segura o exagero é o limite por celular
+    if (n.fone >= PEDIDO_POR_FONE) throw new Erro(429, "você já tem " + PEDIDO_POR_FONE + " pedidos abertos, fale com a loja");
+    if (n.abertos - (velho ? 1 : 0) >= PEDIDO_ABERTOS || n.rede >= PEDIDO_POR_REDE) throw new Erro(429, "tem muitos pedidos agora, tente de novo em alguns minutos ou fale com a loja");
     const usados = new Set(((await db.prepare("SELECT cliente FROM vendas_montadas WHERE status='esperando' AND cliente IS NOT NULL AND id<>?").bind(id0).all()).results || []).map((x) => igual(x.cliente)));
     // quem altera continua "João 2", para o caixa não perder o cliente de vista
     let cliente = velho && igual(String(velho.cliente).replace(/ \d+$/, "")) === igual(nome) ? velho.cliente : nome;
-    for (let k = 2; usados.has(igual(cliente)); k++) cliente = nome + " " + k;
+    // muita gente com o mesmo nome no mesmo segundo: depois de 3 tentativas pula para um número livre qualquer
+    for (let k = vez > 2 ? 2 + Math.floor(Math.random() * vez * 8) : 2; usados.has(igual(cliente)); k++) cliente = nome + " " + k;
     const grava = db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, forma, pagos, itens, centavos, cliente, origem, envio_ms, alterou, quem, recebido, fone) SELECT ?,?,'QR Code','balcao',?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM vendas_montadas WHERE status='esperando' AND cliente=? AND id<>?) AND (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND origem IS NOT NULL)<? AND (SELECT COUNT(*) FROM vendas_montadas WHERE origem=? AND envio_ms>?)<?" + (velho ? ` AND EXISTS (SELECT 1 FROM vendas_montadas WHERE id=${id0} AND ${PEDIDO_TROCA})` : "") + " ON CONFLICT(chave) DO NOTHING RETURNING id, cliente, centavos")
       .bind(chave, agora(), forma, null, JSON.stringify(itens), centavos, cliente, origem, Date.now(), velho ? id0 : null, eu ? eu.id : null, ent ? ent.troco : 0, fone, cliente, id0, PEDIDO_ABERTOS + (velho ? 1 : 0), origem, desde, PEDIDO_POR_REDE);
     // o antigo só sai se o novo entrou: as duas coisas valem juntas ou nenhuma vale
@@ -10294,7 +10297,7 @@ async function pedidoConta(db, env, req, metodo, corpo) {
     if (!/\p{L}{2,}.* \p{L}{2,}/u.test(nome)) throw new Erro(400, "escreva nome e sobrenome");
     if (d.termos !== TERMOS_VERSAO) throw new Erro(400, "para se cadastrar, aceite os Termos de Uso e a Política de Privacidade");
     const rede = await pedidoRede(env, req), t = Date.now();
-    if ((await db.prepare("SELECT COUNT(*) AS n FROM pedido_clientes WHERE rede=? AND criado_ms>?").bind(rede, t - 3600000).first()).n >= 30) throw new Erro(429, "muitos cadastros agora, tente de novo mais tarde");
+    if ((await db.prepare("SELECT COUNT(*) AS n FROM pedido_clientes WHERE rede=? AND criado_ms>?").bind(rede, t - 3600000).first()).n >= 120) throw new Erro(429, "muitos cadastros agora, tente de novo mais tarde");
     const sal = aleatorioHex(16);
     const c = await db.prepare("INSERT INTO pedido_clientes (fone, nome, nasc, senha, sal, termos, termos_em, criado_em, criado_ms, rede) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(fone) DO NOTHING RETURNING *").bind(fone, nome, nasc, await hashPin(senha, sal), sal, TERMOS_VERSAO, agora(), agora(), t, rede).first();
     if (!c) throw new Erro(409, "esse celular já tem cadastro, toque em Já tenho cadastro");
@@ -10637,7 +10640,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     const ultimo = async () => ((await db.prepare("SELECT MAX(id) AS m FROM vendas_montadas").first()) || {}).m || 0;
     let max = await ultimo();
     for (let i = 0; mN[1] && i < 8 && max === Number(mN[1]); i++) { await new Promise((ok) => setTimeout(ok, 1000)); max = await ultimo(); }
-    const l = await db.prepare("SELECT id, cliente, fone, forma, itens, centavos, alterou FROM vendas_montadas WHERE status='esperando' AND envio='' AND origem IS NOT NULL ORDER BY id LIMIT 30").all();
+    const l = await db.prepare("SELECT id, cliente, fone, forma, itens, centavos, alterou FROM vendas_montadas WHERE status='esperando' AND envio='' AND origem IS NOT NULL ORDER BY id LIMIT 200").all();
     const levar = await entregasDe(db, (l.results || []).map((x) => x.id));
     const pedidos = (l.results || []).map((x) => { const itens = JSON.parse(x.itens), e = levar[x.id]; return { id: x.id, cliente: x.cliente, fone: x.fone || "", ...(e ? { entrega: e.endereco ? e.endereco.rua + ", " + e.endereco.numero + ", " + e.endereco.bairro : "Endereço no pedido" } : {}), un: itens.reduce((s, i) => s + (ehTaxa(i) ? 0 : i[2]), 0), centavos: x.centavos, forma: x.forma, alterou: x.alterou || 0, ...avisoItens(itens) }; });
     // v2027.01.01n: "Lançar e dar baixa" no próprio aviso, com a mesma regra do Vender (podeJunto)
@@ -10777,7 +10780,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     const lote = await venderVencer(db);
     const caixa = pcLigado().then(async (pc) => ({ pc, cx: await venderCaixa(db, sessao, pc) }));
     const outros = so ? [] : Promise.all([lerMeta(db, "estoque_linx"), lerMeta(db, "pedido_qr_off"), lerMeta(db, "vender_pc"), lerMeta(db, "vender_versao"), lojaFora(db), lerMeta(db, "vender_impressoras"), lerMeta(db, "vender_impressora")]);
-    const lista = db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, fone, forma, pagos, itens, centavos, recebido, envio, envio_det, papel, papel_ms, papel_det, alterou, lote FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 50").all();
+    const lista = db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, fone, forma, pagos, itens, centavos, recebido, envio, envio_det, papel, papel_ms, papel_det, alterou, lote FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 250").all();
     const [l, { pc, cx }, [e, qrOff, temPc, versaoPc, fora, imps, impQuer]] = await Promise.all([lista, caixa, outros]);
     const entregas = await entregasDe(db, (l.results || []).map((x) => x.id));
     if (so) return { pc, lote, entregas, versaoPc: (await lerMeta(db, "vender_versao")) || 0, caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, esperando: (l.results || []).map(ler) };
