@@ -300,3 +300,8 @@ a { color: inherit; font-weight: 600; text-underline-offset: 3px; }
 .linhas .pe .qtd button svg { width: 17px; height: 17px; }
 .linhas .pe .qtd output { min-width: 26px; font-size: 16px; }
 @media (max-width: 345px) { .linhas li { grid-template-columns: 96px minmax(0, 1fr); } .linhas .foto { width: 96px; } .linhas .pe > b { font-size: 17px; } }
+/* v2027.01.01zu: pagamento confirmado pela loja */
+.pago { display: flex; align-items: center; gap: 10px; margin: 12px 0; padding: 12px 14px; border-radius: 10px; background: #e3f4e8; color: #0f5c2e; font-size: 16px; }
+.pago svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.pago.p { background: #fff3c4; color: var(--ink); }
+.pago.p b { display: block; }
