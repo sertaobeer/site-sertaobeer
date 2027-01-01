@@ -7,7 +7,7 @@
   var F = window.PRODUTO_FOTO, M = window.MARCAS;
   // v2027.01.01w: aqui "Destilados" vira Whisky, Vodka, Gin, Cachaça e o resto, como o cliente procura (no Vender continua junto)
   var TIPOS = F.TIPOS_M;
-  var DES = { troca: "M4.5 11a7.7 7.7 0 0 1 13.4-4.2L20 9M20 4v5h-5M19.5 13a7.7 7.7 0 0 1-13.4 4.2L4 15M4 20v-5h5", zap: "M4 20l1.3-4.1A8 8 0 1 1 8.2 18.8zM9 8.3c-.2 3.6 3.1 6.9 6.7 6.7l.8-1.9-2.1-1-1 1c-1.1-.5-2-1.4-2.5-2.5l1-1-1-2.1z", lixo: "M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7M10.5 10.5v5.5M13.5 10.5v5.5", gelo: "M12 2.5v19M3.8 7.2l16.4 9.6M20.2 7.2L3.8 16.8M9.5 4L12 6.5 14.5 4M9.5 20l2.5-2.5 2.5 2.5M3.6 10.8l3.4-.9-.9-3.4M20.4 13.2l-3.4.9.9 3.4M20.4 10.8l-3.4-.9.9-3.4M3.6 13.2l3.4.9-.9 3.4", mais: "M12 5v14M5 12h14", menos: "M5 12h14", volta: "M19 12H5M12 19l-7-7 7-7", cesta: "M6 8h12l1 12H5zM9 8a3 3 0 0 1 6 0", guarda: "M5 13l4 4L19 7", lapis: "M4 20l4.5-1L20 7.5 16.5 4 5 15.5 4 20z", casa: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", papel: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", pessoa: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6 8-6s8 2 8 6", moto: "M5.5 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18.5 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.5 17h5l3-7M13 6h3l2.5 8M4 10h7v4", loja: "M4 10v10h16V10M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM10 20v-5h4v5", lugar: "M12 21s7-6.5 7-11.5A7 7 0 0 0 5 9.5C5 14.5 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z", seta: "M9 5l7 7-7 7", sino: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4", sai: "M10 4H5v16h5M15 8l4 4-4 4M19 12H9" };
+  var DES = { fecha: "M6 6l12 12M18 6L6 18", troca: "M4.5 11a7.7 7.7 0 0 1 13.4-4.2L20 9M20 4v5h-5M19.5 13a7.7 7.7 0 0 1-13.4 4.2L4 15M4 20v-5h5", zap: "M4 20l1.3-4.1A8 8 0 1 1 8.2 18.8zM9 8.3c-.2 3.6 3.1 6.9 6.7 6.7l.8-1.9-2.1-1-1 1c-1.1-.5-2-1.4-2.5-2.5l1-1-1-2.1z", lixo: "M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7M10.5 10.5v5.5M13.5 10.5v5.5", gelo: "M12 2.5v19M3.8 7.2l16.4 9.6M20.2 7.2L3.8 16.8M9.5 4L12 6.5 14.5 4M9.5 20l2.5-2.5 2.5 2.5M3.6 10.8l3.4-.9-.9-3.4M20.4 13.2l-3.4.9.9 3.4M20.4 10.8l-3.4-.9.9-3.4M3.6 13.2l3.4.9-.9 3.4", mais: "M12 5v14M5 12h14", menos: "M5 12h14", volta: "M19 12H5M12 19l-7-7 7-7", cesta: "M6 8h12l1 12H5zM9 8a3 3 0 0 1 6 0", guarda: "M5 13l4 4L19 7", lapis: "M4 20l4.5-1L20 7.5 16.5 4 5 15.5 4 20z", casa: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", papel: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", pessoa: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6 8-6s8 2 8 6", moto: "M5.5 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18.5 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.5 17h5l3-7M13 6h3l2.5 8M4 10h7v4", loja: "M4 10v10h16V10M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM10 20v-5h4v5", lugar: "M12 21s7-6.5 7-11.5A7 7 0 0 0 5 9.5C5 14.5 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z", seta: "M9 5l7 7-7 7", sino: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4", sai: "M10 4H5v16h5M15 8l4 4-4 4M19 12H9" };
   var produtos = [], porCod = {}, tipo = "", marca = "", busca = "", vista = "lista", erro = "", mandando = false, aviso = "", abrindo = false, rascunho = novo(), feito = null, conta = null, entrega = null, loja = true, depois = "", meus = null;
   var tela = document.getElementById("tela"), barra = document.getElementById("barra"), nav = document.getElementById("nav");
 
@@ -33,7 +33,7 @@
   function foneBonito(f) { return "(" + f.slice(0, 2) + ") " + f.slice(2, 7) + "-" + f.slice(7); }
   function ruaDe(e) { return e.rua + ", " + e.numero; }
   function restoDe(e) { return e.bairro + ", " + e.cidade + (e.complemento ? ". " + e.complemento : "") + (e.referencia ? ". " + e.referencia : ""); }
-  function opcao(m, d, nome, sub, preco) { return '<button type="button" class="op" data-modo="' + m + '" aria-pressed="' + (rascunho.modo === m) + '">' + svg(d) + "<span><b>" + nome + "</b><small>" + sub + "</small></span><em>" + preco + "</em><i></i></button>"; }
+  function opcao(m, d, nome, sub, preco) { return '<button type="button" class="op" data-modo="' + m + '" aria-pressed="' + (m === (levar() ? "entrega" : "retirada")) + '">' + svg(d) + "<span><b>" + nome + "</b><small>" + sub + "</small></span><em>" + preco + "</em><i></i></button>"; }
   // endereço da loja (Tálisson, 01/01): aparece na retirada, antes e depois de enviar. O toque abre o mapa do celular
   function htmlLoja() { return '<a class="ende" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query=' + encodeURIComponent("Avenida Sargento Hermínio, 1714, São Vicente, Crateús, CE") + '">' + svg("lugar") + "<span><b>Av. Sargento Hermínio, 1714</b><small>São Vicente, Crateús</small></span><u>Ver no mapa</u></a>"; }
   // WhatsApp da loja (Tálisson, 01/01): a conversa abre já escrita, com o número, os produtos e o total. O número é o mesmo "Venda" do Vender
@@ -45,9 +45,8 @@
     return '<a class="' + classe + '" ' + zap("Olá! Sou " + p.nome + " e quero tirar uma dúvida sobre o meu pedido" + (p.numero ? " " + p.numero : "") + ".\n\n" + (p.entrega ? "Entrega" : "Retirada na loja") + "\n" + l.join("\n") + "\nTotal: " + brl(p.centavos) + ", " + p.forma + "\n\nMinha dúvida: ") + ">" + svg("zap") + "Dúvida? Fale no WhatsApp</a>";
   }
   function htmlReceber() {
-    if (!entrega) return "<h2>Retirada na loja</h2>" + htmlLoja();
     var e = conta && conta.endereco;
-    return '<h2>Como quer receber?</h2><div class="ops" role="group" aria-label="Como quer receber">' + opcao("retirada", "loja", "Retirada na loja", "Você busca no balcão", "Grátis") + opcao("entrega", "moto", "Entrega", "Em " + esc(entrega.cidade) + ", qualquer bairro", brl(entrega.taxa)) + "</div>" +
+    return '<h2>Como quer receber?</h2><div class="ops" role="group" aria-label="Como quer receber">' + opcao("retirada", "loja", "Retirada na loja", "Você busca no balcão", "Grátis") + (entrega ? opcao("entrega", "moto", "Entrega", "Em " + esc(entrega.cidade) + ", qualquer bairro", brl(entrega.taxa)) : opcao("entrega", "moto", "Entrega, em breve", "Por enquanto, só retirada na loja", brl(700)).replace("<button", "<button disabled")) + "</div>" +
       (!levar() ? "<h2>Endereço da loja</h2>" + htmlLoja() : !conta ? '<button type="button" class="ende" data-conta="criar">' + svg("pessoa") + "<span><b>Entre para pedir entrega</b><small>É rápido, e o endereço fica salvo</small></span>" + svg("seta") + "</button>" : '<h2>Endereço de entrega</h2><button type="button" class="ende" data-vista="endereco">' + svg("lugar") + "<span><b>" + (e ? esc(ruaDe(e)) : "Colocar o endereço") + "</b><small>" + (e ? esc(restoDe(e)) : "Rua, número e bairro") + "</small></span>" + svg(e ? "lapis" : "seta") + "</button>");
   }
   // v2027.01.01zc: garrafa retornável. Pergunta ao escolher a primeira e, na sacola, a pessoa marca a quantidade certa de cascos. Mudou a quantidade, marca de novo
@@ -64,6 +63,76 @@
     d.addEventListener("close", function () { d.remove(); });
     document.body.append(d); d.showModal();
   }
+  // v2027.01.01zj: tocou na bebida, abre ela grande, com a quantidade para digitar (Tálisson, 01/01). Entra no histórico: voltar do celular ou arrastar fecha
+  var grande = null;
+  function abre(p) {
+    if (grande) return;
+    var d = grande = document.createElement("dialog"), tem = rascunho.itens[p.cod] || 0, q = tem || 1, sai = null;
+    d.className = "grande"; d.setAttribute("aria-labelledby", "grande-t");
+    d.innerHTML = '<button class="fecha" type="button" data-g="fecha" aria-label="Fechar">' + svg("fecha") + "</button>" + F.html(p.cod, p).replace("/pedido-fotos/", p.grande ? "/pedido-fotos/g/" : "/pedido-fotos/").replace('class="foto"', 'class="foto' + (p.grande ? "" : " m") + '"') +
+      '<h2 id="grande-t">' + esc(p.nome) + '</h2><p class="nome">' + gelada(p) + retorna(p) + '</p><p class="pr">' + brl(p.preco) + '</p><div class="quanto"><span>Quantidade</span><div><button type="button" data-g="-1" aria-label="Um a menos">' + svg("menos") + '</button><input inputmode="numeric" maxlength="2" autocomplete="off" aria-label="Quantidade"><button type="button" data-g="1" aria-label="Mais um">' + svg("mais") + '</button></div></div><button class="poe-sacola" type="button" data-g="sim"></button>' + (tem ? '<button class="outro" type="button" data-g="tira">Tirar da sacola</button>' : "");
+    var c = d.querySelector("input"), sim = d.querySelector('[data-g="sim"]');
+    function mostra(escreve) {
+      if (escreve) c.value = q;
+      sim.disabled = !q; sim.innerHTML = "<span>" + (tem ? "Mudar na sacola" : "Colocar na sacola") + "</span><b>" + brl(p.preco * (q || 0)) + "</b>";
+      d.querySelector('[data-g="-1"]').disabled = q < 2; d.querySelector('[data-g="1"]').disabled = q >= MAX;
+    }
+    function grava(n) {
+      if (n) rascunho.itens[p.cod] = n; else delete rascunho.itens[p.cod];
+      poe("pedido-rascunho", rascunho); erro = "";
+      if (vista === "pedido") { if (!unidades()) { sai = function () { history.back(); }; } else { guardaNome(); var y = scrollY; pinta(); scrollTo(0, y); } }
+      else { document.querySelectorAll('[data-q="' + CSS.escape(p.cod) + '"]').forEach(function (e) { e.innerHTML = htmlQtd(p); }); pintaBarra(); }
+      history.back();
+    }
+    c.addEventListener("focus", function () { c.select(); });
+    c.addEventListener("input", function () { var n = c.value.replace(/\D/g, ""); if (n !== c.value) c.value = n; q = Math.min(MAX, Number(n) || 0); mostra(); });
+    c.addEventListener("keydown", function (ev) { if (ev.key === "Enter") c.blur(); });
+    d.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      if (ev.target === d) return history.back();
+      var b = ev.target.closest("[data-g]"), g = b && b.dataset.g;
+      if (!b || b.disabled) return;
+      if (g === "fecha") history.back();
+      else if (g === "tira") grava(0);
+      else if (g === "sim") { if (p.casco && !tem && !cascos()) perguntaCasco(p, function () { grava(q); }); else grava(q); }
+      else { q = Math.max(1, Math.min(MAX, q + Number(g))); mostra(true); }
+    });
+    d.addEventListener("cancel", function (ev) { ev.preventDefault(); history.back(); });
+    d.addEventListener("close", function () { d.remove(); grande = null; if (sai) sai(); });
+    mostra(true); document.body.append(d); d.showModal(); d.querySelector(".fecha").focus({ preventScroll: true });
+    history.pushState({ v: vista, g: 1 }, "", "");
+  }
+  document.addEventListener("click", function (ev) { var e = !ev.target.closest("button, a") && ev.target.closest("[data-abre]"); if (e && porCod[e.dataset.abre]) abre(porCod[e.dataset.abre]); });
+  document.addEventListener("keydown", function (ev) { if ((ev.key === "Enter" || ev.key === " ") && ev.target.dataset && ev.target.dataset.abre) { ev.preventDefault(); abre(porCod[ev.target.dataset.abre]); } });
+  // arrastar o dedo para a direita volta à página anterior, de qualquer ponto da tela. Se o próprio celular fizer o gesto dele, este não vale
+  var puxa = null;
+  function rola(n) { for (; n && n.nodeType === 1 && n !== document.body; n = n.parentNode) if (n.scrollWidth > n.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(n).overflowX)) return true; return false; }
+  function podeVoltar() { return grande || vista !== "lista" && vista !== "feito" && history.state && history.state.v; }
+  function solta(el, x, depois) { el.style.transition = "transform .2s ease-out"; el.style.transform = x; setTimeout(function () { if (depois) depois(); el.style.transition = el.style.transform = ""; }, 200); }
+  document.addEventListener("touchstart", function (ev) {
+    puxa = null;
+    if (ev.touches.length !== 1 || !podeVoltar() || document.querySelector("dialog.pergunta") || ev.target.closest("input, textarea") || rola(ev.target)) return;
+    var t = ev.touches[0]; puxa = { el: grande || tela, x: t.clientX, y: t.clientY, em: Date.now(), dx: 0, vai: false };
+  }, { passive: true });
+  document.addEventListener("touchmove", function (ev) {
+    if (!puxa) return;
+    var t = ev.touches[0], dx = t.clientX - puxa.x, dy = t.clientY - puxa.y;
+    if (!puxa.vai) {
+      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+      if (dx < 0 || Math.abs(dy) * 1.3 > dx) { puxa = null; return; }
+      puxa.vai = true; puxa.el.style.transition = "none";
+    }
+    puxa.dx = Math.max(0, dx);
+    if (ev.cancelable) ev.preventDefault();
+    puxa.el.style.transform = "translateX(" + puxa.dx + "px)";
+  }, { passive: false });
+  document.addEventListener("touchend", function () {
+    var p = puxa; puxa = null;
+    if (!p || !p.vai) return;
+    if (p.dx > 90 || p.dx > 35 && p.dx / Math.max(1, Date.now() - p.em) > 0.5) solta(p.el, "translateX(100%)", function () { history.back(); });
+    else solta(p.el, "translateX(0)");
+  }, { passive: true });
+  document.addEventListener("touchcancel", function () { if (puxa && puxa.vai) { puxa.el.style.transition = puxa.el.style.transform = ""; } puxa = null; }, { passive: true });
   // "Vai mais alguma coisa?": um de cada tipo, sorteado a cada vez que a sacola abre (Tálisson, 01/01). Cigarro fica de fora: a lei não deixa oferecer
   var CADA = [/torcida|doritos|cheetos|cebolitos|salgadinho|amendoim|ovinhos/, /\bhalls\b/, /\btrident\b/, /^(?!.*(tonica|coco|15 ?l|20 ?l)).*\bagua\b/, /\bbis\b|chocolate|sonho de valsa|ouro branco/, /\bgelo\b/, /red bull|monster|\btnt\b|energetico/, /coca|guarana|pepsi|fanta|sprite|sukita/], sorte = null;
   function htmlMais() {
@@ -138,6 +207,39 @@
     return "<h1>Endereço de entrega</h1>" + form("endereco", campo("rua", "Rua", v("rua") + 'autocomplete="address-line1" autocapitalize="words" maxlength="90" required') + '<div class="dois">' + campo("numero", "Número", v("numero") + 'autocomplete="off" maxlength="12" placeholder="Ou S/N" required') + campo("bairro", "Bairro", v("bairro") + 'autocomplete="address-level3" autocapitalize="words" maxlength="50" required') + "</div>" +
       campo("complemento", "Complemento", v("complemento") + 'autocomplete="address-line2" maxlength="60" placeholder="Apartamento, bloco, casa dos fundos"') + campo("referencia", "Ponto de referência", v("referencia") + 'autocomplete="off" maxlength="90" placeholder="Ex.: em frente à farmácia"') + '<p class="dica">Entregamos em ' + esc(entrega ? entrega.cidade : "Crateús") + ", em todos os bairros.</p>", "Salvar endereço");
   }
+  // linha do tempo do pedido: onde está agora fica em destaque
+  function hora(ms) { return ms ? new Date(ms).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Fortaleza" }) : ""; }
+  function htmlPassos(p) {
+    if (p.estado === "cancelado" || p.estado === "voltou") return '<p class="est cancelado">' + ESTADO[p.estado] + "</p>";
+    var l = p.entrega ? [["Pedido aceito", "A loja está separando", p.em.slice(11, 16)], ["Com o motoqueiro", (p.moto || "O motoqueiro") + " está com o seu pedido", ""], ["Motoqueiro em rota", (p.moto || "O motoqueiro") + " está indo até você", hora(p.saiu)], ["Entregue", "", hora(p.chegou)]] : [["Pedido aceito", "Dirija-se ao caixa para pagar e retirar", p.em.slice(11, 16)], ["Finalizado", "", ""]], fim = p.passo === l.length - 1;
+    return '<ol class="anda">' + l.map(function (x, n) { var c = n < p.passo || fim ? "ok" : n === p.passo ? "ja" : ""; return '<li class="' + c + '"' + (n === p.passo ? ' aria-current="step"' : "") + "><i></i><span><b>" + x[0] + "</b>" + (n === p.passo && x[1] ? "<small>" + esc(x[1]) + "</small>" : "") + "</span>" + (n <= p.passo && x[2] ? "<time>" + x[2] + "</time>" : "") + "</li>"; }).join("") + "</ol>";
+  }
+  function htmlMudou(p) {
+    if (!p.mudou || p.estado === "cancelado") return "";
+    return '<div class="mudou" role="status"><b>A loja mudou o seu pedido</b>' + p.mudou.map(function (x) { var n = esc(nomeDe(x)); return "<p>" + (x[3] === 0 ? n + ": não tem agora e saiu do pedido" : x[3] < x[2] ? n + ": você pediu " + x[2] + ", só tem " + x[3] : x[2] ? n + ": agora são " + x[3] : n + ": entrou no pedido, " + x[3]) + ".</p>"; }).join("") + "<p><b>Novo total: " + brl(p.centavos) + "</b></p></div>";
+  }
+  // enquanto o pedido está andando e a tela está aberta, pergunta de 20 em 20 segundos
+  function acompanha() {
+    if (document.hidden) return;
+    if (vista === "feito" && feito && feito.chave) {
+      var f = feito;
+      return conversa("GET", "andamento?chave=" + f.chave).then(function (r) {
+        var p = r.pedido, igual = JSON.stringify(p);
+        if (feito !== f || igual === f.visto) return;
+        f.visto = igual; f.p = p; f.numero = p.numero; f.centavos = p.centavos; f.chave = p.chave; f.pode = p.pode;
+        f.itens = p.itens.map(function (i, n) { return [nomeDe(i), i[2], r.pedido.valores[n]]; }); f.cods = p.itens.map(function (i) { return i[0]; });
+        if (f.cascos && !p.cascos) f.cascos = null; else if (p.cascos) f.cascos = { n: p.cascos.split(" e ").reduce(function (s, x) { return s + parseInt(x, 10); }, 0), txt: p.cascos };
+        poe("pedido-feito", f);
+        if (vista === "feito") { var y = scrollY; pinta(); scrollTo(0, y); }
+      }, function () {});
+    }
+    if (vista === "meus" && conta && meus && meus.some(function (p) { return /^(preparo|rota)$/.test(p.estado); })) return conversa("GET", "meus").then(function (r) {
+      if (vista !== "meus" || JSON.stringify(r.pedidos) === JSON.stringify(meus)) return;
+      meus = r.pedidos; var y = scrollY; pinta(); scrollTo(0, y);
+    }, function () {});
+  }
+  setInterval(acompanha, 20000);
+  document.addEventListener("visibilitychange", acompanha);
   var ESTADO = { recebido: "Recebido pela loja", preparo: "Em preparo", fim: "Finalizado", rota: "Saiu para entrega", entregue: "Entregue", voltou: "Voltou para a loja", cancelado: "Cancelado" };
   function nomeDe(i) { return porCod[i[0]] ? porCod[i[0]].nome : F.ficha(i[0], i[1]).nome; }
   function htmlMeus() {
@@ -146,7 +248,7 @@
     if (!meus.length) return '<h1>Meus pedidos</h1><p class="aviso">Você ainda não fez nenhum pedido com este cadastro.</p>';
     return "<h1>Meus pedidos</h1>" + meus.map(function (p, n) {
       var q = p.em.slice(8, 10) + "/" + p.em.slice(5, 7) + ", " + p.em.slice(11, 16);
-      return '<article class="ped"><header><b>' + "Pedido " + p.numero + (p.entrega ? ", entrega" : ", retirada") + "</b><span>" + q + '</span></header><p class="est ' + p.estado + '">' + ESTADO[p.estado] + "</p>" + (p.confirma ? '<p class="cod">Código de entrega <strong>' + p.confirma + "</strong></p>" : "") + (p.cascos ? "<p><b>Separe os cascos:</b> " + esc(p.cascos) + "</p>" : "") + "<p>" + p.itens.map(function (i) { return i[2] + " x " + esc(nomeDe(i)); }).join("<br>") + "</p><footer><b>" + brl(p.centavos) + "</b><span>" + esc(p.forma) + '</span><button type="button" data-denovo-ped="' + n + '">Pedir de novo</button></footer>' + zapPedido({ numero: p.numero, nome: conta.nome, entrega: p.entrega, itens: p.itens.map(function (i) { return [nomeDe(i), i[2]]; }), centavos: p.centavos, forma: p.forma }, "zap") + "</article>";
+      return '<article class="ped"><header><b>' + "Pedido " + p.numero + (p.entrega ? ", entrega" : ", retirada") + "</b><span>" + q + '</span></header>' + htmlPassos(p) + htmlMudou(p) + (p.confirma ? '<p class="cod">Código de entrega <strong>' + p.confirma + "</strong></p>" : "") + (p.cascos ? "<p><b>Separe os cascos:</b> " + esc(p.cascos) + "</p>" : "") + "<p>" + p.itens.map(function (i) { return i[2] + " x " + esc(nomeDe(i)); }).join("<br>") + "</p><footer><b>" + brl(p.centavos) + "</b><span>" + esc(p.forma) + '</span><button type="button" data-denovo-ped="' + n + '">Pedir de novo</button></footer>' + zapPedido({ numero: p.numero, nome: conta.nome, entrega: p.entrega, itens: p.itens.map(function (i) { return [nomeDe(i), i[2]]; }), centavos: p.centavos, forma: p.forma }, "zap") + "</article>";
     }).join("");
   }
   function arruma(l) {
@@ -156,7 +258,7 @@
       var t = F.tipoM(f);
       // a marca sai do nome; cigarro fica sem (propaganda de cigarro é proibida)
       var m = t === "tabacaria" ? "" : M.de(f.nome) || M.de(x[1]);
-      return (porCod[x[0]] = { cod: x[0], nome: f.nome, preco: x[2], casco: x[3] || "", tipo: t, foto: f.foto, acha: f.acha + " " + limpo(m), marca: m });
+      return (porCod[x[0]] = { cod: x[0], nome: f.nome, preco: x[2], casco: x[3] || "", tipo: t, foto: f.foto, grande: f.grande, acha: f.acha + " " + limpo(m), marca: m });
     }).sort(function (a, b) { return b.foto - a.foto || a.nome.localeCompare(b.nome, "pt-BR"); });
   }
   // v2027.01.01ze: só o "+" sobre a foto; com quantidade vira "menos, número, mais" numa peça só. Na sacola, o último vira lixeira
@@ -169,11 +271,12 @@
   // selo das garrafas retornáveis (Tálisson, 01/01), a mesma marca que pede o casco
   function retorna(p) { return p.casco ? '<span class="volta">' + svg("troca") + "Retornável</span>" : ""; }
   function gelada(p) { return p.tipo === "cervejas" ? '<small class="gelo">' + svg("gelo") + "Cerveja gelada</small>" : ""; }
+  function abreGrande(p) { return F.html(p.cod, p).replace('<span class="foto"', '<span class="foto" role="button" tabindex="0" data-abre="' + esc(p.cod) + '" aria-label="Ver ' + esc(p.nome) + ' maior"'); }
   function htmlCartao(p) {
-    return "<li>" + F.html(p.cod, p) + '<span class="nome">' + esc(p.nome) + gelada(p) + retorna(p) + "</span><span class=\"pe\"><b>" + brl(p.preco) + '</b><span class="qtd" data-q="' + esc(p.cod) + '">' + htmlQtd(p) + "</span></span></li>";
+    return "<li>" + abreGrande(p) + '<span class="nome" data-abre="' + esc(p.cod) + '">' + esc(p.nome) + gelada(p) + retorna(p) + "</span><span class=\"pe\"><b>" + brl(p.preco) + '</b><span class="qtd" data-q="' + esc(p.cod) + '">' + htmlQtd(p) + "</span></span></li>";
   }
   function htmlLinha(p) {
-    return "<li>" + F.html(p.cod, p) + '<span class="nome">' + esc(p.nome) + gelada(p) + retorna(p) + "<b>" + brl(p.preco) + '</b></span><span class="qtd" data-q="' + esc(p.cod) + '">' + htmlQtd(p) + "</span></li>";
+    return "<li>" + abreGrande(p) + '<span class="nome" data-abre="' + esc(p.cod) + '">' + esc(p.nome) + gelada(p) + retorna(p) + "<b>" + brl(p.preco) + '</b></span><span class="qtd" data-q="' + esc(p.cod) + '">' + htmlQtd(p) + "</span></li>";
   }
   // logomarcas da categoria aberta: da marca com mais produtos para a com menos, e as sem logomarca no fim. Um toque mostra só ela; outro toque volta
   function htmlMarcas() {
@@ -222,12 +325,12 @@
     else if (vista === "excluir") tela.innerHTML = '<h1>Excluir o meu cadastro</h1><p>O seu nome, celular, data de nascimento e endereço são apagados agora e não voltam. Os pedidos antigos ficam sem o seu nome.</p>' + form("excluir", campo("senha", "Confirme com a sua senha", 'type="password" autocomplete="current-password" maxlength="60" required'), "Excluir o cadastro");
     else if (vista === "avisos") tela.innerHTML = htmlAvisos();
     else if (vista === "meus") tela.innerHTML = htmlMeus();
-    else tela.innerHTML = (feito.entrega ? '<section class="vai" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3L16.5 9"/></svg><h1>Pedido recebido</h1><p>Vamos levar em</p><strong class="m">' + esc(ruaDe(feito.entrega)) + "</strong><p>" + esc(restoDe(feito.entrega)) + '</p></section><section class="confirma"><p><b>Código de entrega</b>Diga estes números ao motoqueiro quando ele chegar.</p><div>' + String(feito.confirma || "").split("").map(function (x) { return "<i>" + x + "</i>"; }).join("") + "</div></section>" + zapFeito() : '<section class="vai" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3L16.5 9"/></svg><h1>Dirija-se ao caixa</h1><p>Diga o seu nome:</p><strong>' + esc(feito.nome) + "</strong></section>" + zapFeito() + "<h2>Endereço da loja</h2>" + htmlLoja()) + (feito.cascos ? '<section class="casco"><h2>Separe ' + qtosCascos(feito.cascos.n) + "</h2><p>" + esc(feito.cascos.txt) + ". " + (feito.entrega ? "Entregue ao motoqueiro quando ele chegar." : "Entregue no caixa.") + "</p></section>" : "") + '<h2>' + (feito.numero ? "Pedido " + feito.numero : "Seu pedido") + '</h2><ul class="resumo">' + feito.itens.map(function (i) { return "<li><span>" + i[1] + " x " + esc(i[0]) + "</span><b>" + brl(i[2]) + "</b></li>"; }).join("") + (feito.entrega ? "<li><span>Entrega</span><b>" + brl(feito.taxa) + "</b></li>" : "") + '<li class="total"><span>Total, ' + esc(feito.forma) + "</span><b>" + brl(feito.centavos) + '</b></li></ul>' + e + (feito.chave ? '<button class="outro forte" type="button" data-altera' + (abrindo ? " disabled" : "") + ">" + svg("lapis") + (abrindo ? "Abrindo o pedido" : "Alterar pedido") + '</button><p class="lei">Faltou algum produto na loja ou mudou de ideia? Altere e envie de novo.' + (feito.entrega ? "" : " O pagamento e a retirada são no caixa.") + "</p>" : '<p class="lei">' + (feito.entrega ? "" : "O pagamento e a retirada são no caixa. ") + 'Quer mudar alguma coisa? Fale com a loja.</p>') + '<button class="outro" type="button" data-outro>Fazer outro pedido</button>';
+    else tela.innerHTML = (feito.entrega ? '<section class="vai" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3L16.5 9"/></svg><h1>Pedido aceito</h1><p>Vamos levar em</p><strong class="m">' + esc(ruaDe(feito.entrega)) + "</strong><p>" + esc(restoDe(feito.entrega)) + '</p></section><section class="confirma"><p><b>Código de entrega</b>Diga estes números ao motoqueiro quando ele chegar.</p><div>' + String(feito.confirma || "").split("").map(function (x) { return "<i>" + x + "</i>"; }).join("") + "</div></section>" + zapFeito() : '<section class="vai" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3L16.5 9"/></svg><h1>Dirija-se ao caixa</h1><p>Diga o seu nome:</p><strong>' + esc(feito.nome) + "</strong></section>" + zapFeito() + "<h2>Endereço da loja</h2>" + htmlLoja()) + (feito.cascos ? '<section class="casco"><h2>Separe ' + qtosCascos(feito.cascos.n) + "</h2><p>" + esc(feito.cascos.txt) + ". " + (feito.entrega ? "Entregue ao motoqueiro quando ele chegar." : "Entregue no caixa.") + "</p></section>" : "") + '<h2>' + (feito.numero ? "Pedido " + feito.numero : "Seu pedido") + "</h2>" + (feito.p ? htmlPassos(feito.p) + htmlMudou(feito.p) : "") + '<ul class="resumo">' + feito.itens.map(function (i) { return "<li><span>" + i[1] + " x " + esc(i[0]) + "</span><b>" + brl(i[2]) + "</b></li>"; }).join("") + (feito.entrega ? "<li><span>Entrega</span><b>" + brl(feito.taxa) + "</b></li>" : "") + '<li class="total"><span>Total, ' + esc(feito.forma) + "</span><b>" + brl(feito.centavos) + '</b></li></ul>' + e + (feito.chave && feito.pode !== false ? '<button class="outro forte" type="button" data-altera' + (abrindo ? " disabled" : "") + ">" + svg("lapis") + (abrindo ? "Abrindo o pedido" : "Alterar pedido") + '</button><p class="lei">Faltou algum produto na loja ou mudou de ideia? Altere e envie de novo.' + (feito.entrega ? "" : " O pagamento e a retirada são no caixa.") + "</p>" : '<p class="lei">' + (feito.entrega ? "" : "O pagamento e a retirada são no caixa. ") + 'Quer mudar alguma coisa? Fale com a loja.</p>') + '<button class="outro" type="button" data-outro>Fazer outro pedido</button>';
     pintaBarra();
   }
   function vai(v, semHistorico) {
     if (v === "pedido" && vista === "lista") sorte = null;
-    vista = v; erro = "";
+    vista = v; erro = ""; if (v === "feito") setTimeout(acompanha, 400);
     if (v === "meus" && conta) { meus = null; conversa("GET", "meus").then(function (r) { meus = r.pedidos; if (vista === "meus") pinta(); }, function (e) { if (e.status === 401) { conta = null; meus = null; } if (vista === "meus") { if (e.status === 401) pinta(); else tela.innerHTML = '<h1>Meus pedidos</h1><p class="aviso">' + esc(frase(e)) + "</p>"; } }); }
     if (!semHistorico && v !== "lista" && v !== "feito") history.pushState({ v: v }, "", "");
     pinta(); scrollTo(0, 0);
@@ -386,7 +489,7 @@
     if (ev.target.id === "nome" || ev.target.id === "fone") { rascunho[ev.target.id] = ev.target.value; poe("pedido-rascunho", rascunho); }
   });
   document.addEventListener("keydown", function (ev) { if (ev.key === "Enter" && (ev.target.id === "nome" || ev.target.id === "busca")) ev.target.blur(); });
-  addEventListener("popstate", function (ev) { var v = (ev.state && ev.state.v) || "lista"; if (v === "pedido" && !unidades() || !conta && /^(endereco|nome|excluir|avisos)$/.test(v)) v = "lista"; if (v === "lista" && feito) v = "feito"; vai(v, true); });
+  addEventListener("popstate", function (ev) { puxa = null; if (grande) return grande.close(); if (ev.state && ev.state.g) return history.back(); var v = (ev.state && ev.state.v) || "lista"; if (v === "pedido" && !unidades() || !conta && /^(endereco|nome|excluir|avisos)$/.test(v)) v = "lista"; if (v === "lista" && feito) v = "feito"; vai(v, true); });
   function comeca() {
     var g = le("pedido-rascunho", 3 * 3600000);
     if (g && g.itens && g.chave) rascunho = { itens: g.itens, nome: g.nome || "", fone: g.fone || "", forma: g.forma || "", modo: g.modo || "retirada", obs: g.obs || "", troco: g.troco || "", tem: g.tem || 0, chave: g.chave, antes: g.antes };
