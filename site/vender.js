@@ -5,7 +5,7 @@
   "use strict";
   var FORMAS = { balcao: ["Dinheiro", "Débito", "Crédito", "Pix"], ifood: ["Pago no app", "Dinheiro", "Débito", "Crédito", "Pix"] };
   var NOME = { balcao: "Venda balcão", ifood: "Pedido do iFood" };
-  var d = null, porCod = {}, vista = "inicio", v = null, feita = null, resumo = "", certeza = 0, mais = 0, ocupado = false, erro = "", leitura = "", pessoas = null, sessaoVista = "", relogio = 0, codigo = "", ajustes = false, vagas = [], olho = 0, larga = false, lista = false, tipo = "", cesta = false, fim = null, F = window.PRODUTO_FOTO;
+  var d = null, porCod = {}, vista = "inicio", v = null, feita = null, resumo = "", certeza = 0, mais = 0, ocupado = false, sim = 0, simAte = 0, voltas = 0, erro = "", leitura = "", pessoas = null, sessaoVista = "", relogio = 0, codigo = "", ajustes = false, vagas = [], olho = 0, larga = false, lista = false, tipo = "", cesta = false, fim = null, F = window.PRODUTO_FOTO;
   var CURTO = { fila: "Indo para o caixa", montando: "Montando no Linx", bfila: "Dando baixa", bmontando: "Dando baixa", erro: "Não foi para o Linx" };
 
   function $(s) { return document.querySelector(s); }
@@ -47,10 +47,30 @@
   function htmlVaga(attr, nome, un, c, selo, cor) {
     return '<button class="vd-vaga on" type="button" ' + attr + "><b>" + esc(nome) + "</b><span>" + (un ? un + (un === 1 ? " unidade" : " unidades") : "Sem produtos") + "</span><strong>" + brl(c) + '</strong><small class="' + cor + '">' + selo + "</small></button>";
   }
+  // v2027.01.01j: lançar e dar baixa (ou só a baixa) direto no quadro do cliente. O 1º toque pergunta se recebeu, o 2º faz. Com aviso do Linx, precisa abrir o pedido
+  function htmlRapido(x, quadro) {
+    var junto = !x.envio && podeJunto(x);
+    if (!junto && (!podeBaixar(x) || x.envio_det)) return quadro;
+    return '<div class="vd-vw">' + quadro + '<button class="vd-rap ' + (sim === x.id ? "sim" : junto ? "y" : "g") + '" type="button" data-vd-rap="' + x.id + '">' + (sim === x.id ? "Recebeu " + brl(x.centavos) + " em " + esc(x.forma) + "? Confirmar" : junto ? "Lançar e dar baixa" : "Recebi, dar baixa") + "</button></div>";
+  }
+  function rapido(id, b) {
+    if (sim !== id) {
+      sim = id; pinta('[data-vd-rap="' + id + '"]');
+      clearTimeout(simAte); simAte = setTimeout(function () { if (sim !== id) return; sim = 0; if (vista === "inicio" && $("#vd-corpo")) pinta(); }, 6000);
+      return;
+    }
+    var x = d.esperando.find(function (y) { return y.id === id; });
+    sim = 0; if (!x) return pinta();
+    b.disabled = true;
+    api("POST", "/api/vender/" + id + (x.envio === "registrada" ? "/baixar" : "/enviar-e-baixar"), {}).then(function (r) {
+      d.esperando = d.esperando.map(function (y) { return y.id === id ? r.venda : y; });
+      if (vista === "inicio" && $("#vd-corpo")) pinta();
+    }, function (e) { if (vista === "inicio" && $("#vd-corpo")) falha(frase(e)); });
+  }
   function htmlVagas() {
     var l = d.esperando.slice().reverse().map(function (x) {
       var s = x.envio === "registrada" ? (x.envio_det ? ["Veja o aviso", "r"] : ["Falta dar baixa", "g"]) : x.envio ? [CURTO[x.envio], x.envio === "erro" ? "r" : "g"] : [x.por === "QR Code" ? "Pediu pelo QR Code" : "Esperando no caixa", "y"];
-      return htmlVaga('data-vd-ver="' + x.id + '"', x.tipo === "ifood" ? "iFood " + x.pedido : x.cliente || "Venda " + x.id, x.itens.reduce(function (n, i) { return n + i[2]; }, 0), x.centavos, s[0], s[1]);
+      return htmlRapido(x, htmlVaga('data-vd-ver="' + x.id + '"', x.tipo === "ifood" ? "iFood " + x.pedido : x.cliente || "Venda " + x.id, x.itens.reduce(function (n, i) { return n + i[2]; }, 0), x.centavos, s[0], s[1]));
     }), livres = [];
     vagas.forEach(function (n, i) {
       if (!n) return livres.push(i);
@@ -193,7 +213,7 @@
   function noLinx(x) { return x.envio === "registrada" || baixando(x); }
   function baixando(x) { return x.envio === "bfila" || x.envio === "bmontando"; }
   function podeBaixar(x) { return d.pc && d.versaoPc >= 9.7 && x.envio === "registrada" && !!d.caixa && d.caixa.eu; }
-  // v2027.01.01i: lançar e já dar baixa, num toque só. Mesma regra de quem dá baixa; só balcão
+  // v2027.01.01i: lançar e já dar baixa, num toque só. Mesma regra de quem dá baixa; só balcão. 01j: para eles fica no lugar do "Lançar no Linx" (Tálisson, 01/01)
   function podeJunto(x) { return d.pc && d.versaoPc >= 9.7 && x.tipo === "balcao" && (!x.envio || x.envio === "erro") && !!d.caixa && d.caixa.eu; }
   // versão do programinha que dá a baixa completa. Com uma mais velha no caixa, a tela avisa
   var PC_NOVO = 10.2;
@@ -212,9 +232,9 @@
     var alt = indo(x) ? "" : reg ? (pede(x) ? "Cliente quer mais" : "") : "Alterar";
     var bAlt = function (c) { return alt ? b(alt, 'data-vd-alt="' + id + '"').replace('class="btn', 'class="' + c + " btn") : ""; };
     return '<li class="' + (ab ? "ab" : "") + '"><b class="vd-n">' + (x.tipo === "ifood" ? "iFood " + esc(x.pedido) : esc(x.cliente || "Venda " + id)) + quem(x) + '</b><span class="vd-it">' + htmlItensDe(x) + '</span><small class="vd-fp">' + esc(x.criado_em.slice(11, 16)) + ", " + esc(formas(x)) + (x.recebido && troco(x) ? ", troco " + brl(troco(x)) : "") + (x.envio && (!reg || x.envio_det) ? ' <em class="' + (reg ? "erro" : x.envio) + '">' + (reg ? (/^Na baixa|some R|use .*trocou|aumento/.test(x.envio_det) ? esc(x.envio_det.replace(/Na baixa, use .*$/, "Pagamento trocado")) : "A baixa não terminou") : CURTO[x.envio]) + "</em>" : "") + '</small><b class="vd-vl">' + brl(x.centavos) + '</b><div class="vd-bt">' +
-      bAlt("vd-pc") + (indo(x) ? b("Acompanhar", ver) : (lanca ? b(x.envio ? "Lançar de novo" : "Lançar no Linx", 'data-vd-enviar="' + id + '"', 1) : podeBaixar(x) ? b("Recebi, dar baixa", 'data-vd-baixar="' + id + '"', 1) : reg ? (podeJa() ? b("Já dei baixa", ja) : "") : b("Ver códigos", ver)) + b(ab ? "Fechar" : "Mais", 'data-vd-mais-de="' + (ab ? 0 : id) + '" aria-expanded="' + ab + '"')) + "</div>" +
+      bAlt("vd-pc") + (indo(x) ? b("Acompanhar", ver) : (podeJunto(x) ? b(sim === id ? "Recebeu? Confirmar" : "Lançar e dar baixa", 'data-vd-rap="' + id + '"', 1) : lanca ? b(x.envio ? "Lançar de novo" : "Lançar no Linx", 'data-vd-enviar="' + id + '"', 1) : podeBaixar(x) ? b("Recebi, dar baixa", 'data-vd-baixar="' + id + '"', 1) : reg ? (podeJa() ? b("Já dei baixa", ja) : "") : b("Ver códigos", ver)) + b(ab ? "Fechar" : "Mais", 'data-vd-mais-de="' + (ab ? 0 : id) + '" aria-expanded="' + ab + '"')) + "</div>" +
       (ab && !indo(x) ? '<div class="vd-ac">' + (x.envio_det ? '<small class="r">' + esc(acento(x.envio_det)) + "</small>" : "") +
-        (certeza === id ? b("Sim, cancelar", 'data-vd-fim="cancelada" data-id="' + id + '"') + b("Voltar", 'data-vd-certeza="0"') : (podeJunto(x) ? b("Lançar e dar baixa", 'data-vd-enviar="' + id + '" data-junto="1"') : "") + bAlt("vd-cel") + (pede(x) ? b("Mudar pagamento", 'data-vd-pg="' + id + '"') : "") + (lanca ? b("Ver códigos", ver) : "") + (podeBaixar(x) ? b("Já dei baixa", ja) : reg ? "" : b("Já lancei no caixa", ja)) + b("Cancelar venda", 'data-vd-certeza="' + id + '"')) + "</div>" : "") + "</li>";
+        (certeza === id ? b("Sim, cancelar", 'data-vd-fim="cancelada" data-id="' + id + '"') + b("Voltar", 'data-vd-certeza="0"') : bAlt("vd-cel") + (pede(x) ? b("Mudar pagamento", 'data-vd-pg="' + id + '"') : "") + (lanca ? b("Ver códigos", ver) : "") + (podeBaixar(x) ? b("Já dei baixa", ja) : reg ? "" : b("Já lancei no caixa", ja)) + b("Cancelar venda", 'data-vd-certeza="' + id + '"')) + "</div>" : "") + "</li>";
   }
   function htmlInicio() {
     var temPreco = d.produtos.some(function (p) { return p[3]; });
@@ -369,9 +389,9 @@
         return '<li><button type="button" data-vd-copia="' + esc(i[0]) + '" aria-label="Copiar o código ' + esc(i[0]) + '">' + esc(i[0]) + "</button><b>" + i[2] + " un.</b><span>" + esc(i[1]) + (i[4] ? "<small><b>" + ajuste(i).slice(2) + "</b></small>" : "") + "</span></li>";
       }).join("") + '</ul><button class="btn primary g" type="button" data-vd-fim="lancada" data-id="' + feita.id + '">Já lancei no caixa</button>';
     return '<div class="vd-cols"><section class="vd-a">' + (feita.envio ? htmlEnvio() : "") + (feita.envio && feita.envio !== "baixada" ? velho() : "") + '<div class="vd-tot"><span>' + (feita.forma === "Pago no app" ? "Pago no app" : feita.pagos ? "Total" : "Cobrar: " + esc(feita.forma)) + "</span><b>" + brl(feita.centavos) + "</b></div>" + (feita.pagos ? '<ul class="vd-cobra">' + feita.pagos.map(function (p) { return "<li><span>Cobrar em " + esc(p[0]) + "</span><b>" + brl(p[1]) + "</b></li>"; }).join("") + "</ul>" : "") + (feita.recebido ? '<div class="vd-troco"><span>Deu ' + brl(feita.recebido) + ", troco</span><b>" + brl(troco(feita)) + "</b></div>" : "") +
-      (mao ? '<p class="vd-sub">' + (d.pc ? (podeJunto(feita) ? "Lançar e dar baixa: só depois de receber. A venda é finalizada no Linx e a nota sai na hora." : "Confira com o cliente e lance no Linx.") : "O computador do caixa está desligado. Lance depois ou digite os códigos no Linx.") + "</p>" : "") + (feita.envio === "registrada" && d.pc && d.caixa && d.caixa.nome && !d.caixa.eu ? '<p class="vd-quembaixa"><b>Quem dá a baixa: Juliana ou Tallyson</b>' + (d.caixa.deles ? "O botão Recebi, dar baixa aparece quando um dos dois entra no site com o próprio acesso." : "O caixa do Linx está no nome de " + esc(d.caixa.nome) + ". O botão só aparece com o caixa no nome de um dos dois.") + "</p>" : "") + '<div class="vd-tiles">' +
-      (mao && d.pc ? quadro("lanca", feita.envio ? "Lançar de novo" : "Lançar no Linx", 'data-vd-enviar="' + feita.id + '"', "verde") : "") +
-      (podeJunto(feita) ? quadro("certo", "Lançar e dar baixa", 'data-vd-enviar="' + feita.id + '" data-junto="1"', "amarelo") : "") +
+      (mao ? '<p class="vd-sub">' + (d.pc ? (podeJunto(feita) ? "Lance só depois de receber: a venda é finalizada no Linx e a nota sai na hora." : "Confira com o cliente e lance no Linx.") : "O computador do caixa está desligado. Lance depois ou digite os códigos no Linx.") + "</p>" : "") + (feita.envio === "registrada" && d.pc && d.caixa && d.caixa.nome && !d.caixa.eu ? '<p class="vd-quembaixa"><b>Quem dá a baixa: Juliana ou Tallyson</b>' + (d.caixa.deles ? "O botão Recebi, dar baixa aparece quando um dos dois entra no site com o próprio acesso." : "O caixa do Linx está no nome de " + esc(d.caixa.nome) + ". O botão só aparece com o caixa no nome de um dos dois.") + "</p>" : "") + '<div class="vd-tiles">' +
+      (mao && d.pc && !podeJunto(feita) ? quadro("lanca", feita.envio ? "Lançar de novo" : "Lançar no Linx", 'data-vd-enviar="' + feita.id + '"', "verde") : "") +
+      (podeJunto(feita) ? quadro("certo", "Lançar e dar baixa", 'data-vd-enviar="' + feita.id + '" data-junto="1"', "verde") : "") +
       (podeParar() ? '<div class="vd-parar">' + quadro("certo", "Já dei baixa no Linx", 'data-vd-parar="ja"') + quadro("fecha", "Parar a baixa", 'data-vd-parar="so"') + "</div>" : "") +
       (sumiu() && podeJa() ? quadro("certo", "Já dei baixa no Linx", 'data-vd-fim="lancada" data-id="' + feita.id + '"') : "") +
       (podeBaixar(feita) ? quadro("certo", sumiu() ? "Procurar de novo" : "Recebi, dar baixa", 'data-vd-baixar="' + feita.id + '"', "verde") : "") +
@@ -427,8 +447,8 @@
     $("#modal").classList.toggle("vd-montando", !!d && vista === "montar" && !v.paga); // o Voltar de cima fecharia a venda; vale o de baixo, um passo por vez
     $("#modal").classList.toggle("vd-guardou", vista === "ok");
     buscando();
-    // o Voltar de cima, nos finalizados, volta para o Vender em vez de fechar (o voltar.js usa a mesma marca no arrastar)
-    var vt = $("#modal .pg-voltar"); if (vt) vt.toggleAttribute("data-vd-inicio", vista === "fins");
+    // o Voltar de cima só fecha na primeira tela; no pedido do cliente, no pagamento e nos finalizados ele volta para o Vender (o voltar.js usa a mesma marca no arrastar)
+    var vt = $("#modal .pg-voltar"); if (vt) vt.toggleAttribute("data-vd-inicio", vista !== "inicio");
     $("#vd-t").textContent = vista === "fins" ? "Pedidos finalizados" : vista === "montar" ? (v.paga ? "Pagamento da venda " + v.paga.id : v.troca ? (v.cliente ? "Alterar pedido: " + v.cliente : "Alterar venda " + v.troca) : v.junto ? "Mais para a venda " + v.junto.id : v.vaga !== undefined ? (v.passo && v.cliente.trim()) || "Novo pedido" : NOME[v.tipo]) : vista === "feita" ? (feita.tipo === "ifood" ? "iFood " + feita.pedido : (feita.cliente ? feita.cliente + ", venda " : "Venda ") + feita.id) : "Vender";
     c.innerHTML = '<div id="vd-erro" class="px-msg ruim" role="alert"' + (erro ? "" : " hidden") + ">" + esc(erro) + "</div>" + (!d && vista !== "fins" ? (erro ? '<button class="btn" type="button" data-vd-denovo>Tentar de novo</button>' : '<p class="vd-sub">Carregando os produtos do Linx</p>') : vista === "montar" ? htmlMontar() : vista === "fins" ? htmlFins() : vista === "feita" ? htmlFeita() : vista === "ok" ? htmlOk() : htmlInicio());
     if (foco && $(foco)) $(foco).focus({ preventScroll: true });
@@ -451,9 +471,10 @@
   // o pedido guardado no celular aparece sozinho na tela do caixa: com a lista aberta, confere a cada 12 segundos
   function olhar() {
     if (!$("#vd-corpo")) return clearInterval(olho);
-    if (vista !== "inicio" || !d || d.velho || certeza || erro || document.hidden) return;
+    if (vista !== "inicio" || !d || d.velho || certeza || sim || erro || document.hidden) return;
+    if (++voltas % 4 && !d.esperando.some(indo)) return; // com pedido andando no Linx, olha a cada 3 segundos
     api("GET", "/api/vender/lista").then(function (r) {
-      if (vista !== "inicio" || !d || certeza || erro || JSON.stringify([d.pc, d.caixa, d.esperando]) === JSON.stringify([r.pc, r.caixa, r.esperando])) return;
+      if (vista !== "inicio" || !d || certeza || sim || erro || JSON.stringify([d.pc, d.caixa, d.esperando]) === JSON.stringify([r.pc, r.caixa, r.esperando])) return;
       d.pc = r.pc; d.caixa = r.caixa; d.esperando = r.esperando;
       var m = $("#modal"), y = m && m.scrollTop; pinta(); if (m) m.scrollTop = y;
     }, function () {});
@@ -530,6 +551,8 @@
     var b = ev.target.closest("button");
     if (!b || b.disabled) return;
     var x = b.dataset;
+    if (x.vdRap) return rapido(Number(x.vdRap), b);
+    sim = 0;
     if (x.vdDenovo !== undefined) carregar();
     else if (x.vdTipo) { v = nova(x.vdTipo); vista = "montar"; erro = ""; pinta(x.vdTipo === "ifood" ? "#vd-ped" : "#vd-q"); }
     else if (x.vdFins !== undefined) abreFins();
@@ -662,12 +685,12 @@
     var s = sessao(), velho = $("#modal"), div = document.createElement("div");
     if (!s) return;
     if (velho) velho.remove();
-    d = null; guardada(); v = null; feita = null; vista = "inicio"; erro = ""; leitura = ""; certeza = 0; ocupado = false; codigo = ""; ajustes = false; larga = false; tipo = ""; cesta = false; leVagas();
+    d = null; guardada(); v = null; feita = null; vista = "inicio"; erro = ""; leitura = ""; certeza = 0; sim = 0; voltas = 0; ocupado = false; codigo = ""; ajustes = false; larga = false; tipo = ""; cesta = false; leVagas();
     div.id = "modal";
     div.className = "modal";
     div.innerHTML = '<div class="modal-box vd-box" role="dialog" aria-modal="true" aria-labelledby="vd-t"><h3 id="vd-t">Vender</h3><div id="vd-corpo" class="vd"></div></div>';
     div.addEventListener("click", clique);
-    div.addEventListener("click", function (ev) { if (vista === "fins" && ev.target.closest(".pg-voltar")) { ev.stopPropagation(); clique(ev); } }, true);
+    div.addEventListener("click", function (ev) { if (vista !== "inicio" && ev.target.closest(".pg-voltar")) { ev.stopPropagation(); clique(ev); } }, true);
     div.addEventListener("toggle", function (ev) { if (!ev.target.isConnected) return; if (ev.target.dataset.vdAj !== undefined) ajustes = ev.target.open; else if (ev.target.dataset.vdLista !== undefined) lista = ev.target.open; else if (ev.target.dataset.vdCesta !== undefined) cesta = ev.target.open; }, true);
     div.addEventListener("input", function (ev) {
       var t = ev.target;
@@ -704,7 +727,7 @@
       api("POST", "/api/vender/quem", { ids: pessoas.filter(function (f) { return f.pode; }).map(function (f) { return f.id; }) }).catch(function (e) { pessoas = null; falha(frase(e)); lerPessoas(); });
     });
     document.body.appendChild(div);
-    clearInterval(olho); olho = setInterval(olhar, 12000);
+    clearInterval(olho); olho = setInterval(olhar, 3000);
     var pronto = carregar();
     pessoas = null;
     if (s.u.admin) lerPessoas();

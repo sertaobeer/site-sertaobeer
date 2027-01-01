@@ -293,14 +293,21 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-vagas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .vd-vaga { display: grid; align-content: center; justify-items: center; gap: 0; min-width: 0; min-height: 104px; padding: 10px 12px; border: 2px dashed #b9b9c0; border-radius: 14px; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
 .vd-vaga i { font-style: normal; font-size: 32px; font-weight: 300; line-height: 1.1; }
-.vd-vaga.on { justify-items: start; gap: 1px; border: 1px solid #b9b9c0; background: var(--surface); color: var(--ink); text-align: left; }
+.vd-vaga.on { align-content: start; justify-items: start; gap: 1px; border: 1px solid #b9b9c0; background: var(--surface); color: var(--ink); text-align: left; }
 .vd-vaga.on b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 800; }
 .vd-vaga.on strong { font-size: 15px; font-variant-numeric: tabular-nums; }
 .vd-vaga.on span { color: var(--muted); font-size: 12.5px; }
 .vd-vaga.on small { max-width: 100%; box-sizing: border-box; margin-top: 4px; padding: 2px 7px; border-radius: 6px; background: #ececef; color: #0e0e10; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vd-vaga.on small.y { background: #ffcc00; }
 .vd-vaga.on small.g { background: #0a7d3e; color: #fff; }
-.vd-vaga.on small.r { background: #c4170c; color: #fff; }
+.vd .vd-vaga.on small.r { background: #c4170c; color: #fff !important; }
+.vd-vw { display: grid; grid-template-rows: 1fr auto; min-width: 0; }
+.vd-vw .vd-vaga.on { border-bottom: 0; border-radius: 14px 14px 0 0; }
+.vd-rap { min-height: 44px; padding: 4px 8px; border: 0; border-radius: 0 0 14px 14px; color: #fff; font: inherit; font-size: 13.5px; font-weight: 700; line-height: 1.2; cursor: pointer; }
+.vd-rap.y { background: #ffcc00; color: #0e0e10; }
+.vd-rap.g { background: #15803d; }
+.vd-rap.sim { background: #0e0e10; color: #ffcc00; }
+.vd-rap:disabled { opacity: .5; }
 .vd-if { min-height: 44px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .vd-cli { font-size: 17px; font-weight: 700; }
 .modal .vd .vd-cli input { min-height: 52px; margin-top: 8px; font-size: 20px; }
