@@ -9757,7 +9757,7 @@ async function zvPorTras(env) {
 // ------------------------------------------------------------ Vender (v2026.12.29zd), monta a venda e manda ao caixa
 // Usam: administrador e os caixas marcados em "Quem pode vender" (meta vender_quem, lista de ids). Sem lista salva, valem os nomes que o Tálisson deu.
 // Monta a venda (balcão ou iFood) com os produtos e preços lidos do Linx. O programinha do caixa registra o pedido na aba Delivery;
-// nunca finaliza venda, quem dá baixa é a equipe. O preço é sempre o do servidor; "chave" evita gravar a mesma venda 2 vezes.
+// nunca finaliza sozinho: a baixa só sai com o toque de quem está no caixa ("Recebi, dar baixa" ou "Lançar e dar baixa"). O preço é sempre o do servidor; "chave" evita gravar a mesma venda 2 vezes.
 const VENDER_FORMAS = { balcao: ["Dinheiro", "Débito", "Crédito", "Pix"], ifood: ["Pago no app", "Dinheiro", "Débito", "Crédito", "Pix"] };
 const VENDER_CAIXAS = /^(th?all?es|th?all?iss?on|juliana|moacir)\b/;
 const venderPode = (quem, f) => !!f.admin || (Array.isArray(quem) ? quem.includes(f.id) : VENDER_CAIXAS.test(String(f.nome || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase()));
@@ -9783,19 +9783,26 @@ async function venderCaixa(db, sessao, ligado) {
   }
   return { nome: linx.split(" ")[0].replace(/^(.)(.*)$/, (_, x, y) => x.toUpperCase() + y.toLowerCase()), linx, eu, deles: caixaDeles };
 }
+// só Juliana e Tallyson, com o caixa do Linx no nome de um dos dois. Devolve o nome do caixa aberto
+async function venderExigeBaixa(db, sessao) {
+  if (((await lerMeta(db, "vender_versao")) || 0) < VENDER_BAIXA) throw new Erro(409, "para dar baixa por aqui, abra a versão 9.7 do programinha no computador do caixa");
+  const cx = await venderCaixa(db, sessao, true);
+  if (!cx.eu) throw new Erro(403, cx.deles ? "só Juliana e Tallyson dão baixa, cada um com o próprio acesso" : cx.nome ? `o caixa aberto no Linx é de ${cx.linx}. A baixa pelo site só funciona com o caixa de Juliana ou de Tallyson` : "não consegui ver no Linx quem está com o caixa aberto, deixe a tela em Caixa Livre e tente em 1 minuto");
+  return cx.linx;
+}
 const venderAjustes = (itens) => itens.reduce((s, x) => { const a = (x[4] || 0) * x[2]; if (a < 0) s.desconto -= a; else s.acrescimo += a; return s; }, { desconto: 0, acrescimo: 0 });
 let venderTabelaOk = false;
 async function venderTabela(db) {
   if (venderTabelaOk) return;
   // v2026.12.31e: já está tudo criado? Então não repete a criação a cada vez que o servidor acorda
   try {
-    await db.batch([db.prepare("SELECT origem FROM vendas_montadas LIMIT 1"), db.prepare("SELECT id FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em>'9' LIMIT 1"), db.prepare("SELECT pago FROM pedido_push LIMIT 1")]);
+    await db.batch([db.prepare("SELECT origem, junto FROM vendas_montadas LIMIT 1"), db.prepare("SELECT id FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em>'9' LIMIT 1"), db.prepare("SELECT pago FROM pedido_push LIMIT 1")]);
     venderTabelaOk = true;
     return;
   } catch { /* falta alguma coisa: cria abaixo */ }
   await db.prepare("CREATE TABLE IF NOT EXISTS vendas_montadas (id INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT UNIQUE NOT NULL, criado_em TEXT, por TEXT, tipo TEXT NOT NULL, pedido TEXT, forma TEXT NOT NULL, itens TEXT NOT NULL, centavos INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'esperando', mudou_em TEXT, mudou_por TEXT)").run();
   // v2026.12.29zf: envio ao Linx. '' = não enviada, fila, montando, registrada, erro
-  for (const col of ["envio TEXT NOT NULL DEFAULT ''", "envio_ms INTEGER NOT NULL DEFAULT 0", "envio_det TEXT", "recebido INTEGER NOT NULL DEFAULT 0", "envio_pct INTEGER NOT NULL DEFAULT 0", "envio_passo TEXT", "pagos TEXT", "cliente TEXT", "origem TEXT"]) {
+  for (const col of ["envio TEXT NOT NULL DEFAULT ''", "envio_ms INTEGER NOT NULL DEFAULT 0", "envio_det TEXT", "recebido INTEGER NOT NULL DEFAULT 0", "envio_pct INTEGER NOT NULL DEFAULT 0", "envio_passo TEXT", "pagos TEXT", "cliente TEXT", "origem TEXT", "junto TEXT"]) {
     try { await db.prepare("ALTER TABLE vendas_montadas ADD COLUMN " + col).run(); } catch (e) { if (!/duplicate column/i.test(String((e && e.message) || e))) throw e; }
   }
   await db.prepare("CREATE INDEX IF NOT EXISTS vendas_envio ON vendas_montadas(envio)").run();
@@ -9982,7 +9989,15 @@ async function venderPrograma(db, req, caminho, d) {
       const v = await db.prepare("SELECT itens FROM vendas_montadas WHERE id=?").bind(id).first(), a = v ? venderAjustes(JSON.parse(v.itens)).acrescimo : 0;
       if (a) det = `Na baixa, some R$ ${venderReais(a)}.`;
     }
-    const r = await db.prepare("UPDATE vendas_montadas SET envio=?, envio_det=?, envio_ms=? WHERE id=? AND envio IN ('montando','erro') RETURNING id").bind(ok ? "registrada" : "erro", det || null, Date.now(), id).first();
+    // v2027.01.01i: "Lançar e dar baixa". Entrou no Linx certinho e o caixa é o mesmo da hora do toque: a baixa entra na fila na mesma hora.
+    // Com recado do Linx, caixa trocado ou resposta atrasada não baixa sozinho: fica em "falta dar baixa" com o motivo
+    const x = ok ? await db.prepare("SELECT envio, junto FROM vendas_montadas WHERE id=?").bind(id).first() : null;
+    let vai = false;
+    if (x && x.junto && x.envio === "montando" && !det) {
+      vai = ((await lerMeta(db, "vender_caixa")) || {}).nome === x.junto;
+      if (!vai) det = "O pedido entrou no Linx, mas o caixa aberto mudou. Falta dar baixa.";
+    }
+    const r = await db.prepare(`UPDATE vendas_montadas SET envio=?, envio_det=?, envio_ms=?, envio_pct=CASE WHEN ? THEN 0 ELSE envio_pct END, envio_passo=NULL WHERE id=? AND envio IN (${vai ? "'montando'" : "'montando','erro'"}) RETURNING id`).bind(vai ? "bfila" : ok ? "registrada" : "erro", det || null, Date.now(), vai ? 1 : 0, id).first();
     await db.batch([sqlMeta(db, "vender_relatorio", { em: agora(), id, texto: String(d.relatorio || "").slice(0, 60000) })]);
     return { ok: !!r };
   }
@@ -10006,7 +10021,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
   }
   if (!pode) throw new Erro(403, "peça ao administrador para liberar a tela Vender");
   await venderTabela(db);
-  const ler = ({ origem, ...v }) => ({ ...v, itens: JSON.parse(v.itens), pagos: v.pagos ? JSON.parse(v.pagos) : null });
+  const ler = ({ origem, junto, ...v }) => ({ ...v, junto: !!junto, itens: JSON.parse(v.itens), pagos: v.pagos ? JSON.parse(v.pagos) : null });
   const pcLigado = async () => Date.now() - ((await lerMeta(db, "vender_visto")) || 0) < 120000;
   if (metodo === "POST" && caminho === "/api/vender/ligar-pc") {
     exigirAdmin(sessao);
@@ -10063,16 +10078,18 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
   const mV = /^\/api\/vender\/(\d+)$/.exec(caminho);
   if (metodo === "GET" && mV) {
     await venderVencer(db);
-    const v = await db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, forma, pagos, itens, centavos, recebido, envio, envio_det, envio_pct, envio_passo, status FROM vendas_montadas WHERE id=?").bind(Number(mV[1])).first();
+    const v = await db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, forma, pagos, itens, centavos, recebido, envio, envio_det, envio_pct, envio_passo, status, junto FROM vendas_montadas WHERE id=?").bind(Number(mV[1])).first();
     if (!v) throw new Erro(404, "venda não encontrada");
     return { venda: ler(v) };
   }
-  const mE = /^\/api\/vender\/(\d+)\/enviar$/.exec(caminho);
+  // junto = "Lançar e dar baixa" (v2027.01.01i, pedido do Tálisson): guarda o nome do caixa da hora do toque. Mesma regra de quem dá baixa; só balcão
+  const mE = /^\/api\/vender\/(\d+)\/enviar(-e-baixar)?$/.exec(caminho);
   if (metodo === "POST" && mE) {
     if (!(await pcLigado())) throw new Erro(409, "o programinha do caixa está desligado, abra ele no computador do caixa");
     const antes = await db.prepare("SELECT itens FROM vendas_montadas WHERE id=?").bind(Number(mE[1])).first();
     if (antes && venderAjustes(JSON.parse(antes.itens)).desconto && ((await lerMeta(db, "vender_versao")) || 0) < 7) throw new Erro(409, "para lançar com desconto, abra a versão 7.0 do programinha no computador do caixa");
-    const v = await db.prepare("UPDATE vendas_montadas SET envio='fila', envio_ms=?, envio_det=NULL, envio_pct=0, envio_passo=NULL WHERE id=? AND status='esperando' AND envio IN ('','erro') RETURNING *").bind(Date.now(), Number(mE[1])).first();
+    const junto = mE[2] ? await venderExigeBaixa(db, sessao) : null;
+    const v = await db.prepare(`UPDATE vendas_montadas SET envio='fila', envio_ms=?, envio_det=NULL, envio_pct=0, envio_passo=NULL, junto=?, mudou_por=COALESCE(?, mudou_por) WHERE id=? AND status='esperando' AND envio IN ('','erro')${junto ? " AND tipo='balcao'" : ""} RETURNING *`).bind(Date.now(), junto, junto ? sessao.nome : null, Number(mE[1])).first();
     if (!v) throw new Erro(409, "esse pedido já foi enviado ou saiu da lista");
     return { ok: true, venda: ler(v) };
   }
@@ -10083,16 +10100,14 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     if (!x || x.tipo !== "balcao") throw new Erro(404, "venda não encontrada");
     const { pagos, forma } = venderPagamento(d, x.tipo), recebido = venderRecebido(d, pagos, forma, x.centavos), some = /[^.]*some R\$ [\d.,]*\d\.?/.exec(x.envio_det || "");
     const det = (some ? some[0].trim() + " " : "") + `Na baixa, use ${forma}: o cliente trocou o pagamento.`;
-    const v = await db.prepare("UPDATE vendas_montadas SET forma=?, pagos=?, recebido=?, envio_det=?, mudou_em=?, mudou_por=? WHERE id=? AND status='esperando' AND envio='registrada' RETURNING *").bind(forma, pagos ? JSON.stringify(pagos) : null, recebido, det, agora(), sessao.nome, x.id).first();
+    const v = await db.prepare("UPDATE vendas_montadas SET forma=?, pagos=?, recebido=?, envio_det=?, junto=NULL, mudou_em=?, mudou_por=? WHERE id=? AND status='esperando' AND envio='registrada' RETURNING *").bind(forma, pagos ? JSON.stringify(pagos) : null, recebido, det, agora(), sessao.nome, x.id).first();
     if (!v) throw new Erro(409, "a baixa dessa venda já começou ou ela saiu da lista");
     return { ok: true, venda: ler(v) };
   }
   const mB = /^\/api\/vender\/(\d+)\/baixar$/.exec(caminho);
   if (metodo === "POST" && mB) {
     if (!(await pcLigado())) throw new Erro(409, "o programinha do caixa está desligado, abra ele no computador do caixa");
-    if (((await lerMeta(db, "vender_versao")) || 0) < VENDER_BAIXA) throw new Erro(409, "para dar baixa por aqui, abra a versão 9.7 do programinha no computador do caixa");
-    const cx = await venderCaixa(db, sessao, true);
-    if (!cx.eu) throw new Erro(403, cx.deles ? "só Juliana e Tallyson dão baixa, cada um com o próprio acesso" : cx.nome ? `o caixa aberto no Linx é de ${cx.linx}. A baixa pelo site só funciona com o caixa de Juliana ou de Tallyson` : "não consegui ver no Linx quem está com o caixa aberto, deixe a tela em Caixa Livre e tente em 1 minuto");
+    await venderExigeBaixa(db, sessao);
     const v = await db.prepare("UPDATE vendas_montadas SET envio='bfila', envio_ms=?, envio_det=NULL, envio_pct=0, envio_passo=NULL, mudou_por=? WHERE id=? AND status='esperando' AND envio='registrada' RETURNING *").bind(Date.now(), sessao.nome, Number(mB[1])).first();
     if (!v) throw new Erro(409, "a baixa dessa venda já começou ou ela saiu da lista");
     return { ok: true, venda: ler(v) };
