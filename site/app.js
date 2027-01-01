@@ -2503,59 +2503,35 @@
   }
   // barra de pesquisa: digita o produto e aperta Pesquisar (ou Enter)
   const ldBarra = (id) => `<form class="ld-barra" data-ld-barra role="search"><input id="${id}" class="ld-q" type="search" placeholder="Digite o produto" aria-label="Digite o produto" autocomplete="off" enterkeyhint="search"><button class="ld-ir" type="submit">Pesquisar</button></form>`;
-  // v2027.01.01w: embaixo da pesquisa ficam as categorias (Cervejas, Refrigerantes...); tocou em uma, abrem as logomarcas dela
-  // (marcas.js). Tocou na logomarca, aparecem só os produtos da marca; outro toque limpa. Marca sem produto no estoque não aparece
-  function ldMarcasLe() {
-    if (LD.mcDe === LD.S) return LD.mc;
-    const F = window.PRODUTO_FOTO, M = window.MARCAS, n = {};
-    if (!F || !M) return [];
-    LD.mcK = new Map();
-    for (const x of LD.S) {
-      const f = F.ficha(x.cod, x.nome), t = F.tipoM(f);
-      const m = t === "tabacaria" ? "" : [f.nome, x.nome, ...x.ze.map((p) => p.nome), ...x.ifood.map((p) => p.nome)].reduce((r, s) => r || M.de(s || ""), "");
-      if (!m) continue;
-      LD.mcK.set(x.k, m);
-      (n[t] = n[t] || {})[m] = (n[t][m] || 0) + 1;
-    }
-    LD.mc = F.TIPOS_M.filter(([t]) => n[t]).map(([t, nome]) => ({ t, nome, l: Object.keys(n[t]).sort((a, b) => M.logo(b) - M.logo(a) || n[t][b] - n[t][a] || M.ordem.indexOf(a) - M.ordem.indexOf(b)) }));
-    LD.mcDe = LD.S;
-    return LD.mc;
-  }
+  // v2027.01.01d: marcas embaixo da pesquisa (pedido do Tálisson, 01/01): um toque escreve a marca e mostra os produtos dela; outro toque limpa.
+  // As cinco primeiras são as que ele citou; as outras vêm pela quantidade de produtos da loja. Marca sem produto no estoque não aparece
+  const LD_MARCAS = ["Brahma", "Skol", "Pepsi", "Stella", "Coca-Cola", "Heineken", "Budweiser", "Corona", "Spaten", "Antarctica", "Original", "Bohemia", "Amstel", "Michelob", "Itaipava", "Devassa", "Petra", "Beats", "Smirnoff", "Cabaré", "51", "Ypióca", "Pitú", "Red Bull", "Monster", "TNT", "Fanta", "Sprite", "Sukita", "Soda", "H2OH", "Gatorade", "Del Valle", "Ruffles", "Doritos", "Cheetos", "Fandangos", "Torcida", "Halls", "Trident", "Lacta"];
   function ldMarcas(q) {
     if (!LD.S || !LD.S.length) return "";
-    const cs = ldMarcasLe(), c = cs.find((y) => y.t === LD.mcT);
-    if (!cs.length) return "";
-    return `<div class="ld-cts" role="group" aria-label="Categorias">${cs.map((y) => `<button type="button" data-ld-ct="${y.t}" aria-expanded="${y === c}">${y.nome}</button>`).join("")}</div>${c ? `<div class="ld-marcas" role="group" aria-label="Marcas de ${esc(c.nome)}">${c.l.map((m) => `<button type="button" data-ld-marca="${esc(m)}" aria-pressed="${LD.mcQ === m && q === m}">${window.MARCAS.html(m)}</button>`).join("")}</div>` : ""}`;
-  }
-  const ldMarcasDiv = (id, q) => `<div class="ld-mv" id="${id}">${ldMarcas(q)}</div>`;
-  // a categoria aberta e a marca escolhida ficam à vista nas fileiras que correm para o lado
-  const ldMarcaVista = () => document.querySelectorAll(".ld-cts, .ld-marcas").forEach((c) => { const b = c.querySelector('[aria-pressed="true"], [aria-expanded="true"]'); if (b) c.scrollLeft = b.offsetLeft - c.offsetLeft - (c.clientWidth - b.offsetWidth) / 2; });
-  const ldMarcasPinta = () => { for (const [id, q] of [["#pb-mc", LD.pbq || ""], ["#ld-mc", LD.q]]) { const e = $(id); if (e) e.innerHTML = e._h = ldMarcas(q); } ldMarcaVista(); };
-  // o toque na categoria ou na marca não tira o cursor da pesquisa (no celular a tela fecharia antes do toque valer)
-  document.addEventListener("mousedown", (ev) => { if (ev.target.closest && ev.target.closest("[data-ld-marca], [data-ld-ct]")) ev.preventDefault(); });
-  document.addEventListener("click", (ev) => {
-    const c = ev.target.closest && ev.target.closest("[data-ld-ct]");
-    if (c) {
-      const on = "#" + c.closest(".ld-mv").id, t = c.dataset.ldCt;
-      LD.mcT = LD.mcT === t ? "" : t;
-      ldMarcasPinta();
-      const b = $(`${on} [data-ld-ct="${t}"]`);
-      if (b && !ev.detail) b.focus({ preventScroll: true });
-      return;
+    if (LD.mcDe !== LD.S) {
+      const nomes = LD.S.map((x) => " " + [x.nome, ...x.ze.map((p) => p.nome), ...x.ifood.map((p) => p.nome)].map(ldNorm).join(" "));
+      const l = LD_MARCAS.map((m, i) => ({ m, i, n: nomes.filter((n) => n.includes(" " + ldNorm(m))).length })).filter((x) => x.n);
+      LD.mc = [...l.filter((x) => x.i < 5), ...l.filter((x) => x.i >= 5).sort((a, b) => b.n - a.n || a.i - b.i)];
+      LD.mcDe = LD.S;
     }
+    const n = ldNorm(q).trim();
+    return LD.mc.map(({ m }) => { const on = n === ldNorm(m) || n.startsWith(ldNorm(m) + " "); return `<button type="button" data-ld-marca="${esc(m)}" aria-pressed="${on}">${esc(m)}</button>`; }).join("");
+  }
+  const ldMarcasDiv = (id, q) => `<div class="ld-marcas" id="${id}" role="group" aria-label="Marcas">${ldMarcas(q)}</div>`;
+  // o toque na marca não tira o cursor da pesquisa (no celular a tela fecharia antes do toque valer)
+  document.addEventListener("mousedown", (ev) => { if (ev.target.closest && ev.target.closest("[data-ld-marca]")) ev.preventDefault(); });
+  document.addEventListener("click", (ev) => {
     const b = ev.target.closest && ev.target.closest("[data-ld-marca]");
     if (!b) return;
     const q = b.getAttribute("aria-pressed") === "true" ? "" : b.dataset.ldMarca, tela = !!b.closest("#ld-corpo"), i = $(tela ? "#ld-q" : "#pb-q");
-    LD.mcQ = q;
     if (i) i.value = q;
     LD.conf = LD.busca = null;
     LD.erro = LD.erroK = "";
     clearTimeout(LD.tq);
-    if (!tela) { LD.pbq = q; pbPintar(); if ($("#pb-q")) $("#pb-q").blur(); return ldMarcasPinta(); }
+    if (!tela) { LD.pbq = q; pbPintar(); return void ($("#pb-q") && $("#pb-q").blur()); }
     Object.assign(LD, { q, lado: "", max: 80 });
     if (i) i.blur();
     ldPintar();
-    ldMarcasPinta();
     const m = $("#modal"), t = m && m.querySelector(".ld-topo"), res = $("#ld-res");
     if (m && res && res.getBoundingClientRect().top < t.getBoundingClientRect().bottom) m.scrollTop += res.getBoundingClientRect().top - t.getBoundingClientRect().bottom;
   });
@@ -3091,12 +3067,6 @@
   }
   // pesquisa: primeiro o que tem na loja; embaixo, o que só existe nos apps
   function ldProcura(q = LD.q) {
-    // marca escolhida pela logomarca: só os produtos dela ("Sol" não traz solúvel)
-    if (LD.mcQ && q === LD.mcQ && LD.S && LD.M) {
-      ldMarcasLe();
-      const nossos = new Set(LD.S.flatMap((x) => [...x.ze, ...x.ifood].map((p) => p.app + p.id)));
-      return { casa: [...ldOrdem().values()].flat().filter((x) => LD.mcK.get(x.k) === q), fora: (ldAchar(q) || []).filter((x) => window.MARCAS.de(x.nome) === q && ![...x.ze, ...x.ifood].some((p) => nossos.has(p.app + p.id))) };
-    }
     const l = ldAchar(q);
     if (!l) return null;
     const pal = ldNorm(q).split(/\s+/).filter(Boolean), cod = /^\d{7,}$/.test(q.trim()) ? semZero(q) : "";

@@ -288,5 +288,9 @@ html.abre body { background: #f3f4f6; }
   #ld-corpo .ld-at svg { width: 18px; height: 18px; }
 }
 
-/* v2027.01.01d: no celular, as marcas do quadro preto só aparecem com a pesquisa aberta (o visual delas está em marcas.css) */
-@media (max-width: 1000px) { .pn-p:not(:has(.ld-q:focus), :has(#pb-r)) .ld-mv { display: none; } .pn-p .pb-r { max-height: calc(100dvh - 176px - var(--sa-t) - var(--sa-b)); } }
+/* v2027.01.01d: marcas no quadro preto de Ativar/desativar; no celular só aparecem com a pesquisa aberta */
+.pn-p .ld-marcas { grid-column: 1 / -1; padding: 0; }
+.pn-p .ld-marcas button { border-color: #4a4f57; color: #fff; }
+.pn-p .ld-marcas [aria-pressed="true"] { border-color: var(--pq); background: var(--pq); color: var(--pq-t); }
+.pn-p .ld-marcas button:focus-visible { outline-color: #fff; }
+@media (max-width: 1000px) { .pn-p:not(:has(.ld-q:focus), :has(#pb-r)) .ld-marcas { display: none; } .pn-p .pb-r { max-height: calc(100dvh - 176px - var(--sa-t) - var(--sa-b)); } }
