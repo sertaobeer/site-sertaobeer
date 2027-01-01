@@ -9983,13 +9983,13 @@ async function venderTabela(db) {
   if (venderTabelaOk) return;
   // v2026.12.31e: já está tudo criado? Então não repete a criação a cada vez que o servidor acorda
   try {
-    await db.batch([db.prepare("SELECT origem, junto, papel, papel_ms, papel_det, alterou, quem FROM vendas_montadas LIMIT 1"), ...["pedido_clientes", "pedido_sessoes", "pedido_falhas", "pedido_entrega", "pedido_cli_push", "entrega_rota"].map((t) => db.prepare(`SELECT 1 FROM ${t} LIMIT 1`)), db.prepare("SELECT id FROM vendas_montadas INDEXED BY vendas_quem WHERE quem=0 LIMIT 1"), db.prepare("SELECT id FROM vendas_montadas INDEXED BY vendas_lote WHERE lote=0 LIMIT 1"), db.prepare("SELECT id FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em>'9' LIMIT 1"), db.prepare("SELECT pago FROM pedido_push LIMIT 1")]);
+    await db.batch([db.prepare("SELECT origem, junto, papel, papel_ms, papel_det, alterou, quem, fone FROM vendas_montadas LIMIT 1"), ...["pedido_clientes", "pedido_sessoes", "pedido_falhas", "pedido_entrega", "pedido_cli_push", "entrega_rota"].map((t) => db.prepare(`SELECT 1 FROM ${t} LIMIT 1`)), db.prepare("SELECT id FROM vendas_montadas INDEXED BY vendas_quem WHERE quem=0 LIMIT 1"), db.prepare("SELECT id FROM vendas_montadas INDEXED BY vendas_lote WHERE lote=0 LIMIT 1"), db.prepare("SELECT id FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em>'9' LIMIT 1"), db.prepare("SELECT pago FROM pedido_push LIMIT 1")]);
     venderTabelaOk = true;
     return;
   } catch { /* falta alguma coisa: cria abaixo */ }
   await db.prepare("CREATE TABLE IF NOT EXISTS vendas_montadas (id INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT UNIQUE NOT NULL, criado_em TEXT, por TEXT, tipo TEXT NOT NULL, pedido TEXT, forma TEXT NOT NULL, itens TEXT NOT NULL, centavos INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'esperando', mudou_em TEXT, mudou_por TEXT)").run();
   // v2026.12.29zf: envio ao Linx. '' = não enviada, fila, montando, registrada, erro
-  for (const col of ["envio TEXT NOT NULL DEFAULT ''", "envio_ms INTEGER NOT NULL DEFAULT 0", "envio_det TEXT", "recebido INTEGER NOT NULL DEFAULT 0", "envio_pct INTEGER NOT NULL DEFAULT 0", "envio_passo TEXT", "pagos TEXT", "cliente TEXT", "origem TEXT", "junto TEXT", "papel TEXT", "papel_ms INTEGER NOT NULL DEFAULT 0", "papel_det TEXT", "alterou INTEGER", "lote INTEGER", "quem INTEGER"]) {
+  for (const col of ["envio TEXT NOT NULL DEFAULT ''", "envio_ms INTEGER NOT NULL DEFAULT 0", "envio_det TEXT", "recebido INTEGER NOT NULL DEFAULT 0", "envio_pct INTEGER NOT NULL DEFAULT 0", "envio_passo TEXT", "pagos TEXT", "cliente TEXT", "origem TEXT", "junto TEXT", "papel TEXT", "papel_ms INTEGER NOT NULL DEFAULT 0", "papel_det TEXT", "alterou INTEGER", "lote INTEGER", "quem INTEGER", "fone TEXT"]) {
     try { await db.prepare("ALTER TABLE vendas_montadas ADD COLUMN " + col).run(); } catch (e) { if (!/duplicate column/i.test(String((e && e.message) || e))) throw e; }
   }
   for (const q of CLI_TABELAS) await db.prepare(q).run(); // v2027.01.01zc cadastro do cliente e entrega
@@ -10157,6 +10157,9 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
   // com cadastro, o nome vem do perfil; entrega só com cadastro
   const eu = await cliSessao(db, req), nome = cliNome(eu ? eu.nome : d.nome, 24);
   if ((nome.match(/\p{L}/gu) || []).length < 2) throw new Erro(400, "escreva o seu nome");
+  // celular obrigatório em todo pedido, para a loja ter como ligar (Tálisson, 01/01). Com cadastro, vem do perfil
+  if (!eu && d.fone === undefined) throw new Erro(400, "agora o pedido pede o seu celular, abra a página de novo");
+  const fone = eu ? eu.fone : cliFone(d.fone);
   // v2027.01.01g: o cliente paga em uma forma só (dividir em duas continua no Vender). Página antiga ainda aberta recebe o aviso
   if (d.pagos) throw new Erro(400, "o pagamento agora é em uma forma só, abra a página de novo");
   const { forma } = venderPagamento(d, "balcao");
@@ -10184,8 +10187,8 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
   const igual = (n) => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   // dois clientes com o mesmo nome: o segundo vira "João 2", para o caixa não trocar os pedidos. Limite e nome são conferidos na mesma gravação, então pedidos juntos não furam
   for (let vez = 0; vez < 40; vez++) {
-    const ja = await db.prepare("SELECT v.cliente, v.centavos, v.origem, e.codigo, e.confirma FROM vendas_montadas v LEFT JOIN pedido_entrega e ON e.id=v.id WHERE v.chave=?").bind(chave).first();
-    if (ja) { if (!ja.origem) throw new Erro(400, "pedido inválido, abra a página de novo"); return { ok: true, nome: ja.cliente, centavos: ja.centavos, ...(ja.codigo ? { codigo: ja.codigo, confirma: ja.confirma } : {}) }; }
+    const ja = await db.prepare("SELECT v.id, v.cliente, v.centavos, v.origem, e.codigo, e.confirma FROM vendas_montadas v LEFT JOIN pedido_entrega e ON e.id=v.id WHERE v.chave=?").bind(chave).first();
+    if (ja) { if (!ja.origem) throw new Erro(400, "pedido inválido, abra a página de novo"); return { ok: true, numero: ja.id, nome: ja.cliente, centavos: ja.centavos, ...(ja.codigo ? { codigo: ja.codigo, confirma: ja.confirma } : {}) }; }
     const velho = troca ? await db.prepare(`SELECT id, cliente, status, (${PEDIDO_TROCA}) AS pode FROM vendas_montadas WHERE chave=?`).bind(troca).first() : null, id0 = velho ? velho.id : 0;
     if (troca && !(velho && velho.pode)) throw new Erro(409, pedidoTravado(velho));
     const desde = Date.now() - PEDIDO_JANELA;
@@ -10195,8 +10198,8 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
     // quem altera continua "João 2", para o caixa não perder o cliente de vista
     let cliente = velho && igual(String(velho.cliente).replace(/ \d+$/, "")) === igual(nome) ? velho.cliente : nome;
     for (let k = 2; usados.has(igual(cliente)); k++) cliente = nome + " " + k;
-    const grava = db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, forma, pagos, itens, centavos, cliente, origem, envio_ms, alterou, quem, recebido) SELECT ?,?,'QR Code','balcao',?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM vendas_montadas WHERE status='esperando' AND cliente=? AND id<>?) AND (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND origem IS NOT NULL)<? AND (SELECT COUNT(*) FROM vendas_montadas WHERE origem=? AND envio_ms>?)<?" + (velho ? ` AND EXISTS (SELECT 1 FROM vendas_montadas WHERE id=${id0} AND ${PEDIDO_TROCA})` : "") + " ON CONFLICT(chave) DO NOTHING RETURNING id, cliente, centavos")
-      .bind(chave, agora(), forma, null, JSON.stringify(itens), centavos, cliente, origem, Date.now(), velho ? id0 : null, eu ? eu.id : null, ent ? ent.troco : 0, cliente, id0, PEDIDO_ABERTOS + (velho ? 1 : 0), origem, desde, PEDIDO_POR_REDE);
+    const grava = db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, forma, pagos, itens, centavos, cliente, origem, envio_ms, alterou, quem, recebido, fone) SELECT ?,?,'QR Code','balcao',?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM vendas_montadas WHERE status='esperando' AND cliente=? AND id<>?) AND (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND origem IS NOT NULL)<? AND (SELECT COUNT(*) FROM vendas_montadas WHERE origem=? AND envio_ms>?)<?" + (velho ? ` AND EXISTS (SELECT 1 FROM vendas_montadas WHERE id=${id0} AND ${PEDIDO_TROCA})` : "") + " ON CONFLICT(chave) DO NOTHING RETURNING id, cliente, centavos")
+      .bind(chave, agora(), forma, null, JSON.stringify(itens), centavos, cliente, origem, Date.now(), velho ? id0 : null, eu ? eu.id : null, ent ? ent.troco : 0, fone, cliente, id0, PEDIDO_ABERTOS + (velho ? 1 : 0), origem, desde, PEDIDO_POR_REDE);
     // o antigo só sai se o novo entrou: as duas coisas valem juntas ou nenhuma vale
     // entrega: endereço e código entram na mesma gravação do pedido
     const cod = ent ? { codigo: entregaCodigo(), confirma: entregaConfirma() } : null;
@@ -10206,7 +10209,7 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
       : await grava.first();
     // v2027.01.01k: o papel do pedido sai sozinho na impressora do caixa (pedido do Tálisson, 01/01). Se der errado aqui, o pedido do cliente vale do mesmo jeito
     if (v && (await lerMeta(db, "vender_impressora")) !== "nao") await db.prepare("UPDATE vendas_montadas SET papel='fila', papel_ms=? WHERE id=?").bind(Date.now(), v.id).run().catch(() => {});
-    if (v) return { ok: true, nome: v.cliente, centavos: v.centavos, ...(cod || {}), _aviso: { id: v.id, cliente: v.cliente, un: itens.reduce((a, x) => a + (ehTaxa(x) ? 0 : x[2]), 0), centavos: v.centavos, forma, itens, alterou: id0, ...(ent ? { entrega: ent.endereco.rua + ", " + ent.endereco.numero } : {}) } };
+    if (v) return { ok: true, numero: v.id, nome: v.cliente, centavos: v.centavos, ...(cod || {}), _aviso: { id: v.id, cliente: v.cliente, un: itens.reduce((a, x) => a + (ehTaxa(x) ? 0 : x[2]), 0), centavos: v.centavos, forma, itens, alterou: id0, ...(ent ? { entrega: ent.endereco.rua + ", " + ent.endereco.numero } : {}) } };
   }
   throw new Erro(503, "não consegui guardar o pedido, tente de novo");
 }
@@ -10344,7 +10347,7 @@ async function pedidoConta(db, env, req, metodo, corpo) {
     if (await db.prepare("SELECT v.id FROM vendas_montadas v LEFT JOIN pedido_entrega e ON e.id=v.id LEFT JOIN entrega_rota r ON r.id=v.id WHERE v.quem=? AND (v.status='esperando' OR (v.status<>'cancelada' AND e.id IS NOT NULL AND (r.estado IN ('pegou','rota') OR (COALESCE(r.estado,'')<>'entregue' AND v.criado_em>?)))) LIMIT 1").bind(eu.id, depoisDe(-86400000)).first()) throw new Erro(409, "você tem um pedido em aberto, exclua o cadastro depois que ele terminar");
     await db.batch([
       db.prepare("UPDATE pedido_entrega SET fone=NULL, endereco=NULL, obs=NULL WHERE id IN (SELECT id FROM vendas_montadas WHERE quem=?)").bind(eu.id),
-      db.prepare("UPDATE vendas_montadas SET cliente='Cliente', quem=NULL WHERE quem=?").bind(eu.id),
+      db.prepare("UPDATE vendas_montadas SET cliente='Cliente', fone=NULL, quem=NULL WHERE quem=?").bind(eu.id),
       db.prepare("DELETE FROM pedido_sessoes WHERE cliente=?").bind(eu.id),
       db.prepare("DELETE FROM pedido_cli_push WHERE cliente=?").bind(eu.id),
       db.prepare("DELETE FROM pedido_clientes WHERE id=?").bind(eu.id),
@@ -10358,8 +10361,8 @@ async function pedidoMeus(db, req) {
   await venderTabela(db);
   const eu = await cliSessao(db, req);
   if (!eu) throw new Erro(401, "entre de novo com o seu celular e senha");
-  const l = await db.prepare("SELECT v.criado_em, v.forma, v.itens, v.centavos, v.status, v.envio, e.taxa, e.confirma, r.estado AS rota FROM vendas_montadas v LEFT JOIN pedido_entrega e ON e.id=v.id LEFT JOIN entrega_rota r ON r.id=v.id WHERE v.quem=? AND COALESCE(v.mudou_por,'')<>'o cliente alterou' AND COALESCE(v.mudou_por,'') NOT LIKE '% (alterou)' ORDER BY v.id DESC LIMIT 20").bind(eu.id).all();
-  return { pedidos: (l.results || []).map((v) => ({ em: v.criado_em, forma: v.forma, centavos: v.centavos, entrega: v.taxa !== null, taxa: v.taxa || 0, estado: v.status === "cancelada" ? "cancelado" : v.rota === "rota" || v.rota === "entregue" || v.rota === "voltou" ? v.rota : v.status === "lancada" && v.taxa === null ? "fim" : v.rota || v.envio || v.status === "lancada" ? "preparo" : "recebido", ...(v.status !== "cancelada" && v.status !== "lancada" && v.rota !== "entregue" && cascosDe(JSON.parse(v.itens)) ? { cascos: cascosDe(JSON.parse(v.itens)).txt } : {}), ...(v.confirma && v.status !== "cancelada" && v.rota !== "entregue" && v.criado_em > depoisDe(-86400000) ? { confirma: v.confirma } : {}), itens: JSON.parse(v.itens).filter((x) => v.taxa === null || !ehTaxa(x)).map((x) => [x[0], x[1], x[2]]) })) };
+  const l = await db.prepare("SELECT v.id, v.criado_em, v.forma, v.itens, v.centavos, v.status, v.envio, e.taxa, e.confirma, r.estado AS rota FROM vendas_montadas v LEFT JOIN pedido_entrega e ON e.id=v.id LEFT JOIN entrega_rota r ON r.id=v.id WHERE v.quem=? AND COALESCE(v.mudou_por,'')<>'o cliente alterou' AND COALESCE(v.mudou_por,'') NOT LIKE '% (alterou)' ORDER BY v.id DESC LIMIT 20").bind(eu.id).all();
+  return { pedidos: (l.results || []).map((v) => ({ numero: v.id, em: v.criado_em, forma: v.forma, centavos: v.centavos, entrega: v.taxa !== null, taxa: v.taxa || 0, estado: v.status === "cancelada" ? "cancelado" : v.rota === "rota" || v.rota === "entregue" || v.rota === "voltou" ? v.rota : v.status === "lancada" && v.taxa === null ? "fim" : v.rota || v.envio || v.status === "lancada" ? "preparo" : "recebido", ...(v.status !== "cancelada" && v.status !== "lancada" && v.rota !== "entregue" && cascosDe(JSON.parse(v.itens)) ? { cascos: cascosDe(JSON.parse(v.itens)).txt } : {}), ...(v.confirma && v.status !== "cancelada" && v.rota !== "entregue" && v.criado_em > depoisDe(-86400000) ? { confirma: v.confirma } : {}), itens: JSON.parse(v.itens).filter((x) => v.taxa === null || !ehTaxa(x)).map((x) => [x[0], x[1], x[2]]) })) };
 }
 // Entrega: começa DESLIGADA até a loja estar pronta para receber (administrador liga). Taxa única, só em Crateús, sem pedido mínimo; o motoqueiro leva a maquininha (Tálisson, 01/01).
 // A taxa entra no pedido como um produto do Linx ("TAXA DE ENTREGA", R$ 7,00), então o lançamento, os códigos e o total funcionam sem mudar o programinha do caixa.
@@ -10493,7 +10496,7 @@ function papelNome(x, nomes) {
 }
 function papelLinhas(v, nomes, e, qr) {
   const itens = JSON.parse(v.itens), pagos = v.pagos ? JSON.parse(v.pagos) : [[v.forma, v.centavos]], rs = (c) => "R$ " + venderReais(c), un = itens.reduce((a, x) => a + (ehTaxa(x) ? 0 : x[2]), 0);
-  const l = [["T", v.alterou ? "PEDIDO ALTERADO" : e ? "ENTREGA" : v.origem ? "PEDIDO DO QR CODE" : v.tipo === "ifood" ? "PEDIDO DO IFOOD" : "PEDIDO DO BALCÃO", String(v.criado_em || "").replace(/^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d).*$/, "$2/$1 $3")], ["C", v.tipo === "ifood" ? "iFood " + v.pedido : v.cliente || "Venda " + v.id, ""], ...(v.alterou ? [["N", "Jogue fora o papel anterior", ""]] : []), ["H", "", ""]];
+  const l = [["T", v.alterou ? "PEDIDO ALTERADO" : e ? "ENTREGA" : v.origem ? "PEDIDO DO QR CODE" : v.tipo === "ifood" ? "PEDIDO DO IFOOD" : "PEDIDO DO BALCÃO", String(v.criado_em || "").replace(/^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d).*$/, "$2/$1 $3")], ["C", v.tipo === "ifood" ? "iFood " + v.pedido : v.cliente || "Venda " + v.id, ""], ...(v.origem ? [["N", "Pedido " + v.id, ""]] : []), ...(v.fone && !e ? [["N", `Celular: (${v.fone.slice(0, 2)}) ${v.fone.slice(2, 7)}-${v.fone.slice(7)}`, ""]] : []), ...(v.alterou ? [["N", "Jogue fora o papel anterior", ""]] : []), ["H", "", ""]];
   if (e) {
     const a = e.endereco || {}, f = e.fone || "";
     l.push(["I", `${a.rua}, ${a.numero}`, ""], ["I", a.bairro || "", ""]);
@@ -10634,9 +10637,9 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     const ultimo = async () => ((await db.prepare("SELECT MAX(id) AS m FROM vendas_montadas").first()) || {}).m || 0;
     let max = await ultimo();
     for (let i = 0; mN[1] && i < 8 && max === Number(mN[1]); i++) { await new Promise((ok) => setTimeout(ok, 1000)); max = await ultimo(); }
-    const l = await db.prepare("SELECT id, cliente, forma, itens, centavos, alterou FROM vendas_montadas WHERE status='esperando' AND envio='' AND origem IS NOT NULL ORDER BY id LIMIT 30").all();
+    const l = await db.prepare("SELECT id, cliente, fone, forma, itens, centavos, alterou FROM vendas_montadas WHERE status='esperando' AND envio='' AND origem IS NOT NULL ORDER BY id LIMIT 30").all();
     const levar = await entregasDe(db, (l.results || []).map((x) => x.id));
-    const pedidos = (l.results || []).map((x) => { const itens = JSON.parse(x.itens), e = levar[x.id]; return { id: x.id, cliente: x.cliente, ...(e ? { entrega: e.endereco ? e.endereco.rua + ", " + e.endereco.numero + ", " + e.endereco.bairro : "Endereço no pedido" } : {}), un: itens.reduce((s, i) => s + (ehTaxa(i) ? 0 : i[2]), 0), centavos: x.centavos, forma: x.forma, alterou: x.alterou || 0, ...avisoItens(itens) }; });
+    const pedidos = (l.results || []).map((x) => { const itens = JSON.parse(x.itens), e = levar[x.id]; return { id: x.id, cliente: x.cliente, fone: x.fone || "", ...(e ? { entrega: e.endereco ? e.endereco.rua + ", " + e.endereco.numero + ", " + e.endereco.bairro : "Endereço no pedido" } : {}), un: itens.reduce((s, i) => s + (ehTaxa(i) ? 0 : i[2]), 0), centavos: x.centavos, forma: x.forma, alterou: x.alterou || 0, ...avisoItens(itens) }; });
     // v2027.01.01n: "Lançar e dar baixa" no próprio aviso, com a mesma regra do Vender (podeJunto)
     if (!pedidos.length) return { pedidos, max, junto: false };
     // sem o botão, diz o motivo para quem costuma dar baixa (01p)
@@ -10693,7 +10696,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     if (!(ate > 0)) throw new Erro(400, "data inválida");
     const dia = (n) => new Date(ate + n * 86400000).toISOString().slice(0, 10), de = dia(-6);
     const [l, a] = await db.batch([
-      db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, forma, pagos, itens, centavos, recebido, mudou_em, mudou_por FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em>=? AND mudou_em<? AND status='lancada' ORDER BY mudou_em DESC").bind(de, dia(1)),
+      db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, fone, forma, pagos, itens, centavos, recebido, mudou_em, mudou_por FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em>=? AND mudou_em<? AND status='lancada' ORDER BY mudou_em DESC").bind(de, dia(1)),
       db.prepare("SELECT mudou_em FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em<? AND status='lancada' ORDER BY mudou_em DESC LIMIT 1").bind(de),
     ]);
     const velho = (a.results || [])[0];
@@ -10702,7 +10705,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
   const mV = /^\/api\/vender\/(\d+)$/.exec(caminho);
   if (metodo === "GET" && mV) {
     await venderVencer(db);
-    const v = await db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, forma, pagos, itens, centavos, recebido, envio, envio_det, envio_pct, envio_passo, status, junto, papel, papel_ms, papel_det FROM vendas_montadas WHERE id=?").bind(Number(mV[1])).first();
+    const v = await db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, fone, forma, pagos, itens, centavos, recebido, envio, envio_det, envio_pct, envio_passo, status, junto, papel, papel_ms, papel_det FROM vendas_montadas WHERE id=?").bind(Number(mV[1])).first();
     if (!v) throw new Erro(404, "venda não encontrada");
     return { venda: ler(v) };
   }
@@ -10774,7 +10777,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     const lote = await venderVencer(db);
     const caixa = pcLigado().then(async (pc) => ({ pc, cx: await venderCaixa(db, sessao, pc) }));
     const outros = so ? [] : Promise.all([lerMeta(db, "estoque_linx"), lerMeta(db, "pedido_qr_off"), lerMeta(db, "vender_pc"), lerMeta(db, "vender_versao"), lojaFora(db), lerMeta(db, "vender_impressoras"), lerMeta(db, "vender_impressora")]);
-    const lista = db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, forma, pagos, itens, centavos, recebido, envio, envio_det, papel, papel_ms, papel_det, alterou, lote FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 50").all();
+    const lista = db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, fone, forma, pagos, itens, centavos, recebido, envio, envio_det, papel, papel_ms, papel_det, alterou, lote FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 50").all();
     const [l, { pc, cx }, [e, qrOff, temPc, versaoPc, fora, imps, impQuer]] = await Promise.all([lista, caixa, outros]);
     const entregas = await entregasDe(db, (l.results || []).map((x) => x.id));
     if (so) return { pc, lote, entregas, versaoPc: (await lerMeta(db, "vender_versao")) || 0, caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, esperando: (l.results || []).map(ler) };
@@ -10816,7 +10819,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
       const velha = Number(d.troca), pode = "id=? AND status='esperando' AND envio IN ('','erro') AND NOT " + NA_RUA, eraEntrega = await db.prepare("SELECT id FROM pedido_entrega WHERE id=?").bind(velha).first();
       if (eraEntrega && !itens.some(ehTaxa)) throw new Erro(400, "é um pedido de entrega, deixe a taxa de entrega na venda");
       const [n] = await db.batch([
-        db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, pedido, forma, itens, centavos, recebido, pagos, cliente, quem) SELECT ?,?,por,?,?,?,?,?,?,?,?,quem FROM vendas_montadas WHERE " + pode + " RETURNING *").bind(chave, agora(), d.tipo, pedido || null, forma, JSON.stringify(itens), centavos, recebido, pagos ? JSON.stringify(pagos) : null, cliente || null, velha),
+        db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, pedido, forma, itens, centavos, recebido, pagos, cliente, quem, fone) SELECT ?,?,por,?,?,?,?,?,?,?,?,quem,fone FROM vendas_montadas WHERE " + pode + " RETURNING *").bind(chave, agora(), d.tipo, pedido || null, forma, JSON.stringify(itens), centavos, recebido, pagos ? JSON.stringify(pagos) : null, cliente || null, velha),
         db.prepare("UPDATE vendas_montadas SET status='cancelada', mudou_em=?, mudou_por=? WHERE " + pode).bind(agora(), sessao.nome + " (alterou)", velha),
         // o endereço e o código de entrega passam para o número novo: o papel que já saiu continua valendo para o motoqueiro
         db.prepare("UPDATE pedido_entrega SET id=(SELECT id FROM vendas_montadas WHERE chave=?), troco=CASE WHEN ?='Dinheiro' THEN ? ELSE 0 END WHERE id=? AND EXISTS (SELECT 1 FROM vendas_montadas WHERE chave=?)").bind(chave, forma, recebido, velha, chave),

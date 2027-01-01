@@ -530,6 +530,8 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-ent h4 em { margin-left: 6px; color: #15803d; font-size: 13px; font-style: normal; }
 .vd-ent h4 em.voltou { color: #b3261e; }
 .vd-ent p { margin: 0 0 8px; }
+.vd-fone { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0 0 12px; }
+.vd-fone a { padding: 10px 0; color: inherit; font-weight: 600; text-underline-offset: 3px; }
 .vd-ent p:last-child { margin: 0; }
 .vd-ent a { color: inherit; font-weight: 600; }
 .vd-qr { flex: none; width: 148px; height: 148px; background: #fff; }
