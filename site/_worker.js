@@ -9934,7 +9934,7 @@ async function vvLerZe(db, env, dia) {
 const VV_COLS = "SELECT v.id, v.cliente, v.itens, v.centavos, v.status, v.mudou_em, v.mudou_por, e.id AS ent, r.estado, r.motivo FROM vendas_montadas v";
 const VV_JUNTA = " LEFT JOIN pedido_entrega e ON e.id=v.id LEFT JOIN entrega_rota r ON r.id=v.id ";
 // pedido alterado (pelo cliente ou pela loja) não é cancelamento: o novo ficou no lugar dele
-const VV_CAIU = "((v.status='cancelada' AND COALESCE(v.mudou_por,'')<>'o cliente alterou' AND COALESCE(v.mudou_por,'') NOT LIKE '% (alterou)') OR (v.status='lancada' AND r.estado='voltou'))";
+const VV_CAIU = "((v.status='cancelada' AND COALESCE(v.mudou_por,'')<>'o cliente alterou' AND COALESCE(v.mudou_por,'') NOT LIKE '% (alterou)' AND COALESCE(v.mudou_por,'') NOT LIKE '% (teste)') OR (v.status='lancada' AND r.estado='voltou'))";
 function vvCaiu(v) {
   const volta = v.estado === "voltou" ? "O motoqueiro voltou" + (v.motivo ? ": " + v.motivo : "") : "";
   const canc = v.status !== "cancelada" ? "" : v.mudou_por === "venceu sozinho" ? "Venceu, ninguém lançou em 3 horas" : "Cancelado por " + (v.mudou_por || "alguém da loja");
@@ -10437,7 +10437,7 @@ async function pedidoMeus(db, req) {
   await venderTabela(db);
   const eu = await cliSessao(db, req);
   if (!eu) throw new Erro(401, "entre de novo com o seu celular e senha");
-  const l = await db.prepare(CLI_PEDIDO + " WHERE v.quem=? AND COALESCE(v.mudou_por,'')<>'o cliente alterou' AND COALESCE(v.mudou_por,'') NOT LIKE '% (alterou)' ORDER BY v.id DESC LIMIT 20").bind(eu.id).all();
+  const l = await db.prepare(CLI_PEDIDO + " WHERE v.quem=? AND COALESCE(v.mudou_por,'')<>'o cliente alterou' AND COALESCE(v.mudou_por,'') NOT LIKE '% (alterou)' AND COALESCE(v.mudou_por,'') NOT LIKE '% (teste)' ORDER BY v.id DESC LIMIT 20").bind(eu.id).all();
   return { pedidos: (l.results || []).map(cliPedido) };
 }
 const CLI_PEDIDO = "SELECT v.id, v.chave, v.criado_em, v.forma, v.itens, v.centavos, v.status, v.envio, v.mudou_loja, e.taxa, e.confirma, r.estado AS rota, r.nome AS moto, r.saiu_em, r.entregue_em FROM vendas_montadas v LEFT JOIN pedido_entrega e ON e.id=v.id LEFT JOIN entrega_rota r ON r.id=v.id";
@@ -11047,6 +11047,17 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     const v = await db.prepare("UPDATE vendas_montadas SET envio='registrada', envio_ms=?, envio_pct=0, envio_passo=NULL, envio_det=?, status=?, mudou_em=?, mudou_por=? WHERE id=? AND status='esperando' AND (envio='bfila' OR (envio='bmontando' AND envio_pct<45)) RETURNING *").bind(Date.now(), ja ? null : "A baixa foi parada.", ja ? "lancada" : "esperando", agora(), sessao.nome, id).first();
     if (!v) throw new Erro(409, "não dá mais para parar: a baixa já começou no Linx ou já terminou");
     return { ok: true, venda: ler(v) };
+  }
+  // v2027.01.01zu (Tálisson, 01/01): apagar pedido de teste do nosso app, mesmo com o motoqueiro ou já entregue. Sai do motoqueiro (e da conta dele), do cliente e das vendas. Só o administrador; no Linx não mexe
+  const mT = /^\/api\/vender\/(\d+)\/teste$/.exec(caminho);
+  if (metodo === "POST" && mT) {
+    exigirAdmin(sessao);
+    const id = Number(mT[1]), r = await db.prepare("UPDATE vendas_montadas SET status='cancelada', mudou_em=?, mudou_por=? WHERE id=? AND por='QR Code' AND status IN ('esperando','lancada') AND envio NOT IN ('fila','montando','bfila','bmontando') RETURNING id").bind(agora(), sessao.nome + " (teste)", id).first();
+    if (!r) throw new Erro(409, "esse pedido está indo para o Linx ou já saiu da lista, atualize a tela");
+    const e = (await entregasDe(db, [id]))[id];
+    if (e) await db.prepare("DELETE FROM entrega_rota WHERE id=?").bind(id).run();
+    await sqlRegistro(db, sessao.nome, null, "apagou pedido de teste", { id, estado: (e && e.estado) || null, motoqueiro: (e && e.motoboy) || null }).run();
+    return { ok: true };
   }
   const m = /^\/api\/vender\/(\d+)\/(lancada|cancelada)$/.exec(caminho);
   if (metodo === "POST" && m) {
