@@ -9909,7 +9909,7 @@ async function vvLerZe(db, env, dia) {
   return d;
 }
 // v2027.01.01zm: vendas do nosso app (QR Code, página /pedido) no turno, separadas em retirada e delivery (pedido do Tálisson, 01/01).
-// Conta o pedido na hora da baixa, com o valor que entra no Linx: a taxa de entrega que fica fora do Linx vai em "taxas", fora da soma.
+// Conta o pedido na hora da baixa, com o valor que entra no Linx: a taxa de entrega entra na soma (v2027.01.01zn) e vai também em "taxas".
 // Cancelado e entrega que voltou ficam em "cancelados", separados da venda; o que ainda espera a baixa vai em "abertos". por='QR Code' continua igual quando a loja altera o pedido.
 const VV_COLS = "SELECT v.id, v.cliente, v.itens, v.centavos, v.status, v.mudou_em, v.mudou_por, e.id AS ent, r.estado, r.motivo FROM vendas_montadas v";
 const VV_JUNTA = " LEFT JOIN pedido_entrega e ON e.id=v.id LEFT JOIN entrega_rota r ON r.id=v.id ";
@@ -9918,7 +9918,7 @@ const VV_CAIU = "((v.status='cancelada' AND COALESCE(v.mudou_por,'')<>'o cliente
 function vvCaiu(v) {
   const volta = v.estado === "voltou" ? "O motoqueiro voltou" + (v.motivo ? ": " + v.motivo : "") : "";
   const canc = v.status !== "cancelada" ? "" : v.mudou_por === "venceu sozinho" ? "Venceu, ninguém lançou em 3 horas" : "Cancelado por " + (v.mudou_por || "alguém da loja");
-  return { id: v.id, em: v.mudou_em, cliente: v.cliente || "", ent: !!v.ent, total: r2(semTaxaFora(v).centavos / 100), porque: [volta, canc].filter(Boolean).join(". "), itens: JSON.parse(v.itens).filter((x) => !ehTaxa(x)).map((x) => [x[2], x[1]]) };
+  return { id: v.id, em: v.mudou_em, cliente: v.cliente || "", ent: !!v.ent, total: r2(v.centavos / 100), porque: [volta, canc].filter(Boolean).join(". "), itens: JSON.parse(v.itens).filter((x) => !ehTaxa(x)).map((x) => [x[2], x[1]]) };
 }
 // GET /api/vendas/cancelados (só administrador): os últimos 30 dias
 async function vendasCancelados(db) {
@@ -9937,9 +9937,9 @@ async function vvLerApp(db, dia) {
       db.prepare(VV_COLS + VV_JUNTA + "WHERE v.status='esperando' AND v.por='QR Code'"),
       db.prepare(noDia + VV_CAIU + " ORDER BY v.mudou_em DESC LIMIT 200").bind(vira(dia), vira(fim)),
     ]);
-    const soma = (l) => ({ n: l.length, total: r2(l.reduce((a, v) => a + semTaxaFora(v).centavos, 0) / 100) });
+    const soma = (l) => ({ n: l.length, total: r2(l.reduce((a, v) => a + v.centavos, 0) / 100) });
     const ok = feitos.results || [];
-    return { em: Date.now(), ret: soma(ok.filter((v) => !v.ent)), del: soma(ok.filter((v) => v.ent)), taxas: r2(ok.reduce((a, v) => a + v.centavos - semTaxaFora(v).centavos, 0) / 100), abertos: soma(abertos.results || []), cancelados: (cairam.results || []).map(vvCaiu) };
+    return { em: Date.now(), ret: soma(ok.filter((v) => !v.ent)), del: soma(ok.filter((v) => v.ent)), taxas: r2(ok.reduce((a, v) => a + taxaForaDe(JSON.parse(v.itens)), 0) / 100), abertos: soma(abertos.results || []), cancelados: (cairam.results || []).map(vvCaiu) };
   } catch (e) {
     console.log("vendas do app no painel:", String((e && e.message) || e).slice(0, 200));
     return null; // o painel continua com o Zé e o iFood
@@ -10273,7 +10273,7 @@ const CLI_TABELAS = [
   "CREATE INDEX IF NOT EXISTS vendas_quem ON vendas_montadas(quem)",
 ];
 const TERMOS_VERSAO = "2027-01-01", CLI_DIAS = 180, CLI_COOKIE = "sbcliente", ENTREGA_TAXA = 700;
-// v2027.01.01zm (pedido do Tálisson): a taxa faz parte do pedido no Linx, como acréscimo, igual ao iFood. Não precisa de produto cadastrado.
+// v2027.01.01zn (pedido do Tálisson): a taxa faz parte do pedido no Linx, como acréscimo, igual ao iFood. Não precisa de produto cadastrado.
 // Aqui ela é o item de código TAXA; o programinha 11.2 põe os R$ 7,00 no campo Desconto $ (com menos na frente) do produto de maior valor
 const TAXA_FORA = "TAXA", TAXA_FORA_ITEM = [TAXA_FORA, "TAXA DE ENTREGA", 0, ENTREGA_TAXA / 100];
 const PRECISA_TAXA = `Para a taxa de entrega entrar no Linx, abra a versão ${VENDER_TAXA} do programinha no computador do caixa.`;

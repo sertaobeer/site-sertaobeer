@@ -2458,7 +2458,7 @@
     }
     const a = v.app;
     if (a && a.abertos.n) avisos.push(`Fora da soma: ${a.abertos.n} do nosso app sem baixa ainda, ${brl(a.abertos.total)}.`);
-    if (a && a.taxas) avisos.push(`Fora da soma: ${brl(a.taxas)} de taxa de entrega do nosso app.`);
+    if (a && a.taxas) avisos.push(`Já na soma: ${brl(a.taxas)} de taxa de entrega do nosso app.`);
     const doApp = (cls, nome, x) => canal(cls, nome, { ...x, em: a && a.em }, PG_VD.r || PG_VD.falhou ? "sem leitura" : "lendo");
     const chegou = v.ze.em || v.ifd.em || v.temLinx || v.doApp > 0;
     return `<section class="pg-card pg-hoje"><div class="pg-li pg-li-g"><h3>Vendas de ${id === turnoHojeCal() ? "hoje" : `${L.wd} ${L.curto}`}</h3><b>${chegou ? brl(v.total) : "—"}</b></div>
