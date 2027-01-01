@@ -23,20 +23,19 @@ body:not(.em-ajustes):has(.pn) #vigia-faixa, body:not(.em-ajustes):has(.pn) #lem
 .pn .pn-vender:hover { background: color-mix(in srgb, var(--vd) 88%, #000); }
 body:not(.vd-pode) :is(.pn-vender, .pn-vd) { display: none !important; }
 
-/* Ativar ou desativar produtos: o destaque da tela */
-.pn-p { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px 20px; padding: 15px 18px; border: 0; border-radius: 12px; background: #15171a; color: #fff; }
+/* Produtos (ativar e desativar): quadro branco, pesquisa larga e categorias em abas (v2027.01.01w, layout 2 escolhido pelo Tálisson; antes era preto) */
+.pn-p { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px 20px; padding: 15px 18px; border: 1px solid var(--l); border-radius: 12px; background: var(--surface); color: var(--ink); }
+@media (min-width: 1001px) { .pn-pt { grid-area: 1 / 1; } .pn-todo { grid-area: 1 / 2; } .pn-p .ld-barra { grid-area: 2 / 1 / 3 / -1; } }
 .pn-pt { display: flex; align-items: center; gap: 12px; }
-.pn-pt > svg { width: 34px; height: 34px; color: #fff; }
+.pn-pt > svg { width: 34px; height: 34px; }
 .pn-p h3 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -0.015em; }
-.pn-p .pn-pt small { color: #b9bec5; }
-.pn-p > button:focus-visible, .pn-av button:focus-visible { outline-color: #fff; }
-.pn-p .pn-pt small b { font-weight: 650; color: #fff; }
-.pn-p .ld-barra .ld-q { min-height: 46px; border: 1px solid #fff !important; border-radius: 9px !important; background: #fff; }
+.pn-p .pn-pt small b { font-weight: 650; color: var(--ink); }
+.pn-p .ld-barra .ld-q { min-height: 46px; border: 1px solid transparent !important; border-radius: 9px !important; background: #f0f1f3 !important; }
 .pn-p .ld-barra .ld-q:focus-visible { outline: 3px solid color-mix(in srgb, var(--on) 60%, transparent); }
 .pn-p .ld-barra .ld-ir { border-radius: 9px; background: var(--pq); color: var(--pq-t); }
-.pn-todo { min-height: 46px; padding: 0 4px; border: 0; background: none; color: #fff; font-size: 15px; font-weight: 600; text-decoration: underline; text-decoration-color: #7d838b; text-underline-offset: 4px; white-space: nowrap; }
-.pn-av { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; color: #ff9d94; font-size: 13.5px; }
-.pn-av .pb-ruim { padding: 0; border: 0; background: none; color: #ff9d94; font-weight: 600; text-decoration: underline; }
+.pn-todo { min-height: 42px; padding: 0 16px; border: 1px solid #c9cdd3; border-radius: 9px; background: none; font-size: 15px; font-weight: 600; white-space: nowrap; }
+.pn-av { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; color: var(--bad); font-size: 13.5px; }
+.pn-av .pb-ruim { padding: 0; border: 0; background: none; color: var(--bad); font-weight: 600; text-decoration: underline; }
 .pn-p .pb-r { grid-column: 1 / -1; margin: 0; border: 0; padding: 4px 14px; border-radius: 9px; background: #fff; color: var(--ink); }
 .pn-p .pb-r .lg-ul { list-style: none; margin: 0; padding: 0; }
 .pn-p .pb-r .lg-ul > li { padding: 6px 0; border-top: 1px solid var(--line); }
@@ -233,13 +232,13 @@ html.abre body { background: #f3f4f6; }
 @media (max-width: 1000px) {
   .pb-tela { --barra: 58px; }
   body:not(.em-ajustes):has(.pn) .layout { padding-bottom: calc(var(--sa-b) + 134px); }
-  .pn-p { position: fixed; z-index: 19; left: 0; right: 0; bottom: calc(var(--barra) + var(--sa-b)); border-radius: 14px 14px 0 0 !important; padding-left: max(14px, var(--sa-l)) !important; padding-right: max(14px, var(--sa-r)) !important; }
+  .pn-p { position: fixed; z-index: 19; border: 0; left: 0; right: 0; bottom: calc(var(--barra) + var(--sa-b)); border-radius: 14px 14px 0 0 !important; padding-left: max(14px, var(--sa-l)) !important; padding-right: max(14px, var(--sa-r)) !important; }
   .pn-p:has(.ld-q:focus), .pn-p:has(#pb-r) { z-index: 23; top: 0; bottom: 0; align-content: start; grid-template-rows: auto auto; border-radius: 0 !important; padding-top: calc(10px + var(--sa-t)); padding-bottom: calc(10px + var(--sa-b)); }
   /* v2026.12.30zr: fechado é uma linha só (pesquisa e botão). Título, contagem e avisos aparecem ao abrir;
      o estoque inteiro está no botão Produtos, e o que não mudou, em "Para resolver" */
   .pn-p .pn-todo, .pn-p:has(#pb-r) .pn-av, .pn-p:not(:has(.ld-q:focus), :has(#pb-r)) :is(.pn-pt, .pn-av) { display: none; }
-  .pn-p:not(:has(.ld-q:focus), :has(#pb-r)) { padding-top: 7px; padding-bottom: 7px; border-radius: 12px 12px 0 0 !important; }
-  .pn-p:has(.ld-q:focus) .pn-fx, .pn-p:has(#pb-r) .pn-fx { display: block; grid-column: 2; grid-row: 1; min-height: 40px; padding: 0 2px 0 14px; border: 0; background: none; color: #fff; font-size: 15px; font-weight: 600; }
+  .pn-p:not(:has(.ld-q:focus), :has(#pb-r)) { padding-top: 7px; padding-bottom: 7px; border-radius: 12px 12px 0 0 !important; box-shadow: 0 -1px 0 var(--l); }
+  .pn-p:has(.ld-q:focus) .pn-fx, .pn-p:has(#pb-r) .pn-fx { display: block; grid-column: 2; grid-row: 1; min-height: 40px; padding: 0 2px 0 14px; border: 0; background: none; font-size: 15px; font-weight: 600; }
   .pn-p:has(#pb-r) .pn-pt, .pn-p:has(.ld-q:focus) .pn-pt { grid-column: 1; }
   .pn-p .pb-r { align-self: start; max-height: calc(100dvh - 128px - var(--sa-t) - var(--sa-b)); overflow-y: auto; overscroll-behavior: contain; }
   .pn-p:has(.ld-q:focus) .pb-r { padding-bottom: 45vh; }

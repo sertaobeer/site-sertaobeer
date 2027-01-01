@@ -1,13 +1,12 @@
 /* v2027.01.01w: logomarcas no Ativar/desativar e no pedido do cliente (marcas.js). Bolinha com o nome pequeno, em UMA fileira que corre para o lado (Tálisson, 01/01) */
 .ld-mv { min-width: 0; }
-.pn-p .ld-mv { grid-column: 1 / -1; --ring: #fff; }
+.pn-p .ld-mv { grid-column: 1 / -1; }
 .ld-mv:empty { display: none; }
 /* categorias: um toque abre as logomarcas embaixo */
-.ld-cts { display: flex; gap: 6px; margin: 0 -6px; padding: 6px 6px 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.ld-cts { display: flex; gap: 2px 20px; margin: 0 -6px; padding: 0 6px; border-bottom: 1px solid #e0e3e7; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .ld-cts::-webkit-scrollbar { display: none; }
-.ld-cts button { flex: none; min-height: 36px; padding: 0 13px; border: 1px solid #4a4d53; border-radius: 99px; background: transparent; color: inherit; font: inherit; font-size: 13.5px; font-weight: 600; white-space: nowrap; cursor: pointer; touch-action: manipulation; }
-#ld-corpo .ld-cts button { border-color: #d3d3d9; background: #fff; }
-.ld-cts [aria-expanded="true"], #ld-corpo .ld-cts [aria-expanded="true"] { border-color: #ffcc00; background: #ffcc00; color: #0e0e10; }
+.ld-cts button { flex: none; min-height: 40px; padding: 0 1px; border: 0; border-bottom: 3px solid transparent; background: none; color: #656c74; font: inherit; font-size: 13.5px; font-weight: 600; white-space: nowrap; cursor: pointer; touch-action: manipulation; }
+.ld-cts [aria-expanded="true"] { border-bottom-color: #ffcc00; color: var(--ink); }
 .ld-cts button:focus-visible { outline: 3px solid var(--ring, #0e0e10); outline-offset: 1px; }
 .ld-marcas, .marcas { display: flex; gap: 6px; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .ld-marcas { margin: 0 -6px; padding: 9px 6px 4px; }
@@ -20,17 +19,16 @@
 .marcas b { white-space: normal; }
 .mk { position: relative; display: grid; place-items: center; box-sizing: border-box; width: 52px; height: 52px; border-radius: 50%; background: #fff; overflow: hidden; font-style: normal; }
 .marcas .mk { width: 60px; height: 60px; }
-#ld-corpo .mk, .marcas .mk { box-shadow: inset 0 0 0 1px #dcdce1; }
+.ld-mv .mk, .marcas .mk { box-shadow: inset 0 0 0 1px #dcdce1; }
 .mk img { position: absolute; inset: 13%; width: 74%; height: 74%; object-fit: contain; }
 /* rótulo com fundo de cor: as pontas somem na cor da bolinha */
 .mk[style] img { inset: 7%; width: 86%; height: 86%; -webkit-mask: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent); mask: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent); }
 .mk.letra { padding: 3px; color: #0e0e10; font-size: 10px; font-weight: 700; line-height: 1.1; text-align: center; }
-.ld-marcas [aria-pressed="true"] .mk { outline: 3px solid #ffcc00; outline-offset: 1px; }
-#ld-corpo .ld-marcas [aria-pressed="true"] .mk, .marcas [aria-pressed="true"] .mk { outline: 2.5px solid #0e0e10; outline-offset: 1px; }
+.ld-marcas [aria-pressed="true"] .mk, .marcas [aria-pressed="true"] .mk { outline: 2.5px solid #0e0e10; outline-offset: 1px; }
 .ld-marcas [aria-pressed="true"] b, .marcas [aria-pressed="true"] b { font-weight: 750; }
 .ld-marcas button:focus-visible, .marcas button:focus-visible { outline: 0; }
 .ld-marcas button:focus-visible .mk, .marcas button:focus-visible .mk { outline: 3px solid var(--ring, #0e0e10); outline-offset: 2px; }
-@media (max-width: 600px) { .pn-p .ld-cts { margin: 0 -14px; padding: 6px 14px 2px; } #ld-corpo .ld-cts { margin: 0 -16px; padding: 6px 16px 2px; } #ld-corpo .ld-marcas { margin: 0 -16px; padding: 9px 10px 4px; } .pn-p .ld-marcas { margin: 0 -14px; padding: 7px 8px 4px; } }
+@media (max-width: 600px) { .pn-p .ld-cts { margin: 0 -14px; padding: 0 14px; } #ld-corpo .ld-cts { margin: 0 -16px; padding: 0 16px; } #ld-corpo .ld-marcas { margin: 0 -16px; padding: 9px 10px 4px; } .pn-p .ld-marcas { margin: 0 -14px; padding: 7px 8px 4px; } }
 /* computador: o mouse não arrasta para o lado, então quebra a linha e mostra tudo da categoria */
 @media (min-width: 1001px) { .ld-cts, .ld-marcas { flex-wrap: wrap; } .ld-marcas { gap: 9px 6px; } }
 @media (hover: hover) and (pointer: fine) { .marcas { scrollbar-width: thin; } }
