@@ -975,7 +975,7 @@
       const r = await api("POST", url, dados);
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       S.sessao = r.token;
-      S.usuario = { nome: r.nome, admin: r.admin };
+      S.usuario = { nome: r.nome, admin: r.admin, semMes: !!r.semMes };
       S.view = "painel";
       guardarSessao();
       mostrarUsuario();
@@ -1010,6 +1010,16 @@
     msg("");
     telaLogin();
   }
+  // v2027.01.01a: administrador que vê tudo, menos o faturamento do mês e do mês passado (liga e desliga em Equipe).
+  // Nas telas de período ele escolhe no máximo 7 dias: a data que não foi mexida acompanha a outra.
+  const semMes = () => !!(S.usuario && S.usuario.semMes);
+  const passa7 = (de, ate) => (new Date(ate + "T12:00:00") - new Date(de + "T12:00:00")) / 864e5 > 6.5;
+  function limita7(a, b) {
+    if (!semMes() || !a.value || !b.value || !passa7(a.value, b.value)) return;
+    const vai = (x, n) => { const d = new Date(x + "T12:00:00"); d.setDate(d.getDate() + n); return isoD(d); };
+    if (document.activeElement === a) b.value = vai(a.value, 6);
+    else a.value = vai(b.value, -6);
+  }
   async function renderEquipe() {
     const el = $("#equipe");
     if (!el || !S.usuario || !S.usuario.admin) return;
@@ -1031,11 +1041,12 @@
     const linhas = S.equipe
       .map(
         (f) => `<tr><td class="who">${esc(f.nome)}</td><td>${f.ativo ? '<span class="pill p-ok">Ativo</span>' : '<span class="pill p-pend">Desativado</span>'}</td>
-        <td>${f.admin ? '<span class="pill p-fech">Administrador</span>' : `<span class="foot">Funcionário${f.motoboys ? "<br>+ Entregas Motoboy" : ""}</span>`}</td>
+        <td>${f.admin ? '<span class="pill p-fech">Administrador</span>' + (f.semMes ? '<small class="foot" style="display:block">sem o faturamento do mês</small>' : "") : `<span class="foot">Funcionário${f.motoboys ? "<br>+ Entregas Motoboy" : ""}</span>`}</td>
         <td>${sSenha(f)}</td>
         <td class="mono" style="white-space:nowrap">${dt(f.ultimo_acesso)}</td>
         <td><div class="actions"><button class="btn small${f.pediuSenha ? " primary" : ""}" type="button" data-eq-senha="${f.id}">Liberar senha nova</button>
         <button class="btn small" type="button" data-eq-admin="${f.id}" data-v="${f.admin ? 0 : 1}">${f.admin ? "Tirar administrador" : "Tornar administrador"}</button>
+        ${f.admin && !semMes() && f.nome !== S.usuario.nome ? `<button class="btn small" type="button" data-eq-mes="${f.id}" data-v="${f.semMes ? 0 : 1}">${f.semMes ? "Mostrar faturamento do mês" : "Esconder faturamento do mês"}</button>` : ""}
         ${f.admin ? "" : `<button class="btn small" type="button" data-eq-moto="${f.id}" data-v="${f.motoboys ? 0 : 1}">${f.motoboys ? "Tirar Entregas Motoboy" : "Liberar Entregas Motoboy"}</button>`}
         <button class="btn small" type="button" data-eq-ativo="${f.id}" data-v="${f.ativo ? 0 : 1}">${f.ativo ? "Desativar" : "Reativar"}</button>
         <button class="btn small" type="button" data-eq-hist="${esc(f.nome)}">Ver o que fez</button>
@@ -1342,7 +1353,7 @@
     const ate0 = iso(new Date(seg.getTime() + 6 * 864e5));
     const dd = (x) => x.slice(8, 10) + "/" + x.slice(5, 7);
     const lista = (S.cfg.repasses || [])
-      .slice()
+      .filter((r) => !semMes() || !passa7(r.de, r.ate))
       .sort((a, b) => (a.de < b.de ? 1 : -1))
       .map((r) => {
         const esp = r2((r.vendas || 0) - (r.taxas || 0));
@@ -1375,6 +1386,7 @@
   function atualizaOnline() {
     const el = $("#on-res");
     if (!el) return;
+    limita7($("#on-de"), $("#on-ate"));
     const plat = $("#on-plat").value,
       de = $("#on-de").value,
       ate = $("#on-ate").value;
@@ -3690,8 +3702,8 @@
     const num = (t) => `<div class="pn-n"><span>${t}</span><b>${os}</b><small>${os}</small></div>`;
     const quadro = (t, n) => `<section class="pn-k"><h3>${t}</h3>${`<div class="pn-l"><span>${os}</span><b>${os}</b></div>`.repeat(n)}</section>`;
     const mes = new Date().toLocaleDateString("pt-BR", { month: "long" });
-    const nums = adm ? ["Vendas de hoje", "Caixa abriu", "Motoqueiros", mes[0].toUpperCase() + mes.slice(1)] : [`Caixa de ${L.wd} ${L.curto}`, "Pedidos", "Motoqueiros", "Puxar do Linx"];
-    const h = `<div class="pg pb-tela abrindo" aria-busy="true"><div class="pn">${pnTopo(L)}<div class="pn-s">${nums.map(num).join("")}</div>
+    const nums = adm ? ["Vendas de hoje", "Caixa abriu", "Motoqueiros", ...(semMes() ? [] : [mes[0].toUpperCase() + mes.slice(1)])] : [`Caixa de ${L.wd} ${L.curto}`, "Pedidos", "Motoqueiros", "Puxar do Linx"];
+    const h = `<div class="pg pb-tela abrindo" aria-busy="true"><div class="pn">${pnTopo(L)}<div class="pn-s${nums.length === 3 ? " pn-3" : ""}">${nums.map(num).join("")}</div>
       <div class="pn-d">${quadro("Para resolver", 4)}${quadro("Metas do Zé", 4)}${quadro("Dinheiro", adm ? 4 : 3)}${adm ? "" : quadro("Mensagens do caixa", 2)}</div></div><div>${htmlPgGrupos()}</div></div>`;
     try {
       localStorage.setItem("conf-abertura", JSON.stringify({ q: S.usuario.nome + "|" + adm, cel: window.innerWidth <= 1000, dia: new Date().toDateString(), h }));
@@ -3715,9 +3727,9 @@
     const ruimDif = c.dif != null && Math.abs(c.dif) > (S.cfg.tol || 0);
     const fechou = c.ant ? `fechou ${brl(c.ant.contado)} ${dia(c.ant.id)}` : "sem fechamento antes";
     const caixa = pnNum(pnAb("caixa"), "Caixa abriu", c.abriu == null ? "—" : brl(c.abriu), n ? `${fechou}, ${n === 1 ? "falta 1 dia" : `faltam ${n} dias`}` : ruimDif ? `${brl(Math.abs(c.dif))} a ${c.dif > 0 ? "mais" : "menos"} que fechou` : c.dif != null ? "igual ao que fechou" : fechou, n > 0 || ruimDif);
-    const m = pgMesD(id);
-    const mes = pnNum(pnAb("mes"), m.nome, brl(m.total), `${m.ant} ${m.antTotal == null ? "—" : brl(m.antTotal).replace(/^R\$\s*/, "")}`);
-    return `${topo}<div class="pn-s">${vendas}${caixa}${pnMoto(v)}${mes}</div>${det("vendas", () => htmlPgHoje(id))}${det("caixa", () => htmlPgCaixa(id))}${det("vivo", htmlPgVivo)}${det("mes", () => m.html)}
+    const m = semMes() ? null : pgMesD(id);
+    const mes = !m ? "" : pnNum(pnAb("mes"), m.nome, brl(m.total), `${m.ant} ${m.antTotal == null ? "—" : brl(m.antTotal).replace(/^R\$\s*/, "")}`);
+    return `${topo}<div class="pn-s${m ? "" : " pn-3"}">${vendas}${caixa}${pnMoto(v)}${mes}</div>${det("vendas", () => htmlPgHoje(id))}${det("caixa", () => htmlPgCaixa(id))}${det("vivo", htmlPgVivo)}${m ? det("mes", () => m.html) : ""}
       <div class="pn-d">${pnFalta()}${pnMetas(v)}${pnDinheiro(id, htmlPbValor())}</div>${det("saidas", () => pnSaidas(id))}`;
   }
   // só troca o que está na tela quando mudou, e devolve o foco ao mesmo bloco
@@ -7880,7 +7892,7 @@
   const pctTxt = (v) => (v == null || !isFinite(v) ? "—" : (Math.round(v * 1000) / 10).toLocaleString("pt-BR") + "%");
   function abrirResultados(de0, ate0) {
     fecharModal();
-    const [pd, pa] = periodoRes("mespassado");
+    const [pd, pa] = periodoRes(semMes() ? "7" : "mespassado");
     const de = de0 || pd,
       ate = ate0 || pa;
     const cfg = resCfg();
@@ -7895,7 +7907,7 @@
       <h3 id="rs-t">Resultados do Zé e do iFood</h3>
       <p class="foot">Quanto vendeu, quanto as plataformas levaram e quanto sobra, no período escolhido. Usa os pedidos que já estão nos turnos do site.</p>
       <div class="toolbar"><label class="foot" for="rs-de">De</label><input type="date" id="rs-de" value="${de}"><label class="foot" for="rs-ate">até</label><input type="date" id="rs-ate" value="${ate}">
-        <button class="btn small" type="button" data-res-per="7">Últimos 7 dias</button><button class="btn small" type="button" data-res-per="mes">Este mês</button><button class="btn small" type="button" data-res-per="mespassado">Mês passado</button><button class="btn small primary" type="button" data-act="res-copiar">📋 Copiar mensagem</button><button class="btn small" type="button" data-act="res-msg">Ver mensagem</button></div>
+        <button class="btn small" type="button" data-res-per="7">Últimos 7 dias</button>${semMes() ? "" : '<button class="btn small" type="button" data-res-per="mes">Este mês</button><button class="btn small" type="button" data-res-per="mespassado">Mês passado</button>'}<button class="btn small primary" type="button" data-act="res-copiar">📋 Copiar mensagem</button><button class="btn small" type="button" data-act="res-msg">Ver mensagem</button></div>
       <div id="rs-imp-st"></div>
       <div id="rs-res"></div>
       <p class="r-tit">Margem dos produtos no iFood</p>
@@ -7950,6 +7962,7 @@
   function atualizaResultados() {
     const el = $("#rs-res");
     if (!el) return;
+    limita7($("#rs-de"), $("#rs-ate"));
     const de = $("#rs-de").value,
       ate = $("#rs-ate").value;
     if (!de || !ate || ate < de) {
@@ -12630,6 +12643,13 @@
       } catch (err) {
         msg("Não consegui alterar: " + esc(err.message));
       }
+    } else if (b.dataset.eqMes) {
+      try {
+        await api("PATCH", "/api/equipe/" + b.dataset.eqMes, { semMes: b.dataset.v === "1" });
+        await renderEquipe();
+      } catch (err) {
+        msg("Não consegui alterar: " + esc(err.message));
+      }
     } else if (b.dataset.eqAtivo) {
       try {
         await api("PATCH", "/api/equipe/" + b.dataset.eqAtivo, { ativo: b.dataset.v === "1" });
@@ -12951,8 +12971,8 @@
     try {
       const usarMarca = parcial && S.turnosMarca && S.online;
       const e = await api("GET", "/api/estado" + (usarMarca ? "?desde=" + encodeURIComponent(S.turnosMarca) : ""));
-      if (S.usuario && e.eu && !!S.usuario.motoboys !== !!e.eu.motoboys) {
-        S.usuario.motoboys = !!e.eu.motoboys; // liberado ou retirado em Equipe: o menu muda sem precisar entrar de novo
+      if (S.usuario && e.eu && ["admin", "motoboys", "semMes"].some((k) => !!S.usuario[k] !== !!e.eu[k])) {
+        for (const k of ["admin", "motoboys", "semMes"]) S.usuario[k] = !!e.eu[k]; // liberado ou retirado em Equipe: o menu muda sem precisar entrar de novo
         guardarSessao();
         mostrarUsuario();
       }

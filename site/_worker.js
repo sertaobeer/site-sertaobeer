@@ -343,6 +343,23 @@ const idPessoa = (v) => {
   if (!Number.isFinite(fid)) throw new Erro(400, "escolha o seu nome");
   return fid;
 };
+// v2027.01.01a: administrador que vê tudo, menos o faturamento do mês e do mês passado (meta "sem_mes", lista de ids).
+// Na primeira vez a lista nasce com o Moacir, que vira administrador (Tálisson, 01/01); nome repetido não entra sozinho.
+let semMesPronto = false;
+async function semMesInicio(db) {
+  if (semMesPronto) return;
+  if (!Array.isArray(await lerMeta(db, "sem_mes"))) {
+    const x = ((await db.prepare("SELECT id, nome FROM funcionarios WHERE ativo=1").all()).results || []).filter((f) => /^moacir\b/i.test(String(f.nome || "").trim()));
+    const f = x.length === 1 ? x[0] : null;
+    await db.batch([
+      sqlMeta(db, "sem_mes", f ? [f.id] : []),
+      ...(f ? [db.prepare("UPDATE funcionarios SET admin=1 WHERE id=?").bind(f.id), sqlRegistro(db, "site", null, "alterou funcionário", { admin: true, semMes: true, nome: f.nome }), sqlVersao(db)] : []),
+    ]);
+  }
+  semMesPronto = true;
+}
+const SEM_MES_NAO = "seu acesso não muda administradores. Peça ao Tálisson";
+const semMesQuem = async (db) => (await lerMeta(db, "sem_mes")) || [];
 const lerPessoa = (db, fid) => db.prepare("SELECT id, nome, pin_hash, sal, ativo, admin FROM funcionarios WHERE id=?").bind(fid).first();
 async function abrirSessao(db, fid, nome, admin, acao) {
   const token = tokenNovo();
@@ -354,7 +371,7 @@ async function abrirSessao(db, fid, nome, admin, acao) {
   ];
   if (fid) cmds.push(db.prepare("UPDATE funcionarios SET ultimo_acesso=? WHERE id=?").bind(agora(), fid));
   await db.batch(cmds);
-  return { token, nome, admin };
+  return { token, nome, admin, semMes: !!admin && (await semMesQuem(db)).includes(fid) };
 }
 async function login(db, env, dados) {
   const fid = idPessoa(dados.id);
@@ -8248,6 +8265,7 @@ async function api(req, env, url) {
   const db = env.DB;
   if (!db) throw new Erro(500, "o banco D1 não está ligado ao projeto (variável DB)");
   await iniciarBanco(db);
+  await semMesInicio(db);
   const metodo = req.method.toUpperCase();
   const caminho = url.pathname;
   const corpo = async () => {
@@ -8319,7 +8337,7 @@ async function api(req, env, url) {
   const sessao = await sessaoAtual(db, req);
   const usuario = sessao.nome;
 
-  if (caminho === "/api/eu") return { nome: sessao.nome, admin: sessao.admin };
+  if (caminho === "/api/eu") return { nome: sessao.nome, admin: sessao.admin, semMes: sessao.admin && (await semMesQuem(db)).includes(sessao.id) };
   if (metodo === "POST" && caminho === "/api/senha/trocar") return senhaTrocar(db, sessao, await corpo());
   if (caminho === "/api/vigia" || caminho.startsWith("/api/vigia/")) return vigiaApi(db, env, sessao, metodo, caminho, corpo); // v2026.12.14v
   if (caminho === "/api/caixa-whats" || caminho.startsWith("/api/caixa-whats/")) return cxWhatsApi(db, env, sessao, metodo, caminho, corpo); // v2026.12.17b
@@ -8480,8 +8498,8 @@ async function api(req, env, url) {
   // equipe (só administrador)
   if (caminho === "/api/equipe" && metodo === "GET") {
     exigirAdmin(sessao);
-    const quem = await mbQuem(db);
-    return (await equipe(db, true)).map((f) => ({ ...f, motoboys: quem.includes(f.id) }));
+    const [quem, sem] = [await mbQuem(db), await semMesQuem(db)];
+    return (await equipe(db, true)).map((f) => ({ ...f, motoboys: quem.includes(f.id), semMes: f.admin && sem.includes(f.id) }));
   }
   if (caminho === "/api/equipe" && metodo === "POST") {
     exigirAdmin(sessao);
@@ -8491,6 +8509,7 @@ async function api(req, env, url) {
     if (await db.prepare("SELECT 1 AS x FROM funcionarios WHERE nome=? COLLATE NOCASE").bind(nome).first())
       throw new Erro(400, "já existe um funcionário com esse nome");
     const adm = dados.admin ? 1 : 0;
+    if (adm && (await semMesQuem(db)).includes(sessao.id)) throw new Erro(403, SEM_MES_NAO);
     return gravar(db, [
       db
         .prepare("INSERT INTO funcionarios (nome, pin_hash, sal, ativo, criado_em, admin) VALUES (?,?,?,1,?,?)")
@@ -8505,8 +8524,17 @@ async function api(req, env, url) {
     const fid = Number(mEq[1]);
     const f = await db.prepare("SELECT nome, admin FROM funcionarios WHERE id=?").bind(fid).first();
     if (!f) throw new Erro(404, "funcionário não encontrado");
+    // quem não vê o mês também não muda quem vê: nem aqui, nem entrando na conta de outro administrador
+    const sem = await semMesQuem(db);
+    if (sem.includes(sessao.id) && ("semMes" in dados || dados.admin || (dados.liberarSenha && f.admin && fid !== sessao.id))) throw new Erro(403, SEM_MES_NAO);
     const cmds = [],
       mudou = {};
+    if ("semMes" in dados) {
+      if (fid === sessao.id) throw new Erro(400, "peça a outro administrador para mudar isso no seu acesso");
+      const resto = sem.filter((x) => x !== fid);
+      cmds.push(sqlMeta(db, "sem_mes", dados.semMes ? [...resto, fid] : resto));
+      mudou.semFaturamentoDoMes = !!dados.semMes;
+    }
     if ("ativo" in dados) {
       cmds.push(db.prepare("UPDATE funcionarios SET ativo=? WHERE id=?").bind(dados.ativo ? 1 : 0, fid));
       mudou.ativo = !!dados.ativo;
@@ -8568,7 +8596,7 @@ async function api(req, env, url) {
   if (metodo === "GET") {
     if (caminho === "/api/estado") {
       const e = await estado(db, String(url.searchParams.get("desde") || ""));
-      e.eu = { id: sessao.id, nome: sessao.nome, semSenha: sessao.semSenha, motoboys: await mbPode(db, sessao) };
+      e.eu = { id: sessao.id, nome: sessao.nome, admin: sessao.admin, semSenha: sessao.semSenha, motoboys: await mbPode(db, sessao), semMes: sessao.admin && (await semMesQuem(db)).includes(sessao.id) };
       if (sessao.admin) e.senhaPedidos = Object.values((await lerMeta(db, "senha_pedidos")) || {}).map((p) => p.nome);
       return e;
     }
