@@ -29,6 +29,10 @@
 .ld-marcas button:focus-visible, .marcas button:focus-visible { outline: 0; }
 .ld-marcas button:focus-visible .mk, .marcas button:focus-visible .mk { outline: 3px solid var(--ring, #0e0e10); outline-offset: 2px; }
 @media (max-width: 600px) { .pn-p .ld-cts { margin: 0 -14px; padding: 0 14px; } #ld-corpo .ld-cts { margin: 0 -16px; padding: 0 16px; } #ld-corpo .ld-marcas { margin: 0 -16px; padding: 9px 10px 4px; } .pn-p .ld-marcas { margin: 0 -14px; padding: 7px 8px 4px; } }
+/* nossa tela: logomarcas maiores (v2027.01.01x) */
+.ld-marcas button { width: 78px; }
+.ld-marcas .mk { width: 66px; height: 66px; }
+.ld-marcas b { font-size: 12px; }
 /* computador: o mouse não arrasta para o lado, então quebra a linha e mostra tudo da categoria */
 @media (min-width: 1001px) { .ld-cts, .ld-marcas { flex-wrap: wrap; } .ld-marcas { gap: 9px 6px; } }
 @media (hover: hover) and (pointer: fine) { .marcas { scrollbar-width: thin; } }
