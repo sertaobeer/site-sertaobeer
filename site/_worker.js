@@ -10120,8 +10120,8 @@ async function pedidoRede(env, req) {
 }
 // v2027.01.01zc: cerveja de garrafa retornável só sai com o casco vazio na troca (Tálisson, 01/01). Devolve o tamanho ("600 ml") ou ""
 // Vale pelo nome do Linx. CASCO_NAO = vem com a garrafa ou é descartável; CASCO_SIM = retornável mesmo que o nome do Linx não mostre
-const CASCO_NAO = new Set(["7891991297554", "7891991295239", "7891991308762"]);
-const CASCO_SIM = { 78905276: "600 ml", 78905344: "600 ml", 78905351: "600 ml", 7891149010400: "600 ml", 7891149000142: "600 ml", 7891991010870: "600 ml", 7891991306577: "600 ml", 7891149108442: "600 ml", 7891149200405: "600 ml", 7891991297547: "600 ml", 7891991295109: "600 ml", 7891991307390: "600 ml", 7891991012409: "300 ml", 7891149105151: "300 ml", 7891991295192: "300 ml", 7891149000012: "300 ml", 7891149105175: "300 ml" };
+const CASCO_NAO = new Set(["7891991297554", "7891991295239", "7891991308762", "7891991306577"]); // a última é a Corona 600, one way (Tálisson, 01/01)
+const CASCO_SIM = { 78905276: "600 ml", 78905344: "600 ml", 78905351: "600 ml", 7891149010400: "600 ml", 7891149000142: "600 ml", 7891991010870: "600 ml", 7891149108442: "600 ml", 7891149200405: "600 ml", 7891991297547: "600 ml", 7891991295109: "600 ml", 7891991307390: "600 ml", 7891991012409: "300 ml", 7891149105151: "300 ml", 7891991295192: "300 ml", 7891149000012: "300 ml", 7891149105175: "300 ml" };
 function cascoDe(cod, nome) {
   const c = String(cod).replace(/^0+/, ""), n = semAcento(nome);
   if (CASCO_NAO.has(c) || /\bone ?way\b|\bow\b|descart|vasilhame|casco|\blata\b|\bpet\b/.test(n)) return "";
