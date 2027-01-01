@@ -222,7 +222,7 @@
   }
   document.addEventListener("toggle", function (ev) { if (ev.target.matches && ev.target.matches("[data-vd-pr]")) { if (PR.aberta === ev.target.open) return; PR.aberta = ev.target.open; if (PR.aberta) lePromo(); } }, true);
   document.addEventListener("input", function (ev) { var k = ev.target.dataset && ev.target.dataset.pr; if (k) { PR[k] = ev.target.value; PR.chave = ""; PR.msg = ""; } });
-  // v2027.01.01zv: botão Atualizar na lista (Tálisson, 01/01). Busca só os pedidos, sem esperar os 12 segundos, e diz se chegou algum
+  // v2027.01.01zw: botão Atualizar na lista (Tálisson, 01/01). Busca só os pedidos, sem esperar os 12 segundos, e diz se chegou algum
   var at = { indo: false, msg: "", fim: 0 };
   function atualizaLista() {
     if (at.indo) return;

@@ -587,7 +587,7 @@ h4.vd-gr span { display: inline-grid; place-items: center; min-width: 24px; heig
 .vd-rel .b .btn { min-height: 48px; }
 .vd-rel .b .vd-lanca { flex: 1; }
 
-/* v2027.01.01zv (Tálisson, 01/01): adicionar produto no computador em cartão deitado, com a foto ao lado, e quase o dobro de produtos por tela */
+/* v2027.01.01zw (Tálisson, 01/01): adicionar produto no computador em cartão deitado, com a foto ao lado, e quase o dobro de produtos por tela */
 @media (min-width: 1001px) {
   .vd-p1 { gap: 10px 24px; grid-template-columns: minmax(0, 1fr) 372px; }
   .vd-busca span { display: none; }
