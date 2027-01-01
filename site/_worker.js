@@ -10541,7 +10541,7 @@ function entregaCodigo() {
   while (s.length < 6) for (const x of crypto.getRandomValues(new Uint8Array(12))) if (x < 248 && s.length < 6) s += ENTREGA_LETRAS[x % 31];
   return s;
 }
-// v2027.01.01zk: dia e ano do nascimento, 01/05/1993 = 0193, para o cliente saber de cabeça (Tálisson, 01/01). nasc = AAAA-MM-DD
+// v2027.01.01zl: dia e ano do nascimento, 01/05/1993 = 0193, para o cliente saber de cabeça (Tálisson, 01/01). nasc = AAAA-MM-DD
 const entregaConfirma = (nasc) => String(nasc).slice(8, 10) + String(nasc).slice(2, 4);
 // Papel do pedido do cliente: o site monta as linhas e o programinha do caixa (10.5 ou mais nova) só desenha. Estados: fila, indo, ok, erro. Passou de 30 min sem imprimir, não sai mais
 const PAPEL_VENCE = 30 * 60000;
