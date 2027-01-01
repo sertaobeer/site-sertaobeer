@@ -189,6 +189,3 @@ a { color: inherit; font-weight: 600; text-underline-offset: 3px; }
 .pergunta .outro { margin-top: 10px; }
 .nome .gelo { display: flex; align-items: center; gap: 3px; margin-top: 3px; color: #0b66a8; font-size: 12px; font-weight: 600; line-height: 1.2; }
 .nome .gelo svg { flex: none; width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.grade.mais { display: flex; gap: 10px; margin-right: -16px; padding: 0 16px 4px 0; overflow-x: auto; scrollbar-width: none; }
-.grade.mais::-webkit-scrollbar { display: none; }
-.grade.mais li { flex: 0 0 142px; }

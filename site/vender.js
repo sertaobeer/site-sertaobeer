@@ -121,25 +121,6 @@
   function htmlLoja() { var on = d.qr !== false; return '<div class="vd-loja' + (on ? "" : " f") + '"><span><b>' + (on ? "Loja aberta" : "Loja fechada") + "</b><small>" + (on ? "O cliente consegue pedir pelo aplicativo" : "O cliente vê os produtos, mas não consegue pedir") + '</small></span><button type="button" data-vd-qr>' + (on ? "Fechar a loja" : "Abrir a loja") + "</button></div>"; }
   // cliente esqueceu a senha do aplicativo: confere que é ele e passa o código
   function htmlSenhaCli() { return '<details class="vd-quem"><summary>Cliente esqueceu a senha do aplicativo</summary><div class="vd-aj"><p class="vd-sub">Confira que é a própria pessoa, por exemplo ligando para este celular.</p><input class="vd-cs" type="tel" inputmode="numeric" maxlength="16" aria-label="Celular do cliente com DDD" placeholder="Celular do cliente com DDD"><button class="btn" type="button" data-vd-cs>Gerar código</button><p class="vd-teste" role="status" hidden></p></div></details>'; }
-  // promoção para quem ligou as notificações no aplicativo. O texto fica guardado: pedido novo redesenha a tela
-  var PR = { aberta: false, t: "", x: "", certeza: false, msg: "", indo: false, n: null, ult: null, chave: "" };
-  function htmlPromo() {
-    return '<details class="vd-quem" data-vd-pr' + (PR.aberta ? " open" : "") + '><summary>Mandar promoção para os clientes</summary><div class="vd-promo"><p class="vd-sub">' + (PR.n === null ? "Contando os celulares" : PR.n === 1 ? "1 celular vai receber." : PR.n + " celulares vão receber.") + (PR.ult ? " Última: " + esc(PR.ult.titulo) + ", " + PR.ult.em.slice(8, 10) + "/" + PR.ult.em.slice(5, 7) + " às " + PR.ult.em.slice(11, 16) + "." : "") + '</p><label>Título<input data-pr="t" maxlength="50" autocomplete="off" placeholder="Ex.: Skol lata em promoção" value="' + esc(PR.t) + '"></label><label>Mensagem<textarea data-pr="x" rows="3" maxlength="150" placeholder="Ex.: Só hoje, a partir das 18h. Peça pelo aplicativo.">' + esc(PR.x) + "</textarea></label>" +
-      (PR.certeza ? '<p><b>Mandar agora para ' + PR.n + (PR.n === 1 ? " celular" : " celulares") + '?</b> Depois de enviar, não dá para apagar.</p><div class="vd-aj"><button class="btn" type="button" data-vd-prn>Ainda não</button><button class="btn forte" type="button" data-vd-prs>Mandar agora</button></div>' : '<button class="btn" type="button" data-vd-prq' + (PR.indo || !PR.n ? " disabled" : "") + ">" + (PR.indo ? "Enviando" : "Mandar promoção") + "</button>") + (PR.msg ? '<p class="vd-teste" role="status">' + esc(PR.msg) + "</p>" : "") + "</div></details>";
-  }
-  function pintaPromo() { var e = $("[data-vd-pr]"); if (e) e.outerHTML = htmlPromo(); }
-  function lePromo() { return api("GET", "/api/vender/promocao").then(function (r) { PR.n = r.aparelhos; PR.ult = r.ultima; }, function (e) { PR.msg = frase(e); }).then(pintaPromo); }
-  function mandaPromo(vez) {
-    api("POST", "/api/vender/promocao", { chave: PR.chave, titulo: PR.t, texto: PR.x }).then(function (r) {
-      if (!r.fim) { PR.msg = "Enviando, já foram " + r.enviados; pintaPromo(); return mandaPromo(0); }
-      PR.indo = false; PR.chave = PR.t = PR.x = ""; PR.msg = r.enviados === 1 ? "Promoção enviada para 1 celular." : "Promoção enviada para " + r.enviados + " celulares."; lePromo();
-    }, function (e) {
-      if ((!e.status || e.status === 425) && vez < 20) return setTimeout(function () { mandaPromo(vez + 1); }, 2000);
-      PR.indo = false; PR.msg = frase(e); pintaPromo();
-    });
-  }
-  document.addEventListener("toggle", function (ev) { if (ev.target.matches && ev.target.matches("[data-vd-pr]")) { if (PR.aberta === ev.target.open) return; PR.aberta = ev.target.open; if (PR.aberta) lePromo(); } }, true);
-  document.addEventListener("input", function (ev) { var k = ev.target.dataset && ev.target.dataset.pr; if (k) { PR[k] = ev.target.value; PR.chave = ""; PR.msg = ""; } });
   function htmlBarra() {
     var n = paraTodos().length, q = d.esperando.length;
     return htmlLoja() + '<div class="vd-bar"><h4>Pedidos abertos' + (q ? " <span>" + q + "</span>" : "") + '</h4><div class="vd-ifs"><button class="vd-if" type="button" data-vd-tipo="ifood">Pedido do iFood</button><button class="vd-if" type="button" data-vd-fins>Finalizados</button></div>' +
@@ -332,7 +313,7 @@
       (window.pedidoAviso ? window.pedidoAviso() : "") + '</section><section class="vd-b">' + (!d.esperando.length ? (d.velho ? '<p class="vd-sub">Atualizando</p>' : "") : (deQuem() ? '<p class="vd-sub">' + esc(deQuem()) + "</p>" : "") + '<details class="vd-quem" data-vd-lista' + (lista ? " open" : "") + "><summary>Ver em lista</summary>" +
       htmlGrupo("Na plataforma, falta lançar no Linx", d.esperando.filter(function (x) { return !noLinx(x); })) +
       htmlGrupo("No Linx, falta dar baixa", d.esperando.filter(noLinx)) + "</details>") + "</section></div>" +
-      '<p class="vd-luz' + (d.pc ? " on" : "") + '"><i></i>' + (d.pc ? "Computador do caixa ligado" + (d.versaoPc ? ", versão " + Number(d.versaoPc).toFixed(1) : "") : "Computador do caixa desligado") + ". " + (d.quando ? "Preços do Linx lidos em " + lido() + "." : "A lista do Linx ainda não chegou.") + "</p>" + htmlSenhaCli() + (!adm() ? "" : htmlPromo() + '<details class="vd-quem" data-vd-aj' + (ajustes || codigo || leitura || !temPreco ? " open" : "") + '><summary>Ajustes</summary><div class="vd-aj"><button class="btn" type="button" data-vd-ler>' + (leitura || "Ler preços do Linx") + "</button>" + htmlPc() + "</div>" +
+      '<p class="vd-luz' + (d.pc ? " on" : "") + '"><i></i>' + (d.pc ? "Computador do caixa ligado" + (d.versaoPc ? ", versão " + Number(d.versaoPc).toFixed(1) : "") : "Computador do caixa desligado") + ". " + (d.quando ? "Preços do Linx lidos em " + lido() + "." : "A lista do Linx ainda não chegou.") + "</p>" + htmlSenhaCli() + (!adm() ? "" : '<details class="vd-quem" data-vd-aj' + (ajustes || codigo || leitura || !temPreco ? " open" : "") + '><summary>Ajustes</summary><div class="vd-aj"><button class="btn" type="button" data-vd-ler>' + (leitura || "Ler preços do Linx") + "</button>" + htmlPc() + "</div>" +
         (pessoas ? '<details class="vd-quem"' + (pessoas.aberta ? " open" : "") + "><summary>Quem pode vender</summary>" + pessoas.map(function (f) { return '<label><input type="checkbox" data-vd-pode="' + f.id + '"' + (f.pode ? " checked" : "") + ">" + esc(f.nome) + "</label>"; }).join("") + '<p class="vd-sub">Administrador sempre pode.</p></details>' : "") + "</details>");
   }
   // v2026.12.31y: pedidos finalizados (já baixados). 31za: um dia por vez, escolhido em cima; tocar no pedido abre os detalhes. O total do dia é só do administrador
@@ -590,11 +571,11 @@
   // o pedido guardado no celular aparece sozinho na tela do caixa: com a lista aberta, confere a cada 12 segundos
   function olhar() {
     if (!$("#vd-corpo")) return clearInterval(olho);
-    if (vista !== "inicio" || !d || d.velho || certeza || sim || todos || erro || document.hidden || document.activeElement && document.activeElement.closest(".vd-promo")) return;
+    if (vista !== "inicio" || !d || d.velho || certeza || sim || todos || erro || document.hidden) return;
     if (++voltas % 4 && !d.esperando.some(indo)) return; // com pedido andando no Linx, olha a cada 3 segundos
     api("GET", "/api/vender/lista").then(function (r) {
-      if (vista !== "inicio" || !d || certeza || sim || todos || erro || JSON.stringify([d.pc, d.versaoPc, d.caixa, d.esperando, d.lote, d.entregas]) === JSON.stringify([r.pc, r.versaoPc, r.caixa, r.esperando, r.lote, r.entregas])) return;
-      d.pc = r.pc; d.versaoPc = r.versaoPc; d.caixa = r.caixa; d.esperando = r.esperando; d.entregas = r.entregas; Object.assign(ENT, r.entregas || {}); d.lote = r.lote;
+      if (vista !== "inicio" || !d || certeza || sim || todos || erro || JSON.stringify([d.pc, d.versaoPc, d.caixa, d.esperando, d.lote]) === JSON.stringify([r.pc, r.versaoPc, r.caixa, r.esperando, r.lote])) return;
+      d.pc = r.pc; d.versaoPc = r.versaoPc; d.caixa = r.caixa; d.esperando = r.esperando; Object.assign(ENT, r.entregas || {}); d.lote = r.lote;
       var m = $("#modal"), y = m && m.scrollTop; pinta(); if (m) m.scrollTop = y;
     }, function () {});
   }
@@ -705,12 +686,6 @@
       var cs = b.parentNode, ct = cs.querySelector(".vd-teste");
       b.disabled = true;
       api("POST", "/api/vender/cliente-senha", { fone: cs.querySelector(".vd-cs").value }).then(function (r) { ct.innerHTML = "Código de " + esc(r.nome) + ':<br><b class="vd-cod">' + r.codigo + "</b><br>Vale por 1 hora, uma vez só."; }, function (e) { ct.textContent = frase(e); }).then(function () { ct.hidden = false; b.disabled = false; });
-    } else if (x.vdPrq !== undefined) {
-      PR.certeza = PR.t.trim().length > 2 && PR.x.trim().length > 2; PR.msg = PR.certeza ? "" : "Escreva o título e a mensagem."; pintaPromo();
-    } else if (x.vdPrn !== undefined) {
-      PR.certeza = false; pintaPromo();
-    } else if (x.vdPrs !== undefined) {
-      PR.certeza = false; PR.indo = true; PR.msg = ""; PR.chave = PR.chave || Array.from(crypto.getRandomValues(new Uint8Array(16)), function (y) { return y.toString(16).padStart(2, "0"); }).join(""); pintaPromo(); mandaPromo(0);
     } else if (x.vdEnt !== undefined) {
       b.disabled = true;
       api("POST", "/api/vender/entrega", { ligada: !d.entrega }).then(function (r) { d.entrega = r.ligada; ajustes = true; pinta(); }, function (e) { ajustes = true; falha(frase(e)); });

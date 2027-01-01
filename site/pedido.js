@@ -55,12 +55,6 @@
     d.addEventListener("close", function () { d.remove(); });
     document.body.append(d); d.showModal();
   }
-  // "Vai mais alguma coisa?": gelo primeiro, depois petiscos e refrigerantes que ainda não estão na sacola
-  function htmlMais() {
-    var o = ["outros", "petiscos", "refri"], por = o.map(function (t) { return produtos.filter(function (p) { return p.tipo === t && p.foto && !p.casco && !rascunho.itens[p.cod] && (t !== "outros" || /gelo|carvao/.test(p.acha)); }); }), l = [];
-    for (var i = 0; i < 3; i++) por.forEach(function (g) { if (g[i]) l.push(g[i]); });
-    return l.length < 2 ? "" : '<h2>Vai mais alguma coisa?</h2><ul class="grade mais">' + l.slice(0, 8).map(htmlCartao).join("") + "</ul>";
-  }
   function htmlObs() { return levar() ? '<label class="campo">Observações<textarea id="obs" rows="3" maxlength="150" placeholder="Ex.: o interfone não funciona, ligue quando chegar">' + esc(rascunho.obs) + "</textarea></label>" : ""; }
   function htmlTotal() { return '<dl class="conta"><div><dt>' + un(unidades()) + "</dt><dd>" + brl(total()) + "</dd></div><div><dt>" + (levar() ? "Entrega" : "Retirada na loja") + "</dt><dd>" + (levar() ? brl(taxa()) : "Grátis") + '</dd></div><div class="t"><dt>Total a pagar</dt><dd>' + brl(total() + taxa()) + "</dd></div></dl>"; }
   // cadastro: celular e senha. O erro entra no próprio formulário, sem apagar o que a pessoa escreveu
@@ -191,7 +185,7 @@
     // alterando: o pedido já enviado continua valendo até tocar em Enviar de novo
     var m = rascunho.antes && vista !== "feito" ? '<div class="altera"><p>' + (aviso ? "<b>" + esc(aviso) + "</b> " : "") + 'O pedido que você já enviou vale até você tocar em Enviar de novo.</p><button type="button" data-desiste>Não quero mais alterar</button></div>' : "";
     if (vista === "lista") tela.innerHTML = m + e + fe + '<div class="acha"><div><input id="busca" type="search" autocomplete="off" enterkeyhint="search" aria-label="Procurar produto" placeholder="Procurar produto" value="' + esc(busca) + '"></div><div class="tipos">' + htmlTipos() + '</div></div><div id="produtos">' + htmlProdutos() + "</div>";
-    else if (vista === "pedido") tela.innerHTML = '<h1>' + (rascunho.antes ? "Altere seu pedido" : "Sua sacola") + "</h1>" + fe + m + '<ul class="lista">' + noPedido().map(function (x) { return htmlLinha(x[0]); }).join("") + "</ul>" + '<button class="outro" type="button" data-volta>Colocar outro produto</button>' + htmlMais() + htmlCascos() + htmlReceber() + (conta || levar() ? "" : '<label class="campo">Seu nome<input id="nome" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" maxlength="24" placeholder="Ex.: João" value="' + esc(rascunho.nome) + '"></label><button class="apaga" type="button" data-conta="criar">Criar cadastro e salvar os meus dados</button>') + htmlPagar() + htmlObs() + htmlTotal() + e + '<p class="lei">Venda proibida para menores de 18 anos. Apresente um documento com foto na ' + (levar() ? "entrega" : "retirada") + '.</p><p class="lei">A loja só recebe o seu pedido depois que você tocar em Enviar ' + (rascunho.antes ? "de novo" : "pedido") + ".</p>";
+    else if (vista === "pedido") tela.innerHTML = '<h1>' + (rascunho.antes ? "Altere seu pedido" : "Sua sacola") + "</h1>" + fe + m + '<ul class="lista">' + noPedido().map(function (x) { return htmlLinha(x[0]); }).join("") + "</ul>" + '<button class="outro" type="button" data-volta>Colocar outro produto</button>' + htmlCascos() + htmlReceber() + (conta || levar() ? "" : '<label class="campo">Seu nome<input id="nome" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" maxlength="24" placeholder="Ex.: João" value="' + esc(rascunho.nome) + '"></label><button class="apaga" type="button" data-conta="criar">Criar cadastro e salvar os meus dados</button>') + htmlPagar() + htmlObs() + htmlTotal() + e + '<p class="lei">Venda proibida para menores de 18 anos. Apresente um documento com foto na ' + (levar() ? "entrega" : "retirada") + '.</p><p class="lei">A loja só recebe o seu pedido depois que você tocar em Enviar ' + (rascunho.antes ? "de novo" : "pedido") + ".</p>";
     else if (vista === "conta") tela.innerHTML = htmlConta();
     else if (vista === "endereco") tela.innerHTML = htmlEndereco();
     else if (vista === "nome") tela.innerHTML = "<h1>Mudar o nome</h1>" + form("nome", campo("nome", "Nome e sobrenome", 'value="' + esc(conta.nome) + '" autocomplete="name" autocapitalize="words" maxlength="60" required'), "Salvar");
@@ -287,12 +281,10 @@
     var f = document.querySelector(foco); if (f) f.focus({ preventScroll: true });
   }
   function soma(x) {
-    var novo = !rascunho.itens[x.cod], q = Math.min(MAX, (rascunho.itens[x.cod] || 0) + Number(x.mais));
+    var q = Math.min(MAX, (rascunho.itens[x.cod] || 0) + Number(x.mais));
     if (q > 0) rascunho.itens[x.cod] = q; else delete rascunho.itens[x.cod];
     poe("pedido-rascunho", rascunho);
     if (vista === "pedido" && q <= 0) { if (!unidades()) return history.back(); return pinta(); }
-    // sugestão escolhida na sacola: sobe para a lista do pedido
-    if (vista === "pedido" && novo) { var nm = document.getElementById("nome"); if (nm) rascunho.nome = nm.value; var ul = document.querySelector(".mais"), sl = ul && ul.scrollLeft, sy = scrollY; pinta(); ul = document.querySelector(".mais"); if (ul) ul.scrollLeft = sl; scrollTo(0, sy + document.querySelector(".lista").lastChild.offsetHeight); return; }
     var c = document.querySelector('[data-q="' + CSS.escape(x.cod) + '"]'); c.innerHTML = htmlQtd(porCod[x.cod]);
     var f = c.querySelector('[data-mais="' + x.mais + '"]') || c.querySelector("button"); if (f) f.focus({ preventScroll: true });
     pintaBarra();
