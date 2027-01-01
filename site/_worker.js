@@ -9951,7 +9951,7 @@ const venderPode = (quem, f) => !!f.admin || (Array.isArray(quem) ? quem.include
 const venderEmDinheiro = (pagos, forma, centavos) => pagos ? (pagos.find((p) => p[0] === "Dinheiro") || [0, 0])[1] : forma === "Dinheiro" ? centavos : 0;
 const venderReais = (c) => (c / 100).toFixed(2).replace(".", ",");
 // v2026.12.29zl: quem vende pode mudar o preço de cada unidade em até 70 centavos (Tálisson, 29/12). Item = [código, nome, quantidade, preço do Linx, ajuste em centavos]
-const VENDER_AJUSTE = 70, VENDER_ACRESCIMO = 9, VENDER_BAIXA = 9.7, VENDER_PAPEL = 10.5, VENDER_TODOS = 10.8, VENDER_QR = 11;
+const VENDER_AJUSTE = 70, VENDER_ACRESCIMO = 9, VENDER_BAIXA = 9.7, VENDER_PAPEL = 10.5, VENDER_TODOS = 10.8, VENDER_QR = 11, VENDER_TAXA = 11.2;
 // v2026.12.30x: todos lançam, mas a baixa é só da Juliana e do Tallyson, com o caixa do Linx no nome de um dos dois (Tálisson, 30/12). O programinha lê o nome na tela "Caixa Livre" e confere de novo antes de cada baixa
 const venderPalavras = (n) => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z]+/).filter((x) => x && !/^(d[aeo]s?|e)$/.test(x)).map((x) => x.replace(/th/g, "t").replace(/y/g, "i").replace(/(.)\1/g, "$1")); // Tallyson, Thalisson e Tálisson dão a mesma palavra
 async function venderCaixa(db, sessao, ligado) {
@@ -10234,15 +10234,11 @@ const CLI_TABELAS = [
   "CREATE INDEX IF NOT EXISTS vendas_quem ON vendas_montadas(quem)",
 ];
 const TERMOS_VERSAO = "2027-01-01", CLI_DIAS = 180, CLI_COOKIE = "sbcliente", ENTREGA_TAXA = 700;
-// sem o produto TAXA DE ENTREGA no Linx, a taxa fica só aqui: o cliente, o papel e o motoqueiro veem o total com ela, e o Linx recebe só os produtos (como no Zé)
+// v2027.01.01zl (pedido do Tálisson): a taxa faz parte do pedido no Linx, como acréscimo, igual ao iFood. Não precisa de produto cadastrado.
+// Aqui ela é o item de código TAXA; o programinha 11.2 põe os R$ 7,00 no campo Desconto $ (com menos na frente) do produto de maior valor
 const TAXA_FORA = "TAXA", TAXA_FORA_ITEM = [TAXA_FORA, "TAXA DE ENTREGA", 0, ENTREGA_TAXA / 100];
-function semTaxaFora(v) {
-  const itens = JSON.parse(v.itens), fora = itens.filter((x) => x[0] === TAXA_FORA).reduce((a, x) => a + Math.round(x[3] * 100) * x[2] + (x[4] || 0) * x[2], 0);
-  if (!fora) return v;
-  const pagos = v.pagos ? JSON.parse(v.pagos) : null;
-  if (pagos) pagos.sort((a, b) => b[1] - a[1])[0][1] -= fora;
-  return { ...v, centavos: v.centavos - fora, recebido: v.recebido ? v.recebido - fora : 0, itens: JSON.stringify(itens.filter((x) => x[0] !== TAXA_FORA)), pagos: pagos ? JSON.stringify(pagos.filter((x) => x[1] > 0)) : null };
-}
+const PRECISA_TAXA = `Para a taxa de entrega entrar no Linx, abra a versão ${VENDER_TAXA} do programinha no computador do caixa.`;
+const taxaForaDe = (itens) => itens.reduce((a, x) => a + (x[0] === TAXA_FORA ? Math.round(x[3] * 100) * x[2] : 0), 0);
 // cigarro não vai em entrega: só retirada no balcão, com documento
 const ENTREGA_FORA = /\b(cigarros?|palheiros?|charutos?|tabaco|fumo)\b/;
 const semAcento = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -10419,7 +10415,6 @@ function lojaMudou(velha, itens) {
 }
 const cliNomeProduto = (n) => String(n).toLowerCase().replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase());
 // Entrega: começa DESLIGADA até a loja estar pronta para receber (administrador liga). Taxa única, só em Crateús, sem pedido mínimo; o motoqueiro leva a maquininha (Tálisson, 01/01).
-// A taxa entra no pedido como um produto do Linx ("TAXA DE ENTREGA", R$ 7,00), então o lançamento, os códigos e o total funcionam sem mudar o programinha do caixa.
 // Loja aberta ou fechada é o mesmo botão para tudo (meta pedido_qr_off): fechada, o cliente vê os produtos e não consegue enviar
 const entregaCfg = async (db) => ({ ligada: false, cidade: "Crateús", ...((await lerMeta(db, "entrega_cfg")) || {}) });
 const entregaPublica = (c) => (c.ligada && c.produto ? { taxa: ENTREGA_TAXA, cidade: c.cidade } : null);
@@ -10445,6 +10440,7 @@ async function entregaLigar(db, sessao, ligada) {
     const l = (((await lerMeta(db, "estoque_linx")) || {}).itens || []).filter((x) => ehTaxa(x) && /\bentrega\b/.test(semAcento(x[1]))), x = l.find((i) => Math.round(i[3] * 100) === ENTREGA_TAXA);
     if (!x && l.length) throw new Erro(409, `no Linx, "${l[0][1]}" não está com o preço de R$ 7,00. Corrija e leia os preços de novo`);
     produto = x ? x[0] : TAXA_FORA;
+    if (!x && ((await lerMeta(db, "vender_versao")) || 0) < VENDER_TAXA) throw new Erro(409, `antes de ligar, abra a versão ${VENDER_TAXA} do programinha no computador do caixa, é ela que põe a taxa de R$ 7,00 no Linx`);
   } else produto = ((await lerMeta(db, "entrega_cfg")) || {}).produto || null; // desligou: os pedidos abertos continuam com a taxa
   await db.batch([sqlMeta(db, "entrega_cfg", { ...((await lerMeta(db, "entrega_cfg")) || {}), ligada, produto }), sqlRegistro(db, sessao.nome, null, ligada ? "ligou a entrega no aplicativo do cliente" : "desligou a entrega no aplicativo do cliente", {})]);
   return { ok: true, ligada };
@@ -10613,14 +10609,19 @@ async function venderPrograma(db, req, caminho, d, env) {
     }
     const v0 = await db.prepare(`UPDATE vendas_montadas SET envio=CASE envio WHEN 'bfila' THEN 'bmontando' ELSE 'montando' END, envio_ms=?, envio_det=NULL, envio_pct=10, envio_passo=NULL WHERE id=(SELECT id FROM vendas_montadas WHERE envio IN ${filas} AND status='esperando' ORDER BY envio='bfila' DESC, envio_ms, id LIMIT 1) AND envio IN ${filas} RETURNING *`).bind(Date.now()).first();
     if (!v0) return { venda: null, esperou: esperar };
-    const v = semTaxaFora(v0);
+    const v = v0, taxa = v.envio === "bmontando" ? 0 : taxaForaDe(JSON.parse(v.itens));
+    if (taxa && versao < VENDER_TAXA) {
+      await db.prepare("UPDATE vendas_montadas SET envio='erro', envio_det=?, envio_ms=? WHERE id=? AND envio='montando'").bind(PRECISA_TAXA, Date.now(), v.id).run();
+      await venderLote(db);
+      return { venda: null, esperou: false };
+    }
     const puro = (s) => String(s).normalize("NFD").replace(/[^\x20-\x7e]/g, "");
     if (v.envio === "bmontando") return { venda: { id: v.id, baixa: true, imprimir: v.tipo === "balcao", caixa: ((await lerMeta(db, "vender_caixa")) || {}).nome || "", centavos: v.centavos, forma: puro(v.pagos ? JSON.parse(v.pagos).map((p) => `${p[0]} ${venderReais(p[1])}`).join(" + ") : v.forma), itens: [] } };
     // desconto e acréscimo vão no campo Desconto $ do Linx (acréscimo com menos na frente). Programinha antes da v9.0 não sabe pôr acréscimo: aí vai como recado para a hora da baixa
-    const itens = JSON.parse(v.itens), sabe = versao >= VENDER_ACRESCIMO, aj = sabe ? { acrescimo: 0 } : venderAjustes(itens), pagos = v.pagos ? JSON.parse(v.pagos) : null;
+    const itens = JSON.parse(v.itens).filter((x) => x[0] !== TAXA_FORA), leva = taxa ? itens.reduce((m, x, i) => ((x[3] || 0) * x[2] > (itens[m][3] || 0) * itens[m][2] ? i : m), 0) : -1, sabe = versao >= VENDER_ACRESCIMO, aj = sabe ? { acrescimo: 0 } : venderAjustes(itens), pagos = v.pagos ? JSON.parse(v.pagos) : null;
     const troco = v.recebido ? ` ${pagos ? "deu " : ""}${venderReais(v.recebido)} troco ${venderReais(v.recebido - venderEmDinheiro(pagos, v.forma, v.centavos))}` : "";
     const paga = pagos ? pagos.map((p) => `${p[0]} ${venderReais(p[1])}${p[0] === "Dinheiro" ? troco : ""}`).join(" + ") : v.forma + troco;
-    return { venda: { id: v.id, tipo: v.tipo, obs: puro(`${aj.acrescimo ? "ACRESCIMO " + venderReais(aj.acrescimo) + " NA BAIXA - " : ""}${v.tipo === "ifood" ? "iFood " + v.pedido : "Balcao"} - ${paga} - site ${v.id}`), nome: v.tipo === "ifood" ? "IFOOD " + v.pedido : "BALCAO", centavos: v.centavos - aj.acrescimo, itens: itens.map((x) => ({ cod: x[0], nome: puro(x[1]), q: x[2], desc: sabe ? -(x[4] || 0) : Math.max(0, -(x[4] || 0)) })) } };
+    return { venda: { id: v.id, tipo: v.tipo, obs: puro(`${aj.acrescimo ? "ACRESCIMO " + venderReais(aj.acrescimo) + " NA BAIXA - " : ""}${v.tipo === "ifood" ? "iFood " + v.pedido : "Balcao"}${taxa ? " - ENTREGA " + venderReais(taxa) : ""} - ${paga} - site ${v.id}`), nome: v.tipo === "ifood" ? "IFOOD " + v.pedido : "BALCAO", centavos: v.centavos - aj.acrescimo, itens: itens.map((x, i) => ({ cod: x[0], nome: puro(x[1]), q: x[2], desc: sabe ? -(x[4] || 0) : Math.max(0, -(x[4] || 0)), ...(i === leva ? { taxa } : {}) })) } };
   }
   if (caminho === "/api/robo/vender/papel") {
     const r = await db.prepare("UPDATE vendas_montadas SET papel=?, papel_det=?, papel_ms=? WHERE id=? AND papel='indo' RETURNING id").bind(d.ok === true ? "ok" : "erro", d.ok === true ? null : String(d.det || "A impressora não respondeu.").slice(0, 200), Date.now(), Number(d.id)).first();
@@ -10846,8 +10847,8 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     const [l, { pc, cx }, [e, qrOff, temPc, versaoPc, fora, imps, impQuer]] = await Promise.all([lista, caixa, outros]);
     const entregas = await entregasDe(db, (l.results || []).map((x) => x.id));
     if (so) return { pc, lote, entregas, versaoPc: (await lerMeta(db, "vender_versao")) || 0, caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, esperando: (l.results || []).map(ler) };
-    const cfgE = await entregaCfg(db), semLinx = cfgE.produto === TAXA_FORA, taxas = semLinx ? (await db.prepare("SELECT COALESCE(SUM(p.taxa),0) AS c, COUNT(*) AS n FROM entrega_rota r JOIN pedido_entrega p ON p.id=r.id WHERE r.dia=? AND r.estado='entregue'").bind(mbHojeAs6()).first()) : null;
-    return { pc, lote, entregas, entrega: !!entregaPublica(cfgE), ...(taxas ? { taxas } : {}), caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, qr: !qrOff, temPc: !!temPc, versaoPc: versaoPc || 0, papel: imps && imps.l.length ? { l: imps.l, usa: impQuer === "nao" ? "nao" : papelImpressora(imps, impQuer) } : null, quando: (e && e.quando) || null, fora: Object.keys(fora), produtos: [...((e && e.itens) || []), ...(semLinx ? [TAXA_FORA_ITEM] : [])].map((x) => [x[0], x[1], x[2], x[3] || null]), esperando: (l.results || []).map(ler) };
+    const cfgE = await entregaCfg(db), semLinx = cfgE.produto === TAXA_FORA;
+    return { pc, lote, entregas, entrega: !!entregaPublica(cfgE), caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, qr: !qrOff, temPc: !!temPc, versaoPc: versaoPc || 0, papel: imps && imps.l.length ? { l: imps.l, usa: impQuer === "nao" ? "nao" : papelImpressora(imps, impQuer) } : null, quando: (e && e.quando) || null, fora: Object.keys(fora), produtos: [...((e && e.itens) || []), ...(semLinx ? [TAXA_FORA_ITEM] : [])].map((x) => [x[0], x[1], x[2], x[3] || null]), esperando: (l.results || []).map(ler) };
   }
   if (metodo === "POST" && caminho === "/api/vender") {
     const d = await corpo();
