@@ -247,16 +247,20 @@
     g.ate = x.id; grava(g); pinta();
     return toca().then(function () { pinta(); return !mudo; });
   }
+  // v2027.01.01p: o servidor segura a resposta até chegar pedido, então o aviso aparece em 1 ou 2 segundos. Resposta que não volta em 20 s é largada: antes, uma travada parava o aviso
+  var max = null, pausa = 0;
   function confere() {
     var s = sessao();
     if (!s || !document.body.classList.contains("vd-pode")) { lista = []; junto = false; porque = ""; sim = 0; return pinta(); }
-    if (ocupado) return;
-    ocupado = true;
+    if (ocupado || Date.now() < pausa) return;
+    ocupado = true; pausa = Date.now() + 1000;
     inscreve();
     if (indo.some(parou)) segue(true); // alguém pode ter resolvido pelo Vender
-    fetch("/api/vender/novos", { headers: { "X-Sessao": encodeURIComponent(s.t) } }).then(function (r) { return r.ok ? r.json() : null; }).then(function (r) {
+    fetch("/api/vender/novos" + (max === null ? "" : "/" + max), { headers: { "X-Sessao": encodeURIComponent(s.t) }, signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined }).then(function (r) { return r.ok ? r.json() : null; }).then(function (r) {
       ocupado = false;
+      if (!r || typeof r.max !== "number") pausa = Date.now() + 10000;
       if (!r) return;
+      max = typeof r.max === "number" ? r.max : null;
       // o recado de erro de um pedido fica até a próxima tentativa
       lista = r.pedidos.map(function (p) { var a = lista.find(function (x) { return x.id === p.id; }); if (a && a.erro) p.erro = a.erro; return p; });
       junto = !!r.junto; porque = r.porque || "";
@@ -264,11 +268,11 @@
       // primeira vez neste computador: o que já estava esperando não é novidade
       if (!g) { grava({ ate: maior, vistos: lista.map(function (p) { return p.id; }) }); return pinta(); }
       var novos = lista.filter(function (p) { return p.id > g.ate; });
-      if (novos.length) { g.ate = maior; grava(g); toca().then(function () { pinta(); }); novos.forEach(foraDoSite); }
+      if (novos.length) { g.ate = maior; grava(g); toca().then(function () { pinta(); }); novos.forEach(foraDoSite); if (window.venderNovo) window.venderNovo(); }
       if (!lista.length) aviso = "";
       pinta(); limpa();
       if (abrirAoChegar) { var q = abrirAoChegar; abrirAoChegar = 0; abre(q); }
-    }, function () { ocupado = false; });
+    }, function () { ocupado = false; pausa = Date.now() + 5000; });
   }
   // clicou na notificação com o site fechado: ele abre em /#pedido-123 e vai direto ao pedido
   var m = /^#pedido-(\d+)$/.exec(location.hash), abrirAoChegar = m ? Number(m[1]) : 0;
@@ -324,9 +328,9 @@ var p = permissao();
   document.head.appendChild(css);
   // o relógio fica num worker: com o site atrás do Linx, o navegador deixaria o relógio comum correr só uma vez por minuto
   try {
-    var w = new Worker(URL.createObjectURL(new Blob(["setInterval(function(){postMessage(0)},10000)"], { type: "text/javascript" })));
+    var w = new Worker(URL.createObjectURL(new Blob(["setInterval(function(){postMessage(0)},1000)"], { type: "text/javascript" })));
     w.onmessage = confere;
-  } catch (e) { setInterval(confere, 10000); }
+  } catch (e) { setInterval(confere, 1000); }
   setTimeout(confere, 3000);
   if (indo.length) { indo.forEach(function (p) { if (p.envio === "baixada") setTimeout(tiraIndo, 3000, p.id); }); pinta(); segue(); }
 })();

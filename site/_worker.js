@@ -10124,15 +10124,20 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     return { codigo };
   }
   // v2026.12.31d: pedidos do QR Code que ninguém abriu ainda, para o aviso com som no computador (avisos-pedido.js pergunta a cada 10 s)
-  if (metodo === "GET" && caminho === "/api/vender/novos") {
+  // v2027.01.01p: com o último número visto (/novos/123), espera na linha até 8 segundos e responde assim que entra pedido. MAX(id) lê uma linha só do banco
+  const mN = /^\/api\/vender\/novos(?:\/(\d+))?$/.exec(caminho);
+  if (metodo === "GET" && mN) {
+    const ultimo = async () => ((await db.prepare("SELECT MAX(id) AS m FROM vendas_montadas").first()) || {}).m || 0;
+    let max = await ultimo();
+    for (let i = 0; mN[1] && i < 8 && max === Number(mN[1]); i++) { await new Promise((ok) => setTimeout(ok, 1000)); max = await ultimo(); }
     const l = await db.prepare("SELECT id, cliente, forma, itens, centavos FROM vendas_montadas WHERE status='esperando' AND envio='' AND origem IS NOT NULL ORDER BY id LIMIT 30").all();
     const pedidos = (l.results || []).map((x) => { const itens = JSON.parse(x.itens); return { id: x.id, cliente: x.cliente, un: itens.reduce((s, i) => s + i[2], 0), centavos: x.centavos, forma: x.forma, ...avisoItens(itens) }; });
     // v2027.01.01n: "Lançar e dar baixa" no próprio aviso, com a mesma regra do Vender (podeJunto)
-    if (!pedidos.length) return { pedidos, junto: false };
+    if (!pedidos.length) return { pedidos, max, junto: false };
     // sem o botão, diz o motivo para quem costuma dar baixa (01p)
     const pc = await pcLigado(), cx = await venderCaixa(db, sessao, pc), novo = ((await lerMeta(db, "vender_versao")) || 0) >= VENDER_BAIXA, junto = pc && novo && cx.eu;
     const porque = junto || !(sessao.admin || /^(juliana|tales|talison)$/.test(venderPalavras(sessao.nome)[0] || "")) ? "" : !pc ? "Para dar baixa daqui, abra o programinha do caixa." : !novo ? "Para dar baixa daqui, abra a versão nova do programinha." : !cx.nome ? "Para dar baixa daqui, deixe o Linx em Caixa Livre." : !cx.deles ? "O caixa do Linx está no nome de " + cx.nome + ", por isso não dá baixa daqui." : "Este acesso não dá baixa. Entre como Juliana ou Tallyson.";
-    return { pedidos, junto, porque };
+    return { pedidos, max, junto, porque };
   }
   // v2026.12.31e: este computador recebe a notificação do sistema quando chega pedido, mesmo com o site fechado
   if (caminho === "/api/vender/avisos") {

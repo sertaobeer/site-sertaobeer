@@ -292,24 +292,33 @@ body:not(.vd-pode) .pb-vender { display: none; }
 
 /* v2026.12.31a: vagas de atendimento no balcão (31d: dez) */
 .vd-ini .vd-a:has(.vd-vagas) { grid-template-columns: minmax(0, 1fr); }
-.vd-vagas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.vd-vaga { display: grid; align-content: center; justify-items: center; gap: 0; min-width: 0; min-height: 104px; padding: 10px 12px; border: 2px dashed #b9b9c0; border-radius: 14px; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
-.vd-vaga i { font-style: normal; font-size: 32px; font-weight: 300; line-height: 1.1; }
-.vd-vaga.on { align-content: start; justify-items: start; gap: 1px; border: 1px solid #b9b9c0; background: var(--surface); color: var(--ink); text-align: left; }
-.vd-vaga.on b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 800; }
-.vd-vaga.on strong { font-size: 15px; font-variant-numeric: tabular-nums; }
-.vd-vaga.on span { color: var(--muted); font-size: 12.5px; }
-.vd-vaga.on small { max-width: 100%; box-sizing: border-box; margin-top: 4px; padding: 2px 7px; border-radius: 6px; background: #ececef; color: #0e0e10; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vd-vaga.on small.y { background: #ffcc00; }
-.vd-vaga.on small.g { background: #0a7d3e; color: #fff; }
-.vd .vd-vaga.on small.r { background: #c4170c; color: #fff !important; }
-.vd-vw { display: grid; grid-template-rows: 1fr auto; min-width: 0; }
-.vd-vw .vd-vaga.on { border-bottom: 0; border-radius: 14px 14px 0 0; }
-.vd-rap { min-height: 44px; padding: 4px 8px; border: 0; border-radius: 0 0 14px 14px; color: #fff; font: inherit; font-size: 13.5px; font-weight: 700; line-height: 1.2; cursor: pointer; }
-.vd-rap.y { background: #ffcc00; color: #0e0e10; }
-.vd-rap.g { background: #15803d; }
-.vd-rap.sim { background: #0e0e10; color: #ffcc00; }
-.vd-rap:disabled { opacity: .5; }
+/* v2027.01.01p: pedidos abertos com a cara do aviso do canto, sem o amarelo no quadro todo */
+.vd-vagas { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.vd-kc { display: flex; flex-direction: column; min-width: 0; border: 1px solid #d5d5da; border-radius: 12px; background: var(--surface); overflow: hidden; }
+.vd-kt { display: flex; flex: 1; flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; padding: 11px 14px 10px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.vd-kt .n { display: flex; align-items: baseline; gap: 10px; }
+.vd-kt .n b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 800; letter-spacing: -.02em; }
+.vd-kt .n strong { font-size: 16px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.vd-kt small { font-size: 12.5px; color: var(--muted); }
+.vd-kt small.y { color: #7a5b00; font-weight: 600; }
+.vd-kt small.g { color: #12703a; font-weight: 600; }
+.vd-kt small.r { color: #b42318; font-weight: 700; }
+.vd-kt .p { display: grid; gap: 2px; margin-top: 7px; font-size: 13.5px; line-height: 1.35; }
+.vd-kt .p > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vd-kt .p b { display: inline-block; min-width: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.vd-kp { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 14px; padding: 8px 0 11px; border-top: 1px solid #e4e4e8; }
+.vd-kp p { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 700; }
+.vd-kp.s p { flex: 1 0 100%; }
+.vd-kp.s button { flex: 1; }
+.vd-kp button { min-height: 34px; padding: 0 12px; border: 1px solid #0e0e10; border-radius: 8px; background: #fff; color: #0e0e10; font: inherit; font-size: 13px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.vd-kp button.k { background: #0e0e10; color: #fff; }
+.vd-kp button:disabled { opacity: .5; }
+.vd .vd-nt { margin: 18px 0 8px; }
+.vd-novas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.vd-vaga { display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 0; min-height: 46px; padding: 6px 10px; border: 1px dashed #b9b9c0; border-radius: 10px; background: none; color: var(--muted); font: inherit; font-size: 13.5px; cursor: pointer; }
+.vd-vaga i { font-style: normal; font-size: 20px; font-weight: 400; line-height: 1; }
+@media (hover: hover) { .vd-kt:hover { background: #f7f7f8; } .vd-kp button:hover { background: #f1f1f3; } .vd-kp button.k:hover { background: #33333a; } .vd-vaga:hover { border-color: #0e0e10; color: #0e0e10; } }
+@media (pointer: coarse) { .vd-kp button { min-height: 42px; } }
 .vd-if { min-height: 44px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .vd-cli { font-size: 17px; font-weight: 700; }
 .modal .vd .vd-cli input { min-height: 52px; margin-top: 8px; font-size: 20px; }
@@ -317,9 +326,8 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-larga .vd-link { color: var(--muted); }
 .vd-vai { margin: 2px 0; font-size: 16px; }
 @media (min-width: 1001px) {
-  .vd-vagas { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
-  .vd-vaga { min-height: 120px; padding: 14px 18px; }
-  .vd-vaga.on b { font-size: 20px; }
+  .vd-vagas { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+  .vd-novas { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .vd-if { justify-self: start; padding: 0 22px; }
   .modal .vd .vd-esp li { grid-template-columns: 140px minmax(0, 1fr) minmax(170px, 250px) 90px 348px; }
 }
@@ -381,7 +389,7 @@ body:not(.vd-pode) .pb-vender { display: none; }
   .vd-ach .foto { grid-row: 1; width: 48px; height: 56px; }
   .vd-ach .vd-esc { grid-column: 3; }
 }
-@media (max-width: 1000px) { .vd-vaga:not(:has(b)) { min-height: 66px; padding-block: 6px; } }
+
 /* quem pode dar a baixa, quando não é quem está logado */
 .vd-quembaixa { margin: 0; padding: 12px 14px; border: 2px solid #ffcf00; border-radius: 12px; background: #fff; font-size: 14px; line-height: 1.4; }
 .vd-quembaixa b { display: block; font-size: 16px; }
