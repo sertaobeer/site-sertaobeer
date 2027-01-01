@@ -19,25 +19,86 @@
     som.currentTime = 0;
     return som.play().then(function () { mudo = false; }, function () { mudo = true; });
   }
+  /* v2027.01.01m (Tálisson, 01/01): o aviso mostra os produtos e o pagamento, e Juliana e Tallyson lançam e dão baixa ali mesmo (a mesma regra e a mesma
+     pergunta do Vender). Depois do toque, o quadro acompanha até o fim; indo = os pedidos em andamento, guardados na aba para não sumirem se a página atualizar */
+  var junto = false, sim = 0, simEm = 0, simFim = 0, foco = 0, indo = leIndo(), volta = 0;
+  function leIndo() { try { return JSON.parse(sessionStorage.getItem("qr-indo") || "[]"); } catch (e) { return []; } }
+  function gravaIndo() { try { sessionStorage.setItem("qr-indo", JSON.stringify(indo)); } catch (e) { /* sem espaço */ } }
+  function tiraIndo(id) { indo = indo.filter(function (p) { return p.id !== id; }); gravaIndo(); pinta(); }
   function texto(p) { return p.un + (p.un === 1 ? " item" : " itens") + ", " + brl(p.centavos); }
   function visto(id) {
     var g = le() || { ate: 0, vistos: [] };
     if (g.vistos.indexOf(id) < 0) g.vistos.push(id);
     g.vistos = g.vistos.slice(-60); grava(g); pinta();
   }
+  function acento(t) { return String(t || "").replace(/\bJa\b/g, "Já").replace(/\bNao\b/g, "Não").replace(/\bnao\b/g, "não").replace(/\bja\b/g, "já"); }
+  function nomeDe(i) { return window.PRODUTO_FOTO ? window.PRODUTO_FOTO.ficha(i[0], i[1]).nome : i[1]; }
+  var XIS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  function fecha(id, nome, attr) { return '<button type="button" class="qa-x" ' + (attr || "data-qa-x") + '="' + id + '" aria-label="Fechar o aviso de ' + esc(nome) + '">' + XIS + "</button>"; }
+  // o pedido inteiro; os outros que estão esperando ficam em uma linha e abrem ao clicar
+  function htmlPedido(p) {
+    var it = p.itens || [], resto = (p.tipos || 0) - it.length, pergunta = junto && sim === p.id;
+    return '<div class="qa-c qa-q"><div class="qa-h"><small>Chegou um pedido</small><b>' + esc(p.cliente) + "</b></div>" + fecha(p.id, p.cliente) +
+      (it.length ? "<ul>" + it.map(function (i) { return "<li><b>" + i[2] + "x</b><span>" + esc(nomeDe(i)) + "</span></li>"; }).join("") + (resto > 0 ? "<li><b></b><span>e mais " + resto + (resto === 1 ? " produto" : " produtos") + "</span></li>" : "") + "</ul>" : "") +
+      '<dl><div><dt>Pagamento</dt><dd>' + esc(p.forma || "Veja no pedido") + "</dd></div><div><dt>" + p.un + (p.un === 1 ? " item" : " itens") + "</dt><dd>" + brl(p.centavos) + "</dd></div></dl>" +
+      (p.erro ? '<p class="qa-e">' + esc(p.erro) + "</p>" : "") +
+      (pergunta ? '<p class="qa-s">Recebeu ' + brl(p.centavos) + " em " + esc(p.forma) + '? A nota sai na hora.</p><div class="qa-f"><button type="button" data-qa-nsim>Ainda não</button><button type="button" class="p" data-qa-sim="' + p.id + '">Confirmar</button></div>'
+        : '<div class="qa-f"><button type="button" class="' + (junto ? "" : "p") + '" data-qa="' + p.id + '">Abrir pedido</button>' + (junto ? '<button type="button" class="p" data-qa-junto="' + p.id + '">Lançar e dar baixa</button>' : "") + "</div>") + "</div>";
+  }
+  function htmlLinha(p) { return '<div class="qa-c qa-o"><button type="button" data-qa-foco="' + p.id + '"><b>' + esc(p.cliente) + "</b><span>" + brl(p.centavos) + (p.forma ? ", " + esc(p.forma) : "") + "</span></button>" + fecha(p.id, p.cliente) + "</div>"; }
+  function htmlIndo(p) {
+    var e = p.envio, ruim = e === "erro" || e === "registrada", fim = e === "baixada", dois = e === "bfila" || e === "bmontando";
+    return '<div class="qa-c qa-i' + (ruim ? " r" : fim ? " g" : "") + '"><div><b>' + esc(p.cliente) + ", " + brl(p.centavos) + "</b><span>" +
+      (fim ? "Pronto, venda finalizada no Linx" : e === "erro" ? "Não foi para o Linx" : e === "registrada" ? "Está no Linx, mas falta dar baixa" : dois ? "2 de 2: dando baixa" : "1 de 2: lançando no Linx") + "</span>" +
+      (ruim && p.det ? "<span>" + esc(acento(p.det)) + "</span>" : "") + (ruim || fim ? "" : '<i><u style="width:' + Math.round((dois ? 50 : 0) + (p.pct || 0) / 2) + '%"></u></i>') +
+      (ruim ? '<button type="button" data-qa-ver="' + p.id + '">Abrir pedido</button>' : "") + "</div>" + fecha(p.id, p.cliente, "data-qa-tira") + "</div>";
+  }
+  // 1º toque pergunta se recebeu. A resposta só vale depois de meio segundo, para um clique duplo não lançar sem querer
+  function arma(id) {
+    sim = id; simEm = Date.now(); clearTimeout(simFim); simFim = setTimeout(function () { sim = 0; pinta(); }, 12000);
+    lista.forEach(function (p) { delete p.erro; }); pinta();
+  }
+  function lanca(id) {
+    var s = sessao(), p = lista.find(function (x) { return x.id === id; });
+    if (!s || !p || sim !== id || Date.now() - simEm < 500) return;
+    clearTimeout(simFim); sim = 0;
+    var eu = { id: id, cliente: p.cliente, centavos: p.centavos, envio: "fila" };
+    indo = indo.concat([eu]); gravaIndo(); pinta();
+    fetch("/api/vender/" + id + "/enviar-e-baixar", { method: "POST", headers: { "X-Sessao": encodeURIComponent(s.t), "Content-Type": "application/json" }, body: "{}" }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.erro || "o site respondeu " + r.status); return j; });
+    }).then(function () { visto(id); segue(); }, function (e) {
+      // sem resposta: pode ter chegado ao servidor. Confere antes de oferecer o botão de novo
+      var volta1 = function () { var t = String(e.message); p = lista.find(function (x) { return x.id === id; }) || p; p.erro = /fetch|network/i.test(t) ? "Sem internet. Tente de novo." : t.charAt(0).toUpperCase() + t.slice(1) + "."; tiraIndo(id); };
+      busca(id, s).then(function (v) { if (!v || !v.envio) return volta1(); visto(id); segue(); }, volta1);
+    });
+  }
+  function busca(id, s) { return fetch("/api/vender/" + id, { headers: { "X-Sessao": encodeURIComponent(s.t) } }).then(function (r) { if (!r.ok) throw new Error("o site respondeu " + r.status); return r.json(); }).then(function (r) { return r.venda; }); }
+  function parou(p) { return /^(erro|registrada|baixada)$/.test(p.envio); }
+  function segue(todos) {
+    clearTimeout(volta);
+    var s = sessao(), l = indo.filter(function (p) { return !parou(p) || (todos && p.envio !== "baixada"); });
+    if (!s || !l.length) return;
+    Promise.all(l.map(function (p) {
+      return busca(p.id, s).then(function (v) {
+        if (v.status === "cancelada") return tiraIndo(p.id);
+        p.envio = v.status === "lancada" ? "baixada" : v.envio || "erro"; p.det = v.envio_det || ""; p.pct = v.envio_pct || 0;
+        if (p.envio === "baixada") setTimeout(tiraIndo, 8000, p.id);
+      }, function () { /* sem internet: tenta na próxima volta */ });
+    })).then(function () { gravaIndo(); pinta(); if (indo.some(function (p) { return !parou(p); })) volta = setTimeout(segue, 1500); });
+  }
   function abre(id) {
     if (!window.venderAbrePedido || window.venderAbrePedido(id) === false) { aviso = "Termine ou cancele a venda aberta e clique de novo."; return pinta(); }
-    aviso = ""; visto(id);
+    aviso = ""; indo = indo.filter(function (p) { return p.id !== id; }); gravaIndo(); visto(id);
   }
   function jaDisseNao() { try { return Date.now() - Number(localStorage.getItem("qr-aviso-nao") || 0) < 86400000; } catch (e) { return false; } }
   function pinta() {
-    var g = le() || { vistos: [] }, l = lista.filter(function (p) { return g.vistos.indexOf(p.id) < 0; }), h = "";
+    var g = le() || { vistos: [] }, l = lista.filter(function (p) { return g.vistos.indexOf(p.id) < 0 && !indo.some(function (x) { return x.id === p.id; }); }), h = "";
     if (l.length) {
-      h = l.slice(0, 3).map(function (p) {
-        return '<div class="qa-c"><button type="button" class="qa-a" data-qa="' + p.id + '"><small>Chegou um pedido</small><b>' + esc(p.cliente) + "</b><span>" + texto(p) + '</span><em>Abrir pedido</em></button><button type="button" class="qa-x" data-qa-x="' + p.id + '" aria-label="Fechar o aviso de ' + esc(p.cliente) + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>';
-      }).join("") + (l.length > 3 ? '<p class="qa-m">Mais ' + (l.length - 3) + " esperando no Vender</p>" : "") +
+      var f = l.find(function (p) { return p.id === foco; }) || l[0];
+      h = l.slice(0, 3).concat(l.indexOf(f) > 2 ? [f] : []).map(function (p) { return p === f ? htmlPedido(p) : htmlLinha(p); }).join("") + (l.length > 3 ? '<p class="qa-m">Mais ' + (l.length - 3) + " esperando no Vender</p>" : "") +
         (aviso ? '<p class="qa-m">' + aviso + "</p>" : mudo ? '<p class="qa-m">O navegador segurou o som. Clique em qualquer lugar da página para ligar.</p>' : "");
     }
+    h = indo.map(htmlIndo).join("") + h;
     if (!h && permissao() === "default" && document.body.classList.contains("vd-pode") && !jaDisseNao())
       h = '<div class="qa-c qa-p"><button type="button" class="qa-a" data-qa-liga><b>Avisar pedido novo no Windows</b><span>Aparece mesmo com você em outra página.</span><em>Ligar o aviso</em></button><button type="button" class="qa-x" data-qa-nao aria-label="Agora não"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>';
     if (!h && permissao() === "granted" && document.body.classList.contains("vd-pode") && !teste && !jaTestou())
@@ -49,10 +110,13 @@
       // o aviso de conta paga usa o mesmo canto e fica em cima deste (pix.css)
       if (window.ResizeObserver) new ResizeObserver(function () { document.documentElement.style.setProperty("--qa-h", caixa.offsetHeight ? caixa.offsetHeight + 10 + "px" : "0px"); }).observe(caixa); }
     caixa.innerHTML = h;
+    // quem está no teclado continua no quadro depois do 1º toque
+    if (sim && sim !== focado) { var c = caixa.querySelector("[data-qa-nsim]"); if (c) c.focus({ preventScroll: true }); }
+    focado = sim;
   }
   function quadro(t, s, b) { return '<div class="qa-c qa-p"><button type="button" class="qa-a" data-qa-teste><b>' + t + "</b><span>" + s + "</span><em>" + b + '</em></button><button type="button" class="qa-x" data-qa-fim aria-label="Agora não"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>'; }
   // teste de verdade: o pedido sai do servidor, passa pelo Google e volta para este computador. Assim dá para saber onde parou
-  var teste = null, relogio = 0;
+  var teste = null, relogio = 0, focado = 0;
   var WINDOWS = "<span>Para liberar:</span><ol><li>Aperte as teclas <b>Windows</b> e <b>I</b>.</li><li>Entre em <b>Sistema</b> e depois em <b>Notificações</b>.</li><li>Ligue <b>Notificações</b> e, na lista de baixo, <b>Google Chrome</b>.</li><li>Desligue <b>Não incomodar</b> e, em <b>Ativar não incomodar automaticamente</b>, desmarque tudo.</li></ol>";
   function jaTestou() { try { return !!localStorage.getItem("qr-teste-4"); } catch (e) { return true; } }
   function marcaTeste() { try { localStorage.setItem("qr-teste-4", "1"); } catch (e) { /* sem espaço */ } }
@@ -93,6 +157,13 @@
   function clique(ev) {
     var b = ev.target.closest("button");
     if (!b) return;
+    var x = b.dataset;
+    if (x.qaJunto) return arma(Number(x.qaJunto));
+    if (x.qaSim) return lanca(Number(x.qaSim));
+    if (x.qaNsim !== undefined) { clearTimeout(simFim); sim = 0; return pinta(); }
+    if (x.qaFoco) { foco = Number(x.qaFoco); sim = 0; return pinta(); }
+    if (x.qaTira) return tiraIndo(Number(x.qaTira));
+    if (x.qaVer) return abre(Number(x.qaVer));
     if (b.dataset.qaTeste !== undefined) testar();
     else if (b.dataset.qaViu) { viu[b.dataset.qaViu] = !viu[b.dataset.qaViu]; pergunta(); }
     else if (b.dataset.qaSalva !== undefined) salva();
@@ -103,10 +174,10 @@
   // a mesma notificação que chega pelo servidor: a etiqueta igual faz uma ficar no lugar da outra
   function foraDoSite(p) {
     if (permissao() !== "granted") return; // sempre, mesmo com o site na frente (dois monitores)
-    var t = "Chegou um pedido: " + p.cliente, o = { body: texto(p) + ". Clique para abrir.", icon: "/icones/icone-192.png" };
+    var t = "Chegou um pedido: " + p.cliente, o = { body: texto(p) + (p.forma ? ", " + p.forma : "") + ". Clique para abrir.", icon: "/icones/icone-192.png" };
     function direto() { try { var n = new Notification(t, o); n.onclick = function () { n.close(); window.focus(); abre(p.id); }; } catch (e) { /* sem notificação neste navegador */ } }
     if (!reg || !reg.active) return direto();
-    reg.active.postMessage({ mostra: { pedido: p.id, cliente: p.cliente, un: p.un, centavos: p.centavos }, som: !mudo });
+    reg.active.postMessage({ mostra: { pedido: p.id, cliente: p.cliente, un: p.un, centavos: p.centavos, forma: p.forma, tipos: p.tipos, itens: (p.itens || []).map(function (i) { return [i[0], nomeDe(i), i[2]]; }) }, som: !mudo });
   }
   // fecha as notificações de pedido que alguém já abriu
   function limpa() {
@@ -152,7 +223,7 @@
   function chegou(p) {
     var s = sessao(), g = le();
     if (!s || !g || !document.body.classList.contains("vd-pode")) return Promise.resolve(false);
-    var x = { id: p.pedido, cliente: p.cliente, un: p.un, centavos: p.centavos };
+    var x = { id: p.pedido, cliente: p.cliente, un: p.un, centavos: p.centavos, forma: p.forma, itens: p.itens, tipos: p.tipos };
     if (!lista.some(function (y) { return y.id === x.id; })) lista = lista.concat([x]);
     if (x.id <= g.ate) { pinta(); return Promise.resolve(!mudo); }
     g.ate = x.id; grava(g); pinta();
@@ -160,14 +231,17 @@
   }
   function confere() {
     var s = sessao();
-    if (!s || !document.body.classList.contains("vd-pode")) { lista = []; return pinta(); }
+    if (!s || !document.body.classList.contains("vd-pode")) { lista = []; junto = false; sim = 0; return pinta(); }
     if (ocupado) return;
     ocupado = true;
     inscreve();
+    if (indo.some(parou)) segue(true); // alguém pode ter resolvido pelo Vender
     fetch("/api/vender/novos", { headers: { "X-Sessao": encodeURIComponent(s.t) } }).then(function (r) { return r.ok ? r.json() : null; }).then(function (r) {
       ocupado = false;
       if (!r) return;
-      lista = r.pedidos;
+      // o recado de erro de um pedido fica até a próxima tentativa
+      lista = r.pedidos.map(function (p) { var a = lista.find(function (x) { return x.id === p.id; }); if (a && a.erro) p.erro = a.erro; return p; });
+      junto = !!r.junto;
       var g = le(), maior = lista.reduce(function (m, p) { return Math.max(m, p.id); }, 0);
       // primeira vez neste computador: o que já estava esperando não é novidade
       if (!g) { grava({ ate: maior, vistos: lista.map(function (p) { return p.id; }) }); return pinta(); }
@@ -210,7 +284,7 @@ var p = permissao();
   window.addEventListener("storage", function (e) { if (e.key === K) pinta(); });
   var css = document.createElement("style");
   css.textContent =
-    ".qa{position:fixed;bottom:22px;right:22px;z-index:2147483000;display:grid;gap:10px;width:330px;font-family:Inter,system-ui,sans-serif;color:#0e0e10}.qa:empty{display:none}" +
+    ".qa{position:fixed;bottom:22px;right:22px;z-index:2147483000;display:grid;gap:10px;width:360px;font-family:Inter,system-ui,sans-serif;color:#0e0e10}.qa:empty{display:none}" +
     ".qa-c{position:relative;border-radius:14px;background:#ffcc00;box-shadow:0 14px 40px rgba(14,14,16,.32);animation:qa .28s ease-out}@keyframes qa{from{transform:translateX(40px);opacity:0}}" +
     "@media (prefers-reduced-motion:reduce){.qa-c{animation:none}}" +
     ".qa-a{display:grid;gap:2px;width:100%;padding:16px 56px 16px 18px;border:0;border-radius:14px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}" +
@@ -218,6 +292,13 @@ var p = permissao();
     ".qa-a em{justify-self:start;margin-top:10px;padding:9px 14px;border-radius:8px;background:#0e0e10;color:#fff;font-style:normal;font-size:14px;font-weight:700}.qa-a:hover em{background:#33333a}" +
     ".qa-p .qa-a b{font-size:19px;letter-spacing:-.02em;line-height:1.2}div.qa-a{cursor:default;gap:6px}.qa-a ol{margin:0;padding-left:20px;font-size:14px;line-height:1.45}.qa-a ol b,.qa-p .qa-a ol b{font-size:14px;font-weight:700;letter-spacing:0}.qa-b{justify-self:start;margin-top:6px;padding:9px 14px;border:0;border-radius:8px;background:#0e0e10;color:#fff;font:inherit;font-size:14px;font-weight:700;cursor:pointer}.qa-n{display:flex;gap:8px;margin-top:4px}.qa-n button{width:48px;height:48px;border:2px solid #0e0e10;border-radius:8px;background:none;color:inherit;font:inherit;font-size:20px;font-weight:800;cursor:pointer}.qa-n button[aria-pressed=true]{background:#0e0e10;color:#fff}p.qa-l{margin:0;text-align:left;text-decoration:none;cursor:default}" +
     ".qa-x{position:absolute;top:8px;right:8px;width:40px;height:40px;padding:0;border:0;border-radius:8px;background:none;color:inherit;cursor:pointer}.qa-x:hover{background:rgba(14,14,16,.12)}.qa-x svg{display:block;width:22px;margin:auto;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}" +
+    ".qa-q,.qa-o,.qa-i{overflow:hidden;background:#fff}.qa-h{display:grid;gap:1px;padding:12px 56px 13px 16px;background:#ffcc00}.qa-h small{font-size:13px;font-weight:600}.qa-h b{font-size:25px;font-weight:800;letter-spacing:-.035em;line-height:1.1;overflow-wrap:anywhere}" +
+    ".qa-q ul{display:grid;gap:5px;margin:0;padding:12px 16px 0;list-style:none;font-size:14.5px;line-height:1.3}.qa-q li{display:grid;grid-template-columns:30px 1fr;gap:6px}.qa-q li b{font-weight:800;font-variant-numeric:tabular-nums}.qa-q li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
+    ".qa-q dl{display:flex;justify-content:space-between;gap:12px;margin:12px 16px 0;padding:10px 0 0;border-top:1px solid #e4e4e8}.qa-q dl div:last-child{text-align:right}.qa-q dt{font-size:12.5px;color:#5c5c66}.qa-q dd{margin:0;font-size:20px;font-weight:800;letter-spacing:-.03em;line-height:1.2;font-variant-numeric:tabular-nums}" +
+    ".qa-f{display:flex;gap:8px;padding:12px 16px 16px}.qa-f button,.qa-i div button{flex:1 1 auto;min-height:44px;padding:0 12px;border:1.5px solid #0e0e10;border-radius:10px;background:#fff;color:#0e0e10;font:inherit;font-size:14px;font-weight:700;white-space:nowrap;cursor:pointer}.qa-f button:hover{background:#f1f1f3}.qa-f .p{background:#0e0e10;color:#fff}.qa-f .p:hover{background:#33333a}" +
+    ".qa-s,.qa-e{margin:12px 16px 0;font-size:14.5px;font-weight:700;line-height:1.35}.qa-e{color:#b42318}" +
+    ".qa-o>button:first-child{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:52px;padding:8px 54px 8px 16px;border:0;border-left:6px solid #ffcc00;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}.qa-o>button:first-child:hover{background:#f7f7f8}.qa-o b{font-size:16px;font-weight:800;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.qa-o span{flex:none;font-size:14px;font-variant-numeric:tabular-nums}.qa-o .qa-x{top:6px}" +
+    ".qa-i>div{display:grid;gap:4px;padding:13px 54px 14px 16px;border-left:6px solid #ffcc00}.qa-i.g>div{border-color:#15803d}.qa-i.r>div{border-color:#b42318}.qa-i b{font-size:16px;font-weight:800;letter-spacing:-.02em;overflow-wrap:anywhere}.qa-i span{font-size:14px;line-height:1.35}.qa-i.g span{color:#12703a;font-weight:700}.qa-i.r b+span{color:#b42318;font-weight:700}.qa-i i{display:block;height:5px;margin-top:5px;border-radius:3px;background:#e4e4e8;overflow:hidden}.qa-i u{display:block;height:100%;border-radius:3px;background:#0e0e10;transition:width .4s}.qa-i div button{justify-self:start;margin-top:6px}" +
     ".qa button:focus-visible{outline:3px solid #0e0e10;outline-offset:2px}.qa-m{margin:0;padding:10px 14px;border-radius:10px;background:#0e0e10;color:#fff;font-size:14px;line-height:1.35}";
   document.head.appendChild(css);
   // o relógio fica num worker: com o site atrás do Linx, o navegador deixaria o relógio comum correr só uma vez por minuto
@@ -226,4 +307,5 @@ var p = permissao();
     w.onmessage = confere;
   } catch (e) { setInterval(confere, 10000); }
   setTimeout(confere, 3000);
+  if (indo.length) { indo.forEach(function (p) { if (p.envio === "baixada") setTimeout(tiraIndo, 3000, p.id); }); pinta(); segue(); }
 })();

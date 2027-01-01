@@ -17,7 +17,9 @@ function tocou(c, p) {
     c.postMessage({ chegouPedido: p }, [m.port2]);
   });
 }
-const texto = (p) => p.un + (p.un === 1 ? " item, " : " itens, ") + brl(p.centavos);
+const texto = (p) => p.un + (p.un === 1 ? " item, " : " itens, ") + brl(p.centavos) + (p.forma ? ", " + p.forma : "");
+// v2027.01.01m: os produtos, resumidos
+const produtos = (p) => (p.itens || []).slice(0, 3).map((i) => i[2] + "x " + i[1]).join("\n") + (p.tipos > 3 ? "\ne mais " + (p.tipos - 3) + (p.tipos === 4 ? " produto" : " produtos") : "");
 // o mesmo quadro amarelo do site, desenhado para caber na notificação do Windows (Tálisson, 30/12). Sem o desenho, o aviso sai só com o texto
 async function quadro(p) {
   try {
@@ -29,7 +31,7 @@ async function quadro(p) {
     do { x.font = "800 " + t + "px " + f; } while (x.measureText(nome).width > 640 && (t -= 6) > 50);
     while (x.measureText(nome).width > 640) nome = nome.slice(0, -2).trimEnd() + "…";
     x.fillText(nome, 42, 198);
-    x.font = "600 44px " + f; x.fillText(texto(p), 44, 290);
+    x.font = "600 44px " + f; x.fillText(texto(p), 44, 290, 640);
     const b = new Uint8Array(await (await c.convertToBlob({ type: "image/png" })).arrayBuffer());
     let s = "";
     for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
@@ -43,7 +45,7 @@ async function modo() {
   try { const r = await (await caches.open("aviso-pedido")).match(MODO); return r ? await r.json() : {}; } catch (_) { return {}; }
 }
 async function avisa(titulo, p, m, som, data) {
-  const o = { body: texto(p) + ". Clique para abrir.", icon: "/icones/icone-192.png", data };
+  const o = { body: texto(p) + (p.itens && p.itens.length ? "\n" + produtos(p) : ". Clique para abrir."), icon: "/icones/icone-192.png", data };
   if (m.quadro) { const image = await quadro(p); if (image) o.image = image; }
   if (m.mudo && som) o.silent = true;
   if (m.fixo) { o.requireInteraction = true; o.actions = [{ action: "abrir", title: "Abrir pedido" }]; }

@@ -147,7 +147,7 @@ body:has(#modal .px-topo) #main { visibility: hidden; }
 .pg-aviso button:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
 /* v2026.12.31zo: no computador o aviso tem o tamanho e o canto do aviso de pedido (.qa); com os dois juntos, o de pago sobe (--qa-h vem do avisos-pedido.js) */
 @media (min-width: 1001px) {
-  .pg-aviso { top: auto; bottom: calc(22px + var(--qa-h, 0px)); right: 22px; gap: 10px; width: 330px; }
+  .pg-aviso { top: auto; bottom: calc(22px + var(--qa-h, 0px)); right: 22px; gap: 10px; width: 360px; }
   .pg-aviso div { position: relative; border-radius: 14px; animation-name: pago-lado; }
   .pg-aviso button { border-radius: 14px; }
   .pg-aviso button[data-ver]:not(:only-child) { flex-wrap: wrap; align-content: center; gap: 12px; min-height: 151px; padding: 16px 18px; }
