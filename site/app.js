@@ -2599,13 +2599,18 @@
     const m = $("#modal"), t = m && m.querySelector(".ld-topo"), res = $("#ld-res");
     if (m && res && res.getBoundingClientRect().top < t.getBoundingClientRect().bottom) m.scrollTop += res.getBoundingClientRect().top - t.getBoundingClientRect().bottom;
   });
-  function htmlPbMudar() {
-    const ruim = (FH.dados && FH.dados.mudar) || 0, at = ldAtual();
+  // contagem dos produtos e a hora da última leitura: no alto (computador) e ao abrir a pesquisa (celular)
+  function pbConta(at) {
     const D = PG_EST.D, L = LD.S;
     const n = (c) => L.filter((x) => ldClasse(x) === c).length;
-    const parado = !D ? [] : [["Estoque", D.estoque && new Date(D.estoque.quando + "-03:00")], ["Zé", D.ze && new Date(D.ze.quando)], ["iFood", ldLei("ifood") && new Date(ldLei("ifood"))]].filter(([, q]) => !q || Date.now() - q > 36 * 3600000);
     const conta = !D ? (PG_EST.falhou ? "Não consegui ler o estoque agora" : "Conferindo o estoque da loja") : !L || !L.length ? "O estoque do Linx ainda não chegou" : `<b>${n("off")}</b> ${n("off") === 1 ? "desativado" : "desativados"}, <b>${n("um")}</b> em um app só`;
-    return `<section class="pn-p"><div class="pn-pt"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="10" rx="5" /><circle cx="16.5" cy="12" r="2.6" /></svg><div><h3>Produtos</h3><p><small>${conta}</small><small class="pn-ats">${LD.erro && LD.erro.startsWith("Não consegui atualizar") ? `<span class="ruim">${esc(LD.erro)}</span>` : ""}${at.tx}</small></p></div></div>${ldBarra("pb-q")}<span class="pn-at" id="pb-at">${at.bt("pn-todo", "Atualizar")}</span><button class="pn-todo" type="button" data-act="mudar-produtos">Ver todo o estoque</button>${ldMarcasDiv("pb-mc", LD.pbq)}<button class="pn-fx" type="button" data-pn-fx>Fechar</button>${pbResultados()}${parado.length || ruim ? `<p class="pn-av">${parado.map(([k, q]) => `<span>${k} ${q ? `lido pela última vez em ${dm2(q)}` : "ainda não lido"}</span>`).join("")}${ruim ? `<button class="pb-ruim" type="button" data-act="mudar-produtos">${ruim === 1 ? "1 produto não mudou" : `${ruim} produtos não mudaram`} como pedido. Ver</button>` : ""}</p>` : ""}</section>`;
+    return `<p class="pn-ct"><small>${conta}</small><small class="pn-ats">${LD.erro && LD.erro.startsWith("Não consegui atualizar") ? `<span class="ruim">${esc(LD.erro)}</span>` : ""}${at.tx}</small></p>`;
+  }
+  function htmlPbMudar() {
+    const ruim = (FH.dados && FH.dados.mudar) || 0, at = ldAtual();
+    const D = PG_EST.D;
+    const parado = !D ? [] : [["Estoque", D.estoque && new Date(D.estoque.quando + "-03:00")], ["Zé", D.ze && new Date(D.ze.quando)], ["iFood", ldLei("ifood") && new Date(ldLei("ifood"))]].filter(([, q]) => !q || Date.now() - q > 36 * 3600000);
+    return `<section class="pn-p"><div class="pn-pt"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="10" rx="5" /><circle cx="16.5" cy="12" r="2.6" /></svg><div><h3>Produtos</h3>${pbConta(at)}</div></div>${ldBarra("pb-q")}<span class="pn-at" id="pb-at">${at.bt("pn-todo", "Atualizar")}</span><button class="pn-todo" type="button" data-act="mudar-produtos">Ver todo o estoque</button>${ldMarcasDiv("pb-mc", LD.pbq)}<button class="pn-fx" type="button" data-pn-fx>Fechar</button>${pbResultados()}${parado.length || ruim ? `<p class="pn-av">${parado.map(([k, q]) => `<span>${k} ${q ? `lido pela última vez em ${dm2(q)}` : "ainda não lido"}</span>`).join("")}${ruim ? `<button class="pb-ruim" type="button" data-act="mudar-produtos">${ruim === 1 ? "1 produto não mudou" : `${ruim} produtos não mudaram`} como pedido. Ver</button>` : ""}</p>` : ""}</section>`;
   }
   // resultados da busca direto no painel: digita o nome e já aparecem as chavinhas Zé/iFood/nos dois/Gelar (v2026.12.30ze)
   function pbResultados() {
@@ -3884,7 +3889,6 @@
   const pnNum = (attr, tit, val, sub, ruim) => `<button class="pn-n" type="button" ${attr}><span>${tit}</span><b class="${pbTam(val).trim()}">${val}</b>${sub ? `<small${ruim ? ' class="r"' : ""}>${sub}</small>` : ""}</button>`;
   const pnLin = (attr, nome, sub, val, ruim) => `<button class="pn-l" type="button" ${attr}><span>${nome}${sub ? `<small${ruim ? ' class="r"' : ""}>${sub}</small>` : ""}</span>${val ? `<b>${val}</b>` : ""}</button>`;
   const pnAb = (k) => `data-pb="${k}" aria-expanded="${PG_ADM.ab === k}"`;
-  const PN_IR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>';
   function pnDinheiro(id, extra = "") {
     // contas do dia (Contas a pagar), sangrias e despesas
     const r = window.pixResumo && window.pixResumo();
@@ -3897,16 +3901,6 @@
     const s = pgSaidasD(id);
     const quem = (l) => [...new Set(l.map((x) => x.recebeu || x.por).filter(Boolean))].map(esc).join(", ");
     return `<section class="pn-k"><h3>Dinheiro</h3>${pnLin('id="pg-contas" data-act="pix"', "Contas hoje", sc, vc, venc.length > 0)}${pnLin(pnAb("saidas"), "Sangrias", s.falta > 0 ? "falta o destino" : quem(s.l), s.total ? brl(s.total) : "Nenhuma", s.falta > 0)}${pnLin(pnAb("saidas"), "Despesas", quem(s.l.filter((x) => x.cat !== "recolhimento")), s.gasto ? brl(s.gasto) : "Nenhuma")}${extra}</section>`;
-  }
-  // as 3 primeiras pendências; tocar em qualquer uma abre "O que falta hoje"
-  function pnFalta() {
-    fhBuscar(false);
-    const L = fhItens().filter((x) => x.nv !== "info");
-    const it = (x) => {
-      const [a, ...b] = x.tit.split(": ");
-      return pnLin('data-act="falta-hoje"', esc(a), "", esc(b.join(": ")));
-    };
-    return `<section class="pn-k"><h3>Para resolver${L.length ? `<em>${L.length}</em>` : ""}</h3>${L.length ? L.slice(0, 3).map(it).join("") : '<p class="pn-v">Nada agora. Caixa, notas e produtos em dia.</p>'}${L.length > 3 ? `<button class="pn-l pn-mais" type="button" data-act="falta-hoje"><span>${L.length === 4 ? "Ver mais 1" : `Ver os outros ${L.length - 3}`}</span>${PN_IR}</button>` : ""}</section>`;
   }
   // o portfólio ativo agora fica sempre à vista (v2026.12.30zn, pedido do Tálisson); embaixo, só as metas que não batem ou estão quase no limite
   function pnMetas(v) {
@@ -3936,12 +3930,16 @@
   function htmlPbEquipe(id, det, v) {
     const x = passosEquipe(id);
     const L = dLabel(id);
-    return `<div class="pn-s">${pnNum('data-act="fechar-caixa"', `Caixa de ${L.wd} ${L.curto}`, x.fechado ? "Fechado" : "Fechar o turno", x.subFc)}${pnNum('data-act="receber"', "Pedidos", String(x.nZe + x.nIf), x.nZe || x.nIf ? `Zé ${x.nZe}, iFood ${x.nIf}` : "Toque para receber")}${pnMoto(v)}${pnNum(`data-act="puxar-linx" data-t="${id}"`, "Puxar do Linx", x.faltaSg ? "Falta lançar" : x.lido ? `Lido às ${x.lido}` : "Não lido", x.faltaSg ? "as sangrias, no fim da tela" : x.lido ? "" : "depois de fechar no PDV", x.faltaSg)}</div>
-      ${det("vivo", htmlPgVivo)}${escalaHoje(pnAb("escala"))}${det("escala", escalaDetalhe)}
-      <div class="pn-d">${pnFalta()}${pnMetas(v)}${pnDinheiro(id)}<section class="pn-k"><h3>Mensagens do caixa</h3>${pnLin('data-act="abrir-caixa"', "Abertura", x.abEnv || x.semWpp ? "" : x.subAbr, x.abEnv ? `Enviada às ${x.abEnv}` : x.semWpp ? "Copiar" : "Automática")}${pnLin(`data-act="copiar-resumo" data-t="${id}"`, "Fechamento", x.envFech || x.semWpp ? "" : "sai ao fechar o turno", x.envFech ? `Enviada às ${x.envFech}` : x.semWpp ? "Copiar" : "Automática")}</section></div>${det("saidas", () => pnSaidas(id))}`;
+    return `${pnFaixa('data-act="fechar-caixa"', `Caixa de ${L.wd} ${L.curto}`, x.fechado ? "Fechado" : "Fechar o turno", x.subFc, "", 'data-act="receber"', [["Pedidos do Zé", x.nZe, x.nZe ? "recebidos" : "toque para receber"], ["Pedidos do iFood", x.nIf, x.nIf ? "recebidos" : "toque para receber"]])}
+      <div class="pn-tr">${pnNum(`data-act="puxar-linx" data-t="${id}"`, "Puxar do Linx", x.faltaSg ? "Falta lançar" : x.lido ? `Lido às ${x.lido}` : "Não lido", x.faltaSg ? "as sangrias, no fim da tela" : x.lido ? "" : "depois de fechar no PDV", x.faltaSg)}${pnMoto(v)}${escalaHoje(pnAb("escala"))}</div>
+      ${det("vivo", htmlPgVivo)}${det("escala", escalaDetalhe)}
+      <div class="pn-d">${pnMetas(v)}${pnDinheiro(id)}<section class="pn-k"><h3>Mensagens do caixa</h3>${pnLin('data-act="abrir-caixa"', "Abertura", x.abEnv || x.semWpp ? "" : x.subAbr, x.abEnv ? `Enviada às ${x.abEnv}` : x.semWpp ? "Copiar" : "Automática")}${pnLin(`data-act="copiar-resumo" data-t="${id}"`, "Fechamento", x.envFech || x.semWpp ? "" : "sai ao fechar o turno", x.envFech ? `Enviada às ${x.envFech}` : x.semWpp ? "Copiar" : "Automática")}</section></div>${det("saidas", () => pnSaidas(id))}`;
   }
   // v2026.12.29zd: Vender fica escondido até o vender.js confirmar que a pessoa pode vender
-  const pnTopo = (L) => `<div class="pn-h"><span class="pn-logo">sertão beer</span><h2>${{ dom: "Domingo", seg: "Segunda", ter: "Terça", qua: "Quarta", qui: "Quinta", sex: "Sexta", sáb: "Sábado" }[L.wd]}, ${L.curto}</h2><button class="pn-vender" type="button" data-vender>Vender</button><button class="pg-at" type="button" data-recarrega aria-label="Atualizar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg></button></div>${htmlPbMudar()}`;
+  const pnTopo = (L) => `<div class="pn-h"><span class="pn-logo">sertão beer</span><h2>${{ dom: "Domingo", seg: "Segunda", ter: "Terça", qua: "Quarta", qui: "Quinta", sex: "Sexta", sáb: "Sábado" }[L.wd]}, ${L.curto}</h2>${pbConta(ldAtual())}<button class="pg-at" type="button" data-recarrega aria-label="Atualizar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg></button></div><div class="pn-ac">${htmlPbMudar()}<button class="pn-vender" type="button" data-vender><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2" /></svg>Vender</button></div>`;
+  // v2027.01.01zq: faixa preta do dia (layout 2, escolhido pelo Tálisson em 01/01). Canal = [nome, valor, embaixo, classe]
+  const pnCanal = ([n, v, s, c]) => `<span class="pn-cn${c ? " " + c : ""}"><span>${n}</span><b>${v}</b><small>${s || ""}</small></span>`;
+  const pnFaixa = (attr, tit, val, sub, mes, attrCanais, canais, ruim) => `<section class="pn-vf"><div class="pn-vt"><button type="button" ${attr}><span>${tit}</span><b>${val}</b>${sub ? `<small${ruim ? ' class="ruim"' : ""}>${sub}</small>` : ""}</button>${mes}</div>${canais.length ? `<button class="pn-cs" type="button" ${attrCanais}>${canais.map(pnCanal).join("")}</button>` : ""}</section>`;
   // v2026.12.30zo: o aplicativo já abre na tela principal; os números entram quando chegam (pedido do Tálisson).
   // Nunca mostra número guardado: no lugar dele fica um traço cinza. O index.html repete esta mesma tela antes de o app.js chegar.
   function htmlAbrindo(adm) {
@@ -3949,16 +3947,16 @@
     const os = '<i class="pn-os"></i>';
     const num = (t) => `<div class="pn-n"><span>${t}</span><b>${os}</b><small>${os}</small></div>`;
     const quadro = (t, n) => `<section class="pn-k"><h3>${t}</h3>${`<div class="pn-l"><span>${os}</span><b>${os}</b></div>`.repeat(n)}</section>`;
-    const mes = new Date().toLocaleDateString("pt-BR", { month: "long" });
-    const nums = adm ? ["Vendas de hoje", "Caixa abriu", "Motoqueiros", ...(semMes() ? [] : [mes[0].toUpperCase() + mes.slice(1)])] : [`Caixa de ${L.wd} ${L.curto}`, "Pedidos", "Motoqueiros", "Puxar do Linx"];
-    const h = `<div class="pg pb-tela abrindo" aria-busy="true"><div class="pn">${pnTopo(L)}<div class="pn-s${nums.length === 3 ? " pn-3" : ""}">${nums.map(num).join("")}</div>${escalaHoje("disabled", true)}
-      <div class="pn-d">${quadro("Para resolver", 4)}${quadro("Metas do Zé", 4)}${quadro("Dinheiro", adm ? 4 : 3)}${adm ? "" : quadro("Mensagens do caixa", 2)}</div></div><div>${htmlPgGrupos()}</div></div>`;
+    const faixa = adm ? pnFaixa("", "Vendas de hoje", os, "", semMes() ? "" : `<span class="pn-mes">${os}</span>`, "", ["Zé", "iFood", "Retirada", "Delivery"].map((n) => [n, os, os])) : pnFaixa("", `Caixa de ${L.wd} ${L.curto}`, os, os, "", "", ["Pedidos do Zé", "Pedidos do iFood"].map((n) => [n, os, os]));
+    const h = `<div class="pg pb-tela abrindo" aria-busy="true"><div class="pn">${pnTopo(L)}${faixa}<div class="pn-tr">${[adm ? "Caixa abriu" : "Puxar do Linx", "Motoqueiros"].map(num).join("")}${escalaHoje("disabled", true)}</div>
+      <div class="pn-d">${quadro("Metas do Zé", 4)}${quadro("Dinheiro", adm ? 4 : 3)}${adm ? "" : quadro("Mensagens do caixa", 2)}</div></div><div>${htmlPgGrupos()}</div></div>`;
     try {
       localStorage.setItem("conf-abertura", JSON.stringify({ q: S.usuario.nome + "|" + adm, cel: window.innerWidth <= 1000, dia: new Date().toDateString(), h }));
     } catch (_) {}
     return h;
   }
   function htmlPb() {
+    fhBuscar(false); // conta os produtos que não mudaram, avisados na pesquisa (o quadro "Para resolver" saiu, pedido do Tálisson, 01/01)
     const id = turnoAgora();
     const det = (k, html) => (PG_ADM.ab === k ? `<div class="pb-det" id="pb-det">${html()}</div>` : "");
     const v = PG_ADM.vivo;
@@ -3969,17 +3967,19 @@
     const q = pgVendas(id);
     const chegou = q.ze.em || q.ifd.em || q.temLinx || q.doApp > 0;
     // v2027.01.01v: uma linha por plataforma, com o faturamento e quantos pedidos saíram (os mesmos da soma: Zé só concluídos, iFood sem os cancelados)
-    const canal = [["Zé", q.ze.em, q.ze.total, q.ze.n], ["iFood", q.ifd.em, q.ifd.total, q.ifd.n], ...(q.app ? [["Retirada", true, q.app.ret.total, q.app.ret.n], ["Delivery", q.app.del.n, q.app.del.total, q.app.del.n]] : []), ["Loja", q.temLinx, q.balcao], ...(q.app ? [["Cancelados", q.app.cancelados.length, null, q.app.cancelados.length]] : [])].filter((x) => x[1]).map(([n, , t, k]) => `<span class="pn-nm">${n}${t == null ? "" : " " + brl(t).replace(/^R\$\s*/, "")}${k == null ? "" : ` · <b>${k} ped<i class="pn-ido">${k === 1 ? "ido" : "idos"}</i></b>`}</span>`).join("");
-    const vendas = pnNum(pnAb("vendas"), `Vendas de ${id === turnoHojeCal() ? "hoje" : dia(id)}`, chegou ? brl(q.total) : "—", chegou ? canal : "ainda sem pedidos");
+    const ped = (n) => (n === 1 ? "pedido" : "pedidos"), num = (t) => brl(t).replace(/^R\$\s*/, "");
+    const canal = [["Zé", q.ze.em, q.ze.total, q.ze.n], ["iFood", q.ifd.em, q.ifd.total, q.ifd.n], ...(q.app ? [["Retirada", true, q.app.ret.total, q.app.ret.n], ["Delivery", true, q.app.del.total, q.app.del.n]] : []), ...(q.temLinx ? [["Loja", true, q.balcao, null]] : [])].map(([n, tem, t, k]) => [n, tem && t != null ? num(t) : "—", !tem ? "ainda não lido" : k == null ? "" : `${k} ${ped(k)}`]);
+    if (q.app && q.app.cancelados.length) canal.push(["Cancelados", q.app.cancelados.length, `<i>${q.app.cancelados.length} </i>${ped(q.app.cancelados.length)}`, "ruim"]);
     const c = pgCaixaD(id);
     const n = c.sem.length;
     const ruimDif = c.dif != null && Math.abs(c.dif) > (S.cfg.tol || 0);
     const fechou = c.ant ? `fechou ${brl(c.ant.contado)} ${dia(c.ant.id)}` : "sem fechamento antes";
     const caixa = pnNum(pnAb("caixa"), "Caixa abriu", c.abriu == null ? "—" : brl(c.abriu), n ? `${fechou}, ${n === 1 ? "falta 1 dia" : `faltam ${n} dias`}` : ruimDif ? `${brl(Math.abs(c.dif))} a ${c.dif > 0 ? "mais" : "menos"} que fechou` : c.dif != null ? "igual ao que fechou" : fechou, n > 0 || ruimDif);
     const m = semMes() ? null : pgMesD(id);
-    const mes = !m ? "" : pnNum(pnAb("mes"), m.nome, brl(m.total), `${m.ant} ${m.antTotal == null ? "—" : brl(m.antTotal).replace(/^R\$\s*/, "")}`);
-    return `${topo}<div class="pn-s${m ? "" : " pn-3"}">${vendas}${caixa}${pnMoto(v)}${mes}</div>${det("vendas", () => htmlPgHoje(id))}${det("caixa", () => htmlPgCaixa(id))}${det("vivo", htmlPgVivo)}${m ? det("mes", () => m.html) : ""}${escalaHoje(pnAb("escala"))}${det("escala", escalaDetalhe)}
-      <div class="pn-d">${pnFalta()}${pnMetas(v)}${pnDinheiro(id, htmlPbValor())}</div>${det("saidas", () => pnSaidas(id))}`;
+    const mes = !m ? "" : `<button class="pn-mes" type="button" ${pnAb("mes")}>${m.nome} <b>${num(m.total)}</b>, ${m.ant} ${m.antTotal == null ? "—" : num(m.antTotal)}</button>`;
+    const faixa = pnFaixa(pnAb("vendas"), `Vendas de ${id === turnoHojeCal() ? "hoje" : dia(id)}`, chegou ? brl(q.total) : "—", chegou ? "" : "ainda sem pedidos", mes, pnAb("vendas"), canal);
+    return `${topo}${faixa}${det("vendas", () => htmlPgHoje(id))}${m ? det("mes", () => m.html) : ""}<div class="pn-tr">${caixa}${pnMoto(v)}${escalaHoje(pnAb("escala"))}</div>${det("caixa", () => htmlPgCaixa(id))}${det("vivo", htmlPgVivo)}${det("escala", escalaDetalhe)}
+      <div class="pn-d">${pnMetas(v)}${pnDinheiro(id, htmlPbValor())}</div>${det("saidas", () => pnSaidas(id))}`;
   }
   // só troca o que está na tela quando mudou, e devolve o foco ao mesmo bloco
   function pbPintar() {

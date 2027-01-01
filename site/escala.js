@@ -62,7 +62,7 @@
     const D = dia(Date.now());
     const p = (x) => `<span${!semAgora && x.estado ? ` class="${x.estado}"` : ""}><b>${x.nome.replace("Carlos ", "")}</b> ${x.curta}</span>`;
     const lin = (t, l) => `<span class="esc-l"><i>${t}</i><span>${l.map(p).join(" ") || "ninguém"}</span></span>`;
-    return `<button class="pn-k pn-esc" type="button" ${attr} aria-label="Escala de hoje, ver intervalos e folgas">${lin("Manhã", D.manha)}${lin("Noite", D.noite)}</button>`;
+    return `<button class="pn-k pn-esc" type="button" ${attr} aria-label="Escala de hoje, ver intervalos e folgas"><b class="esc-t">Escala de hoje</b>${lin("Manhã", D.manha)}${lin("Noite", D.noite)}</button>`;
   }
   // aberto: intervalos, quem está de folga e de quem é a semana
   function detalhe() {
