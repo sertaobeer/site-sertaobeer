@@ -295,6 +295,10 @@ body:not(.vd-pode) .pb-vender { display: none; }
 /* v2027.01.01p: pedidos abertos com a cara do aviso do canto, sem o amarelo no quadro todo */
 .vd-vagas { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .vd-kc { display: flex; flex-direction: column; min-width: 0; border: 1px solid #d5d5da; border-radius: 12px; background: var(--surface); overflow: hidden; }
+/* v2027.01.01zx: recebeu tudo, o quadro inteiro fica verde (Tálisson, 01/01) */
+.vd .vd-kc.pago { background: #d3f0dc; border-color: #15803d; box-shadow: inset 0 0 0 1px #15803d; }
+.vd .vd-kc.pago .vd-kt small:not(.r), .vd .vd-kc.pago .vd-kt em { color: #0f5c2e; }
+.vd .vd-kc.pago .vd-kt:hover { background: none; }
 .vd-kt { display: flex; flex: 1; flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; padding: 11px 14px 10px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .vd-kt .n { display: flex; align-items: baseline; gap: 10px; }
 .vd-kt .n b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 800; letter-spacing: -.02em; }
