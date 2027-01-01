@@ -614,7 +614,8 @@ h4.vd-gr span { display: inline-grid; place-items: center; min-width: 24px; heig
   .vd .vd-gr .vd-q output { min-width: 26px; text-align: center; }
   .vd ul.vd-gr li:has(.vd-q) { border-color: #0e0e10; background: #fffbe6; }
 
-  .vd-tps { gap: 6px; padding: 0 0 8px; }
+  .vd-tps { flex-wrap: wrap; gap: 6px; padding: 0 0 8px; }
+  .vd .vd-ach button.vd-mais1 { background: #ffcc00; color: #0e0e10; }
   .vd-tps button { display: flex; align-items: center; gap: 6px; width: auto; min-height: 38px; padding: 0 13px 0 7px; border: 1px solid var(--line); border-radius: 999px; font-size: 13.5px; white-space: nowrap; }
   .vd-tps i { width: 28px; height: 28px; border: 0; background: none; }
   .vd-tps img { width: 26px; height: 26px; }
