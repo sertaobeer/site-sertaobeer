@@ -2503,35 +2503,59 @@
   }
   // barra de pesquisa: digita o produto e aperta Pesquisar (ou Enter)
   const ldBarra = (id) => `<form class="ld-barra" data-ld-barra role="search"><input id="${id}" class="ld-q" type="search" placeholder="Digite o produto" aria-label="Digite o produto" autocomplete="off" enterkeyhint="search"><button class="ld-ir" type="submit">Pesquisar</button></form>`;
-  // v2027.01.01d: marcas embaixo da pesquisa (pedido do Tálisson, 01/01): um toque escreve a marca e mostra os produtos dela; outro toque limpa.
-  // As cinco primeiras são as que ele citou; as outras vêm pela quantidade de produtos da loja. Marca sem produto no estoque não aparece
-  const LD_MARCAS = ["Brahma", "Skol", "Pepsi", "Stella", "Coca-Cola", "Heineken", "Budweiser", "Corona", "Spaten", "Antarctica", "Original", "Bohemia", "Amstel", "Michelob", "Itaipava", "Devassa", "Petra", "Beats", "Smirnoff", "Cabaré", "51", "Ypióca", "Pitú", "Red Bull", "Monster", "TNT", "Fanta", "Sprite", "Sukita", "Soda", "H2OH", "Gatorade", "Del Valle", "Ruffles", "Doritos", "Cheetos", "Fandangos", "Torcida", "Halls", "Trident", "Lacta"];
+  // v2027.01.01w: embaixo da pesquisa ficam as categorias (Cervejas, Refrigerantes...); tocou em uma, abrem as logomarcas dela
+  // (marcas.js). Tocou na logomarca, aparecem só os produtos da marca; outro toque limpa. Marca sem produto no estoque não aparece
+  function ldMarcasLe() {
+    if (LD.mcDe === LD.S) return LD.mc;
+    const F = window.PRODUTO_FOTO, M = window.MARCAS, n = {};
+    if (!F || !M) return [];
+    LD.mcK = new Map();
+    for (const x of LD.S) {
+      const f = F.ficha(x.cod, x.nome), t = F.tipoM(f);
+      const m = t === "tabacaria" ? "" : [f.nome, x.nome, ...x.ze.map((p) => p.nome), ...x.ifood.map((p) => p.nome)].reduce((r, s) => r || M.de(s || ""), "");
+      if (!m) continue;
+      LD.mcK.set(x.k, m);
+      (n[t] = n[t] || {})[m] = (n[t][m] || 0) + 1;
+    }
+    LD.mc = F.TIPOS_M.filter(([t]) => n[t]).map(([t, nome]) => ({ t, nome, l: Object.keys(n[t]).sort((a, b) => M.logo(b) - M.logo(a) || n[t][b] - n[t][a] || M.ordem.indexOf(a) - M.ordem.indexOf(b)) }));
+    LD.mcDe = LD.S;
+    return LD.mc;
+  }
   function ldMarcas(q) {
     if (!LD.S || !LD.S.length) return "";
-    if (LD.mcDe !== LD.S) {
-      const nomes = LD.S.map((x) => " " + [x.nome, ...x.ze.map((p) => p.nome), ...x.ifood.map((p) => p.nome)].map(ldNorm).join(" "));
-      const l = LD_MARCAS.map((m, i) => ({ m, i, n: nomes.filter((n) => n.includes(" " + ldNorm(m))).length })).filter((x) => x.n);
-      LD.mc = [...l.filter((x) => x.i < 5), ...l.filter((x) => x.i >= 5).sort((a, b) => b.n - a.n || a.i - b.i)];
-      LD.mcDe = LD.S;
-    }
-    const n = ldNorm(q).trim();
-    return LD.mc.map(({ m }) => { const on = n === ldNorm(m) || n.startsWith(ldNorm(m) + " "); return `<button type="button" data-ld-marca="${esc(m)}" aria-pressed="${on}">${esc(m)}</button>`; }).join("");
+    const cs = ldMarcasLe(), c = cs.find((y) => y.t === LD.mcT);
+    if (!cs.length) return "";
+    return `<div class="ld-cts" role="group" aria-label="Categorias">${cs.map((y) => `<button type="button" data-ld-ct="${y.t}" aria-expanded="${y === c}">${y.nome}</button>`).join("")}</div>${c ? `<div class="ld-marcas" role="group" aria-label="Marcas de ${esc(c.nome)}">${c.l.map((m) => `<button type="button" data-ld-marca="${esc(m)}" aria-pressed="${LD.mcQ === m && q === m}">${window.MARCAS.html(m)}</button>`).join("")}</div>` : ""}`;
   }
-  const ldMarcasDiv = (id, q) => `<div class="ld-marcas" id="${id}" role="group" aria-label="Marcas">${ldMarcas(q)}</div>`;
-  // o toque na marca não tira o cursor da pesquisa (no celular a tela fecharia antes do toque valer)
-  document.addEventListener("mousedown", (ev) => { if (ev.target.closest && ev.target.closest("[data-ld-marca]")) ev.preventDefault(); });
+  const ldMarcasDiv = (id, q) => `<div class="ld-mv" id="${id}">${ldMarcas(q)}</div>`;
+  // a categoria aberta e a marca escolhida ficam à vista nas fileiras que correm para o lado
+  const ldMarcaVista = () => document.querySelectorAll(".ld-cts, .ld-marcas").forEach((c) => { const b = c.querySelector('[aria-pressed="true"], [aria-expanded="true"]'); if (b) c.scrollLeft = b.offsetLeft - c.offsetLeft - (c.clientWidth - b.offsetWidth) / 2; });
+  const ldMarcasPinta = () => { for (const [id, q] of [["#pb-mc", LD.pbq || ""], ["#ld-mc", LD.q]]) { const e = $(id); if (e) e.innerHTML = e._h = ldMarcas(q); } ldMarcaVista(); };
+  // o toque na categoria ou na marca não tira o cursor da pesquisa (no celular a tela fecharia antes do toque valer)
+  document.addEventListener("mousedown", (ev) => { if (ev.target.closest && ev.target.closest("[data-ld-marca], [data-ld-ct]")) ev.preventDefault(); });
   document.addEventListener("click", (ev) => {
+    const c = ev.target.closest && ev.target.closest("[data-ld-ct]");
+    if (c) {
+      const on = "#" + c.closest(".ld-mv").id, t = c.dataset.ldCt;
+      LD.mcT = LD.mcT === t ? "" : t;
+      ldMarcasPinta();
+      const b = $(`${on} [data-ld-ct="${t}"]`);
+      if (b && !ev.detail) b.focus({ preventScroll: true });
+      return;
+    }
     const b = ev.target.closest && ev.target.closest("[data-ld-marca]");
     if (!b) return;
     const q = b.getAttribute("aria-pressed") === "true" ? "" : b.dataset.ldMarca, tela = !!b.closest("#ld-corpo"), i = $(tela ? "#ld-q" : "#pb-q");
+    LD.mcQ = q;
     if (i) i.value = q;
     LD.conf = LD.busca = null;
     LD.erro = LD.erroK = "";
     clearTimeout(LD.tq);
-    if (!tela) { LD.pbq = q; pbPintar(); return void ($("#pb-q") && $("#pb-q").blur()); }
+    if (!tela) { LD.pbq = q; pbPintar(); if ($("#pb-q")) $("#pb-q").blur(); return ldMarcasPinta(); }
     Object.assign(LD, { q, lado: "", max: 80 });
     if (i) i.blur();
     ldPintar();
+    ldMarcasPinta();
     const m = $("#modal"), t = m && m.querySelector(".ld-topo"), res = $("#ld-res");
     if (m && res && res.getBoundingClientRect().top < t.getBoundingClientRect().bottom) m.scrollTop += res.getBoundingClientRect().top - t.getBoundingClientRect().bottom;
   });
@@ -2541,7 +2565,7 @@
     const n = (c) => L.filter((x) => ldClasse(x) === c).length;
     const parado = !D ? [] : [["Estoque", D.estoque && new Date(D.estoque.quando + "-03:00")], ["Zé", D.ze && new Date(D.ze.quando)], ["iFood", ldLei("ifood") && new Date(ldLei("ifood"))]].filter(([, q]) => !q || Date.now() - q > 36 * 3600000);
     const conta = !D ? (PG_EST.falhou ? "Não consegui ler o estoque agora" : "Conferindo o estoque da loja") : !L || !L.length ? "O estoque do Linx ainda não chegou" : `<b>${n("off")}</b> ${n("off") === 1 ? "desativado" : "desativados"}, <b>${n("um")}</b> em um app só`;
-    return `<section class="pn-p"><div class="pn-pt"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="10" rx="5" /><circle cx="16.5" cy="12" r="2.6" /></svg><div><h3>Ativar ou desativar produtos</h3><small>${conta}</small></div></div>${ldBarra("pb-q").replace("Digite o produto", window.innerWidth <= 1000 ? "Ativar/desativar produto" : "Digite o produto")}<button class="pn-todo" type="button" data-act="mudar-produtos">Ver todo o estoque</button>${ldMarcasDiv("pb-mc", LD.pbq)}<button class="pn-fx" type="button" data-pn-fx>Fechar</button>${pbResultados()}${parado.length || ruim ? `<p class="pn-av">${parado.map(([k, q]) => `<span>${k} ${q ? `lido pela última vez em ${dm2(q)}` : "ainda não lido"}</span>`).join("")}${ruim ? `<button class="pb-ruim" type="button" data-act="mudar-produtos">${ruim === 1 ? "1 produto não mudou" : `${ruim} produtos não mudaram`} como pedido. Ver</button>` : ""}</p>` : ""}</section>`;
+    return `<section class="pn-p"><div class="pn-pt"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="10" rx="5" /><circle cx="16.5" cy="12" r="2.6" /></svg><div><h3>Produtos</h3><small>${conta}</small></div></div>${ldBarra("pb-q")}<button class="pn-todo" type="button" data-act="mudar-produtos">Ver todo o estoque</button>${ldMarcasDiv("pb-mc", LD.pbq)}<button class="pn-fx" type="button" data-pn-fx>Fechar</button>${pbResultados()}${parado.length || ruim ? `<p class="pn-av">${parado.map(([k, q]) => `<span>${k} ${q ? `lido pela última vez em ${dm2(q)}` : "ainda não lido"}</span>`).join("")}${ruim ? `<button class="pb-ruim" type="button" data-act="mudar-produtos">${ruim === 1 ? "1 produto não mudou" : `${ruim} produtos não mudaram`} como pedido. Ver</button>` : ""}</p>` : ""}</section>`;
   }
   // resultados da busca direto no painel: digita o nome e já aparecem as chavinhas Zé/iFood/nos dois/Gelar (v2026.12.30ze)
   function pbResultados() {
@@ -3067,6 +3091,12 @@
   }
   // pesquisa: primeiro o que tem na loja; embaixo, o que só existe nos apps
   function ldProcura(q = LD.q) {
+    // marca escolhida pela logomarca: só os produtos dela ("Sol" não traz solúvel)
+    if (LD.mcQ && q === LD.mcQ && LD.S && LD.M) {
+      ldMarcasLe();
+      const nossos = new Set(LD.S.flatMap((x) => [...x.ze, ...x.ifood].map((p) => p.app + p.id)));
+      return { casa: [...ldOrdem().values()].flat().filter((x) => LD.mcK.get(x.k) === q), fora: (ldAchar(q) || []).filter((x) => window.MARCAS.de(x.nome) === q && ![...x.ze, ...x.ifood].some((p) => nossos.has(p.app + p.id))) };
+    }
     const l = ldAchar(q);
     if (!l) return null;
     const pal = ldNorm(q).split(/\s+/).filter(Boolean), cod = /^\d{7,}$/.test(q.trim()) ? semZero(q) : "";
@@ -3532,7 +3562,7 @@
     const div = document.createElement("div");
     div.id = "modal";
     div.className = "modal";
-    div.innerHTML = `<div class="modal-box lg" role="dialog" aria-modal="true" aria-labelledby="ld-t" style="max-width:1000px"><h3 id="ld-t">Ativar/desativar produtos</h3><div id="ld-corpo"><div id="ld-atual" class="ld-atual" aria-live="polite"></div><div id="ld-conect" class="ld-conect" aria-live="polite"></div><div id="ld-bars" class="ld-bars" role="group" aria-label="Portfólio ideal"></div><div class="ld-topo">${ldBarra("ld-q").replace(/<button class="ld-ir".*<\/button>/, '<button id="ld-ft" class="ld-ft" type="button" data-ld-folha><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg><span>Filtrar</span><b></b></button>')}${ldMarcasDiv("ld-mc", "")}<div id="ld-abas" class="ld-abas" role="group" aria-label="Situação"></div></div><div id="ld-folha" class="ld-folha" hidden></div><div id="ld-ped" aria-live="polite"></div><div id="dce-msg"></div><div id="ld-res"></div></div><div class="actions"><button class="btn" type="button" data-dce-copiar>Copiar desativados</button><button class="btn" type="button" data-act="produtos">Mensagem e planilha Zé × iFood</button></div></div>`;
+    div.innerHTML = `<div class="modal-box lg" role="dialog" aria-modal="true" aria-labelledby="ld-t" style="max-width:1000px"><h3 id="ld-t">Produtos</h3><div id="ld-corpo"><div id="ld-atual" class="ld-atual" aria-live="polite"></div><div id="ld-conect" class="ld-conect" aria-live="polite"></div><div id="ld-bars" class="ld-bars" role="group" aria-label="Portfólio ideal"></div><div class="ld-topo">${ldBarra("ld-q").replace(/<button class="ld-ir".*<\/button>/, '<button id="ld-ft" class="ld-ft" type="button" data-ld-folha><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg><span>Filtrar</span><b></b></button>')}${ldMarcasDiv("ld-mc", "")}<div id="ld-abas" class="ld-abas" role="group" aria-label="Situação"></div></div><div id="ld-folha" class="ld-folha" hidden></div><div id="ld-ped" aria-live="polite"></div><div id="dce-msg"></div><div id="ld-res"></div></div><div class="actions"><button class="btn" type="button" data-dce-copiar>Copiar desativados</button><button class="btn" type="button" data-act="produtos">Mensagem e planilha Zé × iFood</button></div></div>`;
     document.body.appendChild(div);
     $("#ld-q").value = LD.q;
     ldPintar(); // já mostra o que tem aqui e atualiza por trás
