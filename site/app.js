@@ -2955,8 +2955,8 @@
   const ldZeDemora = () => ((LD.r || {}).zeDireto || ldExtNova("ze") ? ", poucos segundos" : ldExt("ze") ? ", leva até 1 min" : ", leva uns 3 min");
   function ldHtmlExt() {
     if (!S.usuario || !LD.r) return "";
-    // extensão do iFood instalada neste computador, mas sem ligação com o site: só um administrador liga (é só entrar)
-    const solta = (S.semCodigo || {}).ifood && !S.usuario.admin ? '<div class="ld-ext" role="status"><b>A extensão do iFood deste computador não está ligada ao site</b><span>O iFood não muda enquanto isso. Peça para um administrador entrar no site aqui, uma vez só. Ela liga sozinha.</span></div>' : "";
+    // extensão do iFood instalada neste computador, mas sem ligação com o site: liga sozinha com alguém logado
+    const solta = (S.semCodigo || {}).ifood ? '<div class="ld-ext" role="status"><b>A extensão do iFood deste computador não está ligada ao site</b><span>O iFood não muda enquanto isso. Atualize esta página (F5). Ela liga sozinha.</span></div>' : "";
     if (!S.usuario.admin) return solta;
     // o Zé o próprio site muda (v2026.12.31w): a extensão dele só importa se esse caminho falhar
     return (LD.r.zeDireto ? ["ifood"] : ["ze", "ifood"]).map((app) => {
@@ -10908,17 +10908,24 @@
     S.ifoodSemCodigo = S.semCodigo.ze || S.semCodigo.ifood;
     ifoodLigarSozinho();
   });
-  // v2026.12.30r: extensão nova, sem código, e um administrador com o site aberto: o site cria o código e entrega, ninguém digita
+  // v2026.12.30r: extensão nova, sem código: o site cria o código e entrega, ninguém digita (01e: com qualquer pessoa logada)
   async function ifoodLigarSozinho() {
     if (!S.ifoodSemCodigo || S.ifoodLigando) return;
     clearTimeout(S.ifoodLigarT);
-    if (!S.usuario || !S.usuario.admin) return void (S.ifoodLigarT = setTimeout(ifoodLigarSozinho, 10000)); // espera o administrador entrar
+    if (!S.usuario) return void (S.ifoodLigarT = setTimeout(ifoodLigarSozinho, 5000)); // espera alguém entrar
     S.ifoodLigando = true;
     try {
-      const j = await api("POST", "/api/vigia/codigo-ifood", { auto: true });
+      const j = await api("POST", "/api/ifood/ligar-extensao", {});
       window.postMessage({ sbIfoodCodigo: j.codigo }, location.origin);
       msg("A extensão do iFood foi ligada ao site neste computador.", "ok");
-    } catch (e) { S.ifoodLigando = false; }
+      setTimeout(() => (S.ifoodLigando = false), 60000); // o site fica dias aberto: se o código cair depois, liga de novo
+    } catch (e) { S.ifoodLigando = false; S.ifoodLigarT = setTimeout(ifoodLigarSozinho, 30000); }
+  }
+  // v2027.01.01e: diz o motivo de verdade. O iFood aberto não basta: quem lê é a extensão, e ela pode estar sem ligação com o site
+  function bpSemSinal(visto) {
+    const em = visto && String(visto.em), desde = em ? ` desde ${em.slice(8, 10)}/${em.slice(5, 7)} às ${em.slice(11, 16)}` : "";
+    if ((S.extAqui || {}).ifood) return `iFood: a extensão do iFood está neste computador, mas o site está sem sinal dela${desde}. Atualize esta página (F5), espere 10 segundos e aperte de novo.`;
+    return `iFood: o site está sem sinal da extensão do iFood${desde}. Só o iFood aberto não basta. No Chrome do computador da loja, abra <b>chrome://extensions</b>, ligue "Sertão Beer - Ler produtos do iFood", atualize esta página (F5) e aperte de novo.`;
   }
   const bpChamaExtensao = () => window.postMessage({ sbIfoodAgora: true }, location.origin);
   function bpAvisoLogin(ligado) {
@@ -10934,7 +10941,6 @@
   async function bpIfood(dia, repetindo) {
     const run = S.bpRun;
     const id = "t-" + dia;
-    const hm = (iso) => (iso ? String(iso).slice(11, 16) : "");
     const vivo = (e) => e && e.visto && Date.parse(String(e.agora) + "-03:00") - Date.parse(String(e.visto.em) + "-03:00") < 7 * 60000;
     if (S.aud && S.aud[id]) delete S.aud[id].ifood;
     bpStatus("ifood", repetindo ? "iFood: faltou pedido na 1ª leitura, lendo de novo…" : "iFood: chamando a leitura do iFood…");
@@ -10943,7 +10949,7 @@
       bpChamaExtensao();
       const e0 = await api("GET", "/api/ifood/buscar").catch(() => null);
       if (e0 && !vivo(e0) && !(await bpEsperaExtensao(em, run)))
-        return bpStatus("ifood", `iFood: o Chrome do iFood está fechado${e0.visto ? ` (último contato às ${hm(e0.visto.em)})` : ""}. Abra o Chrome no computador da loja e tente de novo.`, true);
+        return bpStatus("ifood", bpSemSinal(e0.visto), true);
       if (S.bpRun !== run) return;
       const inicio = Date.now();
       let limite = 7 * 60000;
