@@ -9915,7 +9915,7 @@ async function lojaProduto(db, sessao, corpo) {
   return { ok: true, lojaFora: await lojaFora(db) };
 }
 // v2026.12.31e: notificação do sistema nos computadores de quem pode vender (sw-pedido.js). Vale 30 minutos: depois disso o pedido já não é novidade
-// v2027.01.01m: o aviso leva os 5 primeiros produtos [código, nome, quantidade] e quantos são ao todo
+// v2027.01.01n: o aviso leva os 5 primeiros produtos [código, nome, quantidade] e quantos são ao todo
 const avisoItens = (itens, nome) => ({ itens: itens.slice(0, 5).map((x) => [x[0], String(nome ? nome(x) : x[1]).slice(0, 80), x[2]]), tipos: itens.length });
 async function pedidoAvisar(db, env, origem, p) {
   const [quem, l] = await Promise.all([lerMeta(db, "vender_quem"), db.prepare("SELECT p.*, f.id AS id, f.nome AS fnome, f.admin AS admin FROM pedido_push p LEFT JOIN funcionarios f ON f.id=p.func_id WHERE p.func_id=0 OR f.ativo=1").all()]);
@@ -10125,7 +10125,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
   if (metodo === "GET" && caminho === "/api/vender/novos") {
     const l = await db.prepare("SELECT id, cliente, forma, itens, centavos FROM vendas_montadas WHERE status='esperando' AND envio='' AND origem IS NOT NULL ORDER BY id LIMIT 30").all();
     const pedidos = (l.results || []).map((x) => { const itens = JSON.parse(x.itens); return { id: x.id, cliente: x.cliente, un: itens.reduce((s, i) => s + i[2], 0), centavos: x.centavos, forma: x.forma, ...avisoItens(itens) }; });
-    // v2027.01.01m: "Lançar e dar baixa" no próprio aviso, com a mesma regra do Vender (podeJunto)
+    // v2027.01.01n: "Lançar e dar baixa" no próprio aviso, com a mesma regra do Vender (podeJunto)
     const junto = pedidos.length > 0 && (await pcLigado()) && ((await lerMeta(db, "vender_versao")) || 0) >= VENDER_BAIXA && (await venderCaixa(db, sessao, true)).eu;
     return { pedidos, junto };
   }

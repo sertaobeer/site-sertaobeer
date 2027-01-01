@@ -19,7 +19,7 @@
     som.currentTime = 0;
     return som.play().then(function () { mudo = false; }, function () { mudo = true; });
   }
-  /* v2027.01.01m (Tálisson, 01/01): o aviso mostra os produtos e o pagamento, e Juliana e Tallyson lançam e dão baixa ali mesmo (a mesma regra e a mesma
+  /* v2027.01.01n (Tálisson, 01/01): o aviso mostra os produtos e o pagamento, e Juliana e Tallyson lançam e dão baixa ali mesmo (a mesma regra e a mesma
      pergunta do Vender). Depois do toque, o quadro acompanha até o fim; indo = os pedidos em andamento, guardados na aba para não sumirem se a página atualizar */
   var junto = false, sim = 0, simEm = 0, simFim = 0, foco = 0, indo = leIndo(), volta = 0;
   function leIndo() { try { return JSON.parse(sessionStorage.getItem("qr-indo") || "[]"); } catch (e) { return []; } }

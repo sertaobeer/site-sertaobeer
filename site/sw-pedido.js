@@ -18,7 +18,7 @@ function tocou(c, p) {
   });
 }
 const texto = (p) => p.un + (p.un === 1 ? " item, " : " itens, ") + brl(p.centavos) + (p.forma ? ", " + p.forma : "");
-// v2027.01.01m: os produtos, resumidos
+// v2027.01.01n: os produtos, resumidos
 const produtos = (p) => (p.itens || []).slice(0, 3).map((i) => i[2] + "x " + i[1]).join("\n") + (p.tipos > 3 ? "\ne mais " + (p.tipos - 3) + (p.tipos === 4 ? " produto" : " produtos") : "");
 // o mesmo quadro amarelo do site, desenhado para caber na notificação do Windows (Tálisson, 30/12). Sem o desenho, o aviso sai só com o texto
 async function quadro(p) {
