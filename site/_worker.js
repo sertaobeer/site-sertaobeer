@@ -10425,6 +10425,49 @@ function qrLinhas(texto) {
   return m.map((l) => l.join(""));
 }
 const entregaQr = (origem, codigo) => qrLinhas(origem + "/entrega?c=" + codigo);
+// avisos no celular de quem ligou as notificações no aplicativo
+async function cliPush(db, origem, l, aviso, vale) {
+  const chaves = await pixChavesPush(db), fora = [];
+  let foi = 0;
+  await Promise.allSettled(l.map(async (s) => {
+    const r = await pixPushUm(chaves, origem, s, aviso, vale);
+    if (r.status === 404 || r.status === 410) fora.push(s.endpoint); else if (r.ok) foi++;
+  }));
+  if (fora.length) await db.batch(fora.map((e) => db.prepare("DELETE FROM pedido_cli_push WHERE endpoint=?").bind(e)));
+  return foi;
+}
+// o motoqueiro tocou em "Saí para entrega": avisa os clientes daqueles pedidos
+async function cliSaiu(db, origem, ids) {
+  const l = (await db.prepare(`SELECT p.endpoint, p.p256dh, p.auth, v.id FROM vendas_montadas v JOIN pedido_cli_push p ON p.cliente=v.quem WHERE v.id IN (${ids.map(Number).join(",")}) LIMIT 40`).all()).results || [];
+  for (const id of new Set(l.map((x) => x.id))) await cliPush(db, origem, l.filter((x) => x.id === id), { titulo: "Seu pedido saiu para entrega", texto: "Abra o aplicativo para ver o código de entrega. Tenha um documento com foto em mãos.", tag: "pedido" + id }, 3600);
+}
+// promoção para todos, 40 aparelhos por vez (limite do Cloudflare); a tela chama de novo a partir de "proximo". Só o administrador
+const PROMO_ESPERA = 10 * 60000;
+async function promocao(db, sessao, metodo, corpo, origem) {
+  await venderTabela(db);
+  const ult = await lerMeta(db, "promo_ult");
+  if (metodo === "GET") return { aparelhos: (await db.prepare("SELECT COUNT(*) AS n FROM pedido_cli_push").first()).n, ultima: ult ? { titulo: ult.titulo, em: ult.em, enviados: ult.enviados } : null };
+  const d = await corpo(), chave = String(d.chave || ""), titulo = cliTexto(d.titulo, 50), texto = cliTexto(d.texto, 150);
+  if (!/^[0-9a-f]{32}$/.test(chave)) throw new Erro(400, "abra a tela de novo");
+  if (titulo.length < 3 || texto.length < 3) throw new Erro(400, "escreva o título e a mensagem");
+  const segue = ult && ult.chave === chave;
+  if (!segue && ult && Date.now() - ult.ms < PROMO_ESPERA) throw new Erro(429, "uma promoção acabou de ser enviada, espere 10 minutos para mandar outra");
+  // o lugar onde parou fica no banco: toque repetido ou internet ruim não manda duas vezes para o mesmo aparelho
+  const de = segue ? ult.ate : "";
+  if (segue && ult.fim && !ult.leva) return { ok: true, enviados: ult.enviados, fim: true };
+  // leva = hora da leva que está saindo agora; 0 = nenhuma
+  if (segue && Date.now() - ult.leva < 30000) throw new Erro(425, "essa promoção já está sendo enviada");
+  const l = (await db.prepare("SELECT endpoint, p256dh, auth FROM pedido_cli_push WHERE endpoint>? ORDER BY endpoint LIMIT 40").bind(de).all()).results || [];
+  if (!segue && !l.length) throw new Erro(409, "nenhum cliente ligou as notificações ainda");
+  const m = { chave, titulo, em: segue ? ult.em : agora(), ms: segue ? ult.ms : Date.now(), ate: l.length ? l[l.length - 1].endpoint : de, enviados: segue ? ult.enviados : 0, fim: l.length < 40, leva: Date.now() };
+  const novo = JSON.stringify(m), pode = await db.prepare(ult ? "UPDATE meta SET valor=? WHERE chave='promo_ult' AND valor=? RETURNING chave" : "INSERT INTO meta (chave, valor) VALUES ('promo_ult', ?) ON CONFLICT(chave) DO NOTHING RETURNING chave").bind(...(ult ? [novo, JSON.stringify(ult)] : [novo])).first();
+  if (!pode) throw new Erro(425, "essa promoção já está sendo enviada");
+  if (!segue) await sqlRegistro(db, sessao.nome, null, "mandou promoção para os clientes", { titulo, texto }).run();
+  m.enviados += await cliPush(db, origem, l, { titulo, texto, tag: "promo" + chave.slice(0, 8) }, 6 * 3600);
+  m.leva = 0;
+  await db.batch([sqlMeta(db, "promo_ult", m)]);
+  return { ok: true, enviados: m.enviados, fim: m.fim };
+}
 const ENTREGA_LETRAS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // 31 letras: sorteio sem puxar para nenhuma
 function entregaCodigo() {
   let s = "";
@@ -10627,6 +10670,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     return { ok: true, qr: ligado };
   }
   if (metodo === "POST" && caminho === "/api/vender/entrega") { exigirAdmin(sessao); return entregaLigar(db, sessao, (await corpo()).ligada === true); }
+  if (caminho === "/api/vender/promocao" && (metodo === "GET" || metodo === "POST")) { exigirAdmin(sessao); return promocao(db, sessao, metodo, corpo, origemSite); }
   const mQ = /^\/api\/vender\/(\d+)\/qr$/.exec(caminho);
   if (metodo === "GET" && mQ) {
     const e = (await entregasDe(db, [mQ[1]]))[mQ[1]];
@@ -11411,7 +11455,7 @@ async function entregaApi(db, env, req, metodo, caminho, corpo, origem) {
   if (caminho === "/api/entrega/saiu") {
     const r = (await db.prepare("UPDATE entrega_rota SET estado='rota', saiu_em=? WHERE motoboy=? AND estado='pegou' AND id IN (SELECT id FROM vendas_montadas WHERE status<>'cancelada') RETURNING id").bind(t, eu.motoboy).all()).results || [];
     if (r.length) await sqlRegistro(db, eu.nome, null, "motoqueiro saiu para entrega", { pedidos: r.map((x) => x.id) }).run();
-    return meus();
+    return { ...(await meus()), ...(r.length ? { _saiu: r.map((x) => x.id) } : {}) };
   }
   const m = /^\/api\/entrega\/(\d{1,12})\/(entregue|voltou|devolver)$/.exec(caminho);
   if (!m) throw new Erro(404, "endereço não encontrado");
@@ -11538,6 +11582,11 @@ export default {
       if (r && r._aviso) {
         const aviso = pedidoAvisar(env.DB, env, url.origin, r._aviso).catch(() => {});
         delete r._aviso;
+        if (ctx && ctx.waitUntil) ctx.waitUntil(aviso);
+      }
+      if (r && r._saiu) {
+        const aviso = cliSaiu(env.DB, url.origin, r._saiu).catch(() => {});
+        delete r._saiu;
         if (ctx && ctx.waitUntil) ctx.waitUntil(aviso);
       }
       if (r && r._pago) {
