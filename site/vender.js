@@ -152,9 +152,29 @@
   }
   document.addEventListener("toggle", function (ev) { if (ev.target.matches && ev.target.matches("[data-vd-pr]")) { if (PR.aberta === ev.target.open) return; PR.aberta = ev.target.open; if (PR.aberta) lePromo(); } }, true);
   document.addEventListener("input", function (ev) { var k = ev.target.dataset && ev.target.dataset.pr; if (k) { PR[k] = ev.target.value; PR.chave = ""; PR.msg = ""; } });
+  // v2027.01.01zv: botão Atualizar na lista (Tálisson, 01/01). Busca só os pedidos, sem esperar os 12 segundos, e diz se chegou algum
+  var at = { indo: false, msg: "", fim: 0 };
+  function atualizaLista() {
+    if (at.indo) return;
+    var antes = d.esperando.map(function (x) { return x.id; }), velho = d.velho, t0 = Date.now();
+    var fim = function (msg, e) {
+      setTimeout(function () {
+        at.indo = false; at.msg = msg;
+        if (!$("#vd-corpo") || vista !== "inicio" || !d) return;
+        if (e) falha(frase(e)); else pintaLista();
+        clearTimeout(at.fim);
+        at.fim = setTimeout(function () { at.msg = ""; var m = $(".vd-atm"); if (m) m.textContent = ""; }, 8000);
+      }, Math.max(0, 500 - (Date.now() - t0))); // tempo de ver que girou
+    };
+    at.indo = true; at.msg = ""; erro = ""; pintaLista();
+    (velho ? buscar() : api("GET", "/api/vender/lista").then(poeLista)).then(function () {
+      var n = d.esperando.filter(function (x) { return antes.indexOf(x.id) < 0; }).length;
+      fim(velho ? "Atualizado" : n ? (n === 1 ? "Chegou 1 pedido" : "Chegaram " + n + " pedidos") : "Nenhum pedido novo");
+    }).catch(function (e) { fim("", e); });
+  }
   function htmlBarra() {
     var n = paraTodos().length, q = d.esperando.length;
-    return htmlLoja() + '<div class="vd-bar"><h4>Pedidos abertos' + (q ? " <span>" + q + "</span>" : "") + '</h4><div class="vd-ifs"><button class="vd-if" type="button" data-vd-tipo="ifood">Pedido do iFood</button><button class="vd-if" type="button" data-vd-fins>Finalizados</button></div>' +
+    return htmlLoja() + '<div class="vd-bar"><div class="vd-bh"><h4>Pedidos abertos' + (q ? " <span>" + q + "</span>" : "") + '</h4><button class="vd-atz" type="button" data-vd-atz' + (at.indo ? " disabled" : "") + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>' + (at.indo ? "Atualizando" : "Atualizar") + '</button><small class="vd-atm" role="status">' + at.msg + '</small></div><div class="vd-ifs"><button class="vd-if" type="button" data-vd-tipo="ifood">Pedido do iFood</button><button class="vd-if" type="button" data-vd-fins>Finalizados</button></div>' +
       (n > 1 && !todos && !lotando() ? '<button class="vd-tdb" type="button" data-vd-todos>Lançar e dar baixa em todos (' + n + ")</button>" : "") + "</div>";
   }
   function porqueTodos() { return d.pc && d.caixa && d.caixa.eu ? "Para lançar todos, abra a versão " + PC_NOVO.toFixed(1) + " do programinha no computador do caixa." : porqueNao(); }
@@ -641,10 +661,14 @@
     api("GET", "/api/vender/lista").then(function (r) {
       window.relogioSaida.acerta(r.t);
       if (vista !== "inicio" || !d || certeza || sim || todos || erro || JSON.stringify([d.pc, d.versaoPc, d.caixa, d.esperando, d.lote, d.entregas]) === JSON.stringify([r.pc, r.versaoPc, r.caixa, r.esperando, r.lote, r.entregas])) return;
-      d.pc = r.pc; d.versaoPc = r.versaoPc; d.caixa = r.caixa; d.esperando = r.esperando; d.entregas = r.entregas; Object.assign(ENT, r.entregas || {}); d.lote = r.lote;
-      var m = $("#modal"), y = m && m.scrollTop; pinta(); if (m) m.scrollTop = y;
+      poeLista(r); pintaLista();
     }, function () {});
   }
+  function poeLista(r) {
+    window.relogioSaida.acerta(r.t);
+    d.pc = r.pc; d.versaoPc = r.versaoPc; d.caixa = r.caixa; d.esperando = r.esperando; d.entregas = r.entregas; Object.assign(ENT, r.entregas || {}); d.lote = r.lote;
+  }
+  function pintaLista() { var m = $("#modal"), y = m && m.scrollTop; pinta(); if (m) m.scrollTop = y; }
   function carregar() {
     erro = ""; pinta();
     return buscar().then(function () {
@@ -750,6 +774,7 @@
       pinta(relanca ? "[data-vd-relsim]" : "[data-vd-relanca]");
     }
     else if (x.vdVer) { relanca = 0; if (window.pedidoVisto) window.pedidoVisto(Number(x.vdVer)); feita = d.esperando.find(function (y) { return y.id === Number(x.vdVer); }); vista = "feita"; erro = ""; certeza = 0; pinta(); $("#modal").scrollTop = 0; seguir(); verPapel(feita.id); }
+    else if (x.vdAtz !== undefined) atualizaLista();
     else if (x.vdPapel) { b.disabled = true; imprimir(Number(x.vdPapel)).catch(function (e) { falha(frase(e)); }); }
     else if (x.vdBaixar) { b.disabled = true; baixar(x.vdBaixar).catch(function (e) { falha(frase(e)); }); }
     else if (x.vdEnviar) { b.disabled = true; enviar(x.vdEnviar, !!x.junto).catch(function (e) { falha(frase(e)); }); }
