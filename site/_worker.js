@@ -9400,7 +9400,7 @@ const zvMs = (x) => {
   const s = String(x || "");
   return Date.parse(/Z$|[+-]\d\d:?\d\d$/.test(s) ? s : s + "Z"); // o Zé manda a hora em UTC, às vezes sem dizer
 };
-// pedidos entregues por motoqueiro há pouco: { número: [login, hora da entrega] }. O detalhe de cada pedido é lido uma vez só.
+// pedidos entregues por motoqueiro há pouco: { número: [login, hora da entrega, hora em que saiu para ela] }. O detalhe de cada pedido é lido uma vez só.
 async function zvEntregas(env, antes, t) {
   const hora = (ms) => new Date(ms - 3 * 3600000).toISOString().slice(0, 19) + "-03:00";
   const period = { start: hora(t - ZV_PEDIDOS_MS), end: hora(t + 60000) };
@@ -9427,8 +9427,10 @@ async function zvEntregas(env, antes, t) {
       agoraLe.slice(k, k + 5).map(async ([num, q]) => {
         try {
           const r = await zvChamar(env, `query { sellerOrderDetail(number: ${JSON.stringify(num)}) { statusHistories { date status } } }`, {});
-          const h = ((r.sellerOrderDetail || {}).statusHistories || []).filter((x) => x.status === "DELIVERED").map((x) => zvMs(x.date)).filter(Number.isFinite);
-          if (h.length) out[num] = [q, Math.max(...h)];
+          const horas = (...st) => ((r.sellerOrderDetail || {}).statusHistories || []).filter((x) => st.includes(x.status)).map((x) => zvMs(x.date)).filter(Number.isFinite);
+          const h = horas("DELIVERED");
+          const saiu = horas("DM_PICKED_UP", "DM_EN_ROUTE");
+          if (h.length) out[num] = [q, Math.max(...h), ...(saiu.length ? [Math.max(...saiu)] : [])];
           else faltou++;
         } catch (_) {
           faltou++;
@@ -9620,6 +9622,21 @@ async function zvAtualizar(db, env, idadeMs) {
   await sqlMeta(db, ZV_CHAVE, d).run();
   return d;
 }
+// v2027.01.01c: onde está cada motoqueiro. Com pedido aberto = em rota. Sem pedido, o Zé não diz mais nada: o site supõe que a volta
+// leva o mesmo tempo que a última ida (de 5 a 15 min; sem essa hora, 10) e depois disso conta como na loja.
+function zvOnde(d, q, t) {
+  if ((d.rota || {})[q]) return { onde: "rota", pedidos: d.rota[q] };
+  let fim = (d.vistos || {})[q] || 0,
+    volta = 10 * 60000,
+    entregou = null;
+  for (const [quem, em, saiu] of Object.values(d.entregas || {})) {
+    if (quem !== q || em < (entregou || 0)) continue;
+    entregou = em;
+    volta = saiu && saiu < em ? Math.min(15 * 60000, Math.max(5 * 60000, em - saiu)) : 10 * 60000;
+  }
+  if (entregou) fim = entregou; // a hora da entrega é mais certa que a última vez visto em rota
+  return { onde: t - fim < volta ? "voltando" : "loja", entregou };
+}
 const zvLigado = (env) => !!(String(env.ZE_USUARIO || "").trim() && String(env.ZE_SENHA || "").trim());
 function zvUmaVez(db, env, idadeMs) {
   return umPorVez("vivo", 15000, () => zvAtualizar(db, env, idadeMs));
@@ -9646,7 +9663,7 @@ async function zeVivo(db, env) {
     velho,
     erro: d.erro || null,
     agora: velho ? [] : Object.keys(d.rota || {}),
-    loja: velho ? [] : loja.map((q) => ({ q, nome: nomeDe(q) })),
+    loja: velho ? [] : loja.map((q) => ({ q, nome: nomeDe(q), ...zvOnde(d, q, t) })),
     incompleto: !!d.entregasErro,
     dez: velho ? [] : loja, // telas abertas antes da v2026.12.28r ainda leem "dez" e "desde"
     desde: velho ? null : t - ZV_JANELA,
