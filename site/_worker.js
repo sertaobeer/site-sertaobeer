@@ -5659,7 +5659,7 @@ async function desligadosDados(db, env) {
     pares: pares || {},
     nomes: nomes || {},
     desativados,
-    igualar: { t: (igualar[0] && igualar[0].t) || 0, feitos: (igualar[0] && igualar[0].feitos) || [], auto: !!(igualar[1] && igualar[1].on) },
+    igualar: { t: (igualar[0] && igualar[0].t) || 0, feitos: (igualar[0] && igualar[0].feitos) || [], auto: !igualar[1] || igualar[1].on !== false },
     mapaH: (mapaH && mapaH.h) || "",
     ...mudar,
   };
@@ -5706,7 +5706,7 @@ async function igualarPorTras(env) {
       : await db.prepare("INSERT OR IGNORE INTO meta (chave, valor) VALUES ('igualar', ?)").bind(JSON.stringify(vez)).run();
     if (!(r && r.meta && r.meta.changes)) return;
     const [fora, auto] = await Promise.all([lojaFora(db), lerMeta(db, "igualar_auto")]);
-    const entreApps = !!(auto && auto.on);
+    const entreApps = !auto || auto.on !== false; // nasce ligada: escolha do Tálisson, 01/01
     if (!entreApps && !Object.keys(fora).length) return;
     const [ze, ifood, est, gel, ocultos, palavra, marcas] = await Promise.all([
       lerMeta(db, "ze_status").then(async (z) => z && { quando: Date.parse(z.quando), m: new Map((await lerPedacos(db, "ze_status_", z.pedacos)).map((x) => [String(x[0]), x[2] === 1 ? 1 : x[2] === 0 ? 0 : null])) }),
