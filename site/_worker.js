@@ -10320,8 +10320,9 @@ async function pedidoConta(db, env, req, metodo, corpo) {
   }
   // LGPD: apaga o cadastro e tira nome, celular e endereço dos pedidos. Produtos e valores ficam, sem dizer de quem são
   if (d.acao === "excluir") {
+    // a loja pode dar baixa antes de o motoqueiro chegar: enquanto não entregar, o endereço não pode sumir
     if (!(await cliTenta(db, env, req, eu.fone, (x) => confereHash(String(d.senha || "").slice(0, 60), x.sal, x.senha)))) throw new Erro(401, "a senha não confere");
-    if (await db.prepare("SELECT id FROM vendas_montadas WHERE quem=? AND status='esperando' LIMIT 1").bind(eu.id).first()) throw new Erro(409, "você tem um pedido em aberto, exclua o cadastro depois que ele terminar");
+    if (await db.prepare("SELECT v.id FROM vendas_montadas v LEFT JOIN pedido_entrega e ON e.id=v.id LEFT JOIN entrega_rota r ON r.id=v.id WHERE v.quem=? AND (v.status='esperando' OR (v.status<>'cancelada' AND e.id IS NOT NULL AND (r.estado IN ('pegou','rota') OR (COALESCE(r.estado,'')<>'entregue' AND v.criado_em>?)))) LIMIT 1").bind(eu.id, depoisDe(-86400000)).first()) throw new Erro(409, "você tem um pedido em aberto, exclua o cadastro depois que ele terminar");
     await db.batch([
       db.prepare("UPDATE pedido_entrega SET fone=NULL, endereco=NULL, obs=NULL WHERE id IN (SELECT id FROM vendas_montadas WHERE quem=?)").bind(eu.id),
       db.prepare("UPDATE vendas_montadas SET cliente='Cliente', quem=NULL WHERE quem=?").bind(eu.id),
