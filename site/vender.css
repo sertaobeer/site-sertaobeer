@@ -456,7 +456,15 @@ body:not(.vd-pode) .pb-vender { display: none; }
 
 /* v2027.01.01y (Tálisson, 01/01): baixa em verde, Abrir pedido branco, sem espaço vazio no computador e mais pedidos por tela no celular */
 .vd-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.vd .vd-bar h4 { margin: 0 auto 0 0; font-size: 18px; letter-spacing: -.02em; }
+.vd .vd-bar h4 { margin: 0; font-size: 18px; letter-spacing: -.02em; }
+.vd-bh { display: flex; align-items: center; gap: 12px; margin-right: auto; min-width: 0; }
+.vd-atz { display: inline-flex; align-items: center; gap: 7px; flex: none; min-height: 44px; padding: 0 16px 0 12px; border: 0; border-radius: 10px; background: #ffcc00; color: #0e0e10; font: inherit; font-size: 14.5px; font-weight: 700; cursor: pointer; }
+.vd-atz svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.vd-atz:disabled { cursor: default; }
+.vd-atz:disabled svg { animation: pg-gira .8s linear infinite; }
+.vd-atm { color: var(--muted); font-size: 13.5px; font-weight: 600; }
+@media (hover: hover) { .vd-atz:hover:not(:disabled) { background: #e6b800; } }
+@media (prefers-reduced-motion: reduce) { .vd-atz:disabled svg { animation: none; } }
 .vd-bar h4 span { margin-left: 4px; color: var(--muted); font-weight: 600; }
 .vd-tdb { min-height: 44px; padding: 0 20px; border: 1px solid #15803d; border-radius: 10px; background: #15803d; color: #fff; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
 .vd-kp button.k, .vd-td button.k { border-color: #15803d; background: #15803d; color: #fff; }
@@ -478,6 +486,12 @@ body:not(.vd-pode) .pb-vender { display: none; }
 @media (hover: hover) { .vd-kp button.k:hover, .vd-td button.k:hover, .vd-tdb:hover { background: #116932; } }
 @media (max-width: 1000px) {
   .vd-bar { display: contents; }
+  .vd-bh { flex-wrap: wrap; gap: 2px 10px; margin: 0; }
+  .vd-bh h4 { flex: 1; }
+  .vd-bh .vd-atm { flex: 0 0 100%; text-align: right; }
+  .vd-bh .vd-atm:empty { display: none; }
+  /* na lista, o botão com nome faz o papel do ícone do alto */
+  .modal:has(.vd-atz) .pg-at { display: none !important; }
   .vd-bar .vd-ifs { order: 2; grid-template-columns: 1fr 1fr; margin-top: 6px; }
   .vd-tdb { width: 100%; }
   .vd-vagas .vd-vaga { order: -1; grid-column: 1 / -1; min-height: 48px; }
@@ -525,8 +539,8 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-loja.f button { border-color: #0e0e10; background: #0e0e10; color: #fff; }
 .vd-cs { min-height: 46px; padding: 0 14px; border: 1px solid #9a9aa3; border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 16px; }
 /* v2027.01.01zc: grupos Retirada e Delivery, e o endereço da entrega */
-.vd .vd-gr { margin: 14px 0 0; font-size: 16px; letter-spacing: -.01em; }
-.vd-gr span { display: inline-grid; place-items: center; min-width: 24px; height: 24px; margin-left: 4px; padding: 0 6px; border-radius: 6px; background: #0e0e10; color: #fff; font-size: 13px; font-weight: 700; }
+.vd h4.vd-gr { margin: 14px 0 0; font-size: 16px; letter-spacing: -.01em; }
+h4.vd-gr span { display: inline-grid; place-items: center; min-width: 24px; height: 24px; margin-left: 4px; padding: 0 6px; border-radius: 6px; background: #0e0e10; color: #fff; font-size: 13px; font-weight: 700; }
 .vd-kt .e { display: block; font-size: 13.5px; font-weight: 600; text-align: left; overflow-wrap: anywhere; }
 .vd-ent { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px; margin-bottom: 14px; padding: 14px; border: 1.5px solid #0e0e10; border-radius: 12px; }
 .vd-ent > div:first-child { flex: 1 1 190px; min-width: 0; overflow-wrap: anywhere; }
@@ -540,7 +554,7 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-ent a { color: inherit; font-weight: 600; }
 .vd-qr { flex: none; width: 148px; height: 148px; background: #fff; }
 .vd-qr svg { display: block; width: 100%; height: 100%; }
-@media (max-width: 1000px) { .vd .vd-gr { order: 0; } }
+@media (max-width: 1000px) { .vd h4.vd-gr { order: 0; } }
 .vd-casco { margin: 0 0 14px; padding: 12px 14px; border-radius: 10px; background: #fff3c4; }
 .vd-promo { display: grid; gap: 10px; max-width: 460px; }
 .vd-promo p { margin: 0; }
@@ -576,6 +590,49 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-rel .b { display: flex; flex-wrap: wrap; gap: 8px; }
 .vd-rel .b .btn { min-height: 48px; }
 .vd-rel .b .vd-lanca { flex: 1; }
+
+/* v2027.01.01zw (Tálisson, 01/01): adicionar produto no computador em cartão deitado, com a foto ao lado, e quase o dobro de produtos por tela */
+@media (min-width: 1001px) {
+  .vd-p1 { gap: 10px 24px; grid-template-columns: minmax(0, 1fr) 372px; }
+  .vd-busca span { display: none; }
+  .vd-p1 > .vd-vit { margin-top: -28px; }
+  .vd-gr .foto, .vd-gr .foto img { background: none; mix-blend-mode: multiply; }
+  #vd-grade h4 { margin: 12px 0 6px; font-size: 15px; letter-spacing: -.01em; }
+  #vd-grade h4:first-of-type { margin-top: 0; }
+  .vd .vd-gr li > .vd-nm { display: block; font-size: 14px; line-height: 1.2; letter-spacing: -.01em; color: var(--ink); overflow-wrap: break-word; }
+  .vd .vd-gr .vd-nm small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.2; color: #63636b; text-align: left; font-variant-numeric: tabular-nums; }
+  .vd .vd-gr .vd-nm small.r { color: #b3261e; }
+  /* preço que vale: grande. O outro: pequeno ao lado, continua sendo um toque */
+  .vd .vd-gr .vd-dois { align-items: stretch; gap: 0; }
+  .vd .vd-gr .vd-dois button { flex: none; min-width: 0; min-height: 36px; align-content: end; padding: 0 8px 0 0; border: 0; border-radius: 6px; background: none; box-shadow: none; color: #63636b; font-size: 13.5px; font-weight: 500; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .vd .vd-gr .vd-dois button small { font-size: 11.5px; }
+  .vd .vd-gr .vd-dois button[aria-pressed="true"] { border: 0; box-shadow: none; color: var(--ink); font-size: 18px; font-weight: 800; letter-spacing: -.03em; }
+  .vd .vd-gr .vd-dois button[aria-pressed="true"] small { letter-spacing: 0; }
+  .vd .vd-gr .vd-dois button[aria-pressed="false"]:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+  .vd .vd-gr li > b { min-height: 36px; font-size: 18px; letter-spacing: -.03em; }
+  .vd .vd-gr li > small.r { min-height: 36px; }
+  .vd .vd-poe { min-height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: #ffcc00; color: #0e0e10; font-size: 13.5px; }
+  .vd .vd-poe:hover:not(:disabled) { background: #0e0e10; color: #ffcc00; }
+  .vd .vd-gr .vd-q { gap: 4px; }
+  .vd .vd-gr .vd-q button { width: 34px; height: 36px; }
+  .vd .vd-gr .vd-q output { min-width: 26px; text-align: center; }
+  .vd ul.vd-gr li:has(.vd-q) { border-color: #0e0e10; background: #fffbe6; }
+
+  .vd-tps { flex-wrap: wrap; gap: 6px; padding: 0 0 8px; }
+  .vd .vd-ach button.vd-mais1 { background: #ffcc00; color: #0e0e10; }
+  .vd-tps button { display: flex; align-items: center; gap: 6px; width: auto; min-height: 38px; padding: 0 13px 0 7px; border: 1px solid var(--line); border-radius: 999px; font-size: 13.5px; white-space: nowrap; }
+  .vd-tps i { width: 28px; height: 28px; border: 0; background: none; }
+  .vd-tps img { width: 26px; height: 26px; }
+  .vd-tps svg { width: 17px; height: 17px; }
+  .vd-tps [aria-pressed="true"] { border-color: #0e0e10; background: #0e0e10; color: #ffcc00; }
+  .vd-tps [aria-pressed="true"] i { background: none; color: #ffcc00; }
+  .vd-tps [aria-pressed="true"] img { mix-blend-mode: normal; }
+  .modal .vd ul.vd-gr { grid-template-columns: repeat(auto-fill, minmax(272px, 1fr)); gap: 8px; }
+  .modal .vd ul.vd-gr li { display: grid; grid-template-columns: 50px minmax(0, 1fr) auto; grid-template-rows: 1fr auto; gap: 4px 10px; align-items: end; padding: 8px 10px 8px 6px; border-radius: 10px; }
+  .vd .vd-gr li > .foto { grid-row: 1 / 3; width: 50px; height: 82px; align-self: center; }
+  .vd .vd-gr li > .vd-nm { grid-column: 2 / 4; align-self: start; }
+}
+
 /* v2027.01.01zu: receber, com troco e por partes */
 .vd-tot.ok { background: #15803d; }
 .vd-tot.ok b { color: #fff; }
