@@ -136,6 +136,8 @@ body[data-pe="bn"] .barra { bottom: calc(58px + var(--pe)); padding: 0 12px 8px;
 .op[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 .op[aria-pressed="true"] i { border: 6px solid var(--ink); }
 .ende { margin-top: 8px; }
+a.ende { font-weight: 400; text-decoration: none; }
+.ende u { flex: none; font-size: 13px; font-weight: 600; text-underline-offset: 3px; }
 .ende svg:last-child, .menu svg:last-child { width: 20px; height: 20px; }
 .conta { margin: 22px 0 0; padding: 6px 16px; border-radius: 12px; background: var(--fundo); }
 .conta div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; }
