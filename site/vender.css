@@ -536,3 +536,9 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-qr svg { display: block; width: 100%; height: 100%; }
 @media (max-width: 1000px) { .vd .vd-gr { order: 0; } }
 .vd-casco { margin: 0 0 14px; padding: 12px 14px; border-radius: 10px; background: #fff3c4; }
+.vd-promo { display: grid; gap: 10px; max-width: 460px; }
+.vd-promo p { margin: 0; }
+.vd .vd-quem .vd-promo label { display: grid; gap: 4px; font-size: 14px; font-weight: 600; }
+.vd .vd-quem .vd-promo input, .vd .vd-quem .vd-promo textarea { box-sizing: border-box; width: 100%; height: auto; min-height: 44px; padding: 10px 12px; border: 1px solid #9a9aa3; border-radius: 8px; font: inherit; font-size: 16px; font-weight: 500; }
+.vd-promo .btn { min-height: 44px; }
+.vd-promo .btn.forte { border-color: #0e0e10; background: #0e0e10; color: #fff; }
