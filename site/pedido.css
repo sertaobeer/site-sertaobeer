@@ -8,7 +8,7 @@ button { cursor: pointer; touch-action: manipulation; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 8px; background: var(--y); }
 .topo b { display: flex; align-items: center; gap: 9px; font-size: 22px; font-weight: 800; letter-spacing: -0.055em; line-height: 1; }
-.topo b::before { content: ""; flex: none; width: 40px; height: 41px; background: url("/icones/caneco.svg") center / contain no-repeat; } /* carinha oficial (Tálisson, 01/01) */
+.topo b::before { content: ""; flex: none; width: 50px; height: 50px; background: url("/icones/selo.svg") center / contain no-repeat; } /* carinha oficial (Tálisson, 01/01) */
 .topo span { font-size: 14px; font-weight: 600; }
 main, .barra > div { width: 100%; max-width: 640px; margin: 0 auto; }
 main { padding: 0 16px; }
@@ -21,16 +21,12 @@ h2 { margin: 20px 0 4px; font-size: 16px; letter-spacing: -0.01em; }
 .acha > div:first-child { padding: 4px 16px 10px; background: var(--y); }
 .acha input, .campo input { width: 100%; height: 46px; padding: 0 14px; border: 1px solid #9a9aa3; border-radius: 8px; background: #fff; font-size: 16px; -webkit-appearance: none; appearance: none; }
 .acha input { height: 42px; padding-left: 40px; border-color: #fff; border-radius: 10px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2362626a' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='M16 16l4.5 4.5'/%3E%3C/svg%3E") 12px center / 20px no-repeat; }
-/* categorias: foto e nome na mesma linha, 36 px à vista e 44 px para o dedo */
+/* categorias: só o nome, 36 px à vista e 44 px para o dedo */
 .tipos { display: flex; gap: 6px; padding: 9px 16px; overflow-x: auto; scrollbar-width: none; }
 .tipos::-webkit-scrollbar { display: none; }
-.tipos button { position: relative; flex: none; display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 13px 0 7px; border: 1px solid #d5d5db; border-radius: 10px; background: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.tipos button { position: relative; flex: none; display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 15px; border: 1px solid #d5d5db; border-radius: 18px; background: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .tipos button::after { content: ""; position: absolute; inset: -5px -3px; }
-.tipos i { display: grid; place-items: center; width: 26px; height: 28px; overflow: hidden; }
-.tipos img { width: 26px; height: 28px; object-fit: contain; mix-blend-mode: multiply; }
-.tipos svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
 .tipos button[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: #fff; }
-.tipos [aria-pressed="true"] i:has(img) { background: #fff; border-radius: 6px; }
 
 ul { list-style: none; margin: 0; padding: 0; }
 .grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
@@ -287,3 +283,20 @@ a { color: inherit; font-weight: 600; text-underline-offset: 3px; }
 .faixa-painel a { display: flex; align-items: center; min-height: 40px; color: var(--y); font-weight: 700; text-decoration: none; }
 .faixa-painel a:focus-visible { outline: 2px solid var(--y); outline-offset: 2px; }
 .do-painel .topo { padding-top: 8px; }
+/* lista de produtos: uma linha por produto, foto grande à esquerda (v2027.01.01zo) */
+.grade.linhas { display: block; margin-top: 2px; }
+.linhas li { display: grid; grid-template-columns: 116px minmax(0, 1fr); grid-template-rows: 1fr auto; gap: 6px 14px; padding: 12px 0; border: 0; border-bottom: 1px solid var(--linha); border-radius: 0; }
+.linhas li:last-child { border-bottom: 0; }
+.linhas .foto { grid-row: 1 / 3; width: 116px; height: 128px; margin: 0; border-radius: 12px; background: #f4f4f5; }
+.linhas .foto img { inset: 8px; width: calc(100% - 16px); height: calc(100% - 16px); mix-blend-mode: multiply; }
+.linhas .nome { align-self: start; padding-top: 4px; font-size: 16px; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; }
+.linhas .nome .gelo { display: flex; margin-top: 5px; font-size: 12px; }
+.linhas .nome .volta { margin-top: 6px; }
+.linhas .pe { min-height: 38px; }
+.linhas .pe > b { font-size: 19px; }
+.linhas .pe .qtd { height: 36px; }
+.linhas .pe .qtd button { width: 36px; height: 36px; }
+.linhas .pe .qtd button::after { inset: -4px; }
+.linhas .pe .qtd button svg { width: 17px; height: 17px; }
+.linhas .pe .qtd output { min-width: 26px; font-size: 16px; }
+@media (max-width: 345px) { .linhas li { grid-template-columns: 96px minmax(0, 1fr); } .linhas .foto { width: 96px; } .linhas .pe > b { font-size: 17px; } }
