@@ -73,7 +73,7 @@
   function desenhaQr(l) { var p = ""; l.forEach(function (r, y) { for (var x = 0; x < r.length; x++) if (r[x] === "1") p += "M" + (x + 4) + " " + (y + 4) + "h1v1h-1z"; }); return '<svg viewBox="0 0 41 41" role="img" aria-label="QR Code do pedido" shape-rendering="crispEdges"><path fill="#fff" d="M0 0h41v41H0z"/><path d="' + p + '"/></svg>'; }
   function htmlQuadro(attr, o) {
     var it = o.itens.slice(0, 3), resto = o.itens.length - it.length;
-    return '<div class="vd-kc"><button class="vd-kt" type="button" ' + attr + '><span class="n"><b>' + esc(o.nome) + "</b><strong>" + brl(o.c) + '</strong></span><span class="m"><small class="' + o.cor + '">' + o.selo + "</small>" + (o.pg ? "<em>" + esc(o.pg) + "</em>" : "") + "</span>" + (o.rel || "") + (o.ende ? '<span class="e">' + esc(o.ende) + "</span>" : "") + (o.fone ? '<span class="e">' + foneDe(o.fone) + "</span>" : "") + (o.casco ? '<span class="e">Receber ' + o.casco + "</span>" : "") + (o.det ? '<span class="w">' + esc(acento(o.det)) + "</span>" : "") +
+    return '<div class="vd-kc"><button class="vd-kt" type="button" ' + attr + '><span class="n"><b>' + esc(o.nome) + "</b><strong>" + brl(o.c) + '</strong></span><span class="m"><small class="' + o.cor + '">' + o.selo + "</small>" + (o.pg ? "<em" + (o.pgc ? ' class="' + o.pgc + '"' : "") + ">" + esc(o.pg) + "</em>" : "") + "</span>" + (o.rel || "") + (o.ende ? '<span class="e">' + esc(o.ende) + "</span>" : "") + (o.fone ? '<span class="e">' + foneDe(o.fone) + "</span>" : "") + (o.casco ? '<span class="e">Receber ' + o.casco + "</span>" : "") + (o.det ? '<span class="w">' + esc(acento(o.det)) + "</span>" : "") +
       '<span class="p">' + (it.length ? it.map(function (i) { return "<span><b>" + i[0] + "x</b> " + esc(i[1]) + "</span>"; }).join("") + (resto ? "<span>e mais " + resto + (resto === 1 ? " produto" : " produtos") + "</span>" : "") : "<span>Sem produtos</span>") + "</span></button>" + (o.pe || "") + "</div>";
   }
   function nomeCurto(cod, linx) { return F ? F.ficha(cod, linx).nome : linx; }
@@ -87,8 +87,78 @@
   }
   function htmlPe(x) {
     var reg = x.envio === "registrada", tem = reg ? !x.envio_det : x.tipo === "balcao" && (!x.envio || x.envio === "erro"), faz = tem && podeRapido(x);
-    if (faz && sim === x.id) return '<div class="vd-kp s">' + "<p>Recebeu " + brl(x.centavos) + " em " + esc(x.forma) + '?</p><button type="button" data-vd-nsim>Ainda não</button><button class="k" type="button" data-vd-rap="' + x.id + '">Confirmar</button></div>';
-    return '<div class="vd-kp s">' + (tem && !faz && nega === x.id ? '<p class="w" role="alert">' + esc(porqueNao()) + "</p>" : "") + '<button type="button" data-vd-ver="' + x.id + '">Abrir pedido</button>' + (tem ? '<button class="k" type="button" data-vd-rap="' + x.id + '">' + (reg ? "Recebi, dar baixa" : "Lançar e dar baixa") + "</button>" : sumida(x) ? '<button class="k" type="button" data-vd-relanca="' + x.id + '">Lançar de novo</button>' : "") + "</div>";
+    if (sim === -x.id) return '<div class="vd-kp s"><p>Recebeu ' + brl(x.centavos) + " em " + esc(x.forma) + '?</p><button type="button" data-vd-ver="' + x.id + '">Troco ou dividir</button><button class="k" type="button" data-vd-pagou="' + x.id + '">Sim, pagou</button></div>';
+    if (faz && sim === x.id) return '<div class="vd-kp s">' + "<p>" + (pago(x) ? "Já está pago. Lançar e dar baixa?" : pagou(x) ? "Falta receber " + brl(x.centavos - pagou(x)) + ". Lançar assim mesmo?" : "Recebeu " + brl(x.centavos) + " em " + esc(x.forma) + "?") + '</p><button type="button" data-vd-nsim>Ainda não</button><button class="k" type="button" data-vd-rap="' + x.id + '">Confirmar</button></div>';
+    return '<div class="vd-kp s">' + (tem && !faz && nega === x.id ? '<p class="w" role="alert">' + esc(porqueNao()) + "</p>" : "") + '<button type="button" data-vd-ver="' + x.id + '">Abrir pedido</button>' + (podePagar(x) && !pagou(x) ? '<button type="button" data-vd-pagou="' + x.id + '">Já pagou</button>' : "") + (tem ? '<button class="k" type="button" data-vd-rap="' + x.id + '">' + (reg ? "Recebi, dar baixa" : "Lançar e dar baixa") + "</button>" : sumida(x) ? '<button class="k" type="button" data-vd-relanca="' + x.id + '">Lançar de novo</button>' : "") + "</div>";
+  }
+  // v2027.01.01zu: marcar que o cliente já pagou, inteiro ou por partes, com o troco de cada um (Tálisson, 01/01)
+  function pagou(x) { return (x.recebeu || []).reduce(function (s, p) { return s + p[1]; }, 0); }
+  function pago(x) { return pagou(x) >= x.centavos; }
+  function podePagar(x) { return x.tipo === "balcao" && /^(|erro|registrada)$/.test(x.envio || ""); }
+  function pagouTudo(id, b) {
+    if (sim !== -id) {
+      sim = -id; nega = 0; simEm = Date.now(); pinta('.vd-vagas [data-vd-pagou="' + id + '"]');
+      clearTimeout(simAte); simAte = setTimeout(function () { if (sim !== -id) return; sim = 0; if (vista === "inicio" && $("#vd-corpo")) pinta(); }, 8000);
+      return;
+    }
+    if (Date.now() - simEm < 500) return;
+    b.disabled = true;
+    api("POST", "/api/vender/" + id + "/receber", { tudo: true, n: 0 }).then(function (r) {
+      sim = 0; d.esperando = d.esperando.map(function (y) { return y.id === id ? r.venda : y; });
+      if (vista === "inicio" && $("#vd-corpo")) pinta();
+    }, function (e) { sim = 0; if (vista === "inicio" && $("#vd-corpo")) falha(frase(e)); });
+  }
+  // rc = o que está sendo digitado no pedido aberto
+  var rc = null;
+  function rcDe() {
+    var n = (feita.recebeu || []).length, falta = feita.centavos - pagou(feita);
+    if (!rc || rc.id !== feita.id || rc.n !== n || rc.falta !== falta) {
+      var ja = (feita.recebeu || []).map(function (p) { return p[0]; }), f = (feita.pagos || []).find(function (p) { return ja.indexOf(p[0]) < 0 && p[1] <= falta; }), ult = ja[ja.length - 1];
+      rc = { id: feita.id, n: n, falta: falta, forma: f ? f[0] : feita.pagos ? ult || feita.pagos[0][0] : ult || feita.forma, txt: num(f ? f[1] : falta), deu: !n && feita.recebido ? num(feita.recebido) : "" };
+    }
+    return rc;
+  }
+  // deu menos que a parte dele: vale o que deu, e o resto continua faltando
+  function rcConta() {
+    var p = valorC(rc.txt), deu = rc.forma === "Dinheiro" ? valorC(rc.deu) : 0, ruim = p <= 0 || p > rc.falta || deu < 0, v = deu > 0 ? Math.min(p, deu) : p;
+    return { ruim: ruim, valor: v, deu: deu > v ? deu : 0, troco: deu > v ? deu - v : 0, falta: rc.falta - v };
+  }
+  function htmlRcConta() {
+    var c = rcConta();
+    return c.ruim ? '<div class="vd-troco r"><span>' + (valorC(rc.txt) > rc.falta ? "Só falta " + brl(rc.falta) : "Confira o valor") + "</span></div>" :
+      (rc.forma === "Dinheiro" && valorC(rc.deu) ? '<div class="vd-troco"><span>Troco</span><b>' + brl(c.troco) + "</b></div>" : "") + (c.falta ? '<div class="vd-troco f"><span>Ainda vai faltar</span><b>' + brl(c.falta) + "</b></div>" : "");
+  }
+  function rcBotao() { var c = rcConta(); return c.ruim ? "Recebi" : "Recebi " + brl(c.valor); }
+  function atualizaRc() {
+    $("#vd-rc-c").innerHTML = htmlRcConta(); $("#vd-rc-b").textContent = rcBotao(); $("#vd-rc-b").disabled = rcConta().ruim;
+    document.querySelectorAll("[data-vd-rcdeu]").forEach(function (b) { b.setAttribute("aria-pressed", String(valorC(rc.deu) === b.dataset.vdRcdeu * 100)); });
+  }
+  function htmlTot() {
+    var p = pagou(feita), falta = feita.centavos - p;
+    if (!p) return '<div class="vd-tot"><span>' + (feita.forma === "Pago no app" ? "Pago no app" : feita.pagos ? "Total" : "Cobrar: " + esc(feita.forma)) + "</span><b>" + brl(feita.centavos) + "</b></div>";
+    return '<div class="vd-tot' + (falta <= 0 ? " ok" : "") + '" role="status"><span>' + (falta < 0 ? "Pagou a mais, devolva " + brl(-falta) : falta ? "Falta receber<small>de " + brl(feita.centavos) + "</small>" : "Pago") + "</span><b>" + brl(falta > 0 ? falta : feita.centavos) + "</b></div>";
+  }
+  function htmlReceber() {
+    if (feita.tipo !== "balcao" || feita.envio === "baixada") return "";
+    var l = feita.recebeu || [], pode = podePagar(feita), h = l.length ? '<ul class="vd-rcl">' + l.map(function (p, i) {
+      return "<li><span><b>" + brl(p[1]) + " em " + esc(p[0]) + "</b><small>" + (p[2] ? "Deu " + brl(p[2]) + ", troco " + brl(p[2] - p[1]) + ". " : "") + "Recebido por " + esc(p[3]) + " às " + esc(String(p[4]).slice(11, 16)) + "</small></span>" + (pode ? '<button class="vd-link" type="button" data-vd-rctira="' + i + '">' + (tirar === i ? "Confirmar, tirar" : "Tirar") + "</button>" : "") + "</li>";
+    }).join("") + "</ul>" : "";
+    if (!pode || pago(feita)) return h && '<section class="vd-rc">' + h + "</section>";
+    rcDe();
+    var din = rc.forma === "Dinheiro", meio = Math.ceil(feita.centavos / 2);
+    return '<section class="vd-rc">' + h + "<h4>" + (l.length ? "Receber de mais um" : "Receber") + '</h4><div class="vd-f" role="group" aria-label="Forma de pagamento">' + FORMAS.balcao.map(function (f) { return '<button type="button" data-vd-rcf="' + f + '" aria-pressed="' + (rc.forma === f) + '">' + f + "</button>"; }).join("") + "</div>" +
+      '<div class="vd-rcv"><label>Vai pagar<input id="vd-rc-v" inputmode="decimal" autocomplete="off" maxlength="10" value="' + esc(rc.txt) + '"></label>' + (rc.falta > meio ? '<button type="button" data-vd-rcp="' + meio + '">Metade</button>' : "") + '<button type="button" data-vd-rcp="' + rc.falta + '">Tudo</button></div>' +
+      (din ? '<div class="vd-rcv"><label>Deu em dinheiro<input id="vd-rc-d" inputmode="decimal" autocomplete="off" maxlength="10" placeholder="Ex.: 100" value="' + esc(rc.deu) + '"></label></div><div class="vd-f n">' + [10, 20, 50, 100, 200].map(function (n) { return '<button type="button" data-vd-rcdeu="' + n + '" aria-pressed="' + (valorC(rc.deu) === n * 100) + '">R$ ' + n + "</button>"; }).join("") + "</div>" : "") +
+      '<div id="vd-rc-c" role="status">' + htmlRcConta() + '</div><button class="btn vd-rcb" id="vd-rc-b" type="button" data-vd-rcok' + (rcConta().ruim ? " disabled" : "") + ">" + rcBotao() + "</button></section>";
+  }
+  var tirar = -1, faltaOk = 0;
+  function recebe(corpo, b) {
+    b.disabled = true; corpo.n = (feita.recebeu || []).length; var id = feita.id;
+    api("POST", "/api/vender/" + id + "/receber", corpo).then(function (r) {
+      rc = null; tirar = -1; faltaOk = 0; erro = "";
+      if (d) d.esperando = d.esperando.map(function (y) { return y.id === id ? r.venda : y; });
+      if (vista === "feita" && feita && feita.id === id) { feita = r.venda; pinta(); }
+    }, function (e) { b.disabled = false; if (vista === "feita") falha(frase(e)); });
   }
   function rapido(id, b) {
     var q = d.esperando.find(function (y) { return y.id === id; });
@@ -123,7 +193,7 @@
       (g.fim.ok ? "" : '<p class="q">' + (g.fim.det ? plural(g.feitas, "pronto") + ". " : "") + (g.fim.voltaram ? (g.fim.voltaram === 1 ? "1 pedido não foi lançado e continua aqui." : g.fim.voltaram + " pedidos não foram lançados e continuam aqui.") : "") + (g.fim.det ? " Resolva esse no Linx antes de lançar os outros." : "") + "</p>") + '<div class="b"><button type="button" data-vd-tviu>Entendi</button></div></div>';
     if (todos && l.length) {
       var m = l.filter(function (x) { return !todos[x.id]; }), s = m.reduce(function (t, x) { return t + x.centavos; }, 0);
-      return aviso + '<div class="vd-td"><p class="t"><b>Quem já pagou?</b><span>Desmarque quem ainda não pagou. A nota sai na hora.</span></p><div class="l">' + l.map(function (x) { return '<label><input type="checkbox" data-vd-tq="' + x.id + '"' + (todos[x.id] ? "" : " checked") + "><b>" + esc(nomeDe(x)) + "</b><span>" + esc(x.forma) + "</span><strong>" + brl(x.centavos) + "</strong></label>"; }).join("") +
+      return aviso + '<div class="vd-td"><p class="t"><b>Quem já pagou?</b><span>Desmarque quem ainda não pagou. A nota sai na hora.</span></p><div class="l">' + l.map(function (x) { return '<label><input type="checkbox" data-vd-tq="' + x.id + '"' + (todos[x.id] ? "" : " checked") + "><b>" + esc(nomeDe(x)) + "</b><span>" + (pago(x) ? "Pago, " : pagou(x) ? "Falta " + brl(x.centavos - pagou(x)) + ", " : "") + esc(x.forma) + "</span><strong>" + brl(x.centavos) + "</strong></label>"; }).join("") +
         '</div><div class="b"><button type="button" data-vd-tnao>Voltar</button><button class="k" type="button" data-vd-tvai' + (m.length ? "" : " disabled") + ">" + (m.length ? "Recebi, lançar " + m.length + " (" + brl(s) + ")" : "Nenhum marcado") + "</button></div></div>";
     }
     return aviso + (l.length > 1 && nega === -1 ? '<div class="vd-tb"><p class="w" role="alert">' + esc(porqueTodos()) + "</p></div>" : "");
@@ -169,7 +239,7 @@
       var e = ent(x), a = e && e.endereco;
       var s = x.envio === "registrada" ? (sumida(x) ? ["Não achei no Linx", "r"] : semBaixa(x) ? ["Lançou, mas não deu baixa", "r"] : x.envio_det ? ["Veja o aviso", "r"] : ["No Linx, falta dar baixa", "g"]) : x.envio ? [x.envio === "fila" && x.lote ? "Esperando a vez" : CURTO[x.envio], x.envio === "erro" ? "r" : "g"] : [(x.mudou_loja ? "Loja mudou" : x.alterou ? "Cliente alterou" : x.por === "QR Code" ? "Pedido " + x.id : "Esperando no caixa") + ", " + esc((x.criado_em || "").slice(11, 16)), x.alterou ? "y" : ""];
       if (e && e.estado && !/^(erro|fila|montando|bfila|bmontando)$/.test(x.envio) && !semBaixa(x)) s = [ONDE[e.estado] + (x.envio === "registrada" ? ", falta a baixa" : ""), e.estado === "voltou" ? "r" : "g"];
-      (e ? dl : l).push(htmlQuadro('data-vd-ver="' + x.id + '"', { nome: x.tipo === "ifood" ? "iFood " + x.pedido : x.cliente || "Venda " + x.id, c: x.centavos, selo: s[0], cor: s[1], pg: x.forma, det: sumida(x) ? "Parece que não lançou. Confira no Linx." : x.envio === "erro" || semBaixa(x) ? x.envio_det : "", casco: x.cascos ? cascos(x) : "", rel: htmlRel(x.id), fone: x.fone, ende: a ? a.rua + ", " + a.numero + ", " + a.bairro : "", itens: x.itens.filter(function (i) { return !e || !ehTaxa(i); }).map(function (i) { return [i[2], nomeCurto(i[0], i[1])]; }), pe: htmlPe(x) }));
+      (e ? dl : l).push(htmlQuadro('data-vd-ver="' + x.id + '"', { nome: x.tipo === "ifood" ? "iFood " + x.pedido : x.cliente || "Venda " + x.id, c: x.centavos, selo: s[0], cor: s[1], pg: pago(x) ? "Pago, " + x.forma : pagou(x) ? "Falta " + brl(x.centavos - pagou(x)) : x.forma, pgc: pago(x) ? "g" : pagou(x) ? "r" : "", det: sumida(x) ? "Parece que não lançou. Confira no Linx." : x.envio === "erro" || semBaixa(x) ? x.envio_det : "", casco: x.cascos ? cascos(x) : "", rel: htmlRel(x.id), fone: x.fone, ende: a ? a.rua + ", " + a.numero + ", " + a.bairro : "", itens: x.itens.filter(function (i) { return !e || !ehTaxa(i); }).map(function (i) { return [i[2], nomeCurto(i[0], i[1])]; }), pe: htmlPe(x) }));
     });
     var livres = [], grupos = d.entrega || dl.length;
     vagas.forEach(function (n, i) {
@@ -335,7 +405,7 @@
     return '<li class="' + (ab ? "ab" : "") + '"><b class="vd-n">' + (x.tipo === "ifood" ? "iFood " + esc(x.pedido) : esc(x.cliente || "Venda " + id)) + quem(x) + '</b><span class="vd-it">' + htmlItensDe(x) + '</span><small class="vd-fp">' + esc(x.criado_em.slice(11, 16)) + ", " + esc(formas(x)) + (x.recebido && troco(x) ? ", troco " + brl(troco(x)) : "") + (x.envio && (!reg || x.envio_det) ? ' <em class="' + (reg ? "erro" : x.envio) + '">' + (reg ? (/^Na baixa|some R|use .*trocou|aumento/.test(x.envio_det) ? esc(x.envio_det.replace(/Na baixa, use .*$/, "Pagamento trocado")) : sumida(x) ? "Não achei no Linx" : "Lançou, mas não deu baixa") : CURTO[x.envio]) + "</em>" : "") + '</small><b class="vd-vl">' + brl(x.centavos) + '</b><div class="vd-bt">' +
       bAlt("vd-pc") + (indo(x) ? b("Acompanhar", ver) : (podeJunto(x) ? b(sim === id ? "Recebeu? Confirmar" : "Lançar e dar baixa", 'data-vd-rap="' + id + '"', 1) : lanca ? b(x.envio ? "Lançar de novo" : "Lançar no Linx", 'data-vd-enviar="' + id + '"', 1) : podeBaixar(x) ? b("Recebi, dar baixa", 'data-vd-baixar="' + id + '"', 1) : reg ? (podeJa() ? b("Já dei baixa", ja) : "") : b("Ver códigos", ver)) + b(ab ? "Fechar" : "Mais", 'data-vd-mais-de="' + (ab ? 0 : id) + '" aria-expanded="' + ab + '"')) + "</div>" +
       (ab && !indo(x) ? '<div class="vd-ac">' + (x.envio_det ? '<small class="r">' + esc(acento(x.envio_det)) + "</small>" : "") +
-        (certeza === id ? b("Sim, cancelar", 'data-vd-fim="cancelada" data-id="' + id + '"') + b("Voltar", 'data-vd-certeza="0"') : bAlt("vd-cel") + (pede(x) ? b("Mudar pagamento", 'data-vd-pg="' + id + '"') : "") + (lanca ? b("Ver códigos", ver) : "") + (podeBaixar(x) ? b("Já dei baixa", ja) : reg ? "" : b("Já lancei no caixa", ja)) + b("Cancelar venda", 'data-vd-certeza="' + id + '"')) + "</div>" : "") + "</li>";
+        (certeza === id ? b("Sim, cancelar", 'data-vd-fim="cancelada" data-id="' + id + '"') + b("Voltar", 'data-vd-certeza="0"') : bAlt("vd-cel") + (pede(x) && !pagou(x) ? b("Mudar pagamento", 'data-vd-pg="' + id + '"') : "") + (lanca ? b("Ver códigos", ver) : "") + (podeBaixar(x) ? b("Já dei baixa", ja) : reg ? "" : b("Já lancei no caixa", ja)) + b("Cancelar venda", 'data-vd-certeza="' + id + '"')) + "</div>" : "") + "</li>";
   }
   function htmlInicio() {
     var temPreco = d.produtos.some(function (p) { return p[3]; });
@@ -520,7 +590,7 @@
     var itens = "<ul>" + feita.itens.map(function (i) { return "<li><span>" + esc(i[1]) + (i[4] ? "<small>" + ajuste(i).slice(2) + "</small>" : "") + "</span><b>" + i[2] + "</b></li>"; }).join("") + "</ul>", codigos = "<h4>Lance no Linx como " + (feita.tipo === "ifood" ? "DELIVERY" : "BALCAO") + '</h4><p class="vd-sub">Toque no código para copiar.</p><ul class="vd-dig">' + feita.itens.filter(function (i) { return i[0] !== "TAXA"; }).map(function (i) {
         return '<li><button type="button" data-vd-copia="' + esc(i[0]) + '" aria-label="Copiar o código ' + esc(i[0]) + '">' + esc(i[0]) + "</button><b>" + i[2] + " un.</b><span>" + esc(i[1]) + (i[4] ? "<small><b>" + ajuste(i).slice(2) + "</b></small>" : "") + "</span></li>";
       }).join("") + "</ul>" + (feita.itens.some(function (i) { return i[0] === "TAXA"; }) ? '<p class="vd-teste"><b>Falta a taxa de entrega.</b> Em um dos produtos, escreva <b>-7,00</b> no campo Desconto $ do Linx. Com o menos na frente, ele soma os R$ 7,00.</p>' : "") + '<button class="btn primary g" type="button" data-vd-fim="lancada" data-id="' + feita.id + '">Já lancei no caixa</button>';
-    return '<div class="vd-cols"><section class="vd-a">' + (feita.envio ? htmlEnvio() : "") + (feita.envio && feita.envio !== "baixada" ? velho() : "") + '<div class="vd-tot"><span>' + (feita.forma === "Pago no app" ? "Pago no app" : feita.pagos ? "Total" : "Cobrar: " + esc(feita.forma)) + "</span><b>" + brl(feita.centavos) + "</b></div>" + (feita.pagos ? '<ul class="vd-cobra">' + feita.pagos.map(function (p) { return "<li><span>Cobrar em " + esc(p[0]) + "</span><b>" + brl(p[1]) + "</b></li>"; }).join("") + "</ul>" : "") + (feita.recebido ? '<div class="vd-troco"><span>Deu ' + brl(feita.recebido) + ", troco</span><b>" + brl(troco(feita)) + "</b></div>" : "") +
+    return '<div class="vd-cols"><section class="vd-a">' + (feita.envio ? htmlEnvio() : "") + (feita.envio && feita.envio !== "baixada" ? velho() : "") + htmlTot() + (feita.pagos && !pagou(feita) ? '<ul class="vd-cobra">' + feita.pagos.map(function (p) { return "<li><span>Cobrar em " + esc(p[0]) + "</span><b>" + brl(p[1]) + "</b></li>"; }).join("") + "</ul>" : "") + (feita.recebido && !pagou(feita) ? '<div class="vd-troco"><span>Deu ' + brl(feita.recebido) + ", troco</span><b>" + brl(troco(feita)) + "</b></div>" : "") + htmlReceber() +
       (mao ? '<p class="vd-sub">' + (d.pc ? (podeJunto(feita) ? "Lance só depois de receber: a venda é finalizada no Linx e a nota sai na hora." : "Confira com o cliente e lance no Linx.") : "O computador do caixa está desligado. Lance depois ou digite os códigos no Linx.") + "</p>" : "") + (feita.envio === "registrada" && d.pc && d.caixa && d.caixa.nome && !d.caixa.eu ? '<p class="vd-quembaixa"><b>Quem dá a baixa: Juliana ou Tallyson</b>' + (d.caixa.deles ? "O botão Recebi, dar baixa aparece quando um dos dois entra no site com o próprio acesso." : "O caixa do Linx está no nome de " + esc(d.caixa.nome) + ". O botão só aparece com o caixa no nome de um dos dois.") + "</p>" : "") + '<div class="vd-tiles">' +
       (mao && d.pc && !podeJunto(feita) ? quadro("lanca", feita.envio ? "Lançar de novo" : "Lançar no Linx", 'data-vd-enviar="' + feita.id + '"', "verde") : "") +
       (podeJunto(feita) ? quadro("certo", "Lançar e dar baixa", 'data-vd-enviar="' + feita.id + '" data-junto="1"', "verde") : "") +
@@ -530,11 +600,11 @@
       (podeBaixar(feita) ? quadro("certo", sumiu() ? "Procurar de novo" : semBaixa(feita) ? "Dar baixa de novo" : "Recebi, dar baixa", 'data-vd-baixar="' + feita.id + '"', sumiu() ? "" : "verde") : "") +
       (mao && podeFalta(feita) ? quadro("fecha", "Faltou produto", 'data-vd-falta="' + feita.id + '"') : "") +
       (mao || pede(feita) ? quadro(mao ? "lapis" : "mais", mao ? "Alterar a venda" : "Cliente quer mais", 'data-vd-alt="' + feita.id + '"') : "") +
-      (pede(feita) ? quadro("cifrao", "Mudar pagamento", 'data-vd-pg="' + feita.id + '"') : "") +
+      (pede(feita) && !pagou(feita) ? quadro("cifrao", "Mudar pagamento", 'data-vd-pg="' + feita.id + '"') : "") +
       (indo(feita) ? "" : quadro("papel", nomePapel(), 'data-vd-papel="' + feita.id + '"' + (noPapel(feita) ? " disabled" : ""))) +
       (mao || feita.envio === "registrada" ? quadro("volta", "Voltar", "data-vd-inicio") : quadro("mais", "Nova venda", "data-vd-inicio", "preto primary")) + "</div>" +
       (feita.papel === "erro" ? '<p class="vd-sub"><b>Não imprimiu.</b> ' + esc(acento(feita.papel_det || "")) + "</p>" : "") +
-      (feita.envio === "registrada" && !(d.caixa && d.caixa.nome) && deQuem() ? '<p class="vd-sub">' + esc(deQuem()) + "</p>" : "") + (indo(feita) || feita.envio === "baixada" ? "" : '<div class="vd-larga">' + (certeza === feita.id ? '<button class="vd-link r" type="button" data-vd-fim="cancelada" data-id="' + feita.id + '">Sim, cancelar o pedido</button><button class="vd-link" type="button" data-vd-certeza="0">Não cancelar</button>' :
+      (feita.envio === "registrada" && !(d.caixa && d.caixa.nome) && deQuem() ? '<p class="vd-sub">' + esc(deQuem()) + "</p>" : "") + (indo(feita) || feita.envio === "baixada" ? "" : '<div class="vd-larga">' + (certeza === feita.id ? '<button class="vd-link r" type="button" data-vd-fim="cancelada" data-id="' + feita.id + '">' + (pagou(feita) ? "Devolva " + brl(pagou(feita)) + " ao cliente. Cancelar o pedido" : "Sim, cancelar o pedido") + '</button><button class="vd-link" type="button" data-vd-certeza="0">Não cancelar</button>' :
         '<button class="vd-link" type="button" data-vd-certeza="' + feita.id + '">Cancelar pedido</button>' + (feita.envio === "registrada" && podeJa() && !sumiu() ? '<button class="vd-link" type="button" data-vd-fim="lancada" data-id="' + feita.id + '">Já dei baixa no Linx</button>' : "") + htmlTeste(feita)) + "</div>") + '</section><section class="vd-b">' + (mao && htmlFalta() || htmlMudou()) +
       (mao && !d.pc ? codigos : (htmlEntrega(feita) || (feita.fone ? "<h4>Celular do cliente</h4>" + htmlFone(feita.fone) : "")) + (feita.cascos ? '<p class="vd-casco"><b>Receber ' + esc(cascos(feita)) + "</b></p>" : "") + "<h4>Produtos</h4>" + itens + (feita.por ? '<p class="vd-sub">Lançada por ' + esc(feita.por) + (feita.criado_em ? " às " + esc(feita.criado_em.slice(11, 16)) : "") + ".</p>" : "") + (mao ? '<details class="vd-quem"><summary>Lançar à mão</summary>' + codigos + "</details>" : "")) + "</section></div>";
   }
@@ -720,11 +790,20 @@
     if (!b || b.disabled) return;
     var x = b.dataset;
     if (x.vdRap) return rapido(Number(x.vdRap), b);
+    if (x.vdPagou) return pagouTudo(Number(x.vdPagou), b);
+    if (x.vdRcf) { rc.forma = x.vdRcf; erro = ""; return pinta('[data-vd-rcf="' + x.vdRcf + '"]'); }
+    if (x.vdRcp) { rc.txt = num(Number(x.vdRcp)); $("#vd-rc-v").value = rc.txt; return atualizaRc(); }
+    if (x.vdRcdeu) { rc.deu = x.vdRcdeu; $("#vd-rc-d").value = rc.deu; return atualizaRc(); }
+    if (x.vdRcok !== undefined) { var cc = rcConta(); return cc.ruim ? undefined : recebe({ forma: rc.forma, valor: cc.valor, deu: cc.deu }, b); }
+    if (x.vdRctira) { var ti = Number(x.vdRctira); if (tirar !== ti) { tirar = ti; return pinta('[data-vd-rctira="' + ti + '"]'); } return recebe({ tira: ti }, b); }
+    if ((x.vdEnviar || x.vdBaixar) && vista === "feita" && feita && pagou(feita) && !pago(feita) && faltaOk !== feita.id) { faltaOk = feita.id; return falha("Falta receber " + brl(feita.centavos - pagou(feita)) + ". Se quiser lançar assim mesmo, toque de novo."); }
     if (x.vdNsim !== undefined) { sim = 0; return pinta(); }
     sim = 0; nega = 0;
     if (x.vdTodos !== undefined) {
       if (!(d.pc && d.versaoPc >= PC_TODOS && d.caixa && d.caixa.eu)) { nega = -1; voltas = 3; pinta("[data-vd-todos]"); return olhar(); }
-      todos = {}; erro = ""; return pinta("[data-vd-tnao]");
+      // quem só pagou uma parte já vem desmarcado
+      todos = {}; paraTodos().forEach(function (y) { if (pagou(y) && !pago(y)) todos[y.id] = true; });
+      erro = ""; return pinta("[data-vd-tnao]");
     }
     if (x.vdTnao !== undefined) { todos = null; return pinta("[data-vd-todos]"); }
     if (x.vdTvai !== undefined) return vaiTodos(b);
@@ -751,7 +830,7 @@
       if (vista !== "feita") { feita = d.esperando.find(function (y) { return y.id === relanca; }); vista = "feita"; certeza = 0; $("#modal").scrollTop = 0; }
       pinta(relanca ? "[data-vd-relsim]" : "[data-vd-relanca]");
     }
-    else if (x.vdVer) { relanca = 0; if (window.pedidoVisto) window.pedidoVisto(Number(x.vdVer)); feita = d.esperando.find(function (y) { return y.id === Number(x.vdVer); }); vista = "feita"; erro = ""; certeza = 0; pinta(); $("#modal").scrollTop = 0; seguir(); verPapel(feita.id); }
+    else if (x.vdVer) { relanca = 0; rc = null; tirar = -1; faltaOk = 0; sim = 0; if (window.pedidoVisto) window.pedidoVisto(Number(x.vdVer)); feita = d.esperando.find(function (y) { return y.id === Number(x.vdVer); }); vista = "feita"; erro = ""; certeza = 0; pinta(); $("#modal").scrollTop = 0; seguir(); verPapel(feita.id); }
     else if (x.vdPapel) { b.disabled = true; imprimir(Number(x.vdPapel)).catch(function (e) { falha(frase(e)); }); }
     else if (x.vdBaixar) { b.disabled = true; baixar(x.vdBaixar).catch(function (e) { falha(frase(e)); }); }
     else if (x.vdEnviar) { b.disabled = true; enviar(x.vdEnviar, !!x.junto).catch(function (e) { falha(frase(e)); }); }
@@ -910,6 +989,7 @@
     div.addEventListener("input", function (ev) {
       var t = ev.target;
       if (erro) { erro = ""; $("#vd-erro").hidden = true; }
+      if (t.id === "vd-rc-v" || t.id === "vd-rc-d") { rc[t.id === "vd-rc-v" ? "txt" : "deu"] = t.value; return atualizaRc(); }
       if (t.id === "vd-cli") v.cliente = t.value;
       else if (t.id === "vd-ped") v.pedido = t.value;
       else if (t.id === "vd-parte") { v.base = { i: 0, txt: t.value }; atualiza(); }
