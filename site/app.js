@@ -2533,7 +2533,7 @@
   const ldMarcaVista = () => document.querySelectorAll(".ld-cts, .ld-marcas").forEach((c) => { const b = c.querySelector('[aria-pressed="true"], [aria-expanded="true"]'); if (b) c.scrollLeft = b.offsetLeft - c.offsetLeft - (c.clientWidth - b.offsetWidth) / 2; });
   const ldMarcasPinta = () => { for (const [id, q] of [["#pb-mc", LD.pbq || ""], ["#ld-mc", LD.q]]) { const e = $(id); if (e) e.innerHTML = e._h = ldMarcas(q); } ldMarcaVista(); };
   // o toque na categoria ou na marca não tira o cursor da pesquisa (no celular a tela fecharia antes do toque valer)
-  document.addEventListener("mousedown", (ev) => { if (ev.target.closest && ev.target.closest("[data-ld-marca], [data-ld-ct]")) ev.preventDefault(); });
+  document.addEventListener("mousedown", (ev) => { if (ev.target.closest && ev.target.closest("[data-ld-marca], [data-ld-ct], #pb-at [data-ld-atualizar]")) ev.preventDefault(); });
   document.addEventListener("click", (ev) => {
     const c = ev.target.closest && ev.target.closest("[data-ld-ct]");
     if (c) {
@@ -2561,12 +2561,12 @@
     if (m && res && res.getBoundingClientRect().top < t.getBoundingClientRect().bottom) m.scrollTop += res.getBoundingClientRect().top - t.getBoundingClientRect().bottom;
   });
   function htmlPbMudar() {
-    const ruim = (FH.dados && FH.dados.mudar) || 0;
+    const ruim = (FH.dados && FH.dados.mudar) || 0, at = ldAtual();
     const D = PG_EST.D, L = LD.S;
     const n = (c) => L.filter((x) => ldClasse(x) === c).length;
     const parado = !D ? [] : [["Estoque", D.estoque && new Date(D.estoque.quando + "-03:00")], ["Zé", D.ze && new Date(D.ze.quando)], ["iFood", ldLei("ifood") && new Date(ldLei("ifood"))]].filter(([, q]) => !q || Date.now() - q > 36 * 3600000);
     const conta = !D ? (PG_EST.falhou ? "Não consegui ler o estoque agora" : "Conferindo o estoque da loja") : !L || !L.length ? "O estoque do Linx ainda não chegou" : `<b>${n("off")}</b> ${n("off") === 1 ? "desativado" : "desativados"}, <b>${n("um")}</b> em um app só`;
-    return `<section class="pn-p"><div class="pn-pt"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="10" rx="5" /><circle cx="16.5" cy="12" r="2.6" /></svg><div><h3>Produtos</h3><small>${conta}</small></div></div>${ldBarra("pb-q")}<button class="pn-todo" type="button" data-act="mudar-produtos">Ver todo o estoque</button>${ldMarcasDiv("pb-mc", LD.pbq)}<button class="pn-fx" type="button" data-pn-fx>Fechar</button>${pbResultados()}${parado.length || ruim ? `<p class="pn-av">${parado.map(([k, q]) => `<span>${k} ${q ? `lido pela última vez em ${dm2(q)}` : "ainda não lido"}</span>`).join("")}${ruim ? `<button class="pb-ruim" type="button" data-act="mudar-produtos">${ruim === 1 ? "1 produto não mudou" : `${ruim} produtos não mudaram`} como pedido. Ver</button>` : ""}</p>` : ""}</section>`;
+    return `<section class="pn-p"><div class="pn-pt"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="10" rx="5" /><circle cx="16.5" cy="12" r="2.6" /></svg><div><h3>Produtos</h3><p><small>${conta}</small><small class="pn-ats">${LD.erro && LD.erro.startsWith("Não consegui atualizar") ? `<span class="ruim">${esc(LD.erro)}</span>` : ""}${at.tx}</small></p></div></div>${ldBarra("pb-q")}<span class="pn-at" id="pb-at">${at.bt("pn-todo", "Atualizar")}</span><button class="pn-todo" type="button" data-act="mudar-produtos">Ver todo o estoque</button>${ldMarcasDiv("pb-mc", LD.pbq)}<button class="pn-fx" type="button" data-pn-fx>Fechar</button>${pbResultados()}${parado.length || ruim ? `<p class="pn-av">${parado.map(([k, q]) => `<span>${k} ${q ? `lido pela última vez em ${dm2(q)}` : "ainda não lido"}</span>`).join("")}${ruim ? `<button class="pb-ruim" type="button" data-act="mudar-produtos">${ruim === 1 ? "1 produto não mudou" : `${ruim} produtos não mudaram`} como pedido. Ver</button>` : ""}</p>` : ""}</section>`;
   }
   // resultados da busca direto no painel: digita o nome e já aparecem as chavinhas Zé/iFood/nos dois/Gelar (v2026.12.30ze)
   function pbResultados() {
@@ -3208,13 +3208,21 @@
   const ldHtmlAchados = (l) => (!l ? '<p class="foot">Escreva o nome ou uma parte dele.</p>' : !l.length ? '<p class="foot">Nada com esse nome. Tente só uma palavra.</p>' : `<ul class="lg-ul">${l.slice(0, 12).map((p) => `<li><div class="lg-l"><span class="lg-n">${esc(p.nome)}<small>${ldAtivo(p) ? "ativo" : "desativado"}</small></span><button class="lg-b" type="button" data-ld-este="${esc(p.id)}" aria-label="É este: ${esc(p.nome)}">É este</button></div></li>`).join("")}</ul>${l.length > 12 ? `<p class="foot">Mais ${l.length - 12}. Escreva mais do nome.</p>` : ""}`);
   // v2026.12.29zr: "Atualizar agora" lê o Linx, o Zé e o iFood na hora, sem esperar a leitura de hora em hora
   const ldLendo = () => { const t = LD.r && LD.r.atual; return !!t && [t.linx, t.ze, t.ifood].includes("lendo"); };
-  function ldPintarAtual() {
-    const el = $("#ld-atual");
-    if (!el) return;
+  // botão e horas da última leitura: na tela cheia (#ld-atual) e no quadro Produtos da tela inicial (v2027.01.01x)
+  function ldAtual() {
     const t = LD.r && LD.r.atual, D = PG_EST.D, anda = ldLendo();
     const lado = (nome, st, ms) => (st === "lendo" ? `<span class="indo">${nome} lendo</span>` : st && st !== "ok" ? `<span class="ruim">${nome}: ${esc(st)}</span>` : `<span>${nome} ${ms ? atHora(ms) : "ainda não lido"}</span>`);
     const e = D && D.estoque, espera = t && !anda && Date.now() - ldMs(t.em) < 10 * 60000;
-    const h = `<button class="ld-at" type="button" data-ld-atualizar${anda || espera || LD.pedindo ? " disabled" : ""}><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg><span>${anda || LD.pedindo ? "Atualizando" : "Atualizar agora"}</span></button><span class="ld-ats">${lado("Linx", t && t.linx, e && ldMs(e.quando))}${lado("Zé", t && t.ze, ldLei("ze"))}${lado("iFood", t && t.ifood, ldLei("ifood"))}${anda ? "<small>Leva uns 3 a 5 minutos. Pode continuar usando.</small>" : espera ? `<small>Dá para atualizar de novo ${atHora(ldMs(t.em) + 10 * 60000)}</small>` : ""}</span>`;
+    return {
+      bt: (classe, nome) => `<button class="${classe}" type="button" data-ld-atualizar aria-label="Atualizar Loja, Zé e iFood"${anda || espera || LD.pedindo ? " disabled" : ""}><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg><span>${anda || LD.pedindo ? "Atualizando" : nome}</span></button>`,
+      tx: !D ? "" : `${anda ? "" : "<span>Lido:</span>"}${lado("Loja", t && t.linx, e && ldMs(e.quando))}${lado("Zé", t && t.ze, ldLei("ze"))}${lado("iFood", t && t.ifood, ldLei("ifood"))}${anda ? "<small>Leva uns 3 a 5 minutos. Pode continuar usando.</small>" : espera ? `<small>Dá para atualizar de novo ${atHora(ldMs(t.em) + 10 * 60000)}</small>` : ""}`,
+    };
+  }
+  function ldPintarAtual() {
+    if ($("#pb-at")) pbPintar();
+    const el = $("#ld-atual");
+    if (!el) return;
+    const v = ldAtual(), h = `${v.bt("ld-at", "Atualizar agora")}<span class="ld-ats">${v.tx}</span>`;
     if (el._h !== h) el.innerHTML = el._h = h;
   }
   async function ldAtualizar() {
@@ -3232,7 +3240,10 @@
     ldPintar();
     clearTimeout(LD.t);
     LD.t = setTimeout(ldBuscar, 6000);
+    clearTimeout(LD.tAt);
+    LD.tAt = setTimeout(ldPintarAtual, 10 * 60000 + 3000); // passou o tempo: o botão volta
   }
+  document.addEventListener("click", (ev) => { const b = ev.target.closest && ev.target.closest("#pb-at [data-ld-atualizar]"); if (b) { ev.stopPropagation(); ldAtualizar(); } }, true);
   function ldPintar() {
     ldPintarAtual();
     if ($("#pb-r")) pbPintar(); // mantém a busca do painel em dia depois de cada ação
@@ -3396,7 +3407,8 @@
   }
   async function ldBuscar() {
     clearTimeout(LD.t);
-    if (!S.usuario || (!$("#ld-corpo") && !LD.meus.size && !ntAnda())) return;
+    const naTela = $("#ld-corpo") || $("#pb-at");
+    if (!S.usuario || (!$("#ld-corpo") && !LD.meus.size && !ntAnda() && !(naTela && ldLendo()))) return;
     try {
       LD.r = await api("GET", "/api/mudar-produtos");
     } catch (e) {} // sem internet por um instante: tenta de novo daqui a pouco
@@ -3405,7 +3417,7 @@
     const at = LD.r && LD.r.atual, chegou = at ? ["linx", "ze", "ifood"].filter((k) => at[k] === "ok").map((k) => at.em + k).join() : "";
     if (chegou !== (LD.chegou || "")) {
       LD.chegou = chegou;
-      if (chegou && $("#ld-corpo")) await api("GET", "/api/desligados").then((D) => { PG_EST.D = D; PG_EST.em = Date.now(); LD.mudou = true; ldRefaz(false); }).catch(() => { LD.chegou = ""; });
+      if (chegou && naTela) await api("GET", "/api/desligados").then((D) => { PG_EST.D = D; PG_EST.em = Date.now(); LD.mudou = true; ldRefaz(false); }).catch(() => { LD.chegou = ""; });
     }
     // achou pelo nome colado: o site já aprendeu, relê para a chavinha aparecer certa
     if (ps.some((p) => p.status === "feito" && LD.porNome.has(p.id))) { LD.porNome.clear(); await api("GET", "/api/desligados").then((D) => { PG_EST.D = D; PG_EST.em = Date.now(); ldRefaz(false); }).catch(() => {}); }
@@ -3419,7 +3431,7 @@
     if (nao) ldAbrirEns(nao, nao.app, null), (LD.busca.cod = (ldDono(nao) || {}).cod || "");
     ldPintar();
     if (antes && !LD.meus.size) fhBuscar(true);
-    if (LD.meus.size || ntAnda() || ($("#ld-corpo") && ldLendo()) || ldGrupos().some((g) => g.l.some(ldAndando))) LD.t = setTimeout(ldBuscar, Date.now() - (LD.mandou || 0) < 45000 ? 2000 : $("#ld-corpo") ? 8000 : 20000); // acabou de pedir: olha de 2 em 2 s
+    if (LD.meus.size || ntAnda() || (naTela && ldLendo()) || ldGrupos().some((g) => g.l.some(ldAndando))) LD.t = setTimeout(ldBuscar, Date.now() - (LD.mandou || 0) < 45000 ? 2000 : $("#ld-corpo") ? 8000 : 20000); // acabou de pedir: olha de 2 em 2 s
   }
   // a loja ensinou um nome: junta de novo, sem mexer na ordem da tela
   function ldAprendeu(nomes) {
@@ -3917,9 +3929,9 @@
     const i = f && el.contains(f) ? [...el.querySelectorAll("button")].indexOf(f) : -1;
     // quem está digitando na barra de pesquisa não perde o que escreveu
     const bq = $("#pb-q"), dig = bq && [bq.value, f === bq, bq.selectionStart, bq.selectionEnd];
-    const mcX = $("#pb-mc") ? $("#pb-mc").scrollLeft : 0;
+    const mcX = [".ld-cts", ".ld-marcas"].map((c) => { const e = el.querySelector(c); return [c, e ? e.scrollLeft : 0]; });
     el.innerHTML = PG_VD.topo = novo;
-    if (mcX && $("#pb-mc")) $("#pb-mc").scrollLeft = mcX;
+    for (const [c, x] of mcX) if (x && el.querySelector(c)) el.querySelector(c).scrollLeft = x;
     if (dig && $("#pb-q")) {
       $("#pb-q").value = dig[0];
       if (dig[1]) { $("#pb-q").focus({ preventScroll: true }); $("#pb-q").setSelectionRange(dig[2], dig[3]); }
