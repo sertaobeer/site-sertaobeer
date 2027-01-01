@@ -5203,8 +5203,9 @@ function ifoodCompletar(D, port) {
 }
 // nome de cada produto do iFood pelo código, com os do portfólio que ifoodCompletar mostra na tela: tudo que tem chavinha pode ser mudado (v2026.12.30k)
 async function ifoodNomes(db) {
-  const n = new Map([...ifoodBase(), ...((await ifoodPortfolio(db)).itens || [])].filter((x) => x[1]).map((x) => [String(x[0]), x[1]]));
-  for (const m of ["todos", "ativos"]) for (const x of ((await lerIfood(db, m)) || { itens: [] }).itens) n.set(String(x.id), x.nome);
+  const [port, todos, ativos] = await Promise.all([ifoodPortfolio(db), lerIfood(db, "todos"), lerIfood(db, "ativos")]);
+  const n = new Map([...ifoodBase(), ...(port.itens || [])].filter((x) => x[1]).map((x) => [String(x[0]), x[1]]));
+  for (const l of [todos, ativos]) for (const x of (l || { itens: [] }).itens) n.set(String(x.id), x.nome);
   return n;
 }
 const IFOOD_PEDACO = 1000; // itens por linha do banco (o D1 limita o tamanho de cada valor)
@@ -6613,8 +6614,8 @@ async function ligarVencer(db) {
   // iFood: a extensão procura cada produto por 1 minuto e meio e conta assim que termina. 4 minutos sem nenhuma notícia: avisa
   await db.batch([db.prepare("UPDATE ligar SET status='erro', res=?1, atualizado_em=?2 WHERE app='ifood' AND status='ligando' AND MAX(atualizado_em, COALESCE((SELECT MAX(l.atualizado_em) FROM ligar l WHERE l.app='ifood' AND l.status IN ('feito','erro') AND l.res NOT LIKE '%não respondeu%' AND l.res NOT LIKE '%a tempo%'), '')) < ?3").bind("erro: " + LIGAR_DEMOROU, agora(), fmtBrasilia(Date.now() - 4 * 60000))]);
 }
-async function ligarLista(db) {
-  await ligarVencer(db);
+async function ligarLista(db, vencer = true) {
+  if (vencer) await ligarVencer(db);
   const r = await db.prepare("SELECT id, criado_em AS criadoEm, por, nome, app, alvos, status, res, atualizado_em AS atualizadoEm, acao, conferido FROM ligar WHERE criado_em >= ? ORDER BY id DESC LIMIT 400").bind(fmtBrasilia(Date.now() - 86400000)).all();
   return (r.results || []).map((x) => ({ ...x, alvos: jsonOu(x.alvos, []) }));
 }
@@ -6675,8 +6676,9 @@ async function zeDirUm(env, p) {
     }
     const m = (await zvChamar(env, ZE_MUDA, { input: { productVariantId: id, isAvailable: quer } })).putInventoryItem;
     if (!m) throw new Erro(502, "o Seu Zé não confirmou o comando");
-    // quem dá a palavra final é a lista do Zé, lida depois do comando
-    let ok = null;
+    // v2027.01.01d: a resposta do comando já diz como o produto ficou: se é o pedido, está feito (uma ida ao Zé em vez de duas). A leitura
+    // do Zé, de 15 em 15 min, confere depois e avisa se não pegou. Resposta diferente do pedido: olha a lista do Zé antes de dizer que não deu
+    let ok = m.enabled === quer ? true : null;
     for (let v = 0; v < 2 && ok !== true; v++) {
       if (v) await new Promise((r) => setTimeout(r, 900));
       const x = (await ler(nome)).find((y) => String(y.productVariantId) === id);
@@ -6689,11 +6691,13 @@ async function zeDirUm(env, p) {
   return { ok: !!rs.length && !ruins.length, achou, res: ruins.length ? "erro: " + ruins.map((x) => (rs.length > 1 ? x.nome + ": " : "") + x.r).join("; ") : (quer ? "ligado " : "desligado ") + agora().slice(11, 16) };
 }
 // faz o que estiver na fila do Zé. false = não deu para fazer por aqui (quem chamou usa o robô)
-async function zeDireto(db, env) {
+// so = números dos pedidos deste toque: com vários toques seguidos, cada visita faz o seu, ao mesmo tempo (v2027.01.01d)
+async function zeDireto(db, env, so = null) {
   if (!(await zeDirPode(db, env))) return false;
+  const meus = so && so.length && so.length <= ZE_DIR_LOTE ? so.map(Number).filter(Boolean) : null;
   // reserva a vez (outra tela pode estar fazendo o mesmo); "ligando" parado há mais de 45 s é de alguém que caiu no meio
   const r = await db
-    .prepare("UPDATE ligar SET status='ligando', atualizado_em=?1 WHERE id IN (SELECT id FROM ligar WHERE app='ze' AND criado_em >= ?3 AND (status='pedido' OR (status='ligando' AND atualizado_em < ?2)) ORDER BY id LIMIT " + ZE_DIR_LOTE + ") RETURNING id, alvos, acao")
+    .prepare("UPDATE ligar SET status='ligando', atualizado_em=?1 WHERE id IN (SELECT id FROM ligar WHERE app='ze' AND criado_em >= ?3 AND (status='pedido' OR (status='ligando' AND atualizado_em < ?2))" + (meus ? ` AND id IN (${meus.join(",")})` : "") + " ORDER BY id LIMIT " + ZE_DIR_LOTE + ") RETURNING id, alvos, acao")
     .bind(agora(), fmtBrasilia(Date.now() - 45000), fmtBrasilia(Date.now() - 2 * 3600000))
     .all();
   const fila = (r.results || []).map((x) => ({ id: x.id, acao: x.acao, alvos: jsonOu(x.alvos, []) })).sort((a, b) => a.id - b.id);
@@ -6726,12 +6730,11 @@ async function ligarCriar(db, env, sessao, d, acao) {
   // o nome vem da última leitura de cada app, pelo código: o que está escrito na tela não é usado para ligar
   const lote = (Array.isArray(d.lote) ? d.lote : [d]).slice(0, 150).filter((x) => x && typeof x === "object");
   const limpos = (x, app) => [...new Set((Array.isArray(x[app]) ? x[app] : []).map((y) => String(y).slice(0, 60)))].slice(0, 8);
-  const nomes = { ze: new Map(), ifood: new Map() };
-  if (lote.some((x) => limpos(x, "ze").length)) {
-    const z = await lerMeta(db, "ze_status");
-    for (let i = 0; z && i < z.pedacos; i++) for (const x of (await lerMeta(db, `ze_status_${i}`)) || []) nomes.ze.set(String(x[0]), x[1]);
-  }
-  if (lote.some((x) => limpos(x, "ifood").length)) nomes.ifood = await ifoodNomes(db);
+  // v2027.01.01d: as leituras do banco vão todas ao mesmo tempo, em vez de uma esperar a outra
+  const zeNomes = async () => { const z = await lerMeta(db, "ze_status"); return new Map((z ? await lerPedacos(db, "ze_status_", z.pedacos) : []).map((x) => [String(x[0]), x[1]])); };
+  const tem = (app) => lote.some((x) => limpos(x, app).length);
+  const [nZeL, nIfL, todos, extDes] = await Promise.all([tem("ze") ? zeNomes() : new Map(), tem("ifood") ? ifoodNomes(db) : new Map(), ligarLista(db), lerMeta(db, "ifood_ext_desliga")]);
+  const nomes = { ze: nZeL, ifood: nIfL };
   const pedidos = [];
   const cod = d.lote ? "" : String(d.cod || "").slice(0, 20);
   const chaveAlvo = (app, y) => app + (y.id || "n:" + y.nome);
@@ -6753,7 +6756,6 @@ async function ligarCriar(db, env, sessao, d, acao) {
   if (sumiram && !d.lote) throw new Erro(400, "não achei esse produto na última leitura. Atualize a página e tente de novo");
   if (!pedidos.length) throw new Erro(400, "escolha onde " + faz);
   const usados = new Set();
-  const todos = await ligarLista(db);
   const abertos = todos.filter((x) => x.status === "pedido" || x.status === "ligando");
   for (const x of abertos) for (const y of x.alvos) usados.add(chaveAlvo(x.app, y));
   const novos = pedidos.filter((p) => {
@@ -6766,22 +6768,23 @@ async function ligarCriar(db, env, sessao, d, acao) {
   // sem o par do outro app, ou com a extensão antiga: já nasce com o motivo, para ninguém achar que mudou nos dois
   const falta = [];
   if (!d.lote) for (const app of ["ze", "ifood"]) if ((Array.isArray(d.sem) ? d.sem : []).includes(app) && !novos.some((p) => p.app === app)) falta.push({ app, nome: novos[0].nome, alvos: [], res: `erro: não achei este produto no ${app === "ze" ? "Zé" : "iFood"}. O nome pode ser diferente` });
-  if (acao === "desligar" && novos.some((p) => p.app === "ifood") && !(await lerMeta(db, "ifood_ext_desliga")))
+  if (acao === "desligar" && novos.some((p) => p.app === "ifood") && !extDes)
     for (let i = novos.length - 1; i >= 0; i--) if (novos[i].app === "ifood") falta.push({ ...novos.splice(i, 1)[0], res: "erro: falta atualizar a extensão do iFood no computador da loja (versão 3.1)" });
   // pedido novo resolve o aviso antigo do mesmo produto
   const mexe = new Set([...novos, ...falta].flatMap((p) => p.alvos.map((y) => chaveAlvo(p.app, y))));
   const velhos = todos.filter((x) => (x.status === "erro" || (x.status === "feito" && x.conferido === "nao")) && (x.id === Number(d.resolve) || x.alvos.some((y) => mexe.has(chaveAlvo(x.app, y)))));
   const hora = agora();
-  await db.batch([
+  const gravou = await db.batch([
     ...velhos.map((x) => db.prepare("UPDATE ligar SET status='resolvido' WHERE id=?").bind(x.id)),
     ...[...novos, ...falta].map((p) => // duas pessoas tocando no mesmo produto ao mesmo tempo: só o primeiro pedido entra (v2026.12.29zr)
-      db.prepare("INSERT INTO ligar (criado_em, por, nome, app, alvos, status, res, atualizado_em, acao) SELECT ?1,?2,?3,?4,?5,?6,?7,?1,?8 WHERE ?6='erro' OR NOT EXISTS (SELECT 1 FROM ligar l, json_each(l.alvos) a, json_each(?5) n WHERE l.app=?4 AND l.status IN ('pedido','ligando') AND COALESCE(NULLIF(json_extract(a.value,'$.id'),''),json_extract(a.value,'$.nome'))=COALESCE(NULLIF(json_extract(n.value,'$.id'),''),json_extract(n.value,'$.nome')))").bind(hora, sessao.nome, p.nome, p.app, JSON.stringify(p.alvos), p.res ? "erro" : "pedido", p.res || null, acao)),
+      db.prepare("INSERT INTO ligar (criado_em, por, nome, app, alvos, status, res, atualizado_em, acao) SELECT ?1,?2,?3,?4,?5,?6,?7,?1,?8 WHERE ?6='erro' OR NOT EXISTS (SELECT 1 FROM ligar l, json_each(l.alvos) a, json_each(?5) n WHERE l.app=?4 AND l.status IN ('pedido','ligando') AND COALESCE(NULLIF(json_extract(a.value,'$.id'),''),json_extract(a.value,'$.nome'))=COALESCE(NULLIF(json_extract(n.value,'$.id'),''),json_extract(n.value,'$.nome'))) RETURNING id").bind(hora, sessao.nome, p.nome, p.app, JSON.stringify(p.alvos), p.res ? "erro" : "pedido", p.res || null, acao)),
     d.lote
       ? sqlRegistro(db, sessao.nome, null, "mandou ligar todos os produtos", { ze: nZe, ifood: novos.length - nZe })
       : sqlRegistro(db, sessao.nome, null, acao === "ligar" ? "mandou ligar produto" : "mandou desativar produto", { nome: (novos[0] || falta[0]).nome, onde: [...novos, ...falta.filter((p) => p.alvos.length)].map((p) => (p.app === "ze" ? "Zé" : "iFood")).join(" e ") }),
   ]);
   // já tem rodada chamada que ainda não pegou a fila: ela leva estes juntos (se escapar, o fim da rodada chama outra)
-  if (nZe && !(await zeDireto(db, env)) && !(await zeExtViva(db)) && !abertos.some((x) => x.app === "ze" && x.status === "pedido" && Date.now() - msDe(x.criadoEm) < 5 * 60000)) {
+  const meus = gravou.slice(velhos.length, velhos.length + novos.length).flatMap((x, i) => (novos[i].app === "ze" ? (x.results || []).map((y) => y.id) : []));
+  if (nZe && !(await zeDireto(db, env, meus)) && !(await zeExtViva(db)) && !abertos.some((x) => x.app === "ze" && x.status === "pedido" && Date.now() - msDe(x.criadoEm) < 5 * 60000)) {
     try {
       await chamarRobo(env, "ligar.yml", {});
     } catch (e) {
@@ -6794,8 +6797,8 @@ async function ligarCriar(db, env, sessao, d, acao) {
 // A pessoa pesquisa o produto e manda ligar ou desligar no Zé e no iFood de uma vez. Usa a mesma fila do botão Ligar.
 // /lista = os dois catálogos (a busca e o par Zé × iFood são feitos no navegador) · sem /lista = só o andamento.
 const MUDAR_MAX_PARES = 3000;
-async function mudarDados(db, env) {
-  const [pedidos, atual, loja, conectar, ext, ze] = await Promise.all([ligarLista(db), atualVer(db), lojaVista(db), ifoodFora(db), lerMeta(db, "ifood_ext_desliga"), lerMeta(db, "ext_ze_visto")]);
+async function mudarDados(db, env, vencer = true) {
+  const [pedidos, atual, loja, conectar, ext, ze] = await Promise.all([ligarLista(db, vencer), atualVer(db), lojaVista(db), ifoodFora(db), lerMeta(db, "ifood_ext_desliga"), lerMeta(db, "ext_ze_visto")]);
   // extZe: extensão do Zé no computador da loja (viva = deu sinal nos últimos 2 min). Sem ela quem faz é o robô da nuvem, que demora mais
   const extZe = ze ? { versao: ze.versao || "", viva: Date.now() - msDe(ze.em) < 2 * 60000 } : null;
   return { pedidos, religados: await religadosAgora(db, pedidos), atual, loja, conectar, extDesliga: !!ext, extZe, zeDireto: await zeDirPode(db, env), agora: agora() };
@@ -6879,7 +6882,7 @@ async function mudarApi(db, env, sessao, metodo, caminho, corpo) {
       await db.batch([sqlMeta(db, "produtos_pares", pares)]);
     }
   }
-  return { ok: true, ...(en.length ? { nomes: (await lerMeta(db, "produtos_nomes")) || {} } : {}), ...(await mudarDados(db, env)) };
+  return { ok: true, ...(en.length ? { nomes: (await lerMeta(db, "produtos_nomes")) || {} } : {}), ...(await mudarDados(db, env, false)) };
 }
 // quantos pedidos não deram certo e ninguém resolveu (aviso do "O que falta hoje")
 async function mudarFalhas(db) {
