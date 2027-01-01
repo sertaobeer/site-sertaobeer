@@ -7,7 +7,7 @@
   var F = window.PRODUTO_FOTO, M = window.MARCAS;
   // v2027.01.01w: aqui "Destilados" vira Whisky, Vodka, Gin, Cachaça e o resto, como o cliente procura (no Vender continua junto)
   var TIPOS = F.TIPOS_M;
-  var DES = { zap: "M4 20l1.3-4.1A8 8 0 1 1 8.2 18.8zM9 8.3c-.2 3.6 3.1 6.9 6.7 6.7l.8-1.9-2.1-1-1 1c-1.1-.5-2-1.4-2.5-2.5l1-1-1-2.1z", lixo: "M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7M10.5 10.5v5.5M13.5 10.5v5.5", gelo: "M12 2.5v19M3.8 7.2l16.4 9.6M20.2 7.2L3.8 16.8M9.5 4L12 6.5 14.5 4M9.5 20l2.5-2.5 2.5 2.5M3.6 10.8l3.4-.9-.9-3.4M20.4 13.2l-3.4.9.9 3.4M20.4 10.8l-3.4-.9.9-3.4M3.6 13.2l3.4.9-.9 3.4", mais: "M12 5v14M5 12h14", menos: "M5 12h14", volta: "M19 12H5M12 19l-7-7 7-7", cesta: "M6 8h12l1 12H5zM9 8a3 3 0 0 1 6 0", guarda: "M5 13l4 4L19 7", lapis: "M4 20l4.5-1L20 7.5 16.5 4 5 15.5 4 20z", casa: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", papel: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", pessoa: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6 8-6s8 2 8 6", moto: "M5.5 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18.5 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.5 17h5l3-7M13 6h3l2.5 8M4 10h7v4", loja: "M4 10v10h16V10M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM10 20v-5h4v5", lugar: "M12 21s7-6.5 7-11.5A7 7 0 0 0 5 9.5C5 14.5 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z", seta: "M9 5l7 7-7 7", sino: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4", sai: "M10 4H5v16h5M15 8l4 4-4 4M19 12H9" };
+  var DES = { troca: "M4.5 11a7.7 7.7 0 0 1 13.4-4.2L20 9M20 4v5h-5M19.5 13a7.7 7.7 0 0 1-13.4 4.2L4 15M4 20v-5h5", zap: "M4 20l1.3-4.1A8 8 0 1 1 8.2 18.8zM9 8.3c-.2 3.6 3.1 6.9 6.7 6.7l.8-1.9-2.1-1-1 1c-1.1-.5-2-1.4-2.5-2.5l1-1-1-2.1z", lixo: "M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7M10.5 10.5v5.5M13.5 10.5v5.5", gelo: "M12 2.5v19M3.8 7.2l16.4 9.6M20.2 7.2L3.8 16.8M9.5 4L12 6.5 14.5 4M9.5 20l2.5-2.5 2.5 2.5M3.6 10.8l3.4-.9-.9-3.4M20.4 13.2l-3.4.9.9 3.4M20.4 10.8l-3.4-.9.9-3.4M3.6 13.2l3.4.9-.9 3.4", mais: "M12 5v14M5 12h14", menos: "M5 12h14", volta: "M19 12H5M12 19l-7-7 7-7", cesta: "M6 8h12l1 12H5zM9 8a3 3 0 0 1 6 0", guarda: "M5 13l4 4L19 7", lapis: "M4 20l4.5-1L20 7.5 16.5 4 5 15.5 4 20z", casa: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", papel: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", pessoa: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6 8-6s8 2 8 6", moto: "M5.5 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18.5 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.5 17h5l3-7M13 6h3l2.5 8M4 10h7v4", loja: "M4 10v10h16V10M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM10 20v-5h4v5", lugar: "M12 21s7-6.5 7-11.5A7 7 0 0 0 5 9.5C5 14.5 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z", seta: "M9 5l7 7-7 7", sino: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4", sai: "M10 4H5v16h5M15 8l4 4-4 4M19 12H9" };
   var produtos = [], porCod = {}, tipo = "", marca = "", busca = "", vista = "lista", erro = "", mandando = false, aviso = "", abrindo = false, rascunho = novo(), feito = null, conta = null, entrega = null, loja = true, depois = "", meus = null;
   var tela = document.getElementById("tela"), barra = document.getElementById("barra"), nav = document.getElementById("nav");
 
@@ -166,12 +166,14 @@
   }
   // cartão da lista: foto, nome, preço e Adicionar
   // floquinho: toda cerveja da loja sai gelada (Tálisson, 01/01)
+  // selo das garrafas retornáveis (Tálisson, 01/01), a mesma marca que pede o casco
+  function retorna(p) { return p.casco ? '<span class="volta">' + svg("troca") + "Retornável</span>" : ""; }
   function gelada(p) { return p.tipo === "cervejas" ? '<small class="gelo">' + svg("gelo") + "Cerveja gelada</small>" : ""; }
   function htmlCartao(p) {
-    return "<li>" + F.html(p.cod, p) + '<span class="nome">' + esc(p.nome) + gelada(p) + "</span><span class=\"pe\"><b>" + brl(p.preco) + '</b><span class="qtd" data-q="' + esc(p.cod) + '">' + htmlQtd(p) + "</span></span></li>";
+    return "<li>" + F.html(p.cod, p) + '<span class="nome">' + esc(p.nome) + gelada(p) + retorna(p) + "</span><span class=\"pe\"><b>" + brl(p.preco) + '</b><span class="qtd" data-q="' + esc(p.cod) + '">' + htmlQtd(p) + "</span></span></li>";
   }
   function htmlLinha(p) {
-    return "<li>" + F.html(p.cod, p) + '<span class="nome">' + esc(p.nome) + gelada(p) + "<b>" + brl(p.preco) + '</b></span><span class="qtd" data-q="' + esc(p.cod) + '">' + htmlQtd(p) + "</span></li>";
+    return "<li>" + F.html(p.cod, p) + '<span class="nome">' + esc(p.nome) + gelada(p) + retorna(p) + "<b>" + brl(p.preco) + '</b></span><span class="qtd" data-q="' + esc(p.cod) + '">' + htmlQtd(p) + "</span></li>";
   }
   // logomarcas da categoria aberta: da marca com mais produtos para a com menos, e as sem logomarca no fim. Um toque mostra só ela; outro toque volta
   function htmlMarcas() {
