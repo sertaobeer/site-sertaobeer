@@ -3,9 +3,11 @@
 (function () {
   "use strict";
   var FORMAS = ["Dinheiro", "Débito", "Crédito", "Pix"], MAX = 99;
-  var F = window.PRODUTO_FOTO, TIPOS = F.TIPOS;
+  var F = window.PRODUTO_FOTO, M = window.MARCAS;
+  // v2027.01.01w: aqui "Destilados" vira Whisky, Vodka, Gin, Cachaça e o resto, como o cliente procura (no Vender continua junto)
+  var TIPOS = F.TIPOS_M;
   var DES = { mais: "M12 5v14M5 12h14", menos: "M5 12h14", volta: "M19 12H5M12 19l-7-7 7-7", cesta: "M6 8h12l1 12H5zM9 8a3 3 0 0 1 6 0", guarda: "M5 13l4 4L19 7", lapis: "M4 20l4.5-1L20 7.5 16.5 4 5 15.5 4 20z" };
-  var produtos = [], porCod = {}, tipo = "", busca = "", vista = "lista", erro = "", mandando = false, aviso = "", abrindo = false, rascunho = novo(), feito = null;
+  var produtos = [], porCod = {}, tipo = "", marca = "", busca = "", vista = "lista", erro = "", mandando = false, aviso = "", abrindo = false, rascunho = novo(), feito = null;
   var tela = document.getElementById("tela"), barra = document.getElementById("barra");
 
   function novo() { var a = new Uint8Array(16); crypto.getRandomValues(a); return { itens: {}, nome: "", forma: "", chave: Array.from(a, function (x) { return x.toString(16).padStart(2, "0"); }).join("") }; }
@@ -26,10 +28,13 @@
     return '<h2>Como vai pagar no caixa?</h2><div class="formas" role="group" aria-label="Forma de pagamento">' + FORMAS.map(function (f) { return '<button type="button" data-forma="' + f + '" aria-pressed="' + (rascunho.forma === f) + '">' + f + "</button>"; }).join("") + "</div>";
   }
   function arruma(l) {
-    porCod = {};
+    porCod = {}; marca = "";
     produtos = l.map(function (x) {
       var f = F.ficha(x[0], x[1]);
-      return (porCod[x[0]] = { cod: x[0], nome: f.nome, preco: x[2], tipo: f.tipo, foto: f.foto, acha: f.acha });
+      var t = F.tipoM(f);
+      // a marca sai do nome; cigarro fica sem (propaganda de cigarro é proibida)
+      var m = t === "tabacaria" ? "" : M.de(f.nome) || M.de(x[1]);
+      return (porCod[x[0]] = { cod: x[0], nome: f.nome, preco: x[2], tipo: t, foto: f.foto, acha: f.acha + " " + limpo(m), marca: m });
     }).sort(function (a, b) { return b.foto - a.foto || a.nome.localeCompare(b.nome, "pt-BR"); });
   }
   function htmlQtd(p) {
@@ -43,13 +48,20 @@
   function htmlLinha(p) {
     return "<li>" + F.html(p.cod, p) + '<span class="nome">' + esc(p.nome) + "<b>" + brl(p.preco) + '</b></span><span class="qtd" data-q="' + esc(p.cod) + '">' + htmlQtd(p) + "</span></li>";
   }
+  // logomarcas da categoria aberta: da marca com mais produtos para a com menos, e as sem logomarca no fim. Um toque mostra só ela; outro toque volta
+  function htmlMarcas() {
+    var n = {};
+    produtos.forEach(function (p) { if (p.tipo === tipo && p.marca) n[p.marca] = (n[p.marca] || 0) + 1; });
+    var l = Object.keys(n).sort(function (a, b) { return M.logo(b) - M.logo(a) || n[b] - n[a] || M.ordem.indexOf(a) - M.ordem.indexOf(b); });
+    return l.length < 2 ? "" : '<div class="marcas" role="group" aria-label="Marcas">' + l.map(function (m) { return '<button type="button" data-marca="' + esc(m) + '" aria-pressed="' + (marca === m) + '">' + M.html(m) + "</button>"; }).join("") + "</div>";
+  }
   function htmlProdutos() {
     var ps = limpo(busca).trim().split(/\s+/).filter(Boolean);
-    var l = produtos.filter(function (p) { return ps.length ? ps.every(function (x) { return p.acha.indexOf(x) >= 0; }) : !tipo || p.tipo === tipo; });
+    var l = produtos.filter(function (p) { return ps.length ? ps.every(function (x) { return p.acha.indexOf(x) >= 0; }) : !tipo || p.tipo === tipo && (!marca || p.marca === marca); });
     if (!l.length) return '<p class="aviso">Não achei esse produto. Pergunte no caixa.</p>';
     return TIPOS.map(function (t) {
       var d = l.filter(function (p) { return p.tipo === t[0]; });
-      return d.length ? "<h2>" + t[1] + '</h2><ul class="grade">' + d.map(htmlCartao).join("") + "</ul>" : "";
+      return d.length ? "<h2>" + t[1] + "</h2>" + (!ps.length && tipo === t[0] ? htmlMarcas() : "") + '<ul class="grade">' + d.map(htmlCartao).join("") + "</ul>" : "";
     }).join("") + '<p class="lei">Bebida alcoólica e cigarro: venda proibida para menores de 18 anos.</p>';
   }
   function htmlTipos() {
@@ -157,8 +169,13 @@
       var f = c.querySelector('[data-mais="' + x.mais + '"]') || c.querySelector("button"); if (f) f.focus({ preventScroll: true });
       pintaBarra();
     } else if (x.tipo !== undefined) {
-      tipo = x.tipo; busca = ""; var s = document.querySelector(".tipos").scrollLeft, y = Math.min(scrollY, document.querySelector(".topo").offsetHeight);
+      tipo = x.tipo; marca = ""; busca = ""; var s = document.querySelector(".tipos").scrollLeft, y = Math.min(scrollY, document.querySelector(".topo").offsetHeight);
       pinta(); document.querySelector(".tipos").scrollLeft = s; scrollTo(0, y);
+    } else if (x.marca !== undefined) {
+      marca = marca === x.marca ? "" : x.marca;
+      document.getElementById("produtos").innerHTML = htmlProdutos();
+      var k = document.querySelector('[data-marca="' + CSS.escape(x.marca) + '"]'), r = k.parentNode;
+      k.focus({ preventScroll: true }); r.scrollLeft = k.offsetLeft - r.offsetLeft - (r.clientWidth - k.offsetWidth) / 2;
     } else if (x.ver !== undefined) vai("pedido");
     else if (x.volta !== undefined) history.back();
     else if (x.forma) {
