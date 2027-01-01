@@ -8610,6 +8610,7 @@ async function api(req, env, url) {
   }
   // v2026.12.14p: botão "Buscar pedidos agora" (qualquer pessoa logada; só lê)
   if (metodo === "GET" && caminho === "/api/ze/vivo") return zeVivo(db, env); // v2026.12.24c; v2026.12.29p: a equipe também vê (só motoqueiros e metas, sem vendas)
+  if (metodo === "GET" && caminho === "/api/vendas/cancelados") { exigirAdmin(sessao); return vendasCancelados(db); } // v2027.01.01zm
   if (metodo === "GET" && caminho === "/api/vendas/vivo") { exigirAdmin(sessao); return vendasVivo(db, env, url); } // v2026.12.24e
   if (metodo === "POST" && caminho === "/api/ze/buscar") return zeBuscarPedidos(env, (await corpo()).dia);
   if (metodo === "POST" && caminho === "/api/ifood/buscar") return ifoodPedidosPedir(db, usuario, await corpo());
@@ -9907,12 +9908,49 @@ async function vvLerZe(db, env, dia) {
   await sqlMeta(db, VV_CHAVE, d).run();
   return d;
 }
+// v2027.01.01zm: vendas do nosso app (QR Code, página /pedido) no turno, separadas em retirada e delivery (pedido do Tálisson, 01/01).
+// Conta o pedido na hora da baixa, com o valor que entra no Linx: a taxa de entrega que fica fora do Linx vai em "taxas", fora da soma.
+// Cancelado e entrega que voltou ficam em "cancelados", separados da venda; o que ainda espera a baixa vai em "abertos". por='QR Code' continua igual quando a loja altera o pedido.
+const VV_COLS = "SELECT v.id, v.cliente, v.itens, v.centavos, v.status, v.mudou_em, v.mudou_por, e.id AS ent, r.estado, r.motivo FROM vendas_montadas v";
+const VV_JUNTA = " LEFT JOIN pedido_entrega e ON e.id=v.id LEFT JOIN entrega_rota r ON r.id=v.id ";
+// pedido alterado (pelo cliente ou pela loja) não é cancelamento: o novo ficou no lugar dele
+const VV_CAIU = "((v.status='cancelada' AND COALESCE(v.mudou_por,'')<>'o cliente alterou' AND COALESCE(v.mudou_por,'') NOT LIKE '% (alterou)') OR (v.status='lancada' AND r.estado='voltou'))";
+function vvCaiu(v) {
+  const volta = v.estado === "voltou" ? "O motoqueiro voltou" + (v.motivo ? ": " + v.motivo : "") : "";
+  const canc = v.status !== "cancelada" ? "" : v.mudou_por === "venceu sozinho" ? "Venceu, ninguém lançou em 3 horas" : "Cancelado por " + (v.mudou_por || "alguém da loja");
+  return { id: v.id, em: v.mudou_em, cliente: v.cliente || "", ent: !!v.ent, total: r2(semTaxaFora(v).centavos / 100), porque: [volta, canc].filter(Boolean).join(". "), itens: JSON.parse(v.itens).filter((x) => !ehTaxa(x)).map((x) => [x[2], x[1]]) };
+}
+// GET /api/vendas/cancelados (só administrador): os últimos 30 dias
+async function vendasCancelados(db) {
+  await venderTabela(db);
+  const l = await db.prepare(VV_COLS + " INDEXED BY vendas_mudou" + VV_JUNTA + "WHERE v.mudou_em>=? AND v.por='QR Code' AND " + VV_CAIU + " ORDER BY v.mudou_em DESC LIMIT 300").bind(depoisDe(-30 * 86400000)).all();
+  return { l: (l.results || []).map(vvCaiu) };
+}
+async function vvLerApp(db, dia) {
+  try {
+    await venderTabela(db);
+    const cr = await db.prepare("SELECT valor FROM config WHERE chave='corte'").first(), corte = cr ? Number(JSON.parse(cr.valor)) || 0 : 6;
+    const vira = (d) => d + "T" + String(corte).padStart(2, "0") + ":00:00", fim = new Date(Date.parse(dia + "T12:00:00Z") + 86400000).toISOString().slice(0, 10);
+    const noDia = VV_COLS + " INDEXED BY vendas_mudou" + VV_JUNTA + "WHERE v.mudou_em>=? AND v.mudou_em<? AND v.por='QR Code' AND ";
+    const [feitos, abertos, cairam] = await db.batch([
+      db.prepare(noDia + "v.status='lancada' AND COALESCE(r.estado,'')<>'voltou'").bind(vira(dia), vira(fim)),
+      db.prepare(VV_COLS + VV_JUNTA + "WHERE v.status='esperando' AND v.por='QR Code'"),
+      db.prepare(noDia + VV_CAIU + " ORDER BY v.mudou_em DESC LIMIT 200").bind(vira(dia), vira(fim)),
+    ]);
+    const soma = (l) => ({ n: l.length, total: r2(l.reduce((a, v) => a + semTaxaFora(v).centavos, 0) / 100) });
+    const ok = feitos.results || [];
+    return { em: Date.now(), ret: soma(ok.filter((v) => !v.ent)), del: soma(ok.filter((v) => v.ent)), taxas: r2(ok.reduce((a, v) => a + v.centavos - semTaxaFora(v).centavos, 0) / 100), abertos: soma(abertos.results || []), cancelados: (cairam.results || []).map(vvCaiu) };
+  } catch (e) {
+    console.log("vendas do app no painel:", String((e && e.message) || e).slice(0, 200));
+    return null; // o painel continua com o Zé e o iFood
+  }
+}
 // GET /api/vendas/vivo?dia=AAAA-MM-DD&ifood=<última leitura que a tela já tem> (só administrador)
 async function vendasVivo(db, env, url) {
   const dia = String(url.searchParams.get("dia") || "");
   const dif = (msDe(agora().slice(0, 10) + "T12:00:00") - msDe(dia + "T12:00:00")) / 86400000;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || !(dif >= 0 && dif <= 1)) throw new Erro(400, "dia inválido");
-  const [ze, lista, pedido, visto, estado] = await Promise.all([zvLigado(env) ? umPorVez("vendas", 20000, () => vvLerZe(db, env, dia)) : null, lerMeta(db, IV_CHAVE), lerMeta(db, "ifoodped_pedido"), lerMeta(db, "ifoodped_visto"), lerMeta(db, "ifoodped_estado")]);
+  const [app, ze, lista, pedido, visto, estado] = await Promise.all([vvLerApp(db, dia), zvLigado(env) ? umPorVez("vendas", 20000, () => vvLerZe(db, env, dia)) : null, lerMeta(db, IV_CHAVE), lerMeta(db, "ifoodped_pedido"), lerMeta(db, "ifoodped_visto"), lerMeta(db, "ifoodped_estado")]);
   const t = Date.now();
   const vivo = !!visto && t - msDe(visto.em) < 7 * 60000;
   // v2026.12.29i: pedido de botão que ainda está sendo atendido não é trocado (antes, depois de 5 min o painel apagava o pedido da equipe)
@@ -9920,6 +9958,7 @@ async function vendasVivo(db, env, url) {
   if (vivo && !doBotao && (!pedido || t - msDe(pedido.em) >= IV_CADA)) await sqlMeta(db, "ifoodped_pedido", { em: agora(), por: "painel", dia, auto: true }).run();
   const l = lista && lista.dia === dia ? lista : null;
   return {
+    app,
     ze: ze && ze.dia === dia ? { em: ze.em || null, n: ze.n, ret: ze.ret, total: ze.total, andamento: ze.andamento, erro: ze.erro || null } : null,
     ifood: {
       vivo,
