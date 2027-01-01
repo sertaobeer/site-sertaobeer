@@ -35,28 +35,13 @@ body:has(.entrada) .main { max-width: none; margin: 0; padding: 0; }
 .login .emerg { margin-top: auto; opacity: 0.75; font-size: 13px; }
 .login.tem .emerg { display: none; }
 
-/* opção A, branca */
-.ent-a { background: #fff; }
-
-/* opção B, amarela com o caneco */
+/* amarela com o caneco (escolhida em 01/01) */
 .ent-b { padding: 0; background: #fc0; }
 .ent-b .ent-marca { display: grid; place-items: end center; width: 100%; height: calc(33vh + env(safe-area-inset-top, 0px)); min-height: 210px; overflow: hidden; }
 .ent-b .ent-marca img { width: auto; height: max(190px, calc(33vh - 20px)); }
 .ent-b .login { box-sizing: border-box; max-width: none; margin: 0; padding: 26px 20px calc(14px + env(safe-area-inset-bottom, 0px)); border-top: 4px solid #0e0e10; background: #fff; }
 .ent-b .login > * { width: 100%; max-width: 380px; margin-left: auto; margin-right: auto; }
 .ent-b .login .reserva { width: auto; }
-
-/* opção C, preta */
-.ent-c { background: #0e0e10; color: #fff; }
-.ent-c .login h2, .ent-c .login h4 { color: #fff; }
-.ent-c .login .lead { color: #c9c9d0; }
-.ent-c .login .aviso { color: #ff9d94; }
-.ent-c .login .aviso.bom { color: #7fe0a3; }
-.ent-c .login .chip { border-color: #3a3a40; background: #1b1b1f; color: #fff; }
-.ent-c .login .chip:hover { border-color: #fc0; }
-.ent-c .login .chip i { background: #fc0; color: #0e0e10; }
-.ent-c .login.tem .chip { border-color: transparent; background: none; }
-.ent-c .login .btn.primary { border-color: #fc0; background: #fc0; color: #0e0e10; }
 
 @media (min-width: 900px) {
   .entrada { flex-direction: row; justify-content: center; padding: 0; }

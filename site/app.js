@@ -776,7 +776,7 @@
         ${p.conectado ? `<button type="button" class="reserva" data-nao-sou>Não sou ${nome}</button>` : ""}`;
   }
   // v2027.01.01zk: entrada com a logomarca oficial; escolheu o nome, os outros somem e fica só a senha
-  const ENT_MARCA = '<div class="ent-marca"><img src="/icones/selo.svg" alt="Sertão Beer" width="200" height="200"></div>';
+  const ENT_MARCA = '<div class="ent-marca"><img src="/icones/caneco.svg" alt="Sertão Beer" width="200" height="200"></div>';
   function entTitulo() {
     const t = $("#l-tit");
     const p = t && (S.pessoas || []).find((x) => x.id === $("#l-quem").value);
@@ -818,7 +818,7 @@
     fecharModal();
     document.body.classList.remove("em-ajustes");
     mostrarUsuario();
-    $("#main").innerHTML = `<div class="entrada ent-a so-senha">${ENT_MARCA}<form class="login tem" id="f-login" autocomplete="off"><input type="hidden" id="l-quem" value="${p.id}"><div class="l-corpo" id="l-corpo">${htmlSenha(p)}</div></form></div>`;
+    $("#main").innerHTML = `<div class="entrada ent-b so-senha">${ENT_MARCA}<form class="login tem" id="f-login" autocomplete="off"><input type="hidden" id="l-quem" value="${p.id}"><div class="l-corpo" id="l-corpo">${htmlSenha(p)}</div></form></div>`;
   }
   async function enviarLogin() {
     const id = $("#l-quem").value;
@@ -898,7 +898,7 @@
     const vazio = !lista.length
       ? `<p class="lead">Nenhum funcionário cadastrado ainda. O administrador entra primeiro e cadastra a equipe no menu, em <b>Equipe e ajustes</b>.</p>`
       : "";
-    $("#main").innerHTML = `<div class="entrada ent-a">
+    $("#main").innerHTML = `<div class="entrada ent-b">
       ${ENT_MARCA}
       <form class="login${marcado ? " tem" : ""}" id="f-login" autocomplete="off">
         <h2 id="l-tit">${marcado ? "Digite sua senha" : "Quem vai entrar?"}</h2>
