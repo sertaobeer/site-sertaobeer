@@ -544,3 +544,17 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd .vd-quem .vd-promo input, .vd .vd-quem .vd-promo textarea { box-sizing: border-box; width: 100%; height: auto; min-height: 44px; padding: 10px 12px; border: 1px solid #9a9aa3; border-radius: 8px; font: inherit; font-size: 16px; font-weight: 500; }
 .vd-promo .btn { min-height: 44px; }
 .vd-promo .btn.forte { border-color: #0e0e10; background: #0e0e10; color: #fff; }
+/* v2027.01.01zj: faltou produto no pedido do cliente */
+.vd-falta { margin-bottom: 14px; padding: 14px; border-radius: 12px; background: #fff3c4; }
+.vd-falta h4 { margin: 0 0 4px; }
+.vd-falta p { margin: 0 0 8px; }
+.vd-falta ul { margin: 0 0 10px; padding: 0; list-style: none; }
+.vd-falta li { display: flex; align-items: center; gap: 6px; padding: 6px 0; border-bottom: 1px solid #ecd98a; }
+.vd-falta li span { flex: 1; min-width: 0; }
+.vd-falta li small { display: block; font-size: 12px; }
+.vd-falta li.f small { color: #b3261e; font-weight: 600; }
+.vd-falta li b { min-width: 26px; text-align: center; font-variant-numeric: tabular-nums; }
+.vd-falta li button { width: 44px; height: 44px; border: 1px solid #0e0e10; border-radius: 10px; background: #fff; color: #0e0e10; font-size: 20px; font-weight: 700; }
+.vd-falta li button:disabled { opacity: .3; }
+.vd-fb { display: flex; flex-wrap: wrap; gap: 8px; }
+.vd-fb .btn { flex: 1 1 130px; }
