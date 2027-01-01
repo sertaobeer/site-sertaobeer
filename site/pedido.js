@@ -275,6 +275,8 @@
   function htmlCartao(p) {
     return "<li>" + abreGrande(p) + '<span class="nome" data-abre="' + esc(p.cod) + '">' + esc(p.nome) + gelada(p) + retorna(p) + "</span><span class=\"pe\"><b>" + brl(p.preco) + '</b><span class="qtd" data-q="' + esc(p.cod) + '">' + htmlQtd(p) + "</span></span></li>";
   }
+  // lista de produtos (layout 2, escolhido pelo Tálisson em 01/01): uma linha por produto, foto grande e nítida
+  function htmlItem(p) { var h = htmlCartao(p); return p.grande ? h.replace("/pedido-fotos/", "/pedido-fotos/g/") : h; }
   function htmlLinha(p) {
     return "<li>" + abreGrande(p) + '<span class="nome" data-abre="' + esc(p.cod) + '">' + esc(p.nome) + gelada(p) + retorna(p) + "<b>" + brl(p.preco) + '</b></span><span class="qtd" data-q="' + esc(p.cod) + '">' + htmlQtd(p) + "</span></li>";
   }
@@ -291,11 +293,11 @@
     if (!l.length) return '<p class="aviso">Não achei esse produto. Pergunte no caixa.</p>';
     return TIPOS.map(function (t) {
       var d = l.filter(function (p) { return p.tipo === t[0]; });
-      return d.length ? "<h2>" + t[1] + "</h2>" + (!ps.length && tipo === t[0] ? htmlMarcas() : "") + '<ul class="grade">' + d.map(htmlCartao).join("") + "</ul>" : "";
+      return d.length ? "<h2>" + t[1] + "</h2>" + (!ps.length && tipo === t[0] ? htmlMarcas() : "") + '<ul class="grade linhas">' + d.map(htmlItem).join("") + "</ul>" : "";
     }).join("") + '<p class="lei">Bebida alcoólica e cigarro: venda proibida para menores de 18 anos.</p>';
   }
   function htmlTipos() {
-    return [["", "Todos"]].concat(TIPOS.filter(function (t) { return produtos.some(function (p) { return p.tipo === t[0]; }); })).map(function (t) { return '<button type="button" data-tipo="' + t[0] + '" aria-pressed="' + (!busca.trim() && tipo === t[0]) + '"><i>' + F.capa(t[0], produtos) + "</i>" + t[1] + "</button>"; }).join("");
+    return [["", "Todos"]].concat(TIPOS.filter(function (t) { return produtos.some(function (p) { return p.tipo === t[0]; }); })).map(function (t) { return '<button type="button" data-tipo="' + t[0] + '" aria-pressed="' + (!busca.trim() && tipo === t[0]) + '">' + t[1] + "</button>"; }).join("");
   }
   function pintaBarra() {
     var n = unidades();

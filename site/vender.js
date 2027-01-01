@@ -383,13 +383,17 @@
       erro = ""; pintaFins();
     }).catch(function (e) { if (vista === "fins") falha(frase(e)); });
   }
+  // retirada e delivery saem cada um na sua impressora; "não imprimir sozinho" vale para os dois
+  function escolheImp(nome, qual, usa) {
+    return "<label>" + nome + '<select data-vd-imp="' + qual + '">' + d.papel.l.map(function (n) { return '<option value="' + esc(n) + '"' + (n === usa ? " selected" : "") + ">Imprimir na " + esc(n) + "</option>"; }).join("") + (qual ? "" : '<option value="nao"' + (usa === "nao" ? " selected" : "") + ">Não imprimir sozinho</option>") + "</select></label>";
+  }
   function abreFins() {
     vista = "fins"; fim = null; erro = ""; certeza = 0; pinta(); $("#modal").scrollTop = 0;
     return buscaFins(new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }));
   }
   function htmlPc() {
     return '<button class="btn" type="button" data-vd-rel>Copiar relatório do programinha</button><button class="btn" type="button" data-vd-pc>' + (d.temPc ? "Gerar outro código" : "Gerar código do computador") + '</button><button class="btn" type="button" data-vd-ent>' + (d.entrega ? "Desligar" : "Ligar") + " a entrega no aplicativo do cliente</button>" +
-      (d.papel ? '<label>Papel do pedido do QR Code<select data-vd-imp>' + d.papel.l.map(function (n) { return '<option value="' + esc(n) + '"' + (n === d.papel.usa ? " selected" : "") + ">Imprimir na " + esc(n) + "</option>"; }).join("") + '<option value="nao"' + (d.papel.usa === "nao" ? " selected" : "") + ">Não imprimir sozinho</option></select></label>" : "") +
+      (d.papel ? escolheImp("Papel da retirada", "", d.papel.usa) + (d.papel.usa === "nao" ? "" : escolheImp("Papel do delivery", "ent", d.papel.ent)) : "") +
       (codigo ? '<p class="vd-teste">Digite este código no programinha do caixa:<br><b class="vd-cod">' + codigo.replace(/(.{4})(?=.)/g, "$1 ") + "</b><br>Ele só aparece agora.</p>" : "");
   }
   function htmlAchados() {
@@ -915,8 +919,8 @@
         pinta('[data-vd-tq="' + tq + '"]'); l = $(".vd-td .l"); if (l) l.scrollTop = rola; m.scrollTop = y; return;
       }
       if (ev.target.dataset.vdImp !== undefined) {
-        var imp = ev.target.value;
-        return api("POST", "/api/vender/impressora", { impressora: imp }).then(function () { d.papel.usa = imp; }, function (e) { ajustes = true; falha(frase(e)); });
+        var imp = ev.target.value, ent = ev.target.dataset.vdImp === "ent";
+        return api("POST", "/api/vender/impressora", { impressora: imp, entrega: ent }).then(function () { if (ent) d.papel.ent = imp; else { d.papel.usa = imp; ajustes = true; pinta(); } }, function (e) { ajustes = true; falha(frase(e)); });
       }
       var id = Number(ev.target.dataset.vdPode);
       if (!id) return;
