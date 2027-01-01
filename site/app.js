@@ -3253,7 +3253,7 @@
       if (dig && $("#" + f.id)) { $("#" + f.id).focus({ preventScroll: true }); $("#" + f.id).setSelectionRange(...dig); }
     }
   }
-  /* v2027.01.01r (pedido do Tálisson): aviso pequeno embaixo da tela com o nome do produto e onde mudou, "Ativado nos 3", "Desativado no iFood".
+  /* v2027.01.01r (pedido do Tálisson): aviso de lado na tela com a chavinha, o nome do produto e onde mudou, "Ativado nos 3", "Desativado no iFood".
      Um aviso por produto: os lados que terminam depois entram no mesmo aviso. Deu certo, some sozinho; não deu, fica até fechar. */
   const NT_MS = 6000, NT_LADO = { ze: "no Zé", ifood: "no iFood", loja: "na Loja" };
   const ntNome = (n) => ldBonito(String(n || "Produto")).replace(/^(cerv|refrig|ref)\.? +/i, "");
@@ -3289,17 +3289,16 @@
   }
   function ntTexto(n) {
     const liga = n.acao === "ligar", de = (st) => ["ze", "ifood", "loja"].filter((a) => n.lados[a] && n.lados[a].st === st), junta = (l) => l.map((a) => NT_LADO[a]).join(", ").replace(/, ([^,]*)$/, " e $1");
-    const ok = de("ok"), nao = de("erro"), vai = de("indo"), f = [];
-    if (ok.length) f.push(`${liga ? "Ativado" : "Desativado"} ${ok.length === 3 ? "nos 3" : junta(ok)}`);
-    for (const a of nao) f.push(`Não ${liga ? "ativou" : "desativou"} ${NT_LADO[a]}${n.lados[a].por ? ": " + n.lados[a].por : ""}`);
-    if (n.tudo && n.falta) f.push(`Não achei ${junta(n.falta)}`);
-    const guardado = vai.includes("ifood") && n.lados.ifood.guarda;
-    if (guardado) f.push(`iFood: ${liga ? "ativa" : "desativa"} quando conectar`);
-    const resto = vai.filter((a) => !(a === "ifood" && guardado));
-    if (resto.length && f.length) f.push(`Falta ${junta(resto)}, ${liga ? "ativando" : "desativando"}`);
+    const ok = de("ok"), nao = de("erro"), vai = de("indo"), guardado = vai.includes("ifood") && n.lados.ifood.guarda, obs = [];
     // ainda não terminou nada do que foi pedido: espera para falar
-    if (vai.length && !nao.length && !guardado && ok.every((a) => n.lados[a].ja)) f.length = 0;
-    return { tx: f.join(". "), ruim: nao.length > 0, fim: !vai.length };
+    if (vai.length && !nao.length && !guardado && ok.every((a) => n.lados[a].ja)) return { tx: "", ruim: false, fim: false };
+    const tit = nao.length ? `Não ${liga ? "ativou" : "desativou"} ${junta(nao)}` : vai.length && !ok.some((a) => !n.lados[a].ja) ? (liga ? "Ativando" : "Desativando") : `${liga ? "Ativado" : "Desativado"} ${ok.length === 3 ? "nos 3" : junta(ok)}`;
+    for (const a of nao) if (n.lados[a].por) obs.push(ldMai(n.lados[a].por));
+    if (n.tudo && n.falta) obs.push(`Não achei ${junta(n.falta)}`);
+    if (guardado) obs.push(`iFood ${liga ? "ativa" : "desativa"} quando conectar`);
+    const resto = vai.filter((a) => !(a === "ifood" && guardado));
+    if (resto.length) obs.push(`Falta ${junta(resto)}`);
+    return { tit, obs: obs.join(". "), tx: [tit, ...obs].join(". "), ruim: nao.length > 0, fim: !vai.length };
   }
   const ntAnda = () => (LD.nts || []).some((n) => Object.values(n.lados).some((l) => l.st === "indo"));
   function ntVer() {
@@ -3331,7 +3330,7 @@
   function ntPintar() {
     const ja = Date.now();
     LD.nts = (LD.nts || []).filter((n) => !n.fim || !n.tx || n.ate > ja);
-    const l = LD.nts.filter((n) => n.tx && n.ate > ja).slice(-3);
+    const l = LD.nts.filter((n) => n.tx && n.ate > ja).slice(LD_CEL.matches ? -1 : -3); // no celular, um por vez para não cobrir a busca
     let el = $("#ld-nts");
     if (!l.length) { if (el) el.replaceChildren(); return; }
     if (!el) {
@@ -3347,8 +3346,12 @@
       if (!c) { c = document.createElement("div"); c.dataset.nt = n.id; el.appendChild(c); }
       if (c._t === n.tx) continue;
       c._t = n.tx;
-      c.className = "ld-nt" + (n.ruim ? " ruim" : n.fim ? " ok" : "");
-      c.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="${n.ruim ? "M12 6v8M12 18v.1" : n.fim ? "M5 12.5l4.5 4.5L19 7.5" : "M12 6v6l4 2"}"/></svg><span><b>${esc(n.nome)}</b>${esc(n.tx)}</span>${n.ruim && !$("#ld-corpo") ? '<button type="button" data-act="mudar-produtos">Ver</button>' : ""}<button type="button" data-ld-fechar="${n.id}" aria-label="Fechar aviso">×</button>`;
+      const liga = n.acao === "ligar";
+      c.className = `ld-nt ${liga ? "liga" : "desl"}${n.ruim ? " ruim" : n.fim ? " ok" : ""}`;
+      // a chavinha vai para o lado novo na frente da pessoa; embaixo, cada lugar com o seu sinal
+      const SINAL = { ok: "M5 12.5l4.5 4.5L19 7.5", erro: "M6.5 6.5l11 11M17.5 6.5l-11 11", indo: "M12 3.5a8.5 8.5 0 1 0 8.5 8.5" };
+      const lados = ["ze", "ifood", "loja"].filter((a) => n.lados[a]).map((a) => `<i class="nt-${a} ${n.lados[a].st}"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="${SINAL[n.lados[a].st]}"/></svg>${{ ze: "Zé", ifood: "iFood", loja: "Loja" }[a]}</i>`).join("");
+      c.innerHTML = `<div class="nt-ic" aria-hidden="true">${n.ruim ? '<svg viewBox="0 0 24 24" width="30" height="30"><path d="M12 6v7.5M12 18v.1"/></svg>' : "<u></u>"}</div><div class="nt-tx"><strong>${esc(n.tit)}</strong><b>${esc(n.nome)}</b>${n.obs ? `<small>${esc(n.obs)}</small>` : ""}<span class="nt-ld">${lados}</span></div>${n.ruim && !$("#ld-corpo") ? '<button type="button" data-act="mudar-produtos">Ver</button>' : ""}<button type="button" data-ld-fechar="${n.id}" aria-label="Fechar aviso"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
     }
     clearTimeout(LD.ntT);
     const prox = Math.min(...l.map((n) => n.ate));
