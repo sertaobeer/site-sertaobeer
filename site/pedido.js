@@ -4,8 +4,8 @@
   "use strict";
   var FORMAS = ["Dinheiro", "Débito", "Crédito", "Pix"], MAX = 99;
   var F = window.PRODUTO_FOTO, TIPOS = F.TIPOS;
-  var DES = { mais: "M12 5v14M5 12h14", menos: "M5 12h14", volta: "M19 12H5M12 19l-7-7 7-7", cesta: "M6 8h12l1 12H5zM9 8a3 3 0 0 1 6 0", guarda: "M5 13l4 4L19 7" };
-  var produtos = [], porCod = {}, tipo = "", busca = "", vista = "lista", erro = "", mandando = false, rascunho = novo(), feito = null;
+  var DES = { mais: "M12 5v14M5 12h14", menos: "M5 12h14", volta: "M19 12H5M12 19l-7-7 7-7", cesta: "M6 8h12l1 12H5zM9 8a3 3 0 0 1 6 0", guarda: "M5 13l4 4L19 7", lapis: "M4 20l4.5-1L20 7.5 16.5 4 5 15.5 4 20z" };
+  var produtos = [], porCod = {}, tipo = "", busca = "", vista = "lista", erro = "", mandando = false, aviso = "", abrindo = false, rascunho = novo(), feito = null;
   var tela = document.getElementById("tela"), barra = document.getElementById("barra");
 
   function novo() { var a = new Uint8Array(16); crypto.getRandomValues(a); return { itens: {}, nome: "", forma: "", chave: Array.from(a, function (x) { return x.toString(16).padStart(2, "0"); }).join("") }; }
@@ -59,14 +59,16 @@
     var n = unidades();
     barra.hidden = !n || vista === "feito";
     if (barra.hidden) return;
-    barra.innerHTML = '<div><div class="soma"><span>' + un(n) + "</span><b>" + brl(total()) + "</b></div>" + (vista === "lista" ? quadro("cesta", "Ver pedido", "data-ver", "preto") : quadro("volta", "Voltar", "data-volta") + quadro("guarda", mandando ? "Enviando" : "Enviar pedido", "data-manda" + (mandando ? " disabled" : ""), "amarelo")) + "</div>";
+    barra.innerHTML = '<div><div class="soma"><span>' + un(n) + "</span><b>" + brl(total()) + "</b></div>" + (vista === "lista" ? quadro("cesta", "Ver pedido", "data-ver", "preto") : quadro("volta", "Voltar", "data-volta") + quadro("guarda", mandando ? "Enviando" : rascunho.antes ? "Enviar de novo" : "Enviar pedido", "data-manda" + (mandando ? " disabled" : ""), "amarelo")) + "</div>";
   }
   function pinta() {
-    document.getElementById("sub").textContent = vista === "feito" ? "pedido enviado" : vista === "pedido" ? "seu pedido" : "faça seu pedido";
+    document.getElementById("sub").textContent = vista === "feito" ? (feito.mudou ? "pedido alterado" : "pedido enviado") : rascunho.antes ? "alterando o pedido" : vista === "pedido" ? "seu pedido" : "faça seu pedido";
     var e = erro ? '<p class="erro" role="alert">' + esc(erro) + "</p>" : "";
-    if (vista === "lista") tela.innerHTML = e + '<div class="acha"><div><input id="busca" type="search" autocomplete="off" enterkeyhint="search" aria-label="Procurar produto" placeholder="Procurar produto" value="' + esc(busca) + '"></div><div class="tipos">' + htmlTipos() + '</div></div><div id="produtos">' + htmlProdutos() + "</div>";
-    else if (vista === "pedido") tela.innerHTML = '<h1>Confira seu pedido</h1><ul class="lista">' + noPedido().map(function (x) { return htmlLinha(x[0]); }).join("") + '</ul><label class="campo">Seu nome<input id="nome" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" maxlength="24" placeholder="Ex.: João" value="' + esc(rascunho.nome) + '"></label>' + htmlPagar() + e + '<p class="lei">O caixa só recebe o seu pedido depois que você tocar em Enviar pedido.</p>';
-    else tela.innerHTML = '<section class="vai" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3L16.5 9"/></svg><h1>Dirija-se ao caixa</h1><p>Diga o seu nome:</p><strong>' + esc(feito.nome) + '</strong></section><h2>Seu pedido</h2><ul class="resumo">' + feito.itens.map(function (i) { return "<li><span>" + i[1] + " x " + esc(i[0]) + "</span><b>" + brl(i[2]) + "</b></li>"; }).join("") + '<li class="total"><span>Total, ' + esc(feito.forma) + "</span><b>" + brl(feito.centavos) + '</b></li></ul><p class="lei">O pagamento e a retirada são no caixa. Quer mudar alguma coisa? Fale com o caixa.</p><button class="outro" type="button" data-outro>Fazer outro pedido</button>';
+    // alterando: o pedido já enviado continua valendo até tocar em Enviar de novo
+    var m = rascunho.antes && vista !== "feito" ? '<div class="altera"><p>' + (aviso ? "<b>" + esc(aviso) + "</b> " : "") + 'O pedido que você já enviou vale até você tocar em Enviar de novo.</p><button type="button" data-desiste>Não quero mais alterar</button></div>' : "";
+    if (vista === "lista") tela.innerHTML = m + e + '<div class="acha"><div><input id="busca" type="search" autocomplete="off" enterkeyhint="search" aria-label="Procurar produto" placeholder="Procurar produto" value="' + esc(busca) + '"></div><div class="tipos">' + htmlTipos() + '</div></div><div id="produtos">' + htmlProdutos() + "</div>";
+    else if (vista === "pedido") tela.innerHTML = '<h1>' + (rascunho.antes ? "Altere seu pedido" : "Confira seu pedido") + "</h1>" + m + '<ul class="lista">' + noPedido().map(function (x) { return htmlLinha(x[0]); }).join("") + "</ul>" + (rascunho.antes ? '<button class="outro" type="button" data-volta>Colocar outro produto</button>' : "") + '<label class="campo">Seu nome<input id="nome" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" maxlength="24" placeholder="Ex.: João" value="' + esc(rascunho.nome) + '"></label>' + htmlPagar() + e + '<p class="lei">O caixa só recebe o seu pedido depois que você tocar em Enviar ' + (rascunho.antes ? "de novo" : "pedido") + ".</p>";
+    else tela.innerHTML = '<section class="vai" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3L16.5 9"/></svg><h1>Dirija-se ao caixa</h1><p>Diga o seu nome:</p><strong>' + esc(feito.nome) + '</strong></section><h2>Seu pedido</h2><ul class="resumo">' + feito.itens.map(function (i) { return "<li><span>" + i[1] + " x " + esc(i[0]) + "</span><b>" + brl(i[2]) + "</b></li>"; }).join("") + '<li class="total"><span>Total, ' + esc(feito.forma) + "</span><b>" + brl(feito.centavos) + '</b></li></ul>' + e + (feito.chave ? '<button class="outro forte" type="button" data-altera' + (abrindo ? " disabled" : "") + ">" + svg("lapis") + (abrindo ? "Abrindo o pedido" : "Alterar pedido") + '</button><p class="lei">Faltou algum produto na loja ou mudou de ideia? Altere e envie de novo. O pagamento e a retirada são no caixa.</p>' : '<p class="lei">O pagamento e a retirada são no caixa. Quer mudar alguma coisa? Fale com o caixa.</p>') + '<button class="outro" type="button" data-outro>Fazer outro pedido</button>';
     pintaBarra();
   }
   function vai(v, semHistorico) {
@@ -75,19 +77,48 @@
     pinta(); scrollTo(0, 0);
   }
   function falha(t, foco) { erro = t; pinta(); var e = foco ? document.getElementById(foco) : null; if (e) e.focus(); var m = document.querySelector(".erro"); if (m) m.scrollIntoView({ block: "center" }); }
-  function pede(met, corpo) {
-    return fetch("/api/pedido", { method: met, headers: { "Content-Type": "application/json" }, body: corpo ? JSON.stringify(corpo) : undefined }).then(function (r) {
+  function pede(met, corpo, altera) {
+    return fetch("/api/pedido" + (altera ? "?altera=" + altera : ""), { method: met, headers: { "Content-Type": "application/json" }, body: corpo ? JSON.stringify(corpo) : undefined }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) { if (r.ok) return j; var e = new Error(j.erro || ""); e.status = r.status; throw e; });
     });
   }
   function frase(e) { return e.status && e.status < 500 || e.status === 503 ? e.message.charAt(0).toUpperCase() + e.message.slice(1) + "." : "Sem internet ou o site não respondeu. Tente de novo ou vá ao caixa."; }
-  function busque() {
-    return pede("GET").then(function (r) {
+  function busque(altera) {
+    return pede("GET", null, altera).then(function (r) {
       if (!r.aberto) { tela.innerHTML = '<p class="aviso">Os pedidos pelo celular estão fechados agora. Faça o seu pedido no caixa.</p>'; barra.hidden = true; return false; }
       arruma(r.produtos);
+      trava = r.trava || "";
       Object.keys(rascunho.itens).forEach(function (c) { if (!porCod[c]) delete rascunho.itens[c]; });
       return true;
     });
+  }
+  // abre de novo o pedido enviado, com tudo marcado. O que acabou na loja já sai, com o nome no aviso
+  var trava = "";
+  function altera() {
+    if (abrindo || !feito) return;
+    var f = feito;
+    abrindo = true; erro = ""; pinta();
+    busque(f.chave).then(function (ok) {
+      abrindo = false;
+      if (!ok) return;
+      if (trava) return falha(trava.charAt(0).toUpperCase() + trava.slice(1) + ".");
+      var n = novo(), saiu = [];
+      f.cods.forEach(function (c, i) { if (porCod[c]) n.itens[c] = f.itens[i][1]; else saiu.push(f.itens[i][0]); });
+      n.nome = f.nome.replace(/ \d+$/, ""); n.forma = f.forma; n.antes = f;
+      rascunho = n; feito = null; busca = ""; tipo = "";
+      aviso = saiu.length ? "Acabou na loja e saiu do pedido: " + saiu.join(", ") + "." : "";
+      poe("pedido-rascunho", rascunho);
+      if (unidades()) vai("pedido"); else vai("lista", true);
+    }, function (e) { abrindo = false; falha(frase(e)); });
+  }
+  function desiste() {
+    feito = rascunho.antes; rascunho = novo(); aviso = "";
+    poe("pedido-rascunho", null); poe("pedido-feito", feito);
+    history.replaceState(null, "", ""); vai("feito", true);
+  }
+  function mesmo(l, forma) {
+    var f = rascunho.antes;
+    return f && f.forma === forma && f.nome.replace(/ \d+$/, "").toLowerCase() === rascunho.nome.toLowerCase() && l.length === f.cods.length && l.every(function (x) { var i = f.cods.indexOf(x[0].cod); return i >= 0 && f.itens[i][1] === x[1]; });
   }
   function manda() {
     if (mandando) return;
@@ -95,10 +126,12 @@
     if (rascunho.nome.replace(/[^\p{L}]/gu, "").length < 2) return falha("Escreva o seu nome para o caixa achar o pedido.", "nome");
     var l = noPedido(), c = total(), forma = rascunho.forma;
     if (!forma) return falha("Escolha como vai pagar.");
+    if (mesmo(l, forma)) return falha("Você ainda não mudou nada no pedido.");
+    var antes = rascunho.antes;
     mandando = true; erro = ""; pinta();
-    pede("POST", { chave: rascunho.chave, nome: rascunho.nome, forma: forma, centavos: c, itens: l.map(function (x) { return [x[0].cod, x[1]]; }) }).then(function (r) {
-      feito = { nome: r.nome, centavos: r.centavos, forma: forma, itens: l.map(function (x) { return [x[0].nome, x[1], x[0].preco * x[1]]; }) };
-      mandando = false; rascunho = novo(); poe("pedido-rascunho", null); poe("pedido-feito", feito);
+    pede("POST", { chave: rascunho.chave, troca: antes ? antes.chave : undefined, nome: rascunho.nome, forma: forma, centavos: c, itens: l.map(function (x) { return [x[0].cod, x[1]]; }) }).then(function (r) {
+      feito = { nome: r.nome, centavos: r.centavos, forma: forma, itens: l.map(function (x) { return [x[0].nome, x[1], x[0].preco * x[1]]; }), cods: l.map(function (x) { return x[0].cod; }), chave: rascunho.chave, mudou: !!antes };
+      mandando = false; aviso = ""; rascunho = novo(); poe("pedido-rascunho", null); poe("pedido-feito", feito);
       history.replaceState(null, "", ""); vai("feito", true);
     }, function (e) {
       mandando = false;
@@ -132,6 +165,8 @@
       rascunho.forma = x.forma;
       mudaPagar('[data-forma="' + x.forma + '"]');
     } else if (x.manda !== undefined) manda();
+    else if (x.altera !== undefined) altera();
+    else if (x.desiste !== undefined) desiste();
     else if (x.outro !== undefined) { feito = null; poe("pedido-feito", null); vai("lista", true); }
     else if (x.denovo !== undefined) comeca();
   });
@@ -143,8 +178,8 @@
   addEventListener("popstate", function (ev) { if (vista === "pedido" || vista === "lista") vai(ev.state && ev.state.v === "pedido" && unidades() ? "pedido" : "lista", true); });
   function comeca() {
     var g = le("pedido-rascunho", 3 * 3600000);
-    if (g && g.itens && g.chave) rascunho = { itens: g.itens, nome: g.nome || "", forma: g.forma || "", chave: g.chave };
-    feito = le("pedido-feito", 30 * 60000); // recarregou a página: continua mostrando para onde ir
+    if (g && g.itens && g.chave) rascunho = { itens: g.itens, nome: g.nome || "", forma: g.forma || "", chave: g.chave, antes: g.antes };
+    feito = rascunho.antes ? null : le("pedido-feito", 30 * 60000); // recarregou a página: continua mostrando para onde ir
     busque().then(function (ok) { if (ok) vai(feito ? "feito" : "lista", true); }, function (e) { tela.innerHTML = '<p class="aviso">' + esc(frase(e)) + '</p><button class="outro" type="button" data-denovo>Tentar de novo</button>'; });
   }
   comeca();

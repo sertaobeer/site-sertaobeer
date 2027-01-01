@@ -26,7 +26,7 @@ async function quadro(p) {
     const c = new OffscreenCanvas(728, 360), x = c.getContext("2d"), f = '"Segoe UI", Inter, system-ui, sans-serif';
     x.fillStyle = "#ffcc00"; x.fillRect(0, 0, 728, 360);
     x.fillStyle = "#0e0e10"; x.textBaseline = "alphabetic";
-    x.font = "600 34px " + f; x.fillText("Chegou um pedido", 44, 82);
+    x.font = "600 34px " + f; x.fillText(p.alterou ? "O cliente alterou o pedido" : "Chegou um pedido", 44, 82);
     let t = 104, nome = String(p.cliente);
     do { x.font = "800 " + t + "px " + f; } while (x.measureText(nome).width > 640 && (t -= 6) > 50);
     while (x.measureText(nome).width > 640) nome = nome.slice(0, -2).trimEnd() + "…";
@@ -57,7 +57,7 @@ async function mostra(p, som) {
   if (foi.has(p.pedido)) return;
   foi.add(p.pedido);
   if ((await self.registration.getNotifications()).some((n) => (n.data || {}).id === p.pedido)) return;
-  return avisa("Chegou um pedido: " + p.cliente, p, await modo(), som, { id: p.pedido });
+  return avisa((p.alterou ? "Pedido alterado: " : "Chegou um pedido: ") + p.cliente, p, await modo(), som, { id: p.pedido });
 }
 const TESTES = [{}, { quadro: true }, { quadro: true, mudo: true }, { quadro: true, fixo: true }];
 async function testa(id) {
