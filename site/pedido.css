@@ -82,16 +82,3 @@ ul { list-style: none; margin: 0; padding: 0; }
 .resumo li.total { border: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; }
 .outro { width: 100%; min-height: 48px; margin-top: 14px; border: 1px solid #b9b9c1; border-radius: 8px; background: #fff; font-weight: 600; }
 .lei { margin: 22px 0 8px; color: var(--cinza); font-size: 13px; text-align: center; }
-
-/* pagar em duas formas (v2026.12.31e) */
-.modo { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin-top: 8px; padding: 3px; border-radius: 10px; background: #ececf0; }
-.modo button { min-height: 42px; border: 0; border-radius: 8px; background: none; font-size: 14.5px; font-weight: 600; }
-.modo button[aria-pressed="true"] { background: #fff; box-shadow: 0 1px 3px rgba(14, 14, 16, .2); }
-.pg { margin-top: 14px; }
-.pg h3 { margin: 0; font-size: 14.5px; font-weight: 700; }
-.pg .formas { margin-top: 6px; }
-.formas button:disabled { opacity: .35; }
-.valor { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: 15px; }
-.valor input { flex: 1; min-width: 0; height: 46px; padding: 0 12px; border: 1px solid #b9b9c1; border-radius: 8px; background: #fff; color: inherit; font: inherit; font-size: 17px; font-weight: 700; }
-.valor button { min-height: 46px; padding: 0 14px; border: 1px solid #b9b9c1; border-radius: 8px; background: #fff; font-size: 14px; font-weight: 600; }
-.valor b { font-size: 17px; }
