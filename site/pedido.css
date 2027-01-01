@@ -281,3 +281,9 @@ a { color: inherit; font-weight: 600; text-underline-offset: 3px; }
 .anda time { color: var(--cinza); font-size: 13px; font-variant-numeric: tabular-nums; }
 .mudou { margin: 12px 0 0; padding: 12px 14px; border-radius: 10px; background: #fff3c4; font-size: 14px; }
 .mudou p { margin: 4px 0 0; }
+
+/* v2027.01.01zk: faixa de volta ao painel, só no aparelho da equipe que veio de lá */
+.faixa-painel { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: calc(4px + env(safe-area-inset-top, 0px)) 16px 4px; background: var(--ink); color: #fff; font-size: 14px; }
+.faixa-painel a { display: flex; align-items: center; min-height: 40px; color: var(--y); font-weight: 700; text-decoration: none; }
+.faixa-painel a:focus-visible { outline: 2px solid var(--y); outline-offset: 2px; }
+.do-painel .topo { padding-top: 8px; }
