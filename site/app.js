@@ -3079,7 +3079,7 @@
     if (!D) return "";
     const e = D.estoque, velho = !e || Date.now() - ldMs(e.quando) > 2 * 86400000;
     const q = (app) => (ldLei(app) ? `${LG_NOME[app]} lido ${atHora(ldLei(app))}` : `<b class="d-bad">${LG_NOME[app]} ainda não lido</b>`);
-    return `${velho ? `<div class="field"><p class="foot d-bad"><b>${e ? "A leitura do estoque parou." : "O estoque do Linx ainda não chegou."}</b> Enquanto isso, envie o arquivo do Linx: Relatórios → Estoque → Posição → Sintético → Download.</p><div><label class="btn" for="dce-arq" style="display:inline-flex;cursor:pointer">Escolher o Excel do estoque</label><input id="dce-arq" type="file" accept=".xlsx,.xls,.csv" hidden></div></div>` : ""}<p class="foot">Estoque do Linx de ${e ? dceDM(e.quando) : "nunca"}. ${q("ze")}. ${q("ifood")}. Atualiza sozinho de hora em hora, das 9h às 22h.</p>`;
+    return `${velho ? `<div class="field"><p class="foot d-bad"><b>${e ? "A leitura do estoque parou." : "O estoque do Linx ainda não chegou."}</b> Enquanto isso, envie o arquivo do Linx: Relatórios → Estoque → Posição → Sintético → Download.</p><div><label class="btn" for="dce-arq" style="display:inline-flex;cursor:pointer">Escolher o Excel do estoque</label><input id="dce-arq" type="file" accept=".xlsx,.xls,.csv" hidden></div></div>` : ""}<p class="foot">Estoque do Linx de ${e ? dceDM(e.quando) : "nunca"}. ${q("ze")}. ${q("ifood")}. O iFood é lido sozinho de 30 em 30 minutos, só os produtos em venda. O estoque, de hora em hora, das 9h às 22h.</p>`;
   }
   // pedidos do mesmo toque ficam juntos, para dizer numa frase só o que deu certo e o que não deu
   function ldGrupos() {

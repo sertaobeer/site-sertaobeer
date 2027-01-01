@@ -5313,7 +5313,7 @@ async function atualVer(db) {
 // v2026.12.29l: a extensão manda os "Em venda" de hora em hora (3.3); cada lista nova já chama a comparação Zé × iFood.
 // O horário do próprio GitHub (produtos.yml) atrasa e pula rodadas, então ele fica só de reserva.
 async function produtosComparar(db, env, agoraMesmo = false) {
-  const recente = (s) => !!s && Date.now() - msDe(s) < 20 * 60000;
+  const recente = (s) => !!s && Date.now() - msDe(s) < 50 * 60000; // o iFood é lido de 30 em 30 min, mas o robô do GitHub continua de hora em hora (v2027.01.01u)
   const [chamou, info] = [await lerMeta(db, "produtos_chamado"), await lerMeta(db, "produtos_info")];
   if (!agoraMesmo && (recente(chamou && chamou.em) || recente(info && info.recebido))) return false;
   await db.batch([sqlMeta(db, "produtos_chamado", { em: agora() })]);
@@ -8058,6 +8058,18 @@ async function ifoodPedidosEstado(db, url) {
   }
   return out;
 }
+// v2027.01.01u (Tálisson, 01/01): o site pede os "Em venda" de 30 em 30 min, das 8h à meia-noite. Só eles, nunca o catálogo inteiro: quem não está na
+// lista está desativado. É o mesmo pedido do "Atualizar agora", então vale para a extensão que já está no computador da loja.
+const IFOOD_LER_MIN = 29; // a extensão pergunta a cada 15 ou 30 s, então a leitura sai perto dos 30
+async function ifoodHoraDeLer(db) {
+  const h = Number(agora().slice(11, 13));
+  if (h < 8) return false;
+  const [lido, pediu] = [await lerMeta(db, "ifood_ativos"), await lerMeta(db, "ifood_auto_pedido")];
+  const faz = (q) => !!q && Date.now() - msDe(q) < IFOOD_LER_MIN * 60000;
+  if (faz(lido && lido.recebido) || faz(pediu && pediu.em)) return false;
+  await db.batch([sqlMeta(db, "ifood_auto_pedido", { em: agora() })]);
+  return true;
+}
 async function roboIfoodPedidosVer(db, env, req) {
   await exigirRoboIfood(db, env, req);
   const pedido = await lerMeta(db, "ifoodped_pedido");
@@ -8067,7 +8079,7 @@ async function roboIfoodPedidosVer(db, env, req) {
   // v2026.12.29u: extensão 3.1 pergunta aqui a cada 30 s; assim o ligar/desligar começa logo, sem esperar os 5 min
   const lg = extDesliga(req.headers.get("x-extensao")) && (await db.prepare("SELECT id FROM ligar WHERE status='pedido' AND app='ifood' LIMIT 1").first());
   const at = extDesliga(req.headers.get("x-extensao"), 3) ? await atualAberto(db) : null;
-  const produtos = !!at && at.ifood === "pedido" && (await atualPassa(db, at, { ifood: "lendo" }));
+  const produtos = (!!at && at.ifood === "pedido" && (await atualPassa(db, at, { ifood: "lendo" }))) || (extDesliga(req.headers.get("x-extensao"), 3) && (await ifoodHoraDeLer(db)));
   return { ok: true, ligar: !!lg, produtos, pedido: pedido && !pedido.atendidoEm && (Date.now() - msDe(pedido.em)) / 60000 < 10 ? pedido : null };
 }
 async function roboIfoodPedidosReceber(db, env, req, dados) {
