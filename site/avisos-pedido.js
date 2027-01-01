@@ -55,10 +55,12 @@
         return '<li class="' + (ab ? "ab" : "") + '"><button type="button" data-qa-foco="' + p.id + '" aria-expanded="' + ab + '"><b>' + esc(p.cliente) + "</b><span>" + (p.alterou ? "Alterado, " : p.entrega ? "Entrega, " : "") + brl(p.centavos) + '</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>' + (ab ? htmlMeio(p) : "") + "</li>";
       }).join("") + "</ol>" + (l.length > ve.length ? '<p class="qa-n2 m">Mais ' + (l.length - ve.length) + " esperando no Vender</p>" : "") + "</div>";
   }
+  function ruimDe(p) { return p.envio === "erro" || (p.envio === "registrada" && p.bx); }
   function htmlIndo(p) {
+    if (p.so && !ruimDe(p)) return ""; // lançado pelo Vender: só aparece se der problema
     var e = p.envio, ruim = e === "erro" || e === "registrada", fim = e === "baixada", dois = e === "bfila" || e === "bmontando";
     return '<div class="qa-c qa-i' + (ruim ? " r" : fim ? " g" : "") + '"><div><b>' + esc(p.cliente) + ", " + brl(p.centavos) + "</b><span>" +
-      (fim ? "Pronto, venda finalizada no Linx" : e === "erro" ? "Não foi para o Linx" : e === "registrada" ? "Está no Linx, mas falta dar baixa" : dois ? "2 de 2: dando baixa" : "1 de 2: lançando no Linx") + "</span>" +
+      (fim ? "Pronto, venda finalizada no Linx" : e === "erro" ? (/Veja na aba/.test(p.det) ? "Não sei se lançou no Linx" : "Não lançou no Linx") : e === "registrada" ? (/ja pode ter sido baixada|nao vi nenhum pedido nela/i.test(p.det) ? "Não achei no Linx, parece que não lançou" : "Lançou no Linx, mas não deu baixa") : dois ? "2 de 2: dando baixa" : "1 de 2: lançando no Linx") + "</span>" +
       (ruim && p.det ? "<span>" + esc(acento(p.det)) + "</span>" : "") + (ruim || fim ? "" : '<i><u style="width:' + Math.round((dois ? 50 : 0) + (p.pct || 0) / 2) + '%"></u></i>') +
       (ruim ? '<button type="button" data-qa-ver="' + p.id + '">Abrir pedido</button>' : "") + "</div>" + fecha(p.id, p.cliente, "data-qa-tira") + "</div>";
   }
@@ -91,6 +93,7 @@
       return busca(p.id, s).then(function (v) {
         if (v.status === "cancelada") return tiraIndo(p.id);
         p.envio = v.status === "lancada" ? "baixada" : v.envio || "erro"; p.det = v.envio_det || ""; p.pct = v.envio_pct || 0;
+        if (p.so && parou(p) && !ruimDe(p)) return tiraIndo(p.id);
         if (p.envio === "baixada") setTimeout(tiraIndo, 8000, p.id);
       }, function () { /* sem internet: tenta na próxima volta */ });
     })).then(function () { gravaIndo(); pinta(); if (indo.some(function (p) { return !parou(p); })) volta = setTimeout(segue, 1500); });
@@ -285,6 +288,11 @@
     if (d.chegouPedido) chegou(d.chegouPedido).then(function (ok) { if (e.ports[0]) e.ports[0].postMessage(ok); });
   });
   window.pedidoVisto = visto;
+  // v2027.01.01zr: o Vender avisa o que mandou para o Linx. Se der problema, o aviso vermelho aparece em qualquer tela do site (Tálisson, 01/01)
+  window.pedidoSegue = function (v) {
+    indo = indo.filter(function (p) { return p.id !== v.id; }).concat([{ id: v.id, cliente: v.cliente || (v.pedido ? "iFood " + v.pedido : "Venda " + v.id), centavos: v.centavos, envio: v.envio, so: 1, bx: !!v.junto || v.envio === "bfila" }]);
+    gravaIndo(); pinta(); segue();
+  };
   window.pedidoRefaz = function () { inscrito = false; inscreve(); }; // ligou ou desligou em Notificações
   // linha na entrada do Vender: liga o aviso fora do site e serve para testar o som
   window.pedidoAviso = function () {
