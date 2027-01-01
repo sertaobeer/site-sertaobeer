@@ -3213,3 +3213,14 @@ select.pill {
 }
 .mbd-quadro td { white-space: nowrap; }
 .btn.if-abrir { display: inline-block; margin: 6px 0; text-decoration: none; }
+/* v2027.01.01zb: Entregas Motoboy > App dos motoqueiros */
+#eg h4 { margin: 18px 0 6px; font-size: 15px; }
+#eg .eg-l { list-style: none; margin: 0; padding: 0; }
+.eg-l li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.eg-l li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.eg-l small { display: block; color: var(--muted); font-size: 13px; }
+.eg-b { display: flex; flex: none; align-items: center; gap: 10px; }
+.eg-link { margin: 0 0 14px; padding: 14px; border: 2px solid #ffcc00; border-radius: 12px; }
+.eg-link p { margin: 2px 0 10px; font-size: 14px; }
+.eg-link input { width: 100%; }
+.eg-link div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
