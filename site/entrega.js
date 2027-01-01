@@ -37,7 +37,7 @@
     document.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
     return api(metodo, caminho, corpo).then(function (d) { ocupado = false; depois(d); }, function (e) { ocupado = false; erro = e.message; }).then(function () { pinta(); document.querySelectorAll(".camera button").forEach(function (b) { b.disabled = false; }); });
   }
-  function recebe(d) { dados = d; if (d.t) d.skew = d.t - Date.now(); if (d.abre) { qual = d.abre; vista = "pedido"; } }
+  function recebe(d) { dados = d; window.relogioSaida.acerta(d.t); if (d.abre) { qual = d.abre; vista = "pedido"; } }
   function entrou(d) { guarda(d.token); quem = d.nome; convite = ""; rasc = {}; history.replaceState(null, "", "/entrega"); dados = null; carrega(); }
   function carrega() {
     return api("GET", "eu").then(function (d) {
@@ -49,10 +49,8 @@
     }).catch(function (e) { erro = token ? e.message : ""; }).then(pinta);
   }
 
-  // v2027.01.01zp: quanto falta para sair, 10 min desde que o pedido chegou na loja
-  function prazo(ms) { var f = dados.limite - (Date.now() + (dados.skew || 0) - ms), m = Math.ceil(Math.abs(f) / 60000); return f > 0 ? ["Saia em até " + m + " min", f < dados.limite * 0.3 ? "y" : ""] : ["Passou dos 10 min, saia agora", "r"]; }
-  function htmlPrazo(p) { if (p.estado !== "pegou" || !p.chegou || p.cancelado) return ""; var t = prazo(p.chegou); return '<em class="prazo ' + t[1] + '" data-chegou="' + p.chegou + '">' + t[0] + "</em>"; }
-  setInterval(function () { if (dados) document.querySelectorAll("[data-chegou]").forEach(function (x) { var t = prazo(Number(x.dataset.chegou)); x.textContent = t[0]; x.className = "prazo " + t[1]; }); }, 5000);
+  // v2027.01.01zp: relógio redondo, 10 min desde que o pedido chegou na loja
+  function htmlPrazo(p, tam) { return p.estado !== "pegou" || !p.chegou || p.cancelado ? "" : window.relogioSaida.html(p.chegou, tam); }
 
   function htmlErro() { return erro ? '<p class="erro" role="alert">' + esc(erro) + "</p>" : ""; }
   function campo(nome, rotulo, attrs, dica) { return '<label class="campo">' + rotulo + '<input name="' + nome + '" ' + attrs + ' value="' + esc(rasc[nome] || "") + '">' + (dica ? "<small>" + dica + "</small>" : "") + "</label>"; }
@@ -71,7 +69,8 @@
   }
   function resumo(p) {
     var end = [p.rua && p.rua + (p.numero ? ", " + p.numero : ""), p.bairro].filter(Boolean).join(", ");
-    return '<li><button type="button" data-abre="' + p.id + '"><b>' + esc(p.cliente) + "</b><b>" + brl(p.total) + "</b><small>" + esc(p.cancelado ? "Cancelado, devolva no caixa" : end) + "</small><small>" + esc(p.codigo) + "</small>" + htmlPrazo(p) + "</button></li>";
+    var rel = htmlPrazo(p);
+    return "<li><button" + (rel ? ' class="com"' : "") + ' type="button" data-abre="' + p.id + '">' + rel + "<b>" + esc(p.cliente) + "</b><b>" + brl(p.total) + "</b><small>" + esc(p.cancelado ? "Cancelado, devolva no caixa" : end) + "</small><small>" + esc(p.codigo) + "</small></button></li>";
   }
   function htmlLista() {
     var l = dados.pedidos, loja = l.filter(function (p) { return p.estado === "pegou"; }), rua = l.filter(function (p) { return p.estado === "rota"; }), f = dados.entregues;
@@ -109,7 +108,7 @@
   function htmlPedido(p) {
     if (p.cancelado) return cab(p) + '<p class="erro">Esse pedido foi cancelado. Devolva os produtos no caixa.</p>';
     var alvo = encodeURIComponent([p.rua + (p.numero ? ", " + p.numero : ""), p.bairro, p.cidade && p.cidade + ", CE", p.cep].filter(Boolean).join(", ")), n = p.itens.reduce(function (s, x) { return s + x[1]; }, 0);
-    return cab(p) + htmlErro() + htmlPrazo(p) + htmlCobra(p) + htmlCascos(p) +
+    return cab(p) + htmlErro() + (htmlPrazo(p) ? '<div class="relogio">' + htmlPrazo(p, "g") + "</div>" : "") + htmlCobra(p) + htmlCascos(p) +
       "<h2>Endereço</h2><p class=\"onde\">" + esc(p.rua) + (p.numero ? ", " + esc(p.numero) : "") + '</p><p class="fraco">' + esc([p.bairro, p.cidade, p.cep && "CEP " + p.cep].filter(Boolean).join(", ")) + "</p>" +
       [p.complemento && "Complemento: " + p.complemento, p.referencia && "Referência: " + p.referencia, p.obs && "Recado do cliente: " + p.obs].filter(Boolean).map(function (t) { return '<p class="nota">' + esc(t) + "</p>"; }).join("") +
       '<div class="dois"><a class="bt" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=' + alvo + '">' + svg("mapa") + 'Google Maps</a><a class="bt" target="_blank" rel="noopener" href="https://waze.com/ul?navigate=yes&q=' + alvo + '">' + svg("mapa") + "Waze</a></div>" +

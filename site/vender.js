@@ -49,17 +49,14 @@
   var ENT = {}, QRS = {}, ONDE = { pegou: "Com o motoqueiro", rota: "Saiu para entrega", entregue: "Entregue", voltou: "Voltou para a loja" };
   function ent(x) { return ENT[x.id]; }
   // v2027.01.01zp: quem está com o pedido e há quanto tempo. A loja tem 10 min para o motoqueiro sair, contados da chegada do pedido (Tálisson, 01/01)
-  var SKEW = 0;
   function minTx(ms) { var m = Math.max(0, Math.floor(ms / 60000)); return m < 60 ? m + " min" : Math.floor(m / 60) + "h" + ("0" + m % 60).slice(-2); }
-  function relogioDe(e) {
-    if (!e || !e.chegou || e.estado === "voltou" || e.estado === "entregue") return null;
-    var q = e.motoboy || "o motoqueiro", ms = (e.saiu || Date.now() + SKEW) - e.chegou, c = ms > 600000 ? "r" : e.saiu ? "g" : ms >= 420000 ? "y" : "";
-    if (e.estado === "rota") return [e.saiu ? "A caminho com " + q + ", saiu em " + minTx(ms) : "A caminho com " + q, c];
-    if (e.saiu) return null; // já saiu uma vez e voltou: o tempo da meta não muda mais
-    return [(e.estado === "pegou" ? "Com " + q + ", ainda na loja, " : "Nenhum motoqueiro pegou, ") + minTx(ms), c];
+  function htmlRel(id) {
+    var e = ENT[id], q = e && e.motoboy || "o motoqueiro";
+    if (!e || !e.chegou || e.estado === "voltou" || e.estado === "entregue") return "";
+    if (e.estado === "rota") return '<span class="vd-rel ' + (e.saiu && e.saiu - e.chegou > 600000 ? "r" : "g") + '">A caminho com ' + esc(q) + (e.saiu ? ", saiu em " + minTx(e.saiu - e.chegou) : "") + "</span>";
+    if (e.saiu) return ""; // já saiu uma vez e voltou: o tempo da meta não muda mais
+    return '<span class="vd-esp">' + window.relogioSaida.html(e.chegou) + "<span>" + (e.estado === "pegou" ? "<b>Com " + esc(q) + "</b>Ainda na loja" : "<b>Sem motoqueiro</b>Ninguém pegou ainda") + "</span></span>";
   }
-  function htmlRel(id) { var t = relogioDe(ENT[id]); return t ? '<span class="vd-rel ' + t[1] + '" data-vd-rel="' + id + '">' + esc(t[0]) + "</span>" : ""; }
-  setInterval(function () { document.querySelectorAll("[data-vd-rel]").forEach(function (x) { var t = relogioDe(ENT[x.dataset.vdRel]); if (t) { x.textContent = t[0]; x.className = "vd-rel " + t[1]; } }); }, 5000);
   function ehTaxa(i) { return /\btaxa\b/i.test(i[1]); }
   function cascos(x) { return x.cascos.n + (x.cascos.n === 1 ? " casco" : " cascos") + ": " + x.cascos.txt; }
   function foneDe(f) { return f ? "(" + f.slice(0, 2) + ") " + f.slice(2, 7) + "-" + f.slice(7) : ""; }
@@ -612,7 +609,7 @@
     if (v && v.vaga !== undefined) salvaVagas();
   }
   function falha(t) { erro = t; pinta(); var e = $("#vd-erro"); if (e) e.scrollIntoView({ block: "nearest" }); }
-  function poe(r) { d = r; if (r.t) SKEW = r.t - Date.now(); Object.assign(ENT, r.entregas || {}); porCod = {}; r.produtos.forEach(function (p) { p.f = F.ficha(p[0], p[1]); p.off = (r.fora || []).indexOf(p[0].replace(/\D/g, "").replace(/^0+/, "") || p[0]) >= 0; porCod[p[0]] = p; }); }
+  function poe(r) { d = r; window.relogioSaida.acerta(r.t); Object.assign(ENT, r.entregas || {}); porCod = {}; r.produtos.forEach(function (p) { p.f = F.ficha(p[0], p[1]); p.off = (r.fora || []).indexOf(p[0].replace(/\D/g, "").replace(/^0+/, "") || p[0]) >= 0; porCod[p[0]] = p; }); }
   // v2026.12.30q: abre na hora com a última lista do Linx guardada neste aparelho; a lista nova chega por trás. O servidor confere o preço de novo na hora da venda
   function guardada() {
     try { var g = JSON.parse(localStorage.getItem("vd-lista") || "null"), s = sessao(); if (g && s && g.u === s.u.id && g.produtos.length) { g.esperando = []; g.velho = true; poe(g); } } catch (e) { d = null; }
@@ -631,7 +628,7 @@
     if (vista !== "inicio" || !d || d.velho || certeza || sim || todos || erro || document.hidden || document.activeElement && document.activeElement.closest(".vd-promo")) return;
     if (++voltas % 4 && !d.esperando.some(indo)) return; // com pedido andando no Linx, olha a cada 3 segundos
     api("GET", "/api/vender/lista").then(function (r) {
-      if (r.t) SKEW = r.t - Date.now();
+      window.relogioSaida.acerta(r.t);
       if (vista !== "inicio" || !d || certeza || sim || todos || erro || JSON.stringify([d.pc, d.versaoPc, d.caixa, d.esperando, d.lote, d.entregas]) === JSON.stringify([r.pc, r.versaoPc, r.caixa, r.esperando, r.lote, r.entregas])) return;
       d.pc = r.pc; d.versaoPc = r.versaoPc; d.caixa = r.caixa; d.esperando = r.esperando; d.entregas = r.entregas; Object.assign(ENT, r.entregas || {}); d.lote = r.lote;
       var m = $("#modal"), y = m && m.scrollTop; pinta(); if (m) m.scrollTop = y;

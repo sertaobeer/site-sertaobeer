@@ -6,13 +6,13 @@
     var brl = function (c) { return "R$ " + (c / 100).toFixed(2).replace(".", ","); };
     var hora = function (ms) { return ms ? new Date(ms).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }) : ""; };
     var fone = function (f) { return f.replace(/^(\d\d)(\d{5})(\d{4})$/, "($1) $2-$3"); };
-    var skew = 0, LIM = 600000, pct = function (v) { return String(v).replace(".", ",") + "%"; };
+    var LIM = 600000, pct = function (v) { return String(v).replace(".", ",") + "%"; };
     var minTx = function (ms) { var m = Math.max(0, Math.floor(ms / 60000)); return m < 60 ? m + " min" : Math.floor(m / 60) + "h" + ("0" + m % 60).slice(-2); };
     // v2027.01.01zp: tempo desde que o pedido chegou até a 1ª saída. Meta: 10 minutos
     function rel(x) {
       if (!x.chegou || (x.saiu && x.estado === "pegou") || (!x.saiu && /^(voltou|entregue)$/.test(x.estado || ""))) return "";
-      var ms = (x.saiu || Date.now() + skew) - x.chegou, c = ms > LIM ? "r" : x.saiu ? "g" : ms >= LIM * 0.7 ? "y" : "";
-      return '<em class="eg-t ' + c + '">' + (x.saiu ? "saiu em " : "") + minTx(ms) + "</em>";
+      if (!x.saiu) return window.relogioSaida.html(x.chegou);
+      return '<em class="eg-t ' + (x.saiu - x.chegou > LIM ? "r" : "g") + '">saiu em ' + minTx(x.saiu - x.chegou) + "</em>";
     }
     function onde(x) {
       if (x.estado === "rota") return "saiu às " + hora(x.saiu_em);
@@ -26,7 +26,7 @@
       return '<div class="mb-st ' + (l.valor >= l.meta ? "ok" : "nao") + '"><span><b>' + (l.valor >= l.meta ? "Batendo a meta da loja" : "Abaixo da meta da loja") + "</b><small>" + l.bom + " de " + l.n + " pedidos da semana saíram em até 10 min (meta " + pct(l.meta) + ')</small></span><span class="mb-st-v"><b>' + pct(l.valor) + "</b></span></div>" +
         (k.length ? '<p class="foot">' + k.sort(function (a, b) { return l.por[b].n - l.por[a].n; }).map(function (m) { return "<b>" + esc(nome(m)) + "</b> " + l.por[m].bom + " de " + l.por[m].n; }).join(" · ") + "</p>" : "");
     }
-    function chegou(r) { d = r; skew = r.t - Date.now(); LIM = r.limite; }
+    function chegou(r) { d = r; window.relogioSaida.acerta(r.t); LIM = r.limite; }
     function pinta() {
       if (!el.isConnected || !el.querySelector("#eg")) return;
       var r = d.rota, aberto = d.loja.concat(r.filter(function (x) { return x.estado !== "entregue"; })), feito = r.filter(function (x) { return x.estado === "entregue"; });
