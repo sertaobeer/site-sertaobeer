@@ -5622,7 +5622,7 @@ async function desligadosDados(db, env) {
   // vendas dos últimos 30 turnos, somadas por produto dentro do próprio banco (sem abrir cada turno aqui)
   const d = new Date(Date.now() - 3 * 3600000 - 30 * 86400000).toISOString().slice(0, 10);
   // v2026.12.31e: tudo ao mesmo tempo. Uma leitura depois da outra deixava a tela esperando
-  const [ze, todos, ativos, v, dias, estoque, gelando, ocultos, fora, ativados, pares, nomes, desativados, mudar] = await Promise.all([
+  const [ze, todos, ativos, v, dias, estoque, gelando, ocultos, fora, ativados, pares, nomes, desativados, mudar, igualar, mapaH] = await Promise.all([
     lerZe(),
     lerIfood(db, "todos"),
     lerIfood(db, "ativos"),
@@ -5642,6 +5642,8 @@ async function desligadosDados(db, env) {
     lerMeta(db, "produtos_nomes"),
     desligadosPeloSite(db),
     mudarDados(db, env),
+    Promise.all([lerMeta(db, "igualar"), lerMeta(db, "igualar_auto")]),
+    db.prepare("SELECT json_extract(valor,'$.h') AS h FROM meta WHERE chave='produtos_mapa'").first(),
   ]);
   return {
     estoque,
@@ -5657,8 +5659,105 @@ async function desligadosDados(db, env) {
     pares: pares || {},
     nomes: nomes || {},
     desativados,
+    igualar: { t: (igualar[0] && igualar[0].t) || 0, feitos: (igualar[0] && igualar[0].feitos) || [], auto: !!(igualar[1] && igualar[1].on) },
+    mapaH: (mapaH && mapaH.h) || "",
     ...mudar,
   };
+}
+// ------------------------------------------------------------ varredura de 30 em 30 min (v2027.01.01za, pedido do Tálisson, 01/01)
+// Ativo no Zé ou no iFood e desativado na Loja: ativa na Loja. Com a chavinha "Zé e iFood sozinhos" (igualar_auto, só administrador),
+// faz o mesmo entre o Zé e o iFood. Não chama robô: usa as leituras que o site já tem. Quem diz qual produto do Linx é qual em cada app
+// é a própria tela (produtos_mapa, gravado quando alguém abre o site), então vale exatamente o par que a loja vê.
+// Não conta como ativo o que alguém mandou desativar por último no site, mesmo que o pedido ainda esteja na fila ou não tenha dado certo.
+const IGUAL_CADA = 29 * 60000; // olhado a cada minuto, sai perto dos 30
+const IGUAL_LEITURA = 90 * 60000; // leitura mais velha que isso não diz como o app está agora
+const IGUAL_LOTE = 8; // por app em cada varredura
+let igualChecado = 0;
+async function mapaGravar(db, d) {
+  const ids = (l) => (Array.isArray(l) ? l : []).slice(0, 12).map((x) => String(x).slice(0, 60));
+  const itens = (Array.isArray(d.itens) ? d.itens : []).slice(0, 3000).filter(Array.isArray).map((x) => [lojaCod(String(x[0] || "").slice(0, 20)), String(x[1] || "").slice(0, 120), ids(x[2]), ids(x[3])]).filter((x) => x[0] && (x[2].length || x[3].length));
+  if (!itens.length) throw new Erro(400, "a lista veio vazia");
+  await db.batch([sqlMeta(db, "produtos_mapa", { em: agora(), h: String(d.h || "").slice(0, 20), itens })]);
+  return { ok: true };
+}
+// a última palavra dada no site sobre cada produto de cada app, nos últimos 7 dias
+async function igualPalavras(db) {
+  const r = await db.prepare("SELECT app, acao, status, alvos, criado_em, atualizado_em FROM ligar WHERE criado_em >= ? AND status<>'resolvido' ORDER BY id DESC").bind(fmtBrasilia(Date.now() - 7 * 86400000)).all();
+  const m = new Map();
+  for (const x of r.results || []) for (const a of jsonOu(x.alvos, null) || []) {
+    const k = x.app + a.id;
+    if (a.id && !m.has(k)) m.set(k, { acao: x.acao || "ligar", status: x.status, em: msDe(x.atualizado_em || x.criado_em) });
+  }
+  return m;
+}
+async function igualarPorTras(env) {
+  try {
+    igualChecado = Date.now();
+    const db = env.DB, t = Date.now();
+    if (!db || Number(agora().slice(11, 13)) < 9) return;
+    const ant = await lerMeta(db, "igualar");
+    if (ant && t - ant.t < IGUAL_CADA) return;
+    const mapa = await lerMeta(db, "produtos_mapa");
+    if (!mapa) return;
+    // reserva a vez: outra cópia do site não faz junto
+    const feitos = ((ant && ant.feitos) || []).filter((x) => t - x.t < 86400000), vez = { t, feitos };
+    const r = ant
+      ? await db.prepare("UPDATE meta SET valor=? WHERE chave='igualar' AND valor=?").bind(JSON.stringify(vez), JSON.stringify(ant)).run()
+      : await db.prepare("INSERT OR IGNORE INTO meta (chave, valor) VALUES ('igualar', ?)").bind(JSON.stringify(vez)).run();
+    if (!(r && r.meta && r.meta.changes)) return;
+    const [fora, auto] = await Promise.all([lojaFora(db), lerMeta(db, "igualar_auto")]);
+    const entreApps = !!(auto && auto.on);
+    if (!entreApps && !Object.keys(fora).length) return;
+    const [ze, ifood, est, gel, ocultos, palavra, marcas] = await Promise.all([
+      lerMeta(db, "ze_status").then(async (z) => z && { quando: Date.parse(z.quando), m: new Map((await lerPedacos(db, "ze_status_", z.pedacos)).map((x) => [String(x[0]), x[2] === 1 ? 1 : x[2] === 0 ? 0 : null])) }),
+      lerIfood(db, "ativos").then((l) => l && { quando: Date.parse(l.quando), completo: l.completo !== false, m: new Map(l.itens.filter((x) => x.ativo !== false).map((x) => [String(x.id), 1])) }),
+      lerMeta(db, "estoque_linx"), gelandoLista(db), lerMeta(db, "desligados_ocultos"), igualPalavras(db), ativadoLista(db),
+    ]);
+    const qtd = new Map();
+    for (const x of (est && est.itens) || []) qtd.set(lojaCod(x[0]), (qtd.get(lojaCod(x[0])) || 0) + (Number(x[2]) || 0));
+    const gelando = new Set(gel.filter((g) => g.status === "gelando" && msDe(g.liga_em) > t).map((g) => lojaCod(g.ean))), naoVende = new Set(Object.keys(ocultos || {}).map(lojaCod));
+    const lido = { ze, ifood }, marcado = new Map(marcas.map((x) => [x.app + x.id, x.em]));
+    const nova = (app) => !!lido[app] && t - lido[app].quando < IGUAL_LEITURA;
+    // ativo agora? devolve a hora em que isso foi visto, 0 = desativado, null = não dá para saber
+    const visto = (app, id) => {
+      const p = palavra.get(app + id), q = lido[app], m = marcado.get(app + id) || 0;
+      if (p && p.acao === "desligar" && !(m > p.em)) return 0;
+      if (p && p.acao === "ligar" && p.status === "feito" && !(q && q.quando >= p.em + ATIVADO_FOLGA)) return p.em;
+      if (m && !(q && q.quando >= m + ATIVADO_FOLGA)) return m;
+      if (!nova(app)) return null;
+      const v = q.m.get(id);
+      return v === 1 ? q.quando : v === 0 || (app === "ifood" && q.completo) ? 0 : null;
+    };
+    const pronto = ([cod]) => qtd.get(cod) > 0 && !gelando.has(cod) && !naoVende.has(cod);
+    const NOME = { ze: "Zé", ifood: "iFood" }, novos = [], cmds = [];
+    for (const x of mapa.itens) {
+      const off = fora[x[0]];
+      if (!off || !pronto(x)) continue;
+      // só vale o app visto ativo DEPOIS que a Loja foi desativada: antes disso a pessoa pode estar desativando nos 3
+      const onde = [["ze", x[2]], ["ifood", x[3]]].filter(([app, l]) => l.some((id) => visto(app, id) > (msDe(off.em) || 0) + ATIVADO_FOLGA)).map(([app]) => NOME[app]);
+      if (onde.length) novos.push({ t, nome: x[1], em: "Loja", por: onde.join(" e "), cod: x[0], off });
+    }
+    for (const n of novos) cmds.push(db.prepare("DELETE FROM meta WHERE chave=? AND valor=?").bind("loja_off:" + n.cod, JSON.stringify(n.off)), sqlRegistro(db, "Varredura", null, "ativou produto na loja", { nome: n.nome, ativoNo: n.por }));
+    if (cmds.length) await db.batch(cmds);
+    const guardar = (l) => sqlMeta(db, "igualar", { t, feitos: [...l.map(({ cod, off, ...x }) => x), ...feitos].slice(0, 60) }).run();
+    if (novos.length) await guardar(novos);
+    if (!entreApps) return;
+    const lote = [], n = { ze: 0, ifood: 0 };
+    for (const x of mapa.itens) {
+      if (!pronto(x)) continue;
+      for (const [app, l, outro, lo] of [["ze", x[2], "ifood", x[3]], ["ifood", x[3], "ze", x[2]]]) {
+        // mais de um cadastro no app, pedido que já existe, que falhou ou que alguém desativou no site: fica para a pessoa
+        const p = l.length === 1 && palavra.get(app + l[0]);
+        if (l.length !== 1 || n[app] >= IGUAL_LOTE || (p && (p.acao === "desligar" || p.status !== "feito")) || visto(app, l[0]) !== 0 || !lo.some((id) => visto(outro, id) > 0)) continue;
+        n[app]++;
+        lote.push({ nome: x[1], [app]: l });
+        novos.push({ t, nome: x[1], em: NOME[app], por: NOME[outro] });
+      }
+    }
+    if (!lote.length) return;
+    await guardar(novos);
+    await ligarCriar(db, env, { nome: "Varredura" }, { lote }, "ligar");
+  } catch (_) {}
 }
 async function desligados(db, env, sessao, metodo, caminho, corpo) {
   if (metodo === "GET" && caminho === "/api/desligados") {
@@ -5690,6 +5789,14 @@ async function desligados(db, env, sessao, metodo, caminho, corpo) {
     else delete oc[cod];
     await db.batch([sqlMeta(db, "desligados_ocultos", oc)]);
     return { ok: true };
+  }
+  // v2027.01.01za: qual produto do Linx é qual em cada app, e a chavinha da varredura entre o Zé e o iFood
+  if (metodo === "POST" && caminho === "/api/desligados/mapa") return mapaGravar(db, await corpo());
+  if (metodo === "POST" && caminho === "/api/desligados/igualar") {
+    exigirAdmin(sessao);
+    const on = (await corpo()).auto === true;
+    await db.batch([sqlMeta(db, "igualar_auto", { on, por: sessao.nome, em: agora() }), sqlRegistro(db, sessao.nome, null, on ? "ligou a varredura entre Zé e iFood" : "desligou a varredura entre Zé e iFood", null)]);
+    return { ok: true, auto: on };
   }
   throw new Erro(404, "não encontrado");
 }
@@ -10909,6 +11016,7 @@ export default {
       if (ctx && ctx.waitUntil && Date.now() - zeLeChecado >= 60000) ctx.waitUntil(zeLerPorTras(env)); // v2026.12.31zb o Zé lido de 15 em 15 min
       if (ctx && ctx.waitUntil && Date.now() - pixVencChecado >= 5 * 60000) ctx.waitUntil(pixVencendo(env, url.origin)); // v2026.12.31x contas que vencem hoje
       if (ctx && ctx.waitUntil && Date.now() - gelChecado >= 60000) ctx.waitUntil(gelarNaHora(env)); // v2026.12.29u "Gelando" marcado à mão
+      if (ctx && ctx.waitUntil && Date.now() - igualChecado >= 60000) ctx.waitUntil(igualarPorTras(env)); // v2027.01.01za varredura: ativo no app, ativo na Loja
       if (ctx && ctx.waitUntil && url.pathname !== "/api/ze/vivo" && Date.now() - zvFundo >= 3 * 60000) ctx.waitUntil(zvPorTras(env)); // v2026.12.24c
       return new Response(JSON.stringify(r), {
         headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...SEGURANCA },
