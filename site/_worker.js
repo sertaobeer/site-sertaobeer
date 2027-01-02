@@ -10558,8 +10558,8 @@ const PRECO_PAR = {
   "7897916119567":[23596,3239], "7897916119642":[23597,1799], "7898012860537":[9544,1919], "7898043425019":[8973,829], "7898251890357":[25589,999], "7898904771606":[14997,339],
   "80686006398":[14324,12229], "9002490100193":[9995,1099], "9002490225094":[9996,1099], "9002490247386":[12306,1099],
 };
-// v2027.01.02m (Tálisson, 02/01): "Gelo 3kg 7,00". Preço fixo em centavos, não acompanha o Zé
-const PRECO_FIXO = { "7893590579994": 700 };
+// Preço fixo em centavos, não acompanha o Zé. Gelo 3kg: R$ 7,00 na v2027.01.02m e R$ 8,00 na v2027.01.02zb (Tálisson, 02/01)
+const PRECO_FIXO = { "7893590579994": 800 };
 async function precosSite(db) {
   const lido = (await lerMeta(db, "ze_preco")) || {};
   return { ...Object.fromEntries(Object.entries(PRECO_PAR).map(([cod, [ze, ini]]) => [cod, precoCheio(Math.round(((lido[ze] || ini) * (100 + PRECO_ZE)) / 100))])), ...PRECO_FIXO };
