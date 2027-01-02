@@ -2162,6 +2162,7 @@
     const quem = S.sessao;
     if (PG_ADM.quem !== quem) Object.assign(PG_ADM, { vivo: null, em: 0, quem });
     if (S.usuario && S.usuario.admin) pgBuscarVendas(quem), pgBuscarApp();
+    else if (S.usuario) pgBuscarPedidos(quem);
     if (PG_ADM.buscando || document.hidden || !S.online || Date.now() - PG_ADM.em < 58000) return;
     PG_ADM.buscando = true;
     PG_ADM.em = Date.now();
@@ -2201,6 +2202,21 @@
     const sub = !e ? (PG_EV.falhou ? "não consegui ler, tento de novo em 1 minuto" : PG_EV.em && !PG_EV.buscando ? "ainda não lido" : "lendo") : velho ? `lido ${atHora(q.getTime())}` : "a preço de custo";
     return pnLin('data-act="estoque-valor"', "Estoque", sub, e ? brl(e.totais.custo) : "—", velho);
   }
+  // v2027.01.02x: a equipe vê o quadro de pedidos, mas não recebe nenhuma venda do dia (o servidor também não manda)
+  function pgBuscarPedidos(quem) {
+    const id = turnoAgora();
+    if (PG_VD.quem !== quem || PG_VD.id !== id) Object.assign(PG_VD, { ...PG_VD_ZERO, quem, id });
+    if (PG_VD.buscando || document.hidden || !S.online || Date.now() - PG_VD.pedidoEm < 58000) return;
+    PG_VD.buscando = true;
+    PG_VD.pedidoEm = Date.now();
+    api("GET", `/api/pedidos/agora?dia=${id.slice(2)}`)
+      .then((r) => S.sessao === quem && Object.assign(PG_VD, { r, falhou: false }) && (PG_ADM.rel = r.t - Date.now()))
+      .catch(() => S.sessao === quem && (PG_VD.falhou = true))
+      .finally(() => {
+        PG_VD.buscando = false;
+        if (S.sessao === quem) pbPintar();
+      });
+  }
   function pgBuscarVendas(quem) {
     if (PG_VD.quem !== quem) Object.assign(PG_VD, { ...PG_VD_ZERO, quem });
     if (PG_VD.buscando || document.hidden || !S.online || Date.now() - PG_VD.pedidoEm < 58000) return;
@@ -2233,19 +2249,7 @@
     const todos = lerIfood(texto);
     [S.ifDia, S.ifPortal] = antes;
     const doDia = todos.filter((p) => p.dt && turnoDe(p.dt) === id), l = doDia.filter((p) => !p.cancel);
-    return { em, leu: todos.length > 0, pend: pgIfAbertos(texto), canc: pgIfCanc(doDia), n: l.length, total: r2(l.reduce((s, p) => s + p.v, 0)) };
-  }
-  // v2027.01.02u: pedidos do iFood ainda abertos. A lista do portal só diz Pendente, Confirmado, Concluído ou Cancelado, sem o nome do cliente
-  function pgIfAbertos(texto) {
-    if (!String(texto).startsWith(IF_MARCA)) return [];
-    try {
-      return (JSON.parse(texto.slice(IF_MARCA.length)).pedidos || [])
-        .filter((o) => o.st && !/CANCEL|REJECT|DECLIN|CONCLU|DELIVER|DISPATCH|FINISH|COMPLET|EXPIR/i.test(o.st))
-        .map((o) => ({ n: String(o.n), de: Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(o.dt) ? o.dt : o.dt + "-03:00"), nv: /PEND|PLACED|CREATED|NEW/i.test(o.st) ? 1 : 0 }))
-        .filter((o) => o.de);
-    } catch (_) {
-      return [];
-    }
+    return { em, leu: todos.length > 0, canc: pgIfCanc(doDia), n: l.length, total: r2(l.reduce((s, p) => s + p.v, 0)) };
   }
   // v2027.01.02g: filtro do quadro de vendas (Hoje, Ontem, Semana, Mês, Mês passado), pedido do Tálisson. Sempre pelo calendário;
   // de manhã, antes de abrir, o quadro começa em Ontem. As vendas do nosso app nos dias que já passaram vêm de uma leitura só, de hora em hora.
@@ -2350,7 +2354,7 @@
   }
   setInterval(() => $("#pb") && S.usuario && (pgBuscarVivo(), pgBuscarEst(), pgBuscarValor(), document.hidden || pbPintar()), 15000); // pbPintar: os minutos dos pedidos andam
   // marcou "Já pagou" no Vender: o quadro "Não pagos" lê de novo na hora
-  document.addEventListener("vender-recebeu", () => { PG_VD.pedidoEm = 0; if ($("#pb") && S.usuario && S.usuario.admin) pgBuscarVendas(S.sessao); });
+  document.addEventListener("vender-recebeu", () => { PG_VD.pedidoEm = 0; if ($("#pb") && S.usuario) (S.usuario.admin ? pgBuscarVendas : pgBuscarPedidos)(S.sessao); });
   document.addEventListener("visibilitychange", () => !document.hidden && $("#pb") && pgBuscarVivo());
   // primeiro nome de quem está cadastrado nas Entregas Motoboy; sem cadastro, o começo do login. Nome repetido ganha o segundo nome.
   const pgPessoas = (v) => {
@@ -4172,7 +4176,7 @@
     const x = passosEquipe(id);
     const L = dLabel(id);
     return `${pnFaixa('data-act="fechar-caixa"', `Caixa de ${L.wd} ${L.curto}`, x.fechado ? "Fechado" : "Fechar o turno", x.subFc, "", 'data-act="receber"', [["Pedidos do Zé", x.nZe, x.nZe ? "recebidos" : "toque para receber"], ["Pedidos do iFood", x.nIf, x.nIf ? "recebidos" : "toque para receber"]])}
-      <div class="pn-tr">${pnNum(`data-act="puxar-linx" data-t="${id}"`, "Puxar do Linx", x.faltaSg ? "Falta lançar" : x.lido ? `Lido às ${x.lido}` : "Não lido", x.faltaSg ? "as sangrias, no fim da tela" : x.lido ? "" : "depois de fechar no PDV", x.faltaSg)}${pnMoto(v)}${escalaHoje(pnAb("escala"))}</div>
+      <div class="pd-g">${htmlPdZe(v)}${htmlPdNossos()}<div class="pn-tr">${pnNum(`data-act="puxar-linx" data-t="${id}"`, "Puxar do Linx", x.faltaSg ? "Falta lançar" : x.lido ? `Lido às ${x.lido}` : "Não lido", x.faltaSg ? "as sangrias, no fim da tela" : x.lido ? "" : "depois de fechar no PDV", x.faltaSg)}${pnMoto(v)}${escalaHoje(pnAb("escala"))}</div></div>
       ${det("vivo", htmlPgVivo)}${det("escala", escalaDetalhe)}
       <div class="pn-d">${pnMetas(v)}${pnDinheiro(id)}<section class="pn-k"><h3>Mensagens do caixa</h3>${pnLin('data-act="abrir-caixa"', "Abertura", x.abEnv || x.semWpp ? "" : x.subAbr, x.abEnv ? `Enviada às ${x.abEnv}` : x.semWpp ? "Copiar" : "Automática")}${pnLin(`data-act="copiar-resumo" data-t="${id}"`, "Fechamento", x.envFech || x.semWpp ? "" : "sai ao fechar o turno", x.envFech ? `Enviada às ${x.envFech}` : x.semWpp ? "Copiar" : "Automática")}</section></div>${det("saidas", () => pnSaidas(id))}`;
   }
@@ -4213,7 +4217,7 @@
   // v2027.01.02w: ícone amarelo do Zé e vermelho do iFood em cada pedido (opção 2, escolhida por ele)
   const PD_IF_VELHO = 15 * 60000;
   function htmlPdZe(v) {
-    const t = Date.now() + (PG_ADM.rel || 0), p = v && v.pend, i = PG_VD.ifood, r = PG_VD.r;
+    const t = Date.now() + (PG_ADM.rel || 0), p = v && v.pend, r = PG_VD.r, i = r && r.ifood.em ? r.ifood : null;
     const ifOk = !!i && t - i.em < PD_IF_VELHO;
     const l = [
       ...(p ? p.sep : []).map((x) => ({ ...x, pl: "ze", tit: x.cl || "Cliente", sub: x.nv ? esc(x.tipo) : x.ate ? `Retira <span>até </span>${hhmm(new Date(x.ate).toISOString())}` : esc(x.tipo), rod: String(x.n) })),
@@ -4232,8 +4236,9 @@
   }
   function htmlPdNossos() {
     const t = Date.now() + (PG_ADM.rel || 0), l = PG_VD.r && PG_VD.r.naoPagos;
+    const toca = document.body.classList.contains("vd-pode"), tag = toca ? "button" : "div"; // só abre no Vender quem pode vender
     const num = (x) => brl(x).replace(/^R\$\s*/, "");
-    return pdQuadro("np", "Não pagos", l ? l.length : null, l && l.length ? `a receber <b>${num(l.reduce((a, x) => a + x.falta, 0))}</b>` : "", (l || []).map((x) => `<button class="pd-l" type="button" data-pd-abre="${x.id}"><span><b>${esc(x.cl || `Venda ${x.id}`)}</b><small><b>${num(x.falta)}</b> ${x.ent ? "delivery" : "retirada"}</small>${x.ja ? `<small>já pagou ${num(x.ja)}</small>` : ""}</span>${pdDez(x.de, t)}</button>`),
+    return pdQuadro("np", "Não pagos", l ? l.length : null, l && l.length && S.usuario && S.usuario.admin ? `a receber <b>${num(l.reduce((a, x) => a + x.falta, 0))}</b>` : "", (l || []).map((x) => `<${tag} class="pd-l"${toca ? ` type="button" data-pd-abre="${x.id}"` : ""}><span><b>${esc(x.cl || `Venda ${x.id}`)}</b><small><b>${num(x.falta)}</b> ${x.ent ? "delivery" : "retirada"}</small>${x.ja ? `<small>já pagou ${num(x.ja)}</small>` : ""}</span>${pdDez(x.de, t)}</${tag}>`),
       l ? "Tudo pago" : PG_VD.r || PG_VD.falhou ? "Não consegui ler agora" : "Lendo os pedidos");
   }
   document.addEventListener("click", (ev) => {

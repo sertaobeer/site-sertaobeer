@@ -8763,6 +8763,7 @@ async function api(req, env, url) {
   // v2026.12.14p: botão "Buscar pedidos agora" (qualquer pessoa logada; só lê)
   if (metodo === "GET" && caminho === "/api/ze/vivo") return zeVivo(db, env); // v2026.12.24c; v2026.12.29p: a equipe também vê (só motoqueiros e metas, sem vendas)
   if (metodo === "GET" && caminho === "/api/vendas/app") { exigirAdmin(sessao); return vendasAppDias(db, sessao, url); } // v2027.01.02g
+  if (metodo === "GET" && caminho === "/api/pedidos/agora") return pedidosAgora(db, url); // v2027.01.02x: a equipe também vê
   if (metodo === "GET" && caminho === "/api/vendas/vivo") { exigirAdmin(sessao); return vendasVivo(db, env, url); } // v2026.12.24e
   if (metodo === "POST" && caminho === "/api/ze/buscar") return zeBuscarPedidos(env, (await corpo()).dia);
   if (metodo === "POST" && caminho === "/api/ifood/buscar") return ifoodPedidosPedir(db, usuario, await corpo());
@@ -10187,19 +10188,50 @@ async function vendasAppDias(db, sessao, url) {
   for (const [q, x] of Object.entries((await lerMeta(db, MB_PIX)) || {})) if (x && String(x.nome || "").trim()) nomes[q] = String(x.nome).trim();
   return { dias, nomes };
 }
-// GET /api/vendas/vivo?dia=AAAA-MM-DD&ifood=<última leitura que a tela já tem> (só administrador)
-async function vendasVivo(db, env, url) {
-  const dia = String(url.searchParams.get("dia") || "");
-  const dif = (msDe(agora().slice(0, 10) + "T12:00:00") - msDe(dia + "T12:00:00")) / 86400000;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || !(dif >= 0 && dif <= 1)) throw new Erro(400, "dia inválido");
-  const [naoPagos, app, ze, lista, pedido, visto, estado] = await Promise.all([vvNaoPagos(db), vvLerApp(db, dia), zvLigado(env) ? umPorVez("vendas", 20000, () => vvLerZe(db, env, dia)) : null, lerMeta(db, IV_CHAVE), lerMeta(db, "ifoodped_pedido"), lerMeta(db, "ifoodped_visto"), lerMeta(db, "ifoodped_estado")]);
-  const t = Date.now();
+// pede à extensão da loja uma leitura nova da lista do iFood, se já está na hora. Devolve se a extensão está viva
+async function ivPedir(db, dia, t, pedido, visto, estado) {
   const vivo = !!visto && t - msDe(visto.em) < 7 * 60000;
   // v2026.12.29i: pedido de botão que ainda está sendo atendido não é trocado (antes, depois de 5 min o painel apagava o pedido da equipe)
   const doBotao = pedido && !pedido.auto && !pedido.cancelado && !(estado && estado.pedidoEm === pedido.em) && t - msDe(pedido.em) < 15 * 60000;
   // só encurta quando a anterior já respondeu: trocar o pedido no meio da leitura faria a resposta entrar como se fosse a do botão
   const voltou = !!pedido && !!estado && estado.pedidoEm === pedido.em && !estado.erro;
   if (vivo && !doBotao && (!pedido || t - msDe(pedido.em) >= (voltou ? IV_LOGO : IV_CADA))) await sqlMeta(db, "ifoodped_pedido", { em: agora(), por: "painel", dia, auto: true }).run();
+  return vivo;
+}
+function vvDia(url) {
+  const dia = String(url.searchParams.get("dia") || "");
+  const dif = (msDe(agora().slice(0, 10) + "T12:00:00") - msDe(dia + "T12:00:00")) / 86400000;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || !(dif >= 0 && dif <= 1)) throw new Erro(400, "dia inválido");
+  return dia;
+}
+// v2027.01.02x: pedidos do iFood ainda abertos. A lista do portal só diz Pendente, Confirmado, Concluído ou Cancelado, sem o nome do cliente
+const IV_MARCA = "SB-IFOOD-3 ";
+function ivAbertos(texto) {
+  if (!String(texto).startsWith(IV_MARCA)) return [];
+  try {
+    return (JSON.parse(texto.slice(IV_MARCA.length)).pedidos || [])
+      .filter((o) => o.st && !/CANCEL|REJECT|DECLIN|CONCLU|DELIVER|DISPATCH|FINISH|COMPLET|EXPIR/i.test(o.st))
+      .map((o) => ({ n: String(o.n), de: Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(o.dt) ? o.dt : o.dt + "-03:00"), nv: /PEND|PLACED|CREATED|NEW/i.test(o.st) ? 1 : 0 }))
+      .filter((o) => o.de);
+  } catch (_) {
+    return [];
+  }
+}
+// v2027.01.02x: GET /api/pedidos/agora?dia= (qualquer pessoa logada, pedido do Tálisson): só os pedidos abertos, nada de vendas do dia
+async function pedidosAgora(db, url) {
+  const dia = vvDia(url);
+  const [naoPagos, lista, pedido, visto, estado] = await Promise.all([vvNaoPagos(db), ...[IV_CHAVE, "ifoodped_pedido", "ifoodped_visto", "ifoodped_estado"].map((c) => lerMeta(db, c))]);
+  const t = Date.now();
+  const vivo = await ivPedir(db, dia, t, pedido, visto, estado);
+  const l = lista && lista.dia === dia ? lista : null;
+  return { t, naoPagos, ifood: { vivo, em: l ? l.em : null, pend: l ? ivAbertos(l.texto) : [] } };
+}
+// GET /api/vendas/vivo?dia=AAAA-MM-DD&ifood=<última leitura que a tela já tem> (só administrador)
+async function vendasVivo(db, env, url) {
+  const dia = vvDia(url);
+  const [naoPagos, app, ze, lista, pedido, visto, estado] = await Promise.all([vvNaoPagos(db), vvLerApp(db, dia), zvLigado(env) ? umPorVez("vendas", 20000, () => vvLerZe(db, env, dia)) : null, lerMeta(db, IV_CHAVE), lerMeta(db, "ifoodped_pedido"), lerMeta(db, "ifoodped_visto"), lerMeta(db, "ifoodped_estado")]);
+  const t = Date.now();
+  const vivo = await ivPedir(db, dia, t, pedido, visto, estado);
   const l = lista && lista.dia === dia ? lista : null;
   return {
     app,
@@ -10211,6 +10243,7 @@ async function vendasVivo(db, env, url) {
       visto: visto ? msDe(visto.em) : null,
       erro: estado && estado.erro && (!l || msDe(estado.em) > l.em) ? estado.erro : null,
       em: l ? l.em : null,
+      pend: l ? ivAbertos(l.texto) : [],
       texto: l && String(l.em) !== url.searchParams.get("ifood") ? l.texto : undefined,
     },
   };
