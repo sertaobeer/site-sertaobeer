@@ -10,7 +10,7 @@
   ]
  },
  "ifood": {
-  "versao": "4.5",
+  "versao": "4.6",
   "arquivos": [
    "background.js",
    "coletor.js",

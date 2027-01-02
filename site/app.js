@@ -3293,7 +3293,7 @@
   const ldMeta = (app) => { const m = app === "ze" && PG_ADM.vivo && (PG_ADM.vivo.metas || []).find((x) => x.id === "idealPortfolioRate"); return (m && m.meta) || LD_META; };
   // quanto do portfólio ideal está ativo agora; tocar mostra só os produtos dele
   // v2026.12.31t: a tela diz qual extensão está no computador da loja e, se for antiga, troca os arquivos dela com um toque
-  const EXT_PRECISA = { ze: 1.1, ifood: 4.4 };
+  const EXT_PRECISA = { ze: 1.1, ifood: 4.6 }; // 4.6: produtos dos pedidos no painel
   const ldExt = (app) => {
     const r = LD.r || {};
     if (app === "ze") return r.extZe && r.extZe.viva ? { v: r.extZe.versao || "1.0" } : null;
@@ -3316,7 +3316,7 @@
         : aqui
           ? `<span>Clique em Trocar agora e escolha a pasta da extensão. Para saber qual é: chrome://extensions, Detalhes, Origem.</span><button type="button" data-ld-ext="${app}"${st.indo ? " disabled" : ""}>${st.indo ? "Trocando" : "Trocar agora"}</button>`
           : "<span>Abra esta tela no Chrome do computador da loja para trocar com um toque.</span>";
-      return `<div class="ld-ext" role="status"><b>Extensão do ${nome} antiga (${esc(e.v)}). Por isso demora</b>${st.erro ? `<span class="ruim">${esc(st.erro)}</span>` : ""}${faz}</div>`;
+      return `<div class="ld-ext" role="status"><b>Extensão do ${nome} antiga (${esc(e.v)}). ${app === "ifood" && parseFloat(e.v) >= 4.4 ? "A nova mostra os produtos dos pedidos no painel" : "Por isso demora"}</b>${st.erro ? `<span class="ruim">${esc(st.erro)}</span>` : ""}${faz}</div>`;
     }).join("");
   }
   async function ldTrocaExt(app) {
@@ -4249,9 +4249,13 @@
   const pdVolta = (m, parte, ruim, fala) => { const [n, u] = pdTempo(m); return `<span class="pd-v${ruim ? " r" : ""}" style="--p:${Math.round(Math.max(0, Math.min(1, parte)) * 100)}" role="img" aria-label="${fala}"><b>${n}</b><small>${u}</small></span>`; };
   const pdDez = (de, t) => { const m = pdMin(t - de); return pdVolta(m, (t - de) / 600000, m >= 10, `há ${pdTempo(m).join(" ")}`); };
   const pdExpira = (ate, t, total = 59) => { const m = Math.max(0, Math.ceil((ate - t) / 60000)); return pdVolta(m, (ate - t) / (total * 60000), m <= 10, m ? `expira em ${m} min` : "expirou"); };
+  // v2027.01.02za: produtos ao lado de cada pedido, só no computador, com botão de ocultar que fica lembrado (layout 1, escolhido pelo Tálisson)
+  const pdSemQ = () => { try { return (localStorage.getItem("pd-sem-q") || "").split(",").filter(Boolean); } catch (e) { return PG_ADM.semQ || []; } };
+  const pdProd = (its) => `<span class="pd-q">${its && its.length ? its.map(([q, n, c]) => `<span><b>${String(q).replace(".", ",")}x</b>${esc(c && window.PRODUTO_FOTO ? window.PRODUTO_FOTO.ficha(c, n).nome : n)}</span>`).join("") : "<small>Produtos ainda não lidos</small>"}</span>`;
+  const pdBotaoQ = (k, l) => { if (!l.some((x) => x.its && x.its.length)) return ""; const f = pdSemQ().includes(k), tx = `${f ? "Mostrar" : "Ocultar"} produtos`; return `<button class="pd-bq" type="button" data-pd-q="${k}" aria-label="${tx}" title="${tx}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/>${f ? "" : '<path d="M4 4l16 16"/>'}</svg><u>${tx}</u></button>`; };
   function pdQuadro(k, tit, n, dir, linhas, vazio, avisos = [], at = "") {
     const tudo = PG_ADM.pdTudo === k, sobra = linhas.length - PD_MAX;
-    return `<section class="pd pd-${k}"><h3>${tit}${n == null ? "" : ` <i>${n}</i>`}${dir ? `<span>${dir}</span>` : ""}${at}</h3>${linhas.length ? (tudo ? linhas : linhas.slice(0, PD_MAX)).join("") : `<p>${vazio}</p>`}${sobra > 0 ? `<button class="pd-m" type="button" data-pd-tudo="${k}">${tudo ? "Ver menos" : `Ver mais ${sobra}`}</button>` : ""}${avisos.map((a) => `<p class="pd-av">${a}</p>`).join("")}</section>`;
+    return `<section class="pd pd-${k}${pdSemQ().includes(k) ? " sq" : ""}"><h3>${tit}${n == null ? "" : ` <i>${n}</i>`}${dir ? `<span>${dir}</span>` : ""}${at}</h3>${linhas.length ? (tudo ? linhas : linhas.slice(0, PD_MAX)).join("") : `<p>${vazio}</p>`}${sobra > 0 ? `<button class="pd-m" type="button" data-pd-tudo="${k}">${tudo ? "Ver menos" : `Ver mais ${sobra}`}</button>` : ""}${avisos.map((a) => `<p class="pd-av">${a}</p>`).join("")}</section>`;
   }
   // v2027.01.02u: no mesmo quadro, os novos (esperando aceitar) em cima e o iFood junto do Zé (pedido do Tálisson, 02/01)
   // v2027.01.02w: ícone amarelo do Zé e vermelho do iFood em cada pedido (opção 2, escolhida por ele)
@@ -4272,19 +4276,25 @@
       ifOk ? `iFood lido às ${hhmm(new Date(i.em).toISOString())}` : !r ? (PG_VD.falhou ? "Não consegui ler o iFood agora" : "Lendo o iFood") : r.ifood.vivo ? "iFood sem leitura nova" : "iFood sem sinal do computador da loja",
     ].filter(Boolean);
     const at = `<button class="pd-at${PG_PX.on ? " on" : ""}" type="button" data-pd-at aria-label="Atualizar os pedidos"${PG_PX.on ? " disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg><u>Atualizar</u></button>`;
-    return pdQuadro("ze", "Zé e iFood", p || ifOk ? l.length : null, dir, l.map((x) => `<div class="pd-l pl-${x.pl}${x.nv ? " nv" : ""}"><img src="/marcas/${x.pl}-icone.png" alt="${x.pl === "ze" ? "Zé" : "iFood"}" width="30" height="30"><span><b>${esc(x.tit)}</b><small>${x.nv ? `<em>Novo</em>${x.sub ? " " + x.sub : ""}` : x.sub}</small>${x.rod ? `<small>${esc(x.rod)}</small>` : ""}</span>${x.ate ? pdExpira(x.ate, t, x.nv ? 3 : 59) : x.de ? pdDez(x.de, t) : ""}</div>`),
-      p && ifOk ? "Nenhum pedido agora" : p ? "Nenhum do Zé agora" : ifOk ? "Nenhum do iFood agora" : "Sem leitura agora", avisos, at);
+    return pdQuadro("ze", "Zé e iFood", p || ifOk ? l.length : null, dir, l.map((x) => `<div class="pd-l pl-${x.pl}${x.nv ? " nv" : ""}"><img src="/marcas/${x.pl}-icone.png" alt="${x.pl === "ze" ? "Zé" : "iFood"}" width="30" height="30"><span><b>${esc(x.tit)}</b><small>${x.nv ? `<em>Novo</em>${x.sub ? " " + x.sub : ""}` : x.sub}</small>${x.rod ? `<small>${esc(x.rod)}</small>` : ""}</span>${pdProd(x.its)}${x.ate ? pdExpira(x.ate, t, x.nv ? 3 : 59) : x.de ? pdDez(x.de, t) : ""}</div>`),
+      p && ifOk ? "Nenhum pedido agora" : p ? "Nenhum do Zé agora" : ifOk ? "Nenhum do iFood agora" : "Sem leitura agora", avisos, pdBotaoQ("ze", l) + at);
   }
   function htmlPdNossos() {
     const t = Date.now() + (PG_ADM.rel || 0), l = PG_VD.r && PG_VD.r.naoPagos;
     const toca = document.body.classList.contains("vd-pode"), tag = toca ? "button" : "div"; // só abre no Vender quem pode vender
     const num = (x) => brl(x).replace(/^R\$\s*/, "");
-    return pdQuadro("np", "Não pagos", l ? l.length : null, l && l.length && S.usuario && S.usuario.admin ? `a receber <b>${num(l.reduce((a, x) => a + x.falta, 0))}</b>` : "", (l || []).map((x) => `<${tag} class="pd-l"${toca ? ` type="button" data-pd-abre="${x.id}"` : ""}><span><b>${esc(x.cl || `Venda ${x.id}`)}</b><small><b>${num(x.falta)}</b> ${x.ent ? "delivery" : "retirada"}</small>${x.ja ? `<small>já pagou ${num(x.ja)}</small>` : ""}</span>${pdDez(x.de, t)}</${tag}>`),
-      l ? "Tudo pago" : PG_VD.r || PG_VD.falhou ? "Não consegui ler agora" : "Lendo os pedidos");
+    return pdQuadro("np", "Não pagos", l ? l.length : null, l && l.length && S.usuario && S.usuario.admin ? `a receber <b>${num(l.reduce((a, x) => a + x.falta, 0))}</b>` : "", (l || []).map((x) => `<${tag} class="pd-l"${toca ? ` type="button" data-pd-abre="${x.id}"` : ""}><span><b>${esc(x.cl || `Venda ${x.id}`)}</b><small><b>${num(x.falta)}</b> ${x.ent ? "delivery" : "retirada"}</small>${x.ja ? `<small>já pagou ${num(x.ja)}</small>` : ""}</span>${pdProd(x.its)}${pdDez(x.de, t)}</${tag}>`),
+      l ? "Tudo pago" : PG_VD.r || PG_VD.falhou ? "Não consegui ler agora" : "Lendo os pedidos", [], pdBotaoQ("np", l || []));
   }
   document.addEventListener("click", (ev) => {
-    const b = ev.target.closest && ev.target.closest("[data-pd-tudo], [data-pd-abre], [data-pd-at]");
+    const b = ev.target.closest && ev.target.closest("[data-pd-tudo], [data-pd-abre], [data-pd-at], [data-pd-q]");
     if (!b) return;
+    if (b.dataset.pdQ) {
+      const k = b.dataset.pdQ, l = pdSemQ(), n = l.includes(k) ? l.filter((x) => x !== k) : [...l, k];
+      PG_ADM.semQ = n;
+      try { localStorage.setItem("pd-sem-q", n.join(",")); } catch (e) {}
+      return pbPintar();
+    }
     if ("pdAt" in b.dataset) return void pdPuxar();
     if (b.dataset.pdAbre) return void (window.venderAbrePedido && window.venderAbrePedido(Number(b.dataset.pdAbre)));
     PG_ADM.pdTudo = PG_ADM.pdTudo === b.dataset.pdTudo ? "" : b.dataset.pdTudo;

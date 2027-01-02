@@ -9914,6 +9914,9 @@ async function zvEntregas(env, antes, t) {
 const ZV_ABERTOS = "query sellerActiveOrders { activeOrders { number status delivery { courier { email } } } }";
 // v2027.01.02s: pedidos em separação no painel. Mesmos campos da tela Pedidos Pendentes do Seu Zé (elapsedTime = segundos desde que o pedido entrou)
 const ZV_ABERTOS2 = "query sellerActiveOrders { activeOrders { number status date elapsedTime customer { name } delivery { type courier { email } } } }";
+// v2027.01.02za: a mesma pergunta com os produtos do pedido (quadro do computador)
+const ZV_ABERTOS3 = ZV_ABERTOS2.replace("customer { name }", "customer { name } items { name amount }");
+const pdItens = (l) => (Array.isArray(l) ? l : []).slice(0, 60).map(([q, nome, cod]) => [Number(q) || 0, String(nome || "").trim().slice(0, 90), ...(cod ? [String(cod)] : [])]).filter((x) => x[0] > 0 && x[1]);
 const ZV_EXPIRA = 59 * 60000; // retirada aceita: o Seu Zé mostra "até" 59 minutos depois do pedido
 const ZV_NOVO = 3 * 60000; // pedido novo sem aceitar expira em 3 minutos
 // só espelho: os novos, esperando aceitar, e os aceitos que ainda não saíram da loja (colunas "Novos" e "Em separação" do Seu Zé)
@@ -9924,7 +9927,7 @@ function zvSeparacao(abertos, t) {
     if (!nv && !["POC_ACCEPTED", "DM_ACCEPTED"].includes(o.status)) continue;
     const dt = zeHoraLocal(o.date), pedido = dt ? msDe(dt) : null, tipo = (o.delivery && o.delivery.type) || "";
     const de = o.elapsedTime != null && Number.isFinite(Number(o.elapsedTime)) ? t - Number(o.elapsedTime) * 1000 : pedido;
-    sep.push({ n: String(o.number || ""), cl: String((o.customer && o.customer.name) || "").trim().split(/\s+/)[0].slice(0, 20), tipo: ZE_ENTREGA[tipo] || "", de, ...(nv ? { nv: 1, ...(o.status === "PENDING" && pedido ? { ate: pedido + ZV_NOVO } : {}) } : tipo === "PICKUP" && pedido ? { ate: pedido + ZV_EXPIRA } : {}) });
+    sep.push({ n: String(o.number || ""), cl: String((o.customer && o.customer.name) || "").trim().split(/\s+/)[0].slice(0, 20), tipo: ZE_ENTREGA[tipo] || "", de, its: pdItens((o.items || []).map((i) => [i && i.amount, i && i.name])), ...(nv ? { nv: 1, ...(o.status === "PENDING" && pedido ? { ate: pedido + ZV_NOVO } : {}) } : tipo === "PICKUP" && pedido ? { ate: pedido + ZV_EXPIRA } : {}) });
   }
   const conta = (...l) => abertos.filter((o) => l.includes(o.status)).length;
   return { sep: sep.slice(0, 60), novos: conta("PENDING", "TRANSFERED"), rua: conta("DM_PICKED_UP", "DM_EN_ROUTE") };
@@ -10064,7 +10067,10 @@ async function zvAtualizar(db, env, idadeMs) {
   try {
     // se o Zé recusar os campos novos, o quadro dos motoqueiros continua com a pergunta antiga
     let completo = true;
-    const abertos = (await zvChamar(env, ZV_ABERTOS2, {}).catch(() => ((completo = false), zvChamar(env, ZV_ABERTOS, {})))).activeOrders || [];
+    const semItens = () => zvChamar(env, ZV_ABERTOS2, {}).catch(() => ((completo = false), zvChamar(env, ZV_ABERTOS, {})));
+    // recusou os produtos: pergunta sem eles e só tenta de novo meia hora depois
+    const r3 = t < (d.semIt || 0) ? null : await zvChamar(env, ZV_ABERTOS3, {}).catch(() => ((d.semIt = t + 30 * 60000), null));
+    const abertos = (r3 || (await semItens())).activeOrders || [];
     d.pend = completo ? zvSeparacao(abertos, t) : null;
     const rota = {};
     for (const o of abertos) {
@@ -10238,10 +10244,10 @@ async function vvLerApp(db, dia) {
 async function vvNaoPagos(db) {
   try {
     await venderTabela(db);
-    const l = (await db.prepare("SELECT v.id, v.cliente, v.centavos, v.recebeu, v.criado_em, e.id AS ent FROM vendas_montadas v LEFT JOIN pedido_entrega e ON e.id=v.id WHERE v.status='esperando' AND v.tipo='balcao' AND v.envio NOT IN ('bfila','bmontando') AND NOT (v.junto IS NOT NULL AND v.envio IN ('fila','montando')) ORDER BY v.id LIMIT 200").all()).results || [];
+    const l = (await db.prepare("SELECT v.id, v.cliente, v.centavos, v.recebeu, v.criado_em, v.itens, e.id AS ent FROM vendas_montadas v LEFT JOIN pedido_entrega e ON e.id=v.id WHERE v.status='esperando' AND v.tipo='balcao' AND v.envio NOT IN ('bfila','bmontando') AND NOT (v.junto IS NOT NULL AND v.envio IN ('fila','montando')) ORDER BY v.id LIMIT 200").all()).results || [];
     return l.map((v) => {
       const ja = v.recebeu ? JSON.parse(v.recebeu).reduce((a, p) => a + p[1], 0) : 0;
-      return { id: v.id, cl: String(v.cliente || "").slice(0, 40), ent: !!v.ent, falta: (v.centavos - ja) / 100, ja: ja / 100, de: msDe(v.criado_em) };
+      return { id: v.id, cl: String(v.cliente || "").slice(0, 40), ent: !!v.ent, falta: (v.centavos - ja) / 100, ja: ja / 100, de: msDe(v.criado_em), its: pdItens(JSON.parse(v.itens || "[]").filter((i) => !ehTaxa(i)).map((i) => [i[2], i[1], i[0]])) };
     }).filter((v) => v.falta > 0);
   } catch (e) {
     console.log("não pagos no painel:", String((e && e.message) || e).slice(0, 200));
@@ -10296,7 +10302,7 @@ function ivAbertos(texto) {
   try {
     return (JSON.parse(texto.slice(IV_MARCA.length)).pedidos || [])
       .filter((o) => o.st && !/CANCEL|REJECT|DECLIN|CONCLU|DELIVER|DISPATCH|FINISH|COMPLET|EXPIR/i.test(o.st))
-      .map((o) => ({ n: String(o.n), de: Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(o.dt) ? o.dt : o.dt + "-03:00"), nv: /PEND|PLACED|CREATED|NEW/i.test(o.st) ? 1 : 0 }))
+      .map((o) => ({ n: String(o.n), de: Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(o.dt) ? o.dt : o.dt + "-03:00"), nv: /PEND|PLACED|CREATED|NEW/i.test(o.st) ? 1 : 0, its: pdItens(o.b) }))
       .filter((o) => o.de);
   } catch (_) {
     return [];

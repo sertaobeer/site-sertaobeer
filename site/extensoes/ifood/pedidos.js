@@ -53,6 +53,37 @@ export function lerPedidosIfood(execId, diaAlvo, pronta) {
     const t = setTimeout(() => { aoChegar = null; res(listas.has(pagina)); }, ms);
     aoChegar = () => { if (listas.has(pagina)) { clearTimeout(t); aoChegar = null; res(true); } };
   });
+  // v4.6: a lista não traz os produtos. Abre na própria lista cada pedido ainda em aberto (só clica na linha, nunca nos botões
+  // do pedido) e guarda quantidade e nome. Até 5 por leitura; o que já foi lido não abre de novo. Se não der, segue sem eles.
+  const itens = {};
+  let aoItem = null;
+  document.addEventListener("sb-ifood-itens", (e) => { try { Object.assign(itens, JSON.parse(e.detail)); if (aoItem) aoItem(); } catch (_) {} });
+  const FECHADO = /CANCEL|REJECT|DECLIN|CONCLU|DELIVER|DISPATCH|FINISH|COMPLET|EXPIR/i;
+  const linhaDe = (n) => [...document.querySelectorAll('[data-testid="orders-table-external-id"]')].find((x) => (x.textContent || "").replace(/\D/g, "") === String(n).replace(/\D/g, ""));
+  const abriuPedido = () => /[?&]orderId=/.test(location.search);
+  const lerItens = async (pg) => {
+    document.dispatchEvent(new CustomEvent("sb-ifood-pede-itens"));
+    const tent = (window.__sbTentou = window.__sbTentou || {});
+    const faltam = pg.dias.flatMap((g) => g.pedidos).filter((o) => o.st && !FECHADO.test(o.st) && !itens[o.id] && (tent[o.id] || 0) < 3).slice(0, 5);
+    for (const o of faltam) {
+      await esperaAte(() => !!linhaDe(o.n), 2000);
+      const l = linhaDe(o.n);
+      if (!l) continue;
+      tent[o.id] = (tent[o.id] || 0) + 1;
+      await new Promise((res) => {
+        aoItem = () => itens[o.id] && res();
+        chrome.runtime.sendMessage({ tipo: "espera", ms: 5000 }).then(res, res); // o relógio fica fora da aba: o Chrome segura o daqui
+        l.click();
+      });
+      aoItem = null;
+    }
+  };
+  // não deixa pedido aberto na tela: sai para o Início e volta, pelo menu do portal
+  const fecharPedido = async () => {
+    if (!abriuPedido() || !doMenu("home") || !doMenu("orders")) return;
+    doMenu("home").click();
+    if (await esperaAte(() => !location.pathname.startsWith("/orders") && !!doMenu("orders"), 5000)) { doMenu("orders").click(); await esperaAte(() => location.pathname.startsWith("/orders"), 5000); }
+  };
   const visivelJ = (b) => { const q = b.getBoundingClientRect(); return q.width > 0 && q.height > 0; };
   const travado = (b) => b.disabled || b.getAttribute("aria-disabled") === "true" || /disabled/i.test(String(b.className || "")) || (b.closest("li") && /disabled/i.test(String(b.closest("li").className || "")));
   const botaoProxima = () => {
@@ -80,7 +111,7 @@ export function lerPedidosIfood(execId, diaAlvo, pronta) {
       // o total do dia pode contar ou não os cancelados: vale se bater de um dos dois jeitos
       const ok = alvo == null || Math.abs(soma(() => true) - alvo) <= 1 || Math.abs(soma((o) => !/CANCEL|REJECT|DECLIN/i.test(o.st || "")) - alvo) <= 1;
       res.push({ d: d.d, n: d.n, tot: d.tot, veio: l.length, ok });
-      pedidos.push(...l);
+      pedidos.push(...l.map((o) => (itens[o.id] ? { ...o, b: itens[o.id] } : o)));
     }
     return { v: 3, dia: diaAlvo || "", completo, dias: res, pedidos };
   };
@@ -91,6 +122,7 @@ export function lerPedidosIfood(execId, diaAlvo, pronta) {
     let pag = Math.min(...listas.keys());
     if (pag !== 0) return null;
     const inicio = Date.now();
+    await lerItens(listas.get(0)).catch(() => {});
     const chegouNoFim = () => { const p = listas.get(pag); return !p.mais || (diaAlvo && p.dias.some((g) => g.d < diaAlvo)); };
     while (!chegouNoFim() && pag < 200) {
       let ok = false;
@@ -107,6 +139,7 @@ export function lerPedidosIfood(execId, diaAlvo, pronta) {
     }
     const completo = chegouNoFim();
     const j = juntar(completo);
+    await fecharPedido().catch(() => {});
     return { texto: "SB-IFOOD-3 " + JSON.stringify(j), paginas: pag + 1, diag: `lista da página · ${((Date.now() - inicio) / 1000).toFixed(1)} s · ${j.pedidos.length} pedidos${completo ? "" : " · incompleta"}` };
   };
   const temLista = () => /R\$\s*-?[\d.]+,\d{2}/.test(document.body.innerText || "") && /\b([01]?\d|2[0-3]):[0-5]\d\b/.test(document.body.innerText || "");
