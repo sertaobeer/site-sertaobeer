@@ -1773,7 +1773,7 @@
     const g = contaFeita.get(t);
     if (g && g.cfg === S.cfg && g.st === t.status && g.dia === hojeISO()) return g;
     const c = calc(t);
-    const n = { cfg: S.cfg, st: t.status, dia: hojeISO(), sit: sitTurno(t, c), v: Object.freeze(vendasDia(c)), n: c.tot.n, ze: c.tot.total, ret: c.retir, ifd: c.iT.total };
+    const n = { cfg: S.cfg, st: t.status, dia: hojeISO(), sit: sitTurno(t, c), v: Object.freeze(vendasDia(c)), n: c.tot.n, ze: c.tot.total, ret: (t.pedidos || []).filter((p) => entregue(p) && (p.en ? /retirada/i.test(p.en) : !p.e)).length, ifd: c.iT.total };
     contaFeita.set(t, n);
     return n;
   }
@@ -2324,11 +2324,13 @@
       if (i && i.leu && i.em > ifd.em) Object.assign(ifd, { n: i.n, total: i.total, em: i.em });
     }
     // v2026.12.29l: caixa ainda aberto no Linx = venda da loja pela metade (chegava a dar negativo); só vale depois do fechamento
-    const meio = (e.linx && e.linx.semTurno) || v.balcao < 0;
+    // v2027.01.02h: isso é só do turno de agora. Dia que já passou vale o que está no fechamento, igual ao Histórico (a 02g tirava esses dias da soma do mês)
+    const passou = id < turnoAgora();
+    const meio = !passou && ((e.linx && e.linx.semTurno) || v.balcao < 0);
     // v2027.01.01zm: vendas do nosso app. Depois do fechamento elas já vêm dentro da venda da loja no Linx: saem da Loja para não contar duas vezes
     const app = PG_VD.id === id ? (PG_VD.r && PG_VD.r.app) || null : pgAppDia(id);
     const doApp = app ? r2(app.ret.total + app.del.total) : 0;
-    const balcao = meio || v.balcao == null ? null : Math.max(0, r2(v.balcao - doApp));
+    const balcao = meio || v.balcao == null ? null : passou ? r2(v.balcao - doApp) : Math.max(0, r2(v.balcao - doApp));
     return { ze, ifd, app, doApp, balcao, temLinx: v.temLinx && !meio, total: r2(ze.total + ifd.total + doApp + (balcao || 0)) };
   }
   setInterval(() => $("#pb") && S.usuario && (pgBuscarVivo(), pgBuscarEst(), pgBuscarValor()), 15000);
@@ -4049,7 +4051,7 @@
   // v2026.12.29zd: Vender fica escondido até o vender.js confirmar que a pessoa pode vender
   const pnTopo = (L) => `<div class="pn-h"><span class="pn-logo">sertão beer</span><h2>${{ dom: "Domingo", seg: "Segunda", ter: "Terça", qua: "Quarta", qui: "Quinta", sex: "Sexta", sáb: "Sábado" }[L.wd]}, ${L.curto}</h2>${pbConta(ldAtual())}<button class="pg-at" type="button" data-recarrega aria-label="Atualizar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg></button></div><div class="pn-ac">${htmlPbMudar()}<button class="pn-vender" type="button" data-vender><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2" /></svg>Vender</button></div>`;
   // v2027.01.01zq: faixa preta do dia (layout 2, escolhido pelo Tálisson em 01/01). Canal = [nome, valor, embaixo, classe]
-  const pnCanal = ([n, v, s, c]) => `<span class="pn-cn${c ? " " + c : ""}"><span>${n}</span><b>${v}</b><small>${s || ""}</small></span>`;
+  const pnCanal = ([n, v, s, c, x]) => `<span class="pn-cn${c ? " " + c : ""}"><span>${n}</span><b>${v}</b><small>${s || ""}</small>${x ? `<small class="pn-cx">${x}</small>` : ""}</span>`;
   const pnFls = (on) => `<div class="pn-fl" role="group" aria-label="Período das vendas">${pgFls().map(([k, t]) => `<button type="button" data-pn-fl="${k}" aria-pressed="${k === on}"${on ? "" : " disabled"}>${t}</button>`).join("")}</div>`;
   const pnFaixa = (attr, tit, val, sub, mes, attrCanais, canais, ruim, fls) => `<section class="pn-vf"><div class="pn-vt">${fls || ""}<button class="pn-tt" type="button" ${attr}><span>${tit}</span><b>${val}</b>${sub ? `<small${ruim ? ' class="ruim"' : ""}>${sub}</small>` : ""}</button>${mes}</div>${canais.length ? `<button class="pn-cs" type="button" ${attrCanais}>${canais.map(pnCanal).join("")}</button>` : ""}</section>`;
   // v2026.12.30zo: o aplicativo já abre na tela principal; os números entram quando chegam (pedido do Tálisson).
@@ -4082,7 +4084,8 @@
     const ped = (n) => (n === 1 ? "pedido" : "pedidos"), mil = (n) => n.toLocaleString("pt-BR"), num = (t) => brl(t).replace(/^R\$\s*/, "");
     const linhaC = (n, tem, x, falta) => [n, tem ? num(x.total) : "—", tem ? `${mil(x.n)} ${ped(x.n)}` : falta];
     const appFalta = PG_VD.falhou || PG_AP.falhou ? "não consegui ler" : "lendo";
-    const canal = [linhaC("Zé", q.temZe, q.ze, "sem pedidos"), linhaC("iFood", q.temIf, q.ifd, "sem pedidos"), linhaC("Retirada", q.temApp, q.ret, appFalta), linhaC("Delivery", q.temApp, q.del, appFalta), ...(q.temLinx ? [["Loja", num(q.loja), !umDia && q.semLinx ? `falta${q.semLinx > 1 ? "m" : ""} ${q.semLinx} ${q.semLinx > 1 ? "dias" : "dia"}` : ""]] : [])];
+    const zeTipos = q.temZe && q.ze.n ? `${mil(q.ze.n - q.ze.ret)} ${q.ze.n - q.ze.ret === 1 ? "entregue" : "entregues"}, ${mil(q.ze.ret)} ${q.ze.ret === 1 ? "retirada" : "retiradas"}` : ""; // v2027.01.02h, pedido do Tálisson
+    const canal = [[...linhaC("Zé", q.temZe, q.ze, "sem pedidos"), "", zeTipos], linhaC("iFood", q.temIf, q.ifd, "sem pedidos"), linhaC("Retirada", q.temApp, q.ret, appFalta), linhaC("Delivery", q.temApp, q.del, appFalta), ...(q.temLinx ? [["Loja", num(q.loja), !umDia && q.semLinx ? `falta${q.semLinx > 1 ? "m" : ""} ${q.semLinx} ${q.semLinx > 1 ? "dias" : "dia"}` : ""]] : [])];
     if (q.canc) canal.push(["Cancelados", q.canc, `<i>${q.canc} </i>${ped(q.canc)}`, "ruim"]);
     const c = pgCaixaD(id);
     const n = c.sem.length;

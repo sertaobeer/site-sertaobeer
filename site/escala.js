@@ -56,13 +56,9 @@
     return { data: new Date(INICIO + n * 86400000).toISOString().slice(0, 10), semana: s.nome, manha: l.filter((x) => x.ini < NOITE), noite: l.filter((x) => x.ini >= NOITE), folga: EQUIPE.filter((k) => !s.d[k][i]).map((k) => NOME[k]) };
   }
   const TX = { agora: "agora", intervalo: "no intervalo", saiu: "terminou" };
-  // na tela inicial: uma linha para a manhã e uma para a noite (o Tálisson pediu para ocupar pouco espaço); tocar abre o resto.
-  // semAgora: na tela de abertura, que pode ser mostrada de novo mais tarde
-  function html(attr, semAgora) {
-    const D = dia(Date.now());
-    const p = (x) => `<span${!semAgora && x.estado ? ` class="${x.estado}"` : ""}><b>${x.nome.replace("Carlos ", "")}</b> ${x.curta}</span>`;
-    const lin = (t, l) => `<span class="esc-l"><i>${t}</i><span>${l.map(p).join(" ") || "ninguém"}</span></span>`;
-    return `<button class="pn-k pn-esc" type="button" ${attr} aria-label="Escala de hoje, ver intervalos e folgas"><b class="esc-t">Escala de hoje</b>${lin("Manhã", D.manha)}${lin("Noite", D.noite)}</button>`;
+  // v2027.01.02h: na tela inicial fica fechada (pedido do Tálisson); tocar abre os horários, os intervalos e as folgas
+  function html(attr) {
+    return `<button class="pn-k pn-esc" type="button" ${attr}><b class="esc-t">Escala de hoje</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></button>`;
   }
   // aberto: intervalos, quem está de folga e de quem é a semana
   function detalhe() {

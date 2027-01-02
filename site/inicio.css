@@ -329,17 +329,12 @@ html.abre body { background: #f3f4f6; }
 }
 @media (prefers-reduced-motion: reduce) { .pn-lado, .pn-lado > *, .pn-lado::before, .pn-lado::after { transition: none !important; } }
 
-/* v2027.01.01z: Escala de hoje (escala.js): uma linha da manhã e uma da noite; tocar abre intervalos e folgas */
-.pn .pn-esc { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 24px; width: 100%; padding: 9px 18px; text-align: left; font-size: 14.5px; line-height: 1.4; }
+/* v2027.01.01z: Escala de hoje (escala.js): fechada, tocar abre horários, intervalos e folgas */
+.pn .pn-esc { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 44px; padding: 9px 18px; text-align: left; }
+.pn-esc svg { color: var(--m); transition: transform 0.15s; }
+.pn-esc[aria-expanded="true"] svg { transform: rotate(180deg); }
 .pn .pn-esc[aria-expanded="true"] { background: #eef0f2; }
 @media (hover: hover) { .pn .pn-esc:hover { background: #f7f8f9; } }
-.esc-l { display: flex; gap: 10px; min-width: 0; color: var(--m); }
-.esc-l i { flex: none; font-style: normal; }
-.esc-l > span { display: flex; flex-wrap: wrap; gap: 0 14px; }
-.esc-l > span > span { white-space: nowrap; }
-.esc-l b { color: var(--ink); font-weight: 650; }
-.esc-l .agora b { color: var(--vd); }
-.esc-l .saiu b { color: var(--m); font-weight: 500; }
 .esc-d h3 { display: flex; justify-content: space-between; align-items: baseline; }
 .esc-d h3 small { font-weight: 400; }
 .esc-d ul { list-style: none; margin: 0; padding: 0; }
@@ -353,10 +348,6 @@ html.abre body { background: #f3f4f6; }
 .esc-d p b { color: var(--ink); }
 @media (max-width: 1000px) { .pn .pn-esc { padding: 7px 13px; } }
 @media (max-width: 700px) {
-  .pn .pn-esc { grid-template-columns: 1fr; padding: 5px 11px; font-size: 12px; }
-  .esc-l { gap: 7px; }
-  .esc-l i { width: 36px; }
-  .esc-l > span { gap: 0 8px; }
   .esc-d li { font-size: 13.5px; }
   .esc-d li small { display: block; margin: 0; }
 }
@@ -389,7 +380,7 @@ html.abre body { background: #f3f4f6; }
 .pn-fl { display: flex; gap: 2px; padding: 3px; margin-bottom: 4px; border-radius: 10px; background: var(--fb); }
 .pn-vf .pn-fl button { flex: 1 1 auto; min-height: 32px; padding: 0 9px; border-radius: 8px; color: var(--ht); font-size: 14px; font-weight: 550; text-align: center; white-space: nowrap; }
 .pn-vf .pn-fl button[aria-pressed="true"] { background: var(--fa); color: var(--ft); font-weight: 650; }
-.pn-vf .pn-cs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: center; padding: 12px 0; border-radius: 0; }
+.pn-vf .pn-cs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: start; align-content: center; padding: 12px 0; border-radius: 0; }
 .pn-cn { display: grid; gap: 1px; min-width: 0; padding: 4px 6px 4px 16px; border-left: 1px solid var(--bl); line-height: 1.3; }
 .pn-cn:first-child { border-left: 0; }
 .pn-cn > b { font-size: 20px; font-weight: 700; letter-spacing: -0.03em; }
@@ -397,7 +388,6 @@ html.abre body { background: #f3f4f6; }
 .pn-vf .pn-os { background: color-mix(in srgb, currentColor 16%, transparent); }
 @media (hover: hover) { .pn-vf button:not([aria-pressed="true"]):hover { background: color-mix(in srgb, currentColor 7%, transparent); } }
 .pn-tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.pn .pn-tr .pn-esc { display: flex; flex-direction: column; justify-content: flex-start; gap: 3px; padding: 14px 18px; }
 .esc-t { font-size: 14px; font-weight: 400; color: var(--m); }
 .pn-ct { margin: 0; }
 @media (min-width: 1001px) {
@@ -437,11 +427,12 @@ html.abre body { background: #f3f4f6; }
   .pn-cn > b { font-size: 15px; letter-spacing: -0.01em; }
   .pn-cn > small { text-align: right; }
   .pn-cn > small:empty { display: block; }
+  .pn-cn > .pn-cx { grid-column: 1 / -1; margin-top: -8px; text-align: left; }
   .pn-cn.ruim > b { visibility: hidden; }
   .pn-cn small i { display: inline; }
   .pn-vt:last-child { border-radius: 9px; }
   .pn-tr { gap: 6px; }
-  .pn .pn-tr .pn-esc { gap: 1px; padding: 6px 11px 7px; }
-  .esc-t { font-size: 12px; }
+  .pn .pn-tr .pn-esc { min-height: 40px; padding: 4px 11px; }
+  .esc-t { font-size: 13.5px; }
 }
 @media (max-width: 374px) { .pn-vf .pn-fl { gap: 0; } .pn-vf .pn-fl button { padding: 0 2px; font-size: 12px; } }
