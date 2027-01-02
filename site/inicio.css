@@ -373,8 +373,8 @@ html.abre body { background: #f3f4f6; }
 
 /* v2027.01.01zq (Tálisson, 01/01): layout 2 da tela inicial. Pesquisa e Vender, faixa preta com as vendas de cada canal,
    caixa, motoqueiros e escala, e embaixo metas e dinheiro. As marcas aparecem ao tocar na pesquisa. */
-/* v2027.01.02g: saiu o preto (pedido do Tálisson, 02/01). Parte de cima amarela com o filtro e o total, canais no branco */
-.pn-vf { --h: #ffcc00; --ht: #0e0e10; --hm: #4b3f0a; --b: var(--surface); --bt: var(--ink); --bm: var(--m); --bl: var(--l); --bo: var(--l); --fa: #0e0e10; --ft: #ffcc00; --fb: #f2bf00; --rv: var(--bad); display: grid; grid-template-columns: minmax(372px, auto) minmax(0, 1fr); align-items: stretch; border: 1px solid var(--bo); border-radius: 14px; background: var(--b); color: var(--bt); }
+/* v2027.01.02g: saiu o preto (pedido do Tálisson, 02/01). Quadro branco com um fio amarelo em cima (opção 3, escolhida por ele) */
+.pn-vf { --h: var(--surface); --ht: var(--ink); --hm: var(--m); --b: var(--surface); --bt: var(--ink); --bm: var(--m); --bl: var(--l); --bo: var(--l); --fa: #ffcc00; --ft: #0e0e10; --fb: color-mix(in srgb, var(--ink) 6%, var(--surface)); --rv: var(--bad); display: grid; grid-template-columns: minmax(372px, auto) minmax(0, 1fr); align-items: stretch; border: 1px solid var(--bo); border-top: 4px solid #ffcc00; border-radius: 14px; background: var(--b); color: var(--bt); }
 .pn-vf button { border: 0; border-radius: 8px; background: none; color: inherit; text-align: left; }
 .pn .pn-vf button:focus-visible { outline-color: var(--bt); }
 .pn-vf small, .pn-cn > span { color: var(--bm); font-size: 14px; }
