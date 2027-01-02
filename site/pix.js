@@ -445,7 +445,8 @@
   }
   // v2026.12.31x: tela Notificações (menu Ajustes). Ligar e desligar vale só para o aparelho em que a pessoa está
   var EVENTOS = [["conta", "Conta a pagar nova", "Quando alguém cadastra ou muda uma conta"], ["pix", "Pix a pagar novo", "Quando alguém cadastra ou muda um Pix"], ["vence", "Conta vencendo hoje", "Um aviso por dia, de manhã, com as de hoje e as atrasadas"], ["pago", "Conta ou Pix pago", "Quando o administrador marca como pago"]];
-  function eventos() { return admin() ? EVENTOS : EVENTOS.slice(3); } // a equipe só recebe o de pagamento feito
+  var EV_CAIXA = ["caixa", "Fechamento e abertura do caixa", "Resumo ao fechar o turno e se abriu com o mesmo valor"]; // v2027.01.02f: só Tálisson, Keoma e Moacir
+  function eventos() { return (avisos && avisos.caixa ? [EV_CAIXA] : []).concat(admin() ? EVENTOS : EVENTOS.slice(3)); } // a equipe só recebe o de pagamento feito
   function naoSalvo() { try { return JSON.parse(localStorage.getItem("avisos-nao") || "[]"); } catch (e) { return []; } }
   function lerAvisos() {
     return Promise.all([api("GET", "/api/pix/avisos"), inscricao()]).then(function (r) {
@@ -474,10 +475,18 @@
       (falta ? '<p class="px-msg atencao">' + falta + "</p>" : "") +
       '<div class="av-cx' + (on ? "" : " off") + '">' + eventos().map(function (e) { return chavinha(avisos.nao.indexOf(e[0]) < 0, 'data-av-ev="' + e[0] + '"', e[1], e[2], !on); }).join("") + "</div>" +
       (on ? '<div><button class="btn" type="button" data-px-testa="aparelho">Mandar um teste</button></div>' : "") +
+      htmlAvCaixa() +
       (!admin() ? "" : '<details class="px-avisos" id="av-zap"' + (za ? " open" : "") + "><summary>Também por WhatsApp: " + (zap ? "ligado" : "desligado") + '</summary><div class="px-avisos-corpo"><div class="field"><label for="px-zap">Conta e Pix novos chegam neste número. Para desligar, apague e salve.</label>' +
       (avisos.whatsLigado ? "" : "<p>O WhatsApp do site ainda não está configurado no Cloudflare.</p>") +
       '<div class="px-lado"><input id="px-zap" type="tel" inputmode="tel" placeholder="DDD e número" value="' + esc(avisos.whats.replace(/^55/, "")) + '"><button class="btn small" type="button" data-px-zap>Salvar</button></div>' +
       (zap ? '<div class="px-bts"><button class="btn small" type="button" data-px-testa="whats">Testar</button></div>' : "") + "</div></div></details>");
+  }
+  // quem recebe o aviso do caixa: mostra se cada um já tem aparelho ligado e guarda o WhatsApp particular
+  function htmlAvCaixa() {
+    if (!avisos.caixa) return "";
+    return '<div class="av-cx av-quem"><p><b>Quem recebe o aviso do caixa</b><small>Só estas pessoas. Com o número salvo, chega também no WhatsApp particular.</small></p>' + avisos.caixa.map(function (q) {
+      return '<div class="av-q"><label for="av-q' + q.id + '"><b>' + esc(q.nome) + '</b><small class="' + (q.aparelhos || q.zap ? "" : "falta") + '">' + (q.aparelhos ? q.aparelhos + (q.aparelhos > 1 ? " aparelhos ligados" : " aparelho ligado") : q.zap ? "Só pelo WhatsApp" : "Ainda não recebe") + '</small></label><div class="px-lado"><input id="av-q' + q.id + '" type="tel" inputmode="tel" placeholder="DDD e número" value="' + esc(q.zap.replace(/^55/, "")) + '"><button class="btn small" type="button" data-av-q="' + q.id + '">Salvar</button></div></div>';
+    }).join("") + (avisos.whatsLigado ? "" : '<p><small>O WhatsApp do site ainda não está configurado no Cloudflare.</small></p>') + "</div>";
   }
   function abrirAvisos() {
     if (!sessao()) return;
@@ -556,6 +565,7 @@
       if (d.pxTira) { dono.arquivos.splice(Number(d.pxTira), 1); return refaz(); }
       return escolher(function (l, crus) { dono.arquivos = dono.arquivos.concat(l).slice(0, 4); refaz(); if (dono === form && form.tipo === "conta" && $("#px-form")) lerFotos(crus); });
     }
+    if (d.avQ) return api("POST", "/api/pix/avisos/caixa", { id: Number(d.avQ), numero: $("#av-q" + d.avQ).value }).then(function (r) { diz(r.zap ? "Número salvo." : "Número apagado."); return lerAvisos(); }).catch(function (e) { diz(e.message, "ruim"); });
     if ("pxZap" in d) return api("POST", "/api/pix/avisos/whats", { numero: $("#px-zap").value }).then(function (r) { diz(r.whats ? "Número salvo. Toque em Testar para conferir." : "Aviso por WhatsApp desligado."); return lerAvisos(); }).catch(function (e) { diz(e.message, "ruim"); });
     if (d.pxTesta) {
       b.disabled = true;
@@ -652,12 +662,19 @@
     });
     document.querySelectorAll("#btn-pix .px-n, .pg-gb .px-n").forEach(function (n) { n.hidden = !(r && r.n); n.textContent = r ? r.n : ""; });
   }
+  // tocou no aviso do caixa: espera os turnos chegarem (o ciclo tenta de novo a cada 2 segundos)
+  function doCaixa(h) {
+    if (!/^(inicio|turno-\d{4}-\d{2}-\d{2})$/.test(h)) return;
+    if (!(window.irDoAviso && window.irDoAviso(h.slice(6)))) return;
+    if (location.hash.slice(1) === h) history.replaceState(null, "", location.pathname + location.search);
+  }
   function ciclo() {
     var s = sessao(), b = $("#btn-pix");
     if (b) b.hidden = !s;
     if ($("#btn-avisos")) $("#btn-avisos").hidden = !s;
     if (!s) { sessaoVista = ""; resumo = null; pintaPagos(); form = null; rascunho = {}; fotos = {}; return; }
     if (location.hash === "#notificacoes") { history.replaceState(null, "", location.pathname + location.search); abrirAvisos(); }
+    doCaixa(location.hash.slice(1));
     if (location.hash === "#pagos") { history.replaceState(null, "", location.pathname + location.search); irPara("pagos"); }
     if (location.hash === "#pix" || location.hash === "#contas") { var h = location.hash; history.replaceState(null, "", location.pathname + location.search); irPara(h === "#pix" ? "pix" : "conta"); }
     if (document.hidden || (s.t === sessaoVista && Date.now() - ultima < CADA)) return;
@@ -668,7 +685,7 @@
   setInterval(ciclo, 2000);
   window.addEventListener("hashchange", ciclo);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) { ultima = 0; ciclo(); } });
-  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", function (e) { if (e.data && e.data.pagoNovo) { ultima = 0; ciclo(); } if (e.data && e.data.abrir === "pagos") irPara("pagos"); if (e.data && (e.data.abrir === "pix" || e.data.abrir === "contas")) irPara(e.data.abrir === "pix" ? "pix" : "conta"); });
+  if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", function (e) { if (e.data && e.data.pagoNovo) { ultima = 0; ciclo(); } if (e.data && e.data.abrir === "pagos") irPara("pagos"); if (e.data && e.data.abrir) doCaixa(e.data.abrir); if (e.data && (e.data.abrir === "pix" || e.data.abrir === "contas")) irPara(e.data.abrir === "pix" ? "pix" : "conta"); });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ciclo);
   else ciclo();
   // v2026.12.31z: ícone de atualizar no alto da página

@@ -120,6 +120,13 @@ body:has(#modal .px-topo) #main { visibility: hidden; }
 .av-lin i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: transform 0.15s; }
 .av-lin[aria-checked="true"] i { background: #0e0e10; }
 .av-lin[aria-checked="true"] i::after { transform: translateX(18px); background: #ffcc00; }
+.av-quem > p, .av-q { padding: 11px 14px; }
+.av-quem b { display: block; font-size: 15px; }
+.av-quem small { display: block; font-size: 12.5px; font-weight: 400; color: var(--muted); }
+.av-quem small.falta { color: #b42318; font-weight: 600; }
+.av-q { display: grid; gap: 7px; border-top: 1px solid var(--line); }
+.av-q .px-lado { min-width: 0; }
+.av-q input { min-width: 0; width: 100%; }
 .av-lin:focus-visible, .av-atalho:focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; border-radius: 14px; }
 .av-atalho { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; max-width: 720px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 14px; background: none; color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .av-atalho b { text-decoration: underline; text-underline-offset: 3px; }

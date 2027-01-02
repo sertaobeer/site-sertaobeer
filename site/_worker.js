@@ -7690,6 +7690,7 @@ const cxDiaTxt = (id) => {
 // último turno antes de "id" com a gaveta contada
 async function cxUltimoFech(db, id) {
   const l = await db.prepare("SELECT id, doc FROM turnos WHERE id < ? ORDER BY id DESC LIMIT 7").bind(id).all();
+  const semContar = [];
   for (const r of l.results || []) {
     let d = null;
     try {
@@ -7697,9 +7698,12 @@ async function cxUltimoFech(db, id) {
     } catch (e) {}
     const e = (d && d.entradas) || {};
     const g = e.gaveta || {};
-    if (g.contagem == null) continue;
+    if (g.contagem == null) {
+      semContar.push(r.id);
+      continue;
+    }
     const ops = (e.linx && e.linx.operadores) || [];
-    return { id: r.id, contado: Number(g.contagem), por: (e.caixaFechadoPor && e.caixaFechadoPor.por) || (ops.length ? ops[ops.length - 1].operador : "") || "" };
+    return { id: r.id, semContar, contado: Number(g.contagem), por: (e.caixaFechadoPor && e.caixaFechadoPor.por) || (ops.length ? ops[ops.length - 1].operador : "") || "" };
   }
   return null;
 }
@@ -7798,6 +7802,146 @@ async function cxAberturaAuto(env) {
     cfg.envios[id + "|abertura"] = { em: agora(), por: "site", auto: true, texto };
     await db.batch([sqlMeta(db, "caixa_whats", cfg), sqlRegistro(db, "site", id, "enviou a abertura do caixa no WhatsApp (sozinho)", null)]);
   } catch (e) {}
+}
+// ---- v2027.01.02f (Tálisson, 02/01): aviso do fechamento e da abertura do caixa SÓ para Tálisson, Keoma e Moacir.
+// Vai na notificação dos aparelhos deles (tela Notificações) e, para quem tiver número salvo, no WhatsApp particular.
+// As mensagens dos grupos não mudam.
+const CXA_NOMES = ["talisson", "keoma", "moacir"];
+// a lista nasce pelos nomes (primeiro nome exato: "Tallyson" é outra pessoa) e fica guardada pelo número do cadastro
+async function cxaQuem(db) {
+  let ids = await lerMeta(db, "caixa_aviso_quem");
+  const l = (await db.prepare("SELECT id, nome, ativo FROM funcionarios").all()).results || [];
+  if (!Array.isArray(ids)) {
+    ids = CXA_NOMES.map((n) => l.filter((f) => f.ativo && semAcento(f.nome).split(/\s+/)[0] === n)).filter((x) => x.length === 1).map((x) => x[0].id);
+    if (ids.length === CXA_NOMES.length) await sqlMeta(db, "caixa_aviso_quem", ids).run();
+  }
+  return ids.map((i) => l.find((f) => f.id === i && f.ativo)).filter(Boolean).map((f) => ({ id: f.id, nome: f.nome }));
+}
+async function cxaMandar(env, origem, titulo, linhas, url) {
+  const db = env.DB;
+  const quem = await cxaQuem(db);
+  if (!quem.length) return;
+  const ids = quem.map((f) => f.id);
+  const [zap, ap] = await Promise.all([lerMeta(db, "caixa_aviso_zap"), db.prepare(`SELECT * FROM pix_push WHERE func_id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all()]);
+  const vao = (ap.results || []).filter((s) => !String(s.nao || "").split(",").includes("caixa"));
+  const chaves = vao.length ? await pixChavesPush(db) : null;
+  await Promise.allSettled([
+    ...vao.map(async (s) => {
+      const r = await pixPushUm(chaves, origem, s, { titulo, texto: linhas.join("\n"), url });
+      if (r.status === 404 || r.status === 410) await db.prepare("DELETE FROM pix_push WHERE endpoint=?").bind(s.endpoint).run();
+    }),
+    ...(cxWhatsLigado(env) ? ids.filter((i) => zap && zap[i]).map((i) => pixWhats(env, zap[i], `*${titulo}*\n${linhas.join("\n")}`)) : []),
+  ]);
+}
+// só o primeiro servidor que grava este conteúdo manda; devolve o que tinha sido avisado antes (null = não mandar)
+async function cxaVez(db, chave, v) {
+  const antes = (await lerMeta(db, chave)) || {};
+  const g = await db.prepare("INSERT INTO meta (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor WHERE valor<>excluded.valor").bind(chave, JSON.stringify(v)).run();
+  return g.meta && g.meta.changes ? antes : null;
+}
+const cxaDia = (id) => cxDiaTxt(id).replace(/^./, (c) => c.toLowerCase());
+const cxaNome = (n) => String(n || "").toLowerCase().replace(/(^|\s)(?!d[aeo]s?\s)\S/g, (x) => x.toUpperCase()).trim();
+const cxaDif = (v) => `${v > 0 ? "sobra" : "falta"} ${cxBrl(Math.abs(v))}`;
+const CXA_ONDE = { gaveta: "no dinheiro", ze: "no Zé", maq: "nas maquininhas", balcao: "no balcão" };
+// o que a tela calculou na hora de fechar (a conta inteira do turno mora na tela): só números e textos curtos
+function cxaLimpa(a) {
+  const n = (v) => (typeof v === "number" && Number.isFinite(v) ? r2(v) : null);
+  const x = a && typeof a === "object" ? a : {};
+  return {
+    vendas: n(x.vendas),
+    semBalcao: !!x.semBalcao,
+    doisDias: !!x.doisDias,
+    dif: (Array.isArray(x.dif) ? x.dif : []).slice(0, 4).filter((d) => d && CXA_ONDE[d.k] && n(d.v)).map((d) => ({ k: d.k, v: n(d.v), mot: String(d.mot || "").replace(/\s+/g, " ").trim().slice(0, 80) })),
+  };
+}
+const CXA_CAIU = /cancel|devolv|estorn|recus|rejeit|n[ãa]o entreg|expirad|desconsiderad/i;
+// cancelados e descontos do turno. O Linx só informa o valor do dia (sem quantidade nem quem fez)
+function cxaCancDesc(doc, app, dia) {
+  const e = doc.entradas || {}, lx = e.linx || null;
+  const soma = (l, f) => r2(l.reduce((a, p) => a + (Number(f(p)) || 0), 0));
+  const canc = [];
+  const ze = (doc.pedidos || []).filter((p) => p && (p.x || CXA_CAIU.test(p.st || "")));
+  if (ze.length) canc.push(`${ze.length} no Zé (${cxBrl(soma(ze, (p) => p.t))})`);
+  const ifd = (doc.ifoodPedidos || []).filter((p) => p && p.cancel);
+  if (ifd.length) canc.push(`${ifd.length} no iFood (${cxBrl(soma(ifd, (p) => p.pg ?? p.v))})`);
+  const ap = (app && app.cancelados) || [];
+  if (ap.length) {
+    const por = [...new Set(ap.map((x) => (/O cliente cancelou/.test(x.porque) ? "pelo cliente" : (/Cancelado por (.+)$/.exec(x.porque) || [])[1] ? "por " + /Cancelado por (.+)$/.exec(x.porque)[1] : "")).filter(Boolean))];
+    canc.push(`${ap.length} no nosso app (${cxBrl(soma(ap, (x) => x.total))}${por.length ? ", " + por.slice(0, 3).join(" e ") : ""})`);
+  }
+  const leu = lx && lx.lidoEm && !cxLeituraCedo(lx.lidoEm, dia), rd = (leu && lx.extras && lx.extras.resumoDia) || null;
+  const cLx = rd && rd.cancelamentos != null ? Number(rd.cancelamentos) : null;
+  if (cLx) canc.push(`${cxBrl(cLx)} no Linx`);
+  const bal = e.balcao || {};
+  const desc = bal.descontos != null ? Number(bal.descontos) : leu && lx.descontos != null ? Number(lx.descontos) : null;
+  return [
+    `Cancelados: ${canc.length ? canc.join(", ") : cLx == null ? "nenhum no Zé e no iFood" : "nenhum"}${cLx == null ? " (Linx sem leitura)" : ""}`,
+    `Descontos no Linx: ${desc == null ? "sem leitura" : desc ? cxBrl(desc) : "nenhum"}`,
+  ];
+}
+function cxaTextoFech(id, doc, a, app, corrigido) {
+  const e = doc.entradas || {}, g = e.gaveta || {};
+  const contou = g.contagem != null, falta = !contou || a.semBalcao || a.doisDias;
+  // a maior diferença vai no título; as outras, na linha de baixo
+  const d = [...a.dif].sort((x, y) => Math.abs(y.v) - Math.abs(x.v));
+  const titulo = `Caixa fechado${corrigido ? " de novo" : ""}: ${d.length ? `${cxaDif(d[0].v)} ${CXA_ONDE[d[0].k]}` : falta ? "faltou conferir" : "tudo certo"}`;
+  const em = String(doc.fechadoEm || "");
+  const l = [`${cxDiaTxt(id)}, fechado às ${em.slice(11, 16)} por ${doc.fechadoPor || "alguém"}`];
+  l.push(contou ? `Dinheiro na gaveta: ${cxBrl(g.contagem)}` : "A gaveta não foi contada");
+  if (d.length) l.push(...d.map((x) => `Diferença: ${cxaDif(x.v)} ${CXA_ONDE[x.k]}${x.mot ? ` (${x.mot})` : ""}`));
+  if (a.doisDias) l.push("O Linx juntou dois dias, a diferença não foi conferida");
+  if (a.vendas != null) l.push(`Vendas do dia: ${cxBrl(a.vendas)}${a.semBalcao ? " (sem o balcão, o Linx não foi lido)" : ""}`);
+  l.push(...cxaCancDesc(doc, app, id.slice(2)));
+  return { titulo, linhas: l };
+}
+async function cxaFechou(env, origem, f) {
+  const db = env.DB;
+  const app = await vvLerApp(db, f.id.slice(2));
+  const a = f.aviso ? cxaLimpa(f.aviso) : { vendas: null, dif: [], semBalcao: true };
+  const t = (c) => cxaTextoFech(f.id, f.doc, a, app, c);
+  // reabriu e fechou sem mudar nada: não repete (a hora e quem fechou não contam como mudança)
+  const antes = await cxaVez(db, "caixa_aviso_fe", { id: f.id, x: JSON.stringify([t(false).titulo, t(false).linhas.slice(1)]) });
+  if (!antes) return;
+  const m = t(antes.id === f.id);
+  await cxaMandar(env, origem, m.titulo, m.linhas, "/#turno-" + f.id.slice(2));
+}
+// ABERTURA: o valor chega do Linx (cxAberturaLinx) ou digitado por alguém. Confere com a gaveta contada no último fechamento, centavo por centavo.
+function cxaTextoAbertura(id, ab, f, corrigido) {
+  const hora = ab && (ab.hora || (ab.em ? new Date(Date.parse(ab.em) - 3 * 3600000).toISOString().slice(11, 16) : ""));
+  const por = ab && cxaNome(ab.por);
+  const fl = f ? `Fechou ${cxaDia(f.id)} com ${cxBrl(f.contado)}` : "Não achei o fechamento anterior para comparar";
+  const sem = f && f.semContar.length ? [`Gaveta não contada em: ${f.semContar.map(cxaDia).reverse().join(", ")}`] : [];
+  if (!ab) return { titulo: "Abertura do caixa: não consegui conferir", linhas: ["O Linx ainda não mostrou com quanto o caixa abriu hoje", fl, ...sem] };
+  const abriu = `Abriu ${cxaDia(id)}${hora ? ` às ${hora}` : ""} com ${cxBrl(ab.contado)}${por ? `, por ${por}` : ""}`;
+  const d = f ? r2(ab.contado - f.contado) : null, c = corrigido ? " (corrigido)" : "";
+  if (d == null) return { titulo: `Caixa aberto com ${cxBrl(ab.contado)}${c}`, linhas: [abriu, fl] };
+  if (!d) return { titulo: `Caixa aberto: igual ao fechamento${c}`, linhas: [abriu, fl, ...sem] };
+  return { titulo: `⚠️ ATENÇÃO: caixa abriu com ${cxBrl(Math.abs(d))} a ${d > 0 ? "mais" : "menos"}${c}`, linhas: [fl, abriu, `Diferença: ${cxaDif(d)}`, ...sem, ...(ab.obs ? [`Observação: ${String(ab.obs).slice(0, 120)}`] : [])] };
+}
+let cxaChecado = 0;
+async function cxaAbertura(env, origem) {
+  cxaChecado = Date.now();
+  try {
+    const db = env.DB;
+    if (!db) return;
+    const a = agora(), dia = a.slice(0, 10), id = "t-" + dia;
+    const min = Number(a.slice(11, 13)) * 60 + Number(a.slice(14, 16)) - cxHoraAbre(dia) * 60;
+    if (min < -60) return; // pode abrir um pouco antes da hora
+    const li = await db.prepare("SELECT json_extract(doc,'$.entradas.abertura') AS ab FROM turnos WHERE id=?").bind(id).first();
+    let ab = li && li.ab ? JSON.parse(li.ab) : null;
+    if (ab && ab.contado == null) ab = null;
+    // o site tenta ler no Linx até 3h30 depois de abrir; passou disso sem valor, avisa uma vez
+    if (!ab && min < 240) return;
+    const ja = (await lerMeta(db, "caixa_aviso_ab")) || {};
+    if (ja.id === id && (ab ? ja.v === Number(ab.contado) : true)) return;
+    const f = await cxUltimoFech(db, id);
+    const antes = await cxaVez(db, "caixa_aviso_ab", { id, v: ab ? Number(ab.contado) : null });
+    if (!antes) return;
+    const m = cxaTextoAbertura(id, ab, f, antes.id === id && antes.v != null);
+    await cxaMandar(env, origem, m.titulo, m.linhas, "/#inicio");
+  } catch (e) {
+    console.log("aviso da abertura:", String((e && e.message) || e).slice(0, 200));
+  }
 }
 async function cxWhatsApi(db, env, sessao, metodo, caminho, corpo) {
   if (metodo === "GET" && caminho === "/api/caixa-whats") {
@@ -8864,6 +9008,12 @@ async function api(req, env, url) {
     manual = dados.manual;
     delete dados.manual;
   }
+  // v2027.01.02f: os números que a tela calculou ao fechar, para o aviso do caixa; não ficam no turno
+  let cxAviso = null;
+  if (dados && typeof dados === "object" && "aviso" in dados) {
+    cxAviso = dados.aviso;
+    delete dados.aviso;
+  }
   if (metodo === "DELETE") {
     exigirAdmin(sessao);
     return gravar(db, [db.prepare("DELETE FROM turnos WHERE id=?").bind(tid), sqlTurnosApagou(db), sqlRegistro(db, usuario, tid, "excluir turno", null)]);
@@ -8922,7 +9072,8 @@ async function api(req, env, url) {
   else if ("pedidos" in dados) reg = sqlRegistro(db, usuario, tid, "importar", { pedidos: dados.pedidos.length, arquivo: dados.arquivo ?? null });
   else if ("status" in dados) reg = sqlRegistro(db, usuario, tid, dados.status === "fechado" ? "fechar turno" : "reabrir turno", null);
   else reg = sqlRegistro(db, usuario, tid, "lançamento", dados);
-  return gravarTurno(db, tid, linha, doc, [...filaZe, reg]);
+  const salvo = await gravarTurno(db, tid, linha, doc, [...filaZe, reg]);
+  return dados.status === "fechado" ? { ...salvo, _fechou: { id: tid, doc, aviso: cxAviso } } : salvo;
   });
 }
 
@@ -11334,7 +11485,13 @@ function pixPushEndereco(s) {
   }
 }
 // v2026.12.31x: cada aparelho escolhe o que quer receber; "nao" guarda os eventos desligados (vazio = recebe tudo)
-const PIX_EVENTOS = ["conta", "pix", "vence", "pago"];
+const PIX_EVENTOS = ["conta", "pix", "vence", "pago", "caixa"]; // caixa: só para quem está em cxaQuem
+function zapNumero(v) {
+  let num = String(v || "").replace(/\D/g, "");
+  if (num.length === 10 || num.length === 11) num = "55" + num;
+  if (num && !/^55\d{10,11}$/.test(num)) throw new Erro(400, "confira o número: DDD e celular, só números");
+  return num;
+}
 const pixNao = (v) => PIX_EVENTOS.filter((e) => Array.isArray(v) && v.includes(e)).join(",");
 // manda para o WhatsApp e para os aparelhos; nunca dá erro: devolve o que conseguiu
 // evento: só vai para os aparelhos que não o desligaram; endpoint: só para esse aparelho (teste)
@@ -11511,14 +11668,28 @@ async function pixApi(db, env, sessao, metodo, caminho, url, corpo) {
       if (!sessao.admin) return { whats: "", whatsLigado: false, chave: (await pixChavesPush(db)).pub };
       const cfg = (await lerMeta(db, "pix_avisos")) || {};
       const n = await db.prepare("SELECT COUNT(*) AS n FROM pix_push").first();
-      return { whats: cfg.whats || "", whatsLigado: cxWhatsLigado(env), aparelhos: n.n, chave: (await pixChavesPush(db)).pub };
+      const quem = await cxaQuem(db);
+      let caixa = null;
+      if (quem.some((f) => f.id === sessao.id)) {
+        const zap = (await lerMeta(db, "caixa_aviso_zap")) || {}, ap = (await db.prepare("SELECT func_id, nao FROM pix_push").all()).results || [];
+        caixa = quem.map((f) => ({ id: f.id, nome: f.nome, zap: zap[f.id] || "", aparelhos: ap.filter((s) => s.func_id === f.id && !String(s.nao || "").split(",").includes("caixa")).length }));
+      }
+      return { whats: cfg.whats || "", whatsLigado: cxWhatsLigado(env), aparelhos: n.n, chave: (await pixChavesPush(db)).pub, caixa };
     }
     const d = await corpo();
+    // v2027.01.02f: WhatsApp particular de quem recebe o aviso do caixa; só os três veem e mudam
+    if (metodo === "POST" && caminho === "/api/pix/avisos/caixa") {
+      const quem = await cxaQuem(db), f = quem.find((x) => x.id === Number(d.id));
+      if (!quem.some((x) => x.id === sessao.id) || !f) throw new Erro(403, "só quem recebe o aviso do caixa pode mudar isto");
+      const num = zapNumero(d.numero), zap = (await lerMeta(db, "caixa_aviso_zap")) || {};
+      if (num) zap[f.id] = num;
+      else delete zap[f.id];
+      await db.batch([sqlMeta(db, "caixa_aviso_zap", zap), sqlRegistro(db, usuario, null, "mudou o WhatsApp do aviso do caixa", { nome: f.nome, final: num.slice(-4) })]);
+      return { ok: true, zap: num };
+    }
     if (metodo === "POST" && caminho === "/api/pix/avisos/whats") {
       exigirAdmin(sessao);
-      let num = String(d.numero || "").replace(/\D/g, "");
-      if (num.length === 10 || num.length === 11) num = "55" + num;
-      if (num && !/^55\d{10,11}$/.test(num)) throw new Erro(400, "confira o número: DDD e celular, só números");
+      const num = zapNumero(d.numero);
       await db.batch([sqlMeta(db, "pix_avisos", { whats: num, por: usuario, em: agora() }), sqlRegistro(db, usuario, null, "mudou o WhatsApp dos avisos de Pix", { final: num.slice(-4) })]);
       return { ok: true, whats: num };
     }
@@ -11946,12 +12117,18 @@ export default {
         delete r._pago;
         if (ctx && ctx.waitUntil) ctx.waitUntil(aviso);
       }
+      if (r && r._fechou) {
+        const aviso = cxaFechou(env, url.origin, r._fechou).catch((e) => console.log("aviso do fechamento:", String((e && e.message) || e).slice(0, 200)));
+        delete r._fechou;
+        if (ctx && ctx.waitUntil) ctx.waitUntil(aviso);
+      }
       const cookie = r && r._cookie;
       if (cookie) delete r._cookie;
       // v2026.12.14v vigia: robô falou com o site e deu certo → marca a hora (sem atrasar a resposta)
       if (url.pathname.startsWith("/api/robo/") && ctx && ctx.waitUntil && env.DB) ctx.waitUntil(vigiaDepoisRobo(env, req.method.toUpperCase(), url.pathname));
       if (ctx && ctx.waitUntil && Date.now() - cxAbChecado >= 5 * 60000) ctx.waitUntil(cxAberturaAuto(env)); // v2026.12.17f abertura sozinha
       if (ctx && ctx.waitUntil && Date.now() - cxLxChecado >= 3 * 60000) ctx.waitUntil(cxAberturaLinx(env)); // v2026.12.29g com quanto o caixa abriu
+      if (ctx && ctx.waitUntil && Date.now() - cxaChecado >= 2 * 60000) ctx.waitUntil(cxaAbertura(env, url.origin)); // v2027.01.02f abertura × fechamento
       if (ctx && ctx.waitUntil && Date.now() - dcChecado >= 60000) ctx.waitUntil(dcPorTras(env)); // v2026.12.29o o turno se enche durante o dia
       if (ctx && ctx.waitUntil && Date.now() - estChecado >= 2 * 60000) ctx.waitUntil(estPorTras(env)); // v2026.12.29t estoque sozinho
       if (ctx && ctx.waitUntil && Date.now() - zeLeChecado >= 60000) ctx.waitUntil(zeLerPorTras(env)); // v2026.12.31zb o Zé lido de 15 em 15 min
