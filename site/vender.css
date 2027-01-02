@@ -642,3 +642,9 @@ h4.vd-gr span { display: inline-grid; place-items: center; min-width: 24px; heig
 .vd .vd-rcl li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0; border: 0; }
 .vd .vd-rcl li + li { padding-top: 8px; border-top: 1px solid var(--line); }
 .vd-rcl small { display: block; color: var(--muted); font-size: 13px; }
+/* v2027.01.02b: o que o cliente pagou, um valor por linha */
+.vd-pgs { display: grid; gap: 1px; margin: 4px 0 2px; padding: 6px 10px; border-radius: 8px; background: #f3f3f5; font-size: 14px; }
+.vd-pgs .g { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; }
+.vd-pgs b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.vd-pgs .t b { font-weight: 800; }
+.vd-kc.pago .vd-pgs { background: #fff; }

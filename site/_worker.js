@@ -10739,7 +10739,7 @@ async function venderPrograma(db, req, caminho, d, env) {
       return { venda: null, esperou: false };
     }
     const puro = (s) => String(s).normalize("NFD").replace(/[^\x20-\x7e]/g, "");
-    if (v.envio === "bmontando") return { venda: { id: numLinx(v), baixa: true, imprimir: v.tipo === "balcao", caixa: ((await lerMeta(db, "vender_caixa")) || {}).nome || "", centavos: v.centavos, forma: puro(v.pagos ? JSON.parse(v.pagos).map((p) => `${p[0]} ${venderReais(p[1])}`).join(" + ") : v.forma), itens: [] } };
+    if (v.envio === "bmontando") return { venda: { id: numLinx(v), baixa: true, imprimir: false, caixa: ((await lerMeta(db, "vender_caixa")) || {}).nome || "", centavos: v.centavos, forma: puro(v.pagos ? JSON.parse(v.pagos).map((p) => `${p[0]} ${venderReais(p[1])}`).join(" + ") : v.forma), itens: [] } };
     // desconto e acréscimo vão no campo Desconto $ do Linx (acréscimo com menos na frente). Programinha antes da v9.0 não sabe pôr acréscimo: aí vai como recado para a hora da baixa
     const itens = JSON.parse(v.itens).filter((x) => x[0] !== TAXA_FORA), leva = taxa ? itens.reduce((m, x, i) => ((x[3] || 0) * x[2] > (itens[m][3] || 0) * itens[m][2] ? i : m), 0) : -1, sabe = versao >= VENDER_ACRESCIMO, aj = sabe ? { acrescimo: 0 } : venderAjustes(itens), pagos = v.pagos ? JSON.parse(v.pagos) : null;
     const troco = v.recebido ? ` ${pagos ? "deu " : ""}${venderReais(v.recebido)} troco ${venderReais(v.recebido - venderEmDinheiro(pagos, v.forma, v.centavos))}` : "";
@@ -10832,9 +10832,9 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     const ultimo = async () => ((await db.prepare("SELECT MAX(id) AS m FROM vendas_montadas").first()) || {}).m || 0;
     let max = await ultimo();
     for (let i = 0; mN[1] && i < 8 && max === Number(mN[1]); i++) { await new Promise((ok) => setTimeout(ok, 1000)); max = await ultimo(); }
-    const l = await db.prepare("SELECT id, cliente, fone, forma, itens, centavos, alterou FROM vendas_montadas WHERE status='esperando' AND envio='' AND recebeu IS NULL AND origem IS NOT NULL AND veio IS NULL ORDER BY id LIMIT 200").all();
+    const l = await db.prepare("SELECT id, cliente, fone, forma, recebido, itens, centavos, alterou FROM vendas_montadas WHERE status='esperando' AND envio='' AND recebeu IS NULL AND origem IS NOT NULL AND veio IS NULL ORDER BY id LIMIT 200").all();
     const levar = await entregasDe(db, (l.results || []).map((x) => x.id));
-    const pedidos = (l.results || []).map((x) => { const itens = JSON.parse(x.itens), e = levar[x.id]; return { id: x.id, cliente: x.cliente, fone: x.fone || "", ...(e ? { entrega: e.endereco ? e.endereco.rua + ", " + e.endereco.numero + ", " + e.endereco.bairro : "Endereço no pedido" } : {}), un: itens.reduce((s, i) => s + (ehTaxa(i) ? 0 : i[2]), 0), centavos: x.centavos, forma: x.forma, alterou: x.alterou || 0, ...avisoItens(itens) }; });
+    const pedidos = (l.results || []).map((x) => { const itens = JSON.parse(x.itens), e = levar[x.id]; return { id: x.id, cliente: x.cliente, fone: x.fone || "", ...(e ? { entrega: e.endereco ? e.endereco.rua + ", " + e.endereco.numero + ", " + e.endereco.bairro : "Endereço no pedido" } : {}), un: itens.reduce((s, i) => s + (ehTaxa(i) ? 0 : i[2]), 0), centavos: x.centavos, forma: x.forma, ...(x.recebido ? { deu: x.recebido } : {}), alterou: x.alterou || 0, ...avisoItens(itens) }; });
     // v2027.01.01n: "Lançar e dar baixa" no próprio aviso, com a mesma regra do Vender (podeJunto)
     if (!pedidos.length) return { pedidos, max, junto: false };
     // sem o botão, diz o motivo para quem costuma dar baixa (01p)
