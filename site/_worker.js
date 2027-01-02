@@ -10701,6 +10701,13 @@ function papelImpressora(i, quer) {
   const l = (i && i.l) || [];
   return l.find((x) => x === quer) || l.find((x) => /retirada/i.test(x)) || l.find((x) => x === i.padrao) || l[0] || "";
 }
+// tira um papel da fila. Cada papel só sai uma vez, mesmo com duas chamadas juntas
+async function venderPapel(db, req, env, versao) {
+  const pp = await db.prepare("UPDATE vendas_montadas SET papel='indo', papel_ms=?, papel_det=NULL WHERE papel='fila' AND id=(SELECT id FROM vendas_montadas WHERE papel='fila' AND papel_ms>? AND status<>'cancelada' ORDER BY papel_ms LIMIT 1) RETURNING *").bind(Date.now(), Date.now() - PAPEL_VENCE).first();
+  if (!pp) return null;
+  const [i, quer, querEnt, nomes] = await Promise.all([lerMeta(db, "vender_impressoras"), lerMeta(db, "vender_impressora"), lerMeta(db, "vender_impressora_ent"), papelNomes(env, new URL(req.url).origin)]), e = (await entregasDe(db, [pp.id]))[pp.id];
+  return { id: pp.id, impressora: e ? papelImpressoraEnt(i, querEnt, quer) : papelImpressora(i, quer), linhas: papelLinhas(pp, nomes, e, e && versao >= VENDER_QR ? entregaQr(new URL(req.url).origin, e.codigo) : null, versao >= VENDER_MEIO).map((x) => ({ e: x[0], a: x[1], b: x[2] })) };
+}
 async function venderPrograma(db, req, caminho, d, env) {
   const g = await lerMeta(db, "vender_pc"), veio = String(req.headers.get("x-vender-codigo") || "").trim().toUpperCase();
   if (!g || !g.resumo || !/^[A-Z2-9]{12}$/.test(veio) || !iguais(await resumoCodigo(veio), g.resumo)) throw new Erro(401, "código do programinha inválido");
@@ -10722,14 +10729,12 @@ async function venderPrograma(db, req, caminho, d, env) {
     await venderVencer(db);
     // v2026.12.30q: a partir da v9.0 o programinha fica esperando na linha até 8 segundos, então o pedido sai na hora e com menos chamadas no dia
     const esperar = d.espera === true, filas = versao >= VENDER_BAIXA ? "('fila','bfila')" : "('fila')";
-    const papeis = versao >= VENDER_PAPEL, vivo = Date.now() - PAPEL_VENCE;
+    // v2027.01.02d: a partir da 11.7 quem busca o papel é outra tarefa do programinha, que não espera o lançamento nem a baixa
+    const papeis = versao >= VENDER_PAPEL && d.papel !== false, vivo = Date.now() - PAPEL_VENCE;
     for (let i = 0; esperar && i < 14 && !(await db.prepare(`SELECT id FROM vendas_montadas WHERE envio IN ${filas} AND status='esperando' LIMIT 1`).first()) && !(papeis && (await db.prepare("SELECT id FROM vendas_montadas WHERE papel='fila' AND papel_ms>? AND status<>'cancelada' LIMIT 1").bind(vivo).first())); i++) await new Promise((ok) => setTimeout(ok, 600));
     // o papel vai antes: leva um segundo e a equipe confere os produtos enquanto o pedido é lançado
-    const pp = papeis ? await db.prepare("UPDATE vendas_montadas SET papel='indo', papel_ms=?, papel_det=NULL WHERE papel='fila' AND id=(SELECT id FROM vendas_montadas WHERE papel='fila' AND papel_ms>? AND status<>'cancelada' ORDER BY papel_ms LIMIT 1) RETURNING *").bind(Date.now(), vivo).first() : null;
-    if (pp) {
-      const [i, quer, querEnt, nomes] = await Promise.all([lerMeta(db, "vender_impressoras"), lerMeta(db, "vender_impressora"), lerMeta(db, "vender_impressora_ent"), papelNomes(env, new URL(req.url).origin)]), e = (await entregasDe(db, [pp.id]))[pp.id];
-      return { venda: null, esperou: true, papel: { id: pp.id, impressora: e ? papelImpressoraEnt(i, querEnt, quer) : papelImpressora(i, quer), linhas: papelLinhas(pp, nomes, e, e && versao >= VENDER_QR ? entregaQr(new URL(req.url).origin, e.codigo) : null, versao >= VENDER_MEIO).map((x) => ({ e: x[0], a: x[1], b: x[2] })) } };
-    }
+    const papel = papeis ? await venderPapel(db, req, env, versao) : null;
+    if (papel) return { venda: null, esperou: true, papel };
     const v0 = await db.prepare(`UPDATE vendas_montadas SET envio=CASE envio WHEN 'bfila' THEN 'bmontando' ELSE 'montando' END, envio_ms=?, envio_det=NULL, envio_pct=10, envio_passo=NULL WHERE id=(SELECT id FROM vendas_montadas WHERE envio IN ${filas} AND status='esperando' ORDER BY envio='bfila' DESC, envio_ms, id LIMIT 1) AND envio IN ${filas} RETURNING *`).bind(Date.now()).first();
     if (!v0) return { venda: null, esperou: esperar };
     const v = v0, taxa = v.envio === "bmontando" ? 0 : taxaForaDe(JSON.parse(v.itens));
@@ -10745,6 +10750,17 @@ async function venderPrograma(db, req, caminho, d, env) {
     const troco = v.recebido ? ` ${pagos ? "deu " : ""}${venderReais(v.recebido)} troco ${venderReais(v.recebido - venderEmDinheiro(pagos, v.forma, v.centavos))}` : "";
     const paga = pagos ? pagos.map((p) => `${p[0]} ${venderReais(p[1])}${p[0] === "Dinheiro" ? troco : ""}`).join(" + ") : v.forma + troco;
     return { venda: { id: numLinx(v), tipo: v.tipo, obs: puro(`${aj.acrescimo ? "ACRESCIMO " + venderReais(aj.acrescimo) + " NA BAIXA - " : ""}${v.tipo === "ifood" ? "iFood " + v.pedido : "Balcao"}${taxa ? " - ENTREGA " + venderReais(taxa) : ""} - ${paga} - site ${numLinx(v)}`), nome: v.tipo === "ifood" ? "IFOOD " + v.pedido : "BALCAO", centavos: v.centavos - aj.acrescimo, itens: itens.map((x, i) => ({ cod: x[0], nome: puro(x[1]), q: x[2], linx: Math.round((x[3] || 0) * 100), desc: sabe ? -(x[4] || 0) : Math.max(0, -(x[4] || 0)), ...(i === leva ? { taxa } : {}) })) } };
+  }
+  if (caminho === "/api/robo/vender/pegar-papel") {
+    const versao = Math.round(Number(d.versao) * 10) / 10 || 0;
+    for (let i = 0; i < 18; i++) {
+      if (await db.prepare("SELECT id FROM vendas_montadas WHERE papel='fila' AND papel_ms>? AND status<>'cancelada' LIMIT 1").bind(Date.now() - PAPEL_VENCE).first()) {
+        const papel = await venderPapel(db, req, env, versao);
+        if (papel) return { papel };
+      }
+      await new Promise((ok) => setTimeout(ok, 450));
+    }
+    return { papel: null };
   }
   if (caminho === "/api/robo/vender/papel") {
     const r = await db.prepare("UPDATE vendas_montadas SET papel=?, papel_det=?, papel_ms=? WHERE id=? AND papel='indo' RETURNING id").bind(d.ok === true ? "ok" : "erro", d.ok === true ? null : String(d.det || "A impressora não respondeu.").slice(0, 200), Date.now(), Number(d.id)).first();
