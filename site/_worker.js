@@ -5623,7 +5623,7 @@ async function desligadosDados(db, env) {
   // vendas dos últimos 30 turnos, somadas por produto dentro do próprio banco (sem abrir cada turno aqui)
   const d = new Date(Date.now() - 3 * 3600000 - 30 * 86400000).toISOString().slice(0, 10);
   // v2026.12.31e: tudo ao mesmo tempo. Uma leitura depois da outra deixava a tela esperando
-  const [ze, todos, ativos, v, dias, estoque, gelando, ocultos, fora, ativados, pares, nomes, desativados, mudar, igualar, mapaH] = await Promise.all([
+  const [ze, todos, ativos, v, dias, estoque, gelando, ocultos, fora, ativados, pares, nomes, desativados, mudar, igualar, mapaH, lojaSim] = await Promise.all([
     lerZe(),
     lerIfood(db, "todos"),
     lerIfood(db, "ativos"),
@@ -5645,6 +5645,7 @@ async function desligadosDados(db, env) {
     mudarDados(db, env),
     Promise.all([lerMeta(db, "igualar"), lerMeta(db, "igualar_auto")]),
     db.prepare("SELECT json_extract(valor,'$.h') AS h FROM meta WHERE chave='produtos_mapa'").first(),
+    lojaFora(db, "on"),
   ]);
   return {
     estoque,
@@ -5655,6 +5656,7 @@ async function desligadosDados(db, env) {
     gelando,
     ocultos: ocultos || {},
     lojaFora: fora,
+    lojaSim,
     lojaNunca: PEDIDO_FORA.source,
     ativados,
     pares: pares || {},
@@ -5770,7 +5772,7 @@ async function desligados(db, env, sessao, metodo, caminho, corpo) {
     const itens = (Array.isArray(dados.itens) ? dados.itens : []).slice(0, 5000).map((x) => [String((x && x[0]) || "").slice(0, 20), String((x && x[1]) || "").slice(0, 80), Number(x && x[2]) || 0, Number(x && x[3]) > 0 ? r2(Number(x[3])) : 0, String((x && x[4]) || "").trim().slice(0, 40)]).filter((x) => x[0] && x[1]);
     if (!itens.length) throw new Erro(400, "a planilha não tem produtos");
     const v = { quando: String(dados.quando || "").slice(0, 19) || agora(), em: agora(), por: sessao.nome, itens };
-    await db.batch([sqlMeta(db, "estoque_linx", v), sqlRegistro(db, sessao.nome, null, "estoque do Linx", { produtos: itens.length })]);
+    await db.batch([sqlMeta(db, "estoque_linx", v), ...(await lojaChegou(db, itens)), sqlRegistro(db, sessao.nome, null, "estoque do Linx", { produtos: itens.length })]);
     return { ok: true, produtos: itens.length, quando: v.quando };
   }
   // v2026.12.14h: quantos desligados com estoque a tela achou (para o "O que falta hoje")
@@ -5825,7 +5827,7 @@ async function roboEstoque(db, env, req, dados) {
   const seg = semanaDe(dia), semana = ant && ant.semana && ant.semana.de === seg ? ant.semana : dia === seg ? { de: seg, valor: tot.custo } : null;
   const cmds = [sqlMeta(db, "estoque_valor", { quando, em: agora(), totais: tot, dias, semana }), sqlMeta(db, "estoque_pedido", null)];
   const lista = await lerMeta(db, "estoque_linx");
-  if (!lista || !(lista.quando > quando)) cmds.push(sqlMeta(db, "estoque_linx", { quando, em: agora(), por: "Robô do estoque", itens }));
+  if (!lista || !(lista.quando > quando)) cmds.push(sqlMeta(db, "estoque_linx", { quando, em: agora(), por: "Robô do estoque", itens }), ...(await lojaChegou(db, itens)));
   await db.batch(cmds);
   return { ok: true, produtos: itens.length };
 }
@@ -10342,24 +10344,33 @@ function pedidoPreco(reais) {
 let pedidoLista = { em: 0, l: [] };
 async function pedidoProdutos(db) {
   if (Date.now() - pedidoLista.em < 30000) return pedidoLista.l;
-  const l = (((await lerMeta(db, "estoque_linx")) || {}).itens || []).filter((x) => x[2] > 0 && x[3] > 0 && !PEDIDO_FORA.test(String(x[1]).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()));
+  const l = (((await lerMeta(db, "estoque_linx")) || {}).itens || []).filter((x) => x[3] > 0 && !PEDIDO_FORA.test(String(x[1]).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()));
   pedidoLista = { em: Date.now(), l };
   return l;
 }
 // v2026.12.31d: produto desativado na Loja (acabou ou está quente) some da página do cliente. Uma linha por produto na meta, para dois toques ao mesmo tempo não se apagarem
 const lojaCod = (c) => String(c || "").replace(/\D/g, "").replace(/^0+/, "") || String(c || "");
-async function lojaFora(db) {
-  const r = await db.prepare("SELECT chave, valor FROM meta WHERE chave >= 'loja_off:' AND chave < 'loja_off;'").all();
-  return Object.fromEntries((r.results || []).map((x) => [x.chave.slice(9), jsonOu(x.valor, {})]));
+// v2027.01.02k: loja_on = ativado na Loja mesmo sem estoque no Linx. Vale até o estoque chegar; daí em diante volta a regra normal
+async function lojaFora(db, qual = "off") {
+  const r = await db.prepare("SELECT chave, valor FROM meta WHERE chave >= ? AND chave < ?").bind(`loja_${qual}:`, `loja_${qual};`).all();
+  return Object.fromEntries((r.results || []).map((x) => [x.chave.slice(qual.length + 6), jsonOu(x.valor, {})]));
+}
+async function lojaChegou(db, itens) {
+  const sim = await lojaFora(db, "on"), l = [...new Set(itens.filter((x) => x[2] > 0 && sim[lojaCod(x[0])]).map((x) => lojaCod(x[0])))];
+  return l.map((c) => db.prepare("DELETE FROM meta WHERE chave=?").bind("loja_on:" + c));
 }
 async function lojaProduto(db, sessao, corpo) {
   const d = await corpo(), cod = lojaCod(String(d.cod || "").slice(0, 20)), nome = String(d.nome || "").slice(0, 160);
   if (!cod || typeof d.ativo !== "boolean") throw new Erro(400, "falta o produto");
+  const tem = (((await lerMeta(db, "estoque_linx")) || {}).itens || []).filter((x) => lojaCod(x[0]) === cod).reduce((s, x) => s + (Number(x[2]) || 0), 0) > 0;
   await db.batch([
-    d.ativo ? db.prepare("DELETE FROM meta WHERE chave=?").bind("loja_off:" + cod) : sqlMeta(db, "loja_off:" + cod, { por: sessao.nome, em: agora() }),
+    // sem estoque o produto já nasce fora da Loja: desativar só desfaz o "ativado mesmo sem estoque"
+    ...(d.ativo ? [db.prepare("DELETE FROM meta WHERE chave=?").bind("loja_off:" + cod)] : tem ? [sqlMeta(db, "loja_off:" + cod, { por: sessao.nome, em: agora() })] : []),
+    d.ativo && !tem ? sqlMeta(db, "loja_on:" + cod, { por: sessao.nome, em: agora() }) : db.prepare("DELETE FROM meta WHERE chave=?").bind("loja_on:" + cod),
     sqlRegistro(db, sessao.nome, null, d.ativo ? "ativou produto na loja" : "desativou produto na loja", { nome }),
   ]);
-  return { ok: true, lojaFora: await lojaFora(db) };
+  const [fora, sim] = await Promise.all([lojaFora(db), lojaFora(db, "on")]);
+  return { ok: true, lojaFora: fora, lojaSim: sim };
 }
 // v2026.12.31e: notificação do sistema nos computadores de quem pode vender (sw-pedido.js). Vale 30 minutos: depois disso o pedido já não é novidade
 // v2027.01.01n: o aviso leva os 5 primeiros produtos [código, nome, quantidade] e quantos são ao todo
@@ -10432,7 +10443,7 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
     const v = await db.prepare(`SELECT status, (${PEDIDO_TROCA}) AS pode FROM vendas_montadas WHERE chave=?`).bind(qual).first();
     if (!v || !v.pode) trava = pedidoTravado(v);
   }
-  const fora = await lojaFora(db), naLoja = (await pedidoProdutos(db)).filter((x) => !fora[lojaCod(x[0])]);
+  const [fora, sim, todosP] = await Promise.all([lojaFora(db), lojaFora(db, "on"), pedidoProdutos(db)]), naLoja = todosP.filter((x) => !fora[lojaCod(x[0])] && (x[2] > 0 || sim[lojaCod(x[0])]));
   if (metodo === "GET") return { aberto: true, loja: !fechada, produtos: naLoja.map((x) => { const c = cascoDe(x[0], x[1]); return [x[0], x[1], pedidoPreco(x[3]), ...(c ? [c] : [])]; }), entrega: entregaPublica(await entregaCfg(db)), ...(trava ? { trava } : {}) };
   if (Number(req.headers.get("content-length") || 0) > 20000) throw new Erro(413, "pedido grande demais");
   const d = await corpo(), chave = String(d.chave || "");
