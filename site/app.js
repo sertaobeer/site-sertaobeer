@@ -4210,14 +4210,14 @@
     return `<section class="pd pd-${k}"><h3>${tit}${n == null ? "" : ` <i>${n}</i>`}${dir ? `<span>${dir}</span>` : ""}</h3>${linhas.length ? (tudo ? linhas : linhas.slice(0, PD_MAX)).join("") : `<p>${vazio}</p>`}${sobra > 0 ? `<button class="pd-m" type="button" data-pd-tudo="${k}">${tudo ? "Ver menos" : `Ver mais ${sobra}`}</button>` : ""}${avisos.map((a) => `<p class="pd-av">${a}</p>`).join("")}</section>`;
   }
   // v2027.01.02u: no mesmo quadro, os novos (esperando aceitar) em cima e o iFood junto do Zé (pedido do Tálisson, 02/01)
+  // v2027.01.02w: ícone amarelo do Zé e vermelho do iFood em cada pedido (opção 2, escolhida por ele)
   const PD_IF_VELHO = 15 * 60000;
   function htmlPdZe(v) {
     const t = Date.now() + (PG_ADM.rel || 0), p = v && v.pend, i = PG_VD.ifood, r = PG_VD.r;
     const ifOk = !!i && t - i.em < PD_IF_VELHO;
-    const num = (n) => String(n).replace(/(\d{3})(?=\d)/g, "$1 ");
     const l = [
-      ...(p ? p.sep : []).map((x) => ({ ...x, tit: x.cl || "Cliente", sub: x.nv ? x.tipo : x.ate ? `Retirada até ${hhmm(new Date(x.ate).toISOString())}` : x.tipo, rod: `Zé ${num(x.n)}` })),
-      ...(ifOk ? i.pend : []).map((x) => ({ ...x, tit: `iFood ${x.n}`, sub: `${x.nv ? "" : "Confirmado "}${hhmm(new Date(x.de).toISOString())}`, rod: "" })),
+      ...(p ? p.sep : []).map((x) => ({ ...x, pl: "ze", tit: x.cl || "Cliente", sub: x.nv ? esc(x.tipo) : x.ate ? `Retira <span>até </span>${hhmm(new Date(x.ate).toISOString())}` : esc(x.tipo), rod: String(x.n) })),
+      ...(ifOk ? i.pend : []).map((x) => ({ ...x, pl: "ifood", tit: `Nº ${x.n}`, sub: x.nv ? hhmm(new Date(x.de).toISOString()) : `Confirmado <span>${hhmm(new Date(x.de).toISOString())}</span>`, rod: "" })),
     ]
       .map((x) => ({ ...x, resta: (x.ate || (x.de || t) + 600000) - t }))
       .sort((a, b) => (b.nv || 0) - (a.nv || 0) || a.resta - b.resta);
@@ -4227,7 +4227,7 @@
       p ? "" : !v ? "Lendo o Zé" : v.ligado === false ? "Falta o login do Seu Zé" : "Não consegui ler o Zé agora",
       ifOk ? `iFood lido às ${hhmm(new Date(i.em).toISOString())}` : !r ? (PG_VD.falhou ? "Não consegui ler o iFood agora" : "Lendo o iFood") : r.ifood.vivo ? "iFood sem leitura nova" : "iFood sem sinal do computador da loja",
     ].filter(Boolean);
-    return pdQuadro("ze", "Zé e iFood", p || ifOk ? l.length : null, dir, l.map((x) => `<div class="pd-l${x.nv ? " nv" : ""}"><span><b>${esc(x.tit)}</b><small>${x.nv ? `<em>Novo</em>${x.sub ? " " + esc(x.sub) : ""}` : esc(x.sub)}</small>${x.rod ? `<small>${esc(x.rod)}</small>` : ""}</span>${x.ate ? pdExpira(x.ate, t, x.nv ? 3 : 59) : x.de ? pdDez(x.de, t) : ""}</div>`),
+    return pdQuadro("ze", "Zé e iFood", p || ifOk ? l.length : null, dir, l.map((x) => `<div class="pd-l pl-${x.pl}${x.nv ? " nv" : ""}"><img src="/marcas/${x.pl}-icone.png" alt="${x.pl === "ze" ? "Zé" : "iFood"}" width="30" height="30"><span><b>${esc(x.tit)}</b><small>${x.nv ? `<em>Novo</em>${x.sub ? " " + x.sub : ""}` : x.sub}</small>${x.rod ? `<small>${esc(x.rod)}</small>` : ""}</span>${x.ate ? pdExpira(x.ate, t, x.nv ? 3 : 59) : x.de ? pdDez(x.de, t) : ""}</div>`),
       p && ifOk ? "Nenhum pedido agora" : p ? "Nenhum do Zé agora" : ifOk ? "Nenhum do iFood agora" : "Sem leitura agora", avisos);
   }
   function htmlPdNossos() {
