@@ -26,7 +26,7 @@
   function nova(tipo) {
     var a = new Uint8Array(16);
     crypto.getRandomValues(a);
-    return { tipo: tipo, passo: 1, itens: [], escolha: {}, novo: "", forma: "", duas: null, base: { i: 0, txt: "" }, deu: "", pedido: "", cliente: "", q: "", chave: Array.from(a, function (x) { return x.toString(16).padStart(2, "0"); }).join("") };
+    return { tipo: tipo, passo: 1, itens: [], novo: "", forma: "", duas: null, base: { i: 0, txt: "" }, deu: "", pedido: "", cliente: "", q: "", chave: Array.from(a, function (x) { return x.toString(16).padStart(2, "0"); }).join("") };
   }
   // v2026.12.31a: vagas no balcão (31d: dez). O pedido guardado fica aberto na vaga, em todos os aparelhos, até a baixa. O que ainda está sendo montado fica só neste aparelho (vagas)
   function chaveVagas() { var s = sessao(); return s ? "vd-vagas-" + s.u.id : ""; }
@@ -326,22 +326,15 @@
     if (v.tipo !== "balcao" || !p || p % 50 === 0) return 0;
     return [100, 50, 10].map(function (n) { return Math.ceil(p / n) * n; }).find(function (c) { return c > p && c - p <= 30; }) || 0;
   }
-  // os dois preços lado a lado, com nome: primeiro o sugerido, que já vem marcado (pedido do Tálisson, 30/12), depois o da loja (Linx). ligado = 0 loja, 1 sugerido, -1 nenhum
-  function htmlPrecos(cod, nome, ligado, onde) {
-    var i = { cod: cod };
-    return '<div class="vd-dois" role="group" aria-label="Preço de ' + esc(nome) + '">' + [["Sugerido", sugestao(i), 1], ["Loja", cent(porCod[cod][3]), 0]].map(function (p) {
-      var n = p[2];
-      return '<button type="button" data-vd-' + onde + '="' + n + '" data-cod="' + esc(cod) + '" aria-pressed="' + (ligado === n) + '"><small>' + p[0] + "</small>" + brl(p[1]) + "</button>";
-    }).join("") + "</div>";
-  }
+  // v2027.01.02p (Tálisson, 02/01): "deixe apenas o preço do site, o do Linx a gente vê apenas no Linx". A diferença continua indo para o Linx, só não aparece na tela
   function num(c) { return (c / 100).toFixed(2).replace(".", ","); }
   function htmlAviso(i) {
     var f = faixa(i);
-    return i.ruim ? '<span class="r">Só de ' + brl(f[0]) + " a " + brl(f[1]) + "</span>" : "<span>" + (i.aj ? "No Linx " + brl(cent(porCod[i.cod][3])) + ". " + (i.aj < 0 ? "Desconto" : "Acréscimo") + " de " + brl(Math.abs(i.aj)) + (i.q > 1 ? " em cada" : "") : "De " + brl(f[0]) + " a " + brl(f[1])) + "</span>";
+    return i.ruim ? '<span class="r">Só de ' + brl(f[0]) + " a " + brl(f[1]) + "</span>" : "<span>De " + brl(f[0]) + " a " + brl(f[1]) + "</span>";
   }
   function htmlPreco(i, nome) {
-    var c = esc(i.cod);
-    return '<div class="vd-pr"><label for="vd-p-' + c + '">Preço da unidade</label><div class="vd-q"><button type="button" data-vd-cent="-10" data-cod="' + c + '" aria-label="10 centavos a menos em ' + esc(nome) + '">−</button><input id="vd-p-' + c + '" inputmode="decimal" autocomplete="off" maxlength="7" data-vd-preco="' + c + '" value="' + (i.ruim ? esc(i.txt) : num(preco(i))) + '"><button type="button" data-vd-cent="10" data-cod="' + c + '" aria-label="10 centavos a mais em ' + esc(nome) + '">+</button></div><small data-vd-av="' + c + '" role="status">' + htmlAviso(i) + "</small>" + (sugestao(i) ? htmlPrecos(i.cod, nome, i.ruim ? -1 : !i.aj ? 0 : preco(i) === sugestao(i) ? 1 : -1, "usa") : i.aj ? '<button class="vd-link" type="button" data-vd-usa="0" data-cod="' + c + '">Voltar a ' + brl(cent(porCod[i.cod][3])) + "</button>" : "") + "</div>";
+    var c = esc(i.cod), normal = sugestao(i) || cent(porCod[i.cod][3]);
+    return '<div class="vd-pr"><label for="vd-p-' + c + '">Preço da unidade</label><div class="vd-q"><button type="button" data-vd-cent="-10" data-cod="' + c + '" aria-label="10 centavos a menos em ' + esc(nome) + '">−</button><input id="vd-p-' + c + '" inputmode="decimal" autocomplete="off" maxlength="7" data-vd-preco="' + c + '" value="' + (i.ruim ? esc(i.txt) : num(preco(i))) + '"><button type="button" data-vd-cent="10" data-cod="' + c + '" aria-label="10 centavos a mais em ' + esc(nome) + '">+</button></div><small data-vd-av="' + c + '" role="status">' + htmlAviso(i) + "</small>" + (i.ruim || preco(i) !== normal ? '<button class="vd-link" type="button" data-vd-usa="' + (sugestao(i) ? 1 : 0) + '" data-cod="' + c + '">Voltar a ' + brl(normal) + "</button>" : "") + "</div>";
   }
   function ajuste(x) { return x[4] ? ", " + (x[4] < 0 ? "desconto" : "acréscimo") + " de " + brl(Math.abs(x[4])) + (x[2] > 1 ? " em cada" : "") : ""; }
   // "10", "10,5", "10.50" e "1.000,00" viram centavos; vazio = 0; texto que não é valor = -1
@@ -408,7 +401,7 @@
 
   /* ---------- telas ---------- */
   function lido() { var s = d.quando; return s ? s.slice(8, 10) + "/" + s.slice(5, 7) + " às " + s.slice(11, 16) : ""; }
-  function htmlItensDe(x) { return x.itens.map(function (i) { return i[2] + " " + esc(i[1]) + ajuste(i); }).join(", "); }
+  function htmlItensDe(x) { return x.itens.map(function (i) { return i[2] + " " + esc(i[1]); }).join(", "); }
   // o programinha manda os avisos sem acento
   function acento(t) { return t.replace(/\bJa\b/g, "Já").replace(/\bNao\b/g, "Não").replace(/\bnao\b/g, "não").replace(/\bja\b/g, "já").replace(/e diferente/g, "é diferente").replace(/esta (livre|na tela)/g, "está $1").replace(/de baixa a mao/g, "dê baixa à mão"); }
   function noLinx(x) { return x.envio === "registrada" || baixando(x); }
@@ -506,7 +499,7 @@
     return '<ul class="vd-ach">' + l.map(function (p) {
       var c = esc(p[0]), ja = v.itens.find(function (i) { return i.cod === p[0]; }), s = sugestao({ cod: p[0] });
       return "<li>" + F.html(p[0], p.f) + '<span class="vd-nm">' + esc(p.f.nome) + "<small" + (p[2] > 0 ? "" : ' class="r"') + ">" + (p[2] > 0 ? "Estoque: " + String(p[2]).replace(".", ",") : "Sem estoque no Linx") + '</small></span><div class="vd-esc">' +
-        (!p[3] ? '<small class="r">Sem preço no Linx</small>' : ja ? '<span class="vd-ja">Já na venda: ' + ja.q + " x " + brl(preco(ja)) + "</span>" : s ? htmlPrecos(p[0], p[1], v.escolha[p[0]] ? 0 : 1, "esc") : "<b>" + brl(cent(p[3])) + "</b>") +
+        (!p[3] ? '<small class="r">Sem preço no Linx</small>' : ja ? '<span class="vd-ja">Já na venda: ' + ja.q + " x " + brl(preco(ja)) + "</span>" : "<b>" + brl(s || cent(p[3])) + "</b>") +
         '<button class="vd-mais1" type="button" data-vd-add="' + c + '"' + (p[3] ? "" : " disabled") + ' aria-label="' + (ja ? "Mais 1 de " : "Adicionar ") + esc(p[1]) + '">' + (ja ? "Mais 1" : "Adicionar") + "</button></div></li>";
     }).join("") + "</ul>";
   }
@@ -515,7 +508,7 @@
   function htmlCartao(p) {
     var c = esc(p[0]), i = v.itens.find(function (y) { return y.cod === p[0]; }), s = sugestao({ cod: p[0] }), n = esc(p.f.nome);
     return '<li data-c="' + c + '">' + F.html(p[0], p.f) + '<span class="vd-nm">' + n + "<small" + (p[2] > 0 ? "" : ' class="r"') + ">" + (p[2] > 0 ? "Estoque: " + String(p[2]).replace(".", ",") : "Sem estoque no Linx") + (p.off ? "<br>Desativado na Loja" : "") + "</small></span>" +
-      (!p[3] ? '<small class="r">Sem preço no Linx</small>' : i ? "<b>" + brl(preco(i)) + "</b>" : s ? htmlPrecos(p[0], p.f.nome, v.escolha[p[0]] ? 0 : 1, "esc") : "<b>" + brl(cent(p[3])) + "</b>") +
+      (!p[3] ? '<small class="r">Sem preço no Linx</small>' : i ? "<b>" + brl(preco(i)) + "</b>" : "<b>" + brl(s || cent(p[3])) + "</b>") +
       (i ? '<div class="vd-q"><button type="button" data-vd-qm="-1" data-cod="' + c + '" aria-label="' + (i.q === 1 ? "Tirar " : "Um a menos de ") + n + '">−</button><output>' + i.q + '</output><button type="button" data-vd-qm="1" data-cod="' + c + '" aria-label="Um a mais de ' + n + '">+</button></div>' :
         '<button class="vd-poe" type="button" data-vd-qm="1" data-cod="' + c + '"' + (p[3] ? "" : " disabled") + ' aria-label="Adicionar ' + n + '">Adicionar</button>') + "</li>";
   }
@@ -616,7 +609,7 @@
   function htmlTeste(x) { return adm() && x.por === "QR Code" ? '<button class="vd-link" type="button" data-vd-teste="' + x.id + '">Era teste, apagar pedido</button>' : ""; }
   function podeFalta(x) { return x.por === "QR Code" && !x.pagos && !/^(pegou|rota|entregue)$/.test((ent(x) || {}).estado || ""); }
   function pede(x) { return x.envio === "registrada" && x.tipo === "balcao"; }
-  // v2027.01.02p (Tálisson, 02/01): a conta do pedido. Cada produto com foto, quantidade x preço do site e subtotal; embaixo, o total.
+  // v2027.01.02q (Tálisson, 02/01): a conta do pedido. Cada produto com foto, quantidade x preço do site e subtotal; embaixo, o total.
   // O preço do Linx não aparece aqui ("o do Linx a gente vê apenas no Linx"); a diferença fica só em Lançar à mão, para quem vai digitar
   function htmlConta(x) {
     var un = 0, soma = 0, taxa = 0;
@@ -772,17 +765,17 @@
       else if (vista === "montar" && $("#vd-total") && $("#vd-total").textContent !== brl(total())) pinta("#vd-q");
     }, function (e) { if (vista === "inicio" || !d) falha(frase(e)); });
   }
-  // produto novo entra com o preço sugerido, a não ser que a pessoa tenha marcado o da loja; o que já está na venda mantém o preço
-  function acrescenta(cod, loja) {
-    var i = { cod: cod, q: 1 }, s = porCod[cod][3] && !loja ? sugestao(i) : 0;
+  // produto novo entra com o preço do site; o que já está na venda mantém o preço
+  function acrescenta(cod) {
+    var i = { cod: cod, q: 1 }, s = porCod[cod][3] ? sugestao(i) : 0;
     if (s) i.aj = s - cent(porCod[cod][3]);
     v.itens.push(i);
   }
-  function por(cod, loja) {
+  function por(cod) {
     var i = v.itens.find(function (x) { return x.cod === cod; });
     if (i) i.q = Math.min(999, i.q + 1);
-    else acrescenta(cod, loja);
-    v.q = ""; v.escolha = {}; erro = ""; v.novo = cod; cesta = true;
+    else acrescenta(cod);
+    v.q = ""; erro = ""; v.novo = cod; cesta = true;
     pinta("#vd-q");
     v.novo = "";
     var m = $("#modal"); if (m) m.scrollTop = 0;
@@ -908,11 +901,11 @@
     }).catch(function (e) { falha(frase(e)); });
     else if (x.vdCopia) navigator.clipboard.writeText(x.vdCopia).then(function () { b.classList.add("ok"); b.textContent = "Copiado"; setTimeout(function () { b.textContent = x.vdCopia; }, 1200); }, function () {});
     else if (x.vdTira) tira(v.itens.find(function (y) { return y.cod === x.vdTira; }));
-    else if (x.vdLimpa !== undefined) { v.q = ""; v.escolha = {}; pinta(); }
-    else if (x.vdAdd) por(x.vdAdd, v.escolha[x.vdAdd]);
+    else if (x.vdLimpa !== undefined) { v.q = ""; pinta(); }
+    else if (x.vdAdd) por(x.vdAdd);
     else if (x.vdQm) {
       var qi = v.itens.find(function (y) { return y.cod === x.cod; });
-      if (!qi) acrescenta(x.cod, v.escolha[x.cod]);
+      if (!qi) acrescenta(x.cod);
       else if (qi.q + Number(x.vdQm) < 1) v.itens = v.itens.filter(function (y) { return y !== qi; });
       else qi.q = Math.min(999, qi.q + Number(x.vdQm));
       if (erro) { erro = ""; $("#vd-erro").hidden = true; }
@@ -923,8 +916,6 @@
       $('[data-vd-tp="' + tipo + '"]').focus({ preventScroll: true });
       var vt = $(".vd-vit").getBoundingClientRect().top; if (vt < 0) $("#modal").scrollTop += vt;
     }
-    else if (x.vdEsc && b.closest(".vd-gr")) { v.escolha[x.cod] = x.vdEsc === "0"; refaz(x.cod, '[data-vd-esc="' + x.vdEsc + '"]'); }
-    else if (x.vdEsc) { v.escolha[x.cod] = x.vdEsc === "0"; $("#vd-ach").innerHTML = htmlAchados(); var ec = $('[data-vd-esc="' + x.vdEsc + '"][data-cod="' + x.cod + '"]'); if (ec) ec.focus({ preventScroll: true }); }
     else if (x.vdMais) {
       var i = v.itens.find(function (y) { return y.cod === x.cod; });
       if (i.q + Number(x.vdMais) < 1) return tira(i);
@@ -1060,7 +1051,7 @@
       if (ev.key !== "Enter" || ev.target.id !== "vd-q") return;
       ev.preventDefault();
       var t = v.q.trim(), l = achar(t);
-      if (porCod[t]) por(t, v.escolha[t]); else if (l.length === 1 && l[0][3]) por(l[0][0], v.escolha[l[0][0]]);
+      if (porCod[t]) por(t); else if (l.length === 1 && l[0][3]) por(l[0][0]);
     });
     div.addEventListener("change", function (ev) {
       var tq = ev.target.dataset.vdTq;

@@ -648,7 +648,7 @@ h4.vd-gr span { display: inline-grid; place-items: center; min-width: 24px; heig
 .vd-pgs b { font-weight: 700; font-variant-numeric: tabular-nums; }
 .vd-pgs .t b { font-weight: 800; }
 .vd-kc.pago .vd-pgs { background: #fff; }
-/* v2027.01.02p: conta do pedido, produto por produto */
+/* v2027.01.02q: conta do pedido, produto por produto */
 .modal .vd ul.vd-conta li { align-items: flex-start; padding: 10px 0; }
 .vd .vd-conta li > span.foto { flex: none; width: 44px; height: 52px; display: grid; place-items: center; }
 .vd .vd-conta li > span.foto + span { flex: 1; min-width: 0; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
