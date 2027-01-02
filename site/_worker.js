@@ -9829,6 +9829,21 @@ async function zvEntregas(env, antes, t) {
   return { out, faltou };
 }
 const ZV_ABERTOS = "query sellerActiveOrders { activeOrders { number status delivery { courier { email } } } }";
+// v2027.01.02s: pedidos em separação no painel. Mesmos campos da tela Pedidos Pendentes do Seu Zé (elapsedTime = segundos desde que o pedido entrou)
+const ZV_ABERTOS2 = "query sellerActiveOrders { activeOrders { number status date elapsedTime customer { name } delivery { type courier { email } } } }";
+const ZV_EXPIRA = 59 * 60000; // retirada aceita: o Seu Zé mostra "até" 59 minutos depois do pedido
+// só espelho: aceitos que ainda não saíram da loja (é assim que o Seu Zé monta a coluna "Em separação")
+function zvSeparacao(abertos, t) {
+  const sep = [];
+  for (const o of abertos) {
+    if (!["POC_ACCEPTED", "DM_ACCEPTED"].includes(o.status)) continue;
+    const dt = zeHoraLocal(o.date), pedido = dt ? msDe(dt) : null, tipo = (o.delivery && o.delivery.type) || "";
+    const de = o.elapsedTime != null && Number.isFinite(Number(o.elapsedTime)) ? t - Number(o.elapsedTime) * 1000 : pedido;
+    sep.push({ n: String(o.number || ""), cl: String((o.customer && o.customer.name) || "").trim().split(/\s+/)[0].slice(0, 20), tipo: ZE_ENTREGA[tipo] || "", de, ...(tipo === "PICKUP" && pedido ? { ate: pedido + ZV_EXPIRA } : {}) });
+  }
+  const conta = (...l) => abertos.filter((o) => l.includes(o.status)).length;
+  return { sep: sep.slice(0, 60), novos: conta("PENDING", "TRANSFERED"), rua: conta("DM_PICKED_UP", "DM_EN_ROUTE") };
+}
 const ZV_METAS = {
   tenMinutesDeliveryReleaseRate: "Liberação em 10 minutos",
   idealPortfolioRate: "Portfólio ideal",
@@ -9962,7 +9977,10 @@ async function zvAtualizar(db, env, idadeMs) {
   const t = Date.now();
   if (t - (d.em || 0) < idadeMs || t < (d.esperarAte || 0)) return d;
   try {
-    const abertos = (await zvChamar(env, ZV_ABERTOS, {})).activeOrders || [];
+    // se o Zé recusar os campos novos, o quadro dos motoqueiros continua com a pergunta antiga
+    let completo = true;
+    const abertos = (await zvChamar(env, ZV_ABERTOS2, {}).catch(() => ((completo = false), zvChamar(env, ZV_ABERTOS, {})))).activeOrders || [];
+    d.pend = completo ? zvSeparacao(abertos, t) : null;
     const rota = {};
     for (const o of abertos) {
       const q = String((o.delivery && o.delivery.courier && o.delivery.courier.email) || "").trim().toLowerCase();
@@ -10049,6 +10067,8 @@ async function zeVivo(db, env) {
     ligado: true,
     em: d.em || null,
     velho,
+    t,
+    pend: velho ? null : d.pend || null, // v2027.01.02s: em separação agora (sem valor de venda)
     erro: d.erro || null,
     agora: velho ? [] : Object.keys(d.rota || {}),
     loja: velho ? [] : loja.map((q) => ({ q, nome: nomeDe(q), ...zvOnde(d, q, t) })),
@@ -10127,6 +10147,20 @@ async function vvLerApp(db, dia) {
     return null; // o painel continua com o Zé e o iFood
   }
 }
+// v2027.01.02s: pedidos da nossa plataforma (QR Code e Vender) ainda não marcados como pagos. Fica de fora o que já está recebendo a baixa no caixa.
+async function vvNaoPagos(db) {
+  try {
+    await venderTabela(db);
+    const l = (await db.prepare("SELECT v.id, v.cliente, v.centavos, v.recebeu, v.criado_em, e.id AS ent FROM vendas_montadas v LEFT JOIN pedido_entrega e ON e.id=v.id WHERE v.status='esperando' AND v.tipo='balcao' AND v.envio NOT IN ('bfila','bmontando') AND NOT (v.junto IS NOT NULL AND v.envio IN ('fila','montando')) ORDER BY v.id LIMIT 200").all()).results || [];
+    return l.map((v) => {
+      const ja = v.recebeu ? JSON.parse(v.recebeu).reduce((a, p) => a + p[1], 0) : 0;
+      return { id: v.id, cl: String(v.cliente || "").slice(0, 40), ent: !!v.ent, falta: (v.centavos - ja) / 100, ja: ja / 100, de: msDe(v.criado_em) };
+    }).filter((v) => v.falta > 0);
+  } catch (e) {
+    console.log("não pagos no painel:", String((e && e.message) || e).slice(0, 200));
+    return null;
+  }
+}
 // v2027.01.02g: GET /api/vendas/app?de=&ate= (só administrador): vendas do nosso app somadas por dia, para o filtro do painel. Mesmas regras de vvLerApp.
 async function vendasAppDias(db, sessao, url) {
   const de = String(url.searchParams.get("de") || ""), ate = String(url.searchParams.get("ate") || "");
@@ -10155,7 +10189,7 @@ async function vendasVivo(db, env, url) {
   const dia = String(url.searchParams.get("dia") || "");
   const dif = (msDe(agora().slice(0, 10) + "T12:00:00") - msDe(dia + "T12:00:00")) / 86400000;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || !(dif >= 0 && dif <= 1)) throw new Erro(400, "dia inválido");
-  const [app, ze, lista, pedido, visto, estado] = await Promise.all([vvLerApp(db, dia), zvLigado(env) ? umPorVez("vendas", 20000, () => vvLerZe(db, env, dia)) : null, lerMeta(db, IV_CHAVE), lerMeta(db, "ifoodped_pedido"), lerMeta(db, "ifoodped_visto"), lerMeta(db, "ifoodped_estado")]);
+  const [naoPagos, app, ze, lista, pedido, visto, estado] = await Promise.all([vvNaoPagos(db), vvLerApp(db, dia), zvLigado(env) ? umPorVez("vendas", 20000, () => vvLerZe(db, env, dia)) : null, lerMeta(db, IV_CHAVE), lerMeta(db, "ifoodped_pedido"), lerMeta(db, "ifoodped_visto"), lerMeta(db, "ifoodped_estado")]);
   const t = Date.now();
   const vivo = !!visto && t - msDe(visto.em) < 7 * 60000;
   // v2026.12.29i: pedido de botão que ainda está sendo atendido não é trocado (antes, depois de 5 min o painel apagava o pedido da equipe)
@@ -10164,6 +10198,8 @@ async function vendasVivo(db, env, url) {
   const l = lista && lista.dia === dia ? lista : null;
   return {
     app,
+    naoPagos,
+    t,
     ze: ze && ze.dia === dia ? { em: ze.em || null, n: ze.n, ret: ze.ret, total: ze.total, andamento: ze.andamento, canc: ze.canc, ents: ze.ents, erro: ze.erro || null } : null,
     ifood: {
       vivo,
