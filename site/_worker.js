@@ -280,7 +280,8 @@ function validarSenhaNova(senha) {
 async function sessaoAtual(db, req) {
   const token = decodeURIComponent(req.headers.get("x-sessao") || "");
   if (!token) throw new Erro(401, "faça login");
-  const s = await db.prepare("SELECT func_id, nome, admin, expira_em FROM sessoes WHERE token=?").bind(token).first();
+  // v2027.01.02a: sessão e pessoa na mesma pergunta. O banco fica longe do Brasil e cada pergunta a mais atrasa todo toque no site
+  const s = await db.prepare("SELECT s.func_id, s.nome, s.admin, s.expira_em, f.id AS f_id, f.ativo AS f_ativo, f.admin AS f_admin, f.pin_hash AS f_pin FROM sessoes s LEFT JOIN funcionarios f ON f.id = s.func_id WHERE s.token=?").bind(token).first();
   if (!s || s.expira_em < agora()) {
     if (s) await db.prepare("DELETE FROM sessoes WHERE token=?").bind(token).run();
     throw new Erro(401, "sessão expirada");
@@ -292,7 +293,7 @@ async function sessaoAtual(db, req) {
   let admin = !!s.admin,
     semSenha = false;
   if (s.func_id) {
-    const f = await db.prepare("SELECT ativo, admin, pin_hash FROM funcionarios WHERE id=?").bind(s.func_id).first();
+    const f = s.f_id == null ? null : { ativo: s.f_ativo, admin: s.f_admin, pin_hash: s.f_pin };
     if (!f || !f.ativo) {
       await db.prepare("DELETE FROM sessoes WHERE token=?").bind(token).run();
       throw new Erro(401, "usuário desativado");
@@ -8786,9 +8787,14 @@ async function api(req, env, url) {
 
   if (metodo === "GET") {
     if (caminho === "/api/estado") {
-      const e = await estado(db, String(url.searchParams.get("desde") || ""));
-      e.eu = { id: sessao.id, nome: sessao.nome, admin: sessao.admin, semSenha: sessao.semSenha, motoboys: await mbPode(db, sessao), semMes: sessao.admin && (await semMesQuem(db)).includes(sessao.id) };
-      if (sessao.admin) e.senhaPedidos = Object.values((await lerMeta(db, "senha_pedidos")) || {}).map((p) => p.nome);
+      const [e, motoboys, semMes, pedidosSenha] = await Promise.all([
+        estado(db, String(url.searchParams.get("desde") || "")),
+        mbPode(db, sessao),
+        sessao.admin ? semMesQuem(db) : [],
+        sessao.admin ? lerMeta(db, "senha_pedidos") : null,
+      ]);
+      e.eu = { id: sessao.id, nome: sessao.nome, admin: sessao.admin, semSenha: sessao.semSenha, motoboys, semMes: sessao.admin && semMes.includes(sessao.id) };
+      if (sessao.admin) e.senhaPedidos = Object.values(pedidosSenha || {}).map((p) => p.nome);
       return e;
     }
     if (caminho === "/api/versao") {
@@ -11842,12 +11848,13 @@ async function entNoVivo(db, d, t) {
 
 // ------------------------------------------------------------ entrada
 const SEGURANCA = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" };
-// v2026.12.31e: o navegador guarda os arquivos do site em vez de perguntar por todos a cada abertura. Quem publica (publicar.yml) troca
-// "sem-versao" pelo código da publicação aqui e no ?v= das páginas; só guarda quando os dois são iguais, então publicação nova vale na hora
-const SITE_VERSAO = "sem-versao";
+// v2026.12.31e: o navegador guarda os arquivos do site em vez de perguntar por todos a cada abertura.
+// v2027.01.02a: cada arquivo tem o seu código (feito do conteúdo, na publicação: .github/versoes.mjs), então publicar uma tela não faz
+// baixar de novo o site inteiro. Só guarda quando o ?v= da página é o do arquivo no ar, para a publicação nova valer na hora
+const SITE_ARQUIVOS = {};
 function guardaPor(url) {
   const v = url.searchParams.get("v");
-  if (v && v === SITE_VERSAO) return "public, max-age=31536000, immutable";
+  if (v && Object.hasOwn(SITE_ARQUIVOS, url.pathname) && v === SITE_ARQUIVOS[url.pathname]) return "public, max-age=31536000, immutable";
   if (/^\/(pedido-fotos|icones|zxing)\//.test(url.pathname) || url.pathname === "/xlsx.full.min.js") return "public, max-age=86400";
   return "no-cache";
 }
