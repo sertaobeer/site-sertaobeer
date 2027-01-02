@@ -343,9 +343,9 @@ body:not(.vd-pode) .pb-vender { display: none; }
 @media (min-width: 1001px) { .vd-tb { justify-items: start; } .vd-td { max-width: 560px; } }
 .vd .vd-nt { margin: 18px 0 8px; }
 .vd-novas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.vd-vaga { display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 0; min-height: 46px; padding: 6px 10px; border: 1px dashed #b9b9c0; border-radius: 10px; background: none; color: var(--muted); font: inherit; font-size: 13.5px; cursor: pointer; }
-.vd-vaga i { font-style: normal; font-size: 20px; font-weight: 400; line-height: 1; }
-@media (hover: hover) { .vd-kt:hover { background: #f7f7f8; } .vd-kp button:hover { background: #f1f1f3; } .vd-kp button.k:hover { background: #33333a; } .vd-vaga:hover { border-color: #0e0e10; color: #0e0e10; } }
+.vd-vaga { display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; min-height: 64px; padding: 8px 16px; border: 0; border-radius: 12px; background: #0e0e10; color: #ffcc00; font: inherit; font-size: 21px; font-weight: 800; letter-spacing: -.02em; cursor: pointer; }
+.vd-vaga i { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #ffcc00; color: #0e0e10; font-style: normal; font-size: 26px; font-weight: 700; line-height: 1; }
+@media (hover: hover) { .vd-kt:hover { background: #f7f7f8; } .vd-kp button:hover { background: #f1f1f3; } .vd-kp button.k:hover { background: #33333a; } .vd-vaga:hover { background: #2a2a30; } }
 @media (pointer: coarse) { .vd-kp button { min-height: 42px; } }
 .vd-if { min-height: 44px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .vd-cli { font-size: 17px; font-weight: 700; }
@@ -478,8 +478,6 @@ body:not(.vd-pode) .pb-vender { display: none; }
 .vd-kt .m em { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-size: 14px; font-weight: 700; }
 .vd-kt small { font-size: 13px; }
 .vd-kt .p { font-size: 14.5px; }
-.vd-vagas .vd-vaga { min-height: 54px; border-width: 1.5px; font-size: 16px; font-weight: 600; color: var(--ink); }
-.vd-vagas .vd-vaga i { font-size: 24px; }
 .vd-tiles { display: flex; flex-wrap: wrap; }
 .vd-tiles > .vd-tile { flex: 1 1 124px; }
 .vd-tiles > .vd-parar { flex: 1 1 100%; }
@@ -494,7 +492,6 @@ body:not(.vd-pode) .pb-vender { display: none; }
   .modal:has(.vd-atz) .pg-at { display: none !important; }
   .vd-bar .vd-ifs { order: 2; grid-template-columns: 1fr 1fr; margin-top: 6px; }
   .vd-tdb { width: 100%; }
-  .vd-vagas .vd-vaga { order: -1; grid-column: 1 / -1; min-height: 48px; }
   .vd-kt { padding: 12px 14px 10px; }
   .vd-kp { margin: 0 14px; }
   .vd-tiles > .vd-tile.verde { flex-basis: 100%; }
@@ -508,24 +505,12 @@ body:not(.vd-pode) .pb-vender { display: none; }
   .vd-lst #vd-t { margin: 0; font-size: 24px; }
   .vd-if { min-height: 44px; border-color: #c9cdd3; border-radius: 10px; }
   .vd-vagas { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-  /* Novo cliente ocupa o que sobrar da última fileira */
-  .vd-vaga:nth-child(3n + 1) { grid-column: span 3; }
-  .vd-vaga:nth-child(3n + 2) { grid-column: span 2; }
 }
 @media (min-width: 1240px) {
   .vd-vagas { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .vd-vagas .vd-vaga:nth-child(n) { grid-column: auto; }
-  .vd-vagas .vd-vaga:nth-child(4n + 1) { grid-column: span 4; }
-  .vd-vagas .vd-vaga:nth-child(4n + 2) { grid-column: span 3; }
-  .vd-vagas .vd-vaga:nth-child(4n + 3) { grid-column: span 2; }
 }
 @media (min-width: 1700px) {
   .vd-vagas { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .vd-vagas .vd-vaga:nth-child(n) { grid-column: auto; }
-  .vd-vagas .vd-vaga:nth-child(5n + 1) { grid-column: span 5; }
-  .vd-vagas .vd-vaga:nth-child(5n + 2) { grid-column: span 4; }
-  .vd-vagas .vd-vaga:nth-child(5n + 3) { grid-column: span 3; }
-  .vd-vagas .vd-vaga:nth-child(5n + 4) { grid-column: span 2; }
 }
 
 /* v2027.01.01zc: loja aberta ou fechada no aplicativo do cliente */

@@ -10085,6 +10085,16 @@ function venderRecebido(d, pagos, forma, centavos) {
   if (recebido && recebido < emDinheiro) throw new Erro(400, "o valor que o cliente deu é menor que a parte em dinheiro");
   return recebido;
 }
+// v2027.01.01zy (Tálisson, 01/01): o programinha (11.4) viu no Linx um preço diferente do nosso. O pedido feito entra pelo preço combinado, e os próximos já saem com o preço novo
+async function venderPrecoNovo(db, txt) {
+  const novo = new Map(String(txt).slice(0, 2000).split(";").map((x) => x.split("=")).filter((x) => x[0] && /^\d{1,6}$/.test(x[1] || "") && Number(x[1]) > 0));
+  const m = novo.size ? await db.prepare("SELECT valor FROM meta WHERE chave='estoque_linx'").first() : null;
+  if (!m) return;
+  const e = JSON.parse(m.valor);
+  for (const x of e.itens || []) if (novo.has(x[0])) x[3] = Number(novo.get(x[0])) / 100;
+  // só grava se ninguém leu o Linx no meio do caminho
+  await db.prepare("UPDATE meta SET valor=? WHERE chave='estoque_linx' AND valor=?").bind(JSON.stringify(e), m.valor).run();
+}
 // v2027.01.01zu (Tálisson, 01/01): o que o cliente já pagou, uma ou mais partes. recebeu = [[forma, valor, quanto deu em dinheiro (0 = certo), quem recebeu, hora]]
 // O app do cliente, o papel e o motoqueiro leem daqui. Quando as partes fecham o total, a forma e o troco da venda passam a ser os recebidos, e é isso que vai para o Linx
 function jaRecebeu(v) {
@@ -10734,7 +10744,7 @@ async function venderPrograma(db, req, caminho, d, env) {
     const itens = JSON.parse(v.itens).filter((x) => x[0] !== TAXA_FORA), leva = taxa ? itens.reduce((m, x, i) => ((x[3] || 0) * x[2] > (itens[m][3] || 0) * itens[m][2] ? i : m), 0) : -1, sabe = versao >= VENDER_ACRESCIMO, aj = sabe ? { acrescimo: 0 } : venderAjustes(itens), pagos = v.pagos ? JSON.parse(v.pagos) : null;
     const troco = v.recebido ? ` ${pagos ? "deu " : ""}${venderReais(v.recebido)} troco ${venderReais(v.recebido - venderEmDinheiro(pagos, v.forma, v.centavos))}` : "";
     const paga = pagos ? pagos.map((p) => `${p[0]} ${venderReais(p[1])}${p[0] === "Dinheiro" ? troco : ""}`).join(" + ") : v.forma + troco;
-    return { venda: { id: numLinx(v), tipo: v.tipo, obs: puro(`${aj.acrescimo ? "ACRESCIMO " + venderReais(aj.acrescimo) + " NA BAIXA - " : ""}${v.tipo === "ifood" ? "iFood " + v.pedido : "Balcao"}${taxa ? " - ENTREGA " + venderReais(taxa) : ""} - ${paga} - site ${numLinx(v)}`), nome: v.tipo === "ifood" ? "IFOOD " + v.pedido : "BALCAO", centavos: v.centavos - aj.acrescimo, itens: itens.map((x, i) => ({ cod: x[0], nome: puro(x[1]), q: x[2], desc: sabe ? -(x[4] || 0) : Math.max(0, -(x[4] || 0)), ...(i === leva ? { taxa } : {}) })) } };
+    return { venda: { id: numLinx(v), tipo: v.tipo, obs: puro(`${aj.acrescimo ? "ACRESCIMO " + venderReais(aj.acrescimo) + " NA BAIXA - " : ""}${v.tipo === "ifood" ? "iFood " + v.pedido : "Balcao"}${taxa ? " - ENTREGA " + venderReais(taxa) : ""} - ${paga} - site ${numLinx(v)}`), nome: v.tipo === "ifood" ? "IFOOD " + v.pedido : "BALCAO", centavos: v.centavos - aj.acrescimo, itens: itens.map((x, i) => ({ cod: x[0], nome: puro(x[1]), q: x[2], linx: Math.round((x[3] || 0) * 100), desc: sabe ? -(x[4] || 0) : Math.max(0, -(x[4] || 0)), ...(i === leva ? { taxa } : {}) })) } };
   }
   if (caminho === "/api/robo/vender/papel") {
     const r = await db.prepare("UPDATE vendas_montadas SET papel=?, papel_det=?, papel_ms=? WHERE id=? AND papel='indo' RETURNING id").bind(d.ok === true ? "ok" : "erro", d.ok === true ? null : String(d.det || "A impressora não respondeu.").slice(0, 200), Date.now(), Number(d.id)).first();
@@ -10777,6 +10787,7 @@ async function venderPrograma(db, req, caminho, d, env) {
       vai = ((await lerMeta(db, "vender_caixa")) || {}).nome === x.junto;
       if (!vai) det = "O pedido entrou no Linx, mas o caixa aberto mudou. Falta dar baixa.";
     }
+    if (d.precos) await venderPrecoNovo(db, d.precos).catch(() => {});
     const r = await db.prepare(`UPDATE vendas_montadas SET envio=?, envio_det=?, envio_ms=?, envio_pct=CASE WHEN ? THEN 0 ELSE envio_pct END, envio_passo=NULL WHERE id=? AND envio IN (${vai ? "'montando'" : "'montando','erro'"}) RETURNING id`).bind(vai ? "bfila" : ok ? "registrada" : "erro", det || null, Date.now(), vai ? 1 : 0, id).first();
     const relL = { em: agora(), id, texto: String(d.relatorio || "").slice(0, 60000) };
     await db.batch([sqlMeta(db, "vender_relatorio", relL), sqlMeta(db, "vender_relatorio_lanca", relL)]);

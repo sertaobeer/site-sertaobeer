@@ -267,8 +267,8 @@
       var un = 0, c = n.itens.reduce(function (s, y) { if (!porCod[y.cod]) return s; un += y.q; return s + preco(y) * y.q; }, 0);
       l.push(htmlQuadro('data-vd-vaga="' + i + '"', { nome: n.cliente.trim() || "Sem nome", c: c, selo: !un || n.passo < 2 ? "Escolhendo produtos" : n.passo === 2 ? "Falta o pagamento" : "Falta guardar", cor: "y", itens: n.itens.filter(function (y) { return porCod[y.cod]; }).map(function (y) { return [y.q, nomeCurto(y.cod, porCod[y.cod][1])]; }), pe: '<div class="vd-kp"><p>Não guardado</p><button type="button" data-vd-vaga="' + i + '">Continuar</button></div>' }));
     });
-    // v2027.01.01y: uma vaga livre só, que preenche o resto da última fileira (no celular fica em cima); tocar abre a próxima livre, até dez ao mesmo tempo
-    return (grupos ? '<h4 class="vd-gr">Retirada <span>' + l.length + "</span></h4>" : "") + (l.length ? "" : '<p class="vd-sub">' + (grupos ? "Nenhum pedido de retirada agora." : "Nenhum pedido aberto agora.") + "</p>") + '<div class="vd-vagas">' + l.join("") + (livres.length ? '<button class="vd-vaga" type="button" data-vd-vaga="' + livres[0] + '"><i aria-hidden="true">+</i><span>Novo cliente</span></button>' : "") + "</div>" +
+    // v2027.01.01zz: um botão só, largo e preto, sempre em cima dos pedidos (Tálisson, 01/01); tocar abre a próxima livre, até dez ao mesmo tempo
+    return (livres.length ? '<button class="vd-vaga" type="button" data-vd-vaga="' + livres[0] + '"><i aria-hidden="true">+</i><span>Fazer novo pedido</span></button>' : "") + (grupos ? '<h4 class="vd-gr">Retirada <span>' + l.length + "</span></h4>" : "") + (l.length ? "" : '<p class="vd-sub">' + (grupos ? "Nenhum pedido de retirada agora." : "Nenhum pedido aberto agora.") + "</p>") + '<div class="vd-vagas">' + l.join("") + "</div>" +
       (grupos ? '<h4 class="vd-gr">Delivery <span>' + dl.length + "</span></h4>" + (dl.length ? '<div class="vd-vagas">' + dl.join("") + "</div>" : '<p class="vd-sub">Nenhum pedido para entregar agora.</p>') : "");
   }
   // volta para a tela de montar com a venda pronta. No Linx ainda não: troca a venda. Já no Linx: abre outra só com o que o cliente pediu a mais
@@ -407,8 +407,8 @@
   function podeJunto(x) { return podeDois(x) && (!x.envio || x.envio === "erro"); }
   function podeDois(x) { return d.pc && d.versaoPc >= 9.7 && x.tipo === "balcao" && !!d.caixa && d.caixa.eu; }
   // versão do programinha que dá a baixa completa. Com uma mais velha no caixa, a tela avisa
-  var PC_NOVO = 11.3, PC_TODOS = 10.8;
-  function velho() { return d.pc && d.versaoPc && d.versaoPc < PC_NOVO ? '<p class="vd-teste"><b>Falta abrir a versão ' + PC_NOVO.toFixed(1) + " no computador do caixa.</b> Está ligada a " + Number(d.versaoPc).toFixed(1) + (d.versaoPc < 11.2 ? ", que não põe a taxa de entrega no Linx.</p>" : ", que ainda imprime o QR Code grande.</p>") : ""; }
+  var PC_NOVO = 11.5, PC_TODOS = 10.8;
+  function velho() { return d.pc && d.versaoPc && d.versaoPc < PC_NOVO ? '<p class="vd-teste"><b>Falta abrir a versão ' + PC_NOVO.toFixed(1) + " no computador do caixa.</b> Está ligada a " + Number(d.versaoPc).toFixed(1) + (d.versaoPc < 11.2 ? ", que não põe a taxa de entrega no Linx.</p>" : d.versaoPc < 11.5 ? ", que pode não achar o pedido nas outras páginas do Linx.</p>" : ", que ainda imprime o QR Code grande.</p>") : ""; }
   // baixa é só da Juliana e do Tallyson, no caixa de um ou do outro. Sem saber quem é, "Já dei baixa" fica para todos, como antes
   function podeJa() { return adm() || !d.caixa || !d.caixa.nome || d.caixa.eu; }
   function deQuem() { return !d.pc || !(d.versaoPc >= 9.7) || !d.caixa ? "" : d.caixa.nome ? "Caixa aberto no Linx: " + d.caixa.nome + "." + (d.caixa.eu ? "" : " Só Juliana e Tallyson dão baixa.") : "Não consegui ver no Linx de quem é o caixa. Deixe a tela em Caixa Livre."; }
