@@ -55,7 +55,7 @@
         return '<li class="' + (ab ? "ab" : "") + '"><button type="button" data-qa-foco="' + p.id + '" aria-expanded="' + ab + '"><b>' + esc(p.cliente) + "</b><span>" + (p.alterou ? "Alterado, " : p.entrega ? "Entrega, " : "") + brl(p.centavos) + '</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>' + (ab ? htmlMeio(p) : "") + "</li>";
       }).join("") + "</ol>" + (l.length > ve.length ? '<p class="qa-n2 m">Mais ' + (l.length - ve.length) + " esperando no Vender</p>" : "") + "</div>";
   }
-  // v2027.01.02u (Tálisson, 02/01): todo pedido cancelado, do Zé, do iFood e da nossa plataforma. k = o nosso número, ou z/i + número do Zé e do iFood.
+  // v2027.01.02v (Tálisson, 02/01): todo pedido cancelado, do Zé, do iFood e da nossa plataforma. k = o nosso número, ou z/i + número do Zé e do iFood.
   // Fechado neste computador fica guardado: o nosso com o número negativo, os outros com a própria chave
   var cancelados = [], CANC_COR = { "iFood": "i", "Zé Delivery": "z" };
   function chaveCanc(p) { return typeof p.k === "number" ? -p.k : p.k; }
