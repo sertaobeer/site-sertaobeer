@@ -8295,7 +8295,7 @@ async function zeBuscarPedidos(env, dia, vivo, comForma) {
   return { dia, lidos, exemploData, periodo: period, cookies: cookies.length, diag, diagPag, tipos, desconhecidos, pedidos, total: pedidos.length, entregues: pedidos.filter((p) => p.st === "Entregue").length, buscadoEm: agora() };
 }
 
-// ------------------------------------------------------------ v2027.01.02v (Tálisson, 02/01): todo pedido cancelado avisa no site (Zé, iFood e a nossa plataforma)
+// ------------------------------------------------------------ v2027.01.02z (Tálisson, 02/01): todo pedido cancelado avisa no site (Zé, iFood e a nossa plataforma)
 // O nosso já fica em vendas_montadas. Os do Zé e do iFood entram aqui quando uma leitura encontra, e a chave (z ou i + número) garante um aviso só por pedido.
 // Sem cliente nem produtos do iFood: a extensão não lê dado de cliente.
 let siteOrigem = "", cancTabelaOk = false;
@@ -8436,7 +8436,7 @@ async function roboIfoodPedidosReceber(db, env, req, dados) {
   if (pedido && pedido.em === pedidoEm && pedido.cancelado) return { ok: true, cancelado: true };
   const texto = String(dados.texto || "");
   if (texto.length < 20 || texto.length > 3000000) throw new Erro(400, "texto dos pedidos do iFood inválido");
-  await cancIfood(db, texto); // v2027.01.02v
+  await cancIfood(db, texto); // v2027.01.02z
   // v2026.12.24e: leitura pedida pelo painel: guarda só a última lista, não lança nada nos turnos
   if (pedido && pedido.em === pedidoEm && pedido.auto) {
     await db.batch([
@@ -8645,7 +8645,7 @@ async function dcPorTras(env) {
     const e = est && est.dia === dia ? est : {};
     const t = Date.now();
     const passou = (x) => !x || !x.tentou || t - msDe(x.tentou) >= DC_CADA;
-    // v2027.01.02v: o iFood de 5 em 5 min enquanto a leitura dá certo, para o cancelado avisar logo; com erro, volta aos 15.
+    // v2027.01.02z: o iFood de 5 em 5 min enquanto a leitura dá certo, para o cancelado avisar logo; com erro, volta aos 15.
     // iFood: deixa o pedido; a extensão pega na próxima pergunta. Nunca passa na frente de quem apertou o botão.
     const ped = pedidoCru ? JSON.parse(pedidoCru.valor) : null;
     // v2026.12.29zs: a última leitura dos pedidos falhou e, depois disso, a extensão leu os produtos: o iFood voltou, não espera os 15 min
@@ -8843,6 +8843,7 @@ async function api(req, env, url) {
   // v2026.12.14p: botão "Buscar pedidos agora" (qualquer pessoa logada; só lê)
   if (metodo === "GET" && caminho === "/api/ze/vivo") return zeVivo(db, env); // v2026.12.24c; v2026.12.29p: a equipe também vê (só motoqueiros e metas, sem vendas)
   if (metodo === "GET" && caminho === "/api/vendas/app") { exigirAdmin(sessao); return vendasAppDias(db, sessao, url); } // v2027.01.02g
+  if (metodo === "GET" && caminho === "/api/pedidos/agora") return pedidosAgora(db, url); // v2027.01.02x: a equipe também vê
   if (metodo === "GET" && caminho === "/api/vendas/vivo") { exigirAdmin(sessao); return vendasVivo(db, env, url); } // v2026.12.24e
   if (metodo === "POST" && caminho === "/api/ze/buscar") return zeBuscarPedidos(env, (await corpo()).dia);
   if (metodo === "POST" && caminho === "/api/ifood/buscar") return ifoodPedidosPedir(db, usuario, await corpo());
@@ -9878,7 +9879,7 @@ async function zvEntregas(env, antes, t) {
     for (const o of lote) achados.set(String(o.number), o);
     if (!lote.length || achados.size === n) break;
   }
-  await cancZe(env.DB, [...achados.values()]); // v2027.01.02v
+  await cancZe(env.DB, [...achados.values()]); // v2027.01.02z
   const out = {};
   const novos = [];
   for (const [num, o] of achados) {
@@ -10268,19 +10269,50 @@ async function vendasAppDias(db, sessao, url) {
   for (const [q, x] of Object.entries((await lerMeta(db, MB_PIX)) || {})) if (x && String(x.nome || "").trim()) nomes[q] = String(x.nome).trim();
   return { dias, nomes };
 }
-// GET /api/vendas/vivo?dia=AAAA-MM-DD&ifood=<última leitura que a tela já tem> (só administrador)
-async function vendasVivo(db, env, url) {
-  const dia = String(url.searchParams.get("dia") || "");
-  const dif = (msDe(agora().slice(0, 10) + "T12:00:00") - msDe(dia + "T12:00:00")) / 86400000;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || !(dif >= 0 && dif <= 1)) throw new Erro(400, "dia inválido");
-  const [naoPagos, app, ze, lista, pedido, visto, estado] = await Promise.all([vvNaoPagos(db), vvLerApp(db, dia), zvLigado(env) ? umPorVez("vendas", 20000, () => vvLerZe(db, env, dia)) : null, lerMeta(db, IV_CHAVE), lerMeta(db, "ifoodped_pedido"), lerMeta(db, "ifoodped_visto"), lerMeta(db, "ifoodped_estado")]);
-  const t = Date.now();
+// pede à extensão da loja uma leitura nova da lista do iFood, se já está na hora. Devolve se a extensão está viva
+async function ivPedir(db, dia, t, pedido, visto, estado) {
   const vivo = !!visto && t - msDe(visto.em) < 7 * 60000;
   // v2026.12.29i: pedido de botão que ainda está sendo atendido não é trocado (antes, depois de 5 min o painel apagava o pedido da equipe)
   const doBotao = pedido && !pedido.auto && !pedido.cancelado && !(estado && estado.pedidoEm === pedido.em) && t - msDe(pedido.em) < 15 * 60000;
   // só encurta quando a anterior já respondeu: trocar o pedido no meio da leitura faria a resposta entrar como se fosse a do botão
   const voltou = !!pedido && !!estado && estado.pedidoEm === pedido.em && !estado.erro;
   if (vivo && !doBotao && (!pedido || t - msDe(pedido.em) >= (voltou ? IV_LOGO : IV_CADA))) await sqlMeta(db, "ifoodped_pedido", { em: agora(), por: "painel", dia, auto: true }).run();
+  return vivo;
+}
+function vvDia(url) {
+  const dia = String(url.searchParams.get("dia") || "");
+  const dif = (msDe(agora().slice(0, 10) + "T12:00:00") - msDe(dia + "T12:00:00")) / 86400000;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || !(dif >= 0 && dif <= 1)) throw new Erro(400, "dia inválido");
+  return dia;
+}
+// v2027.01.02x: pedidos do iFood ainda abertos. A lista do portal só diz Pendente, Confirmado, Concluído ou Cancelado, sem o nome do cliente
+const IV_MARCA = "SB-IFOOD-3 ";
+function ivAbertos(texto) {
+  if (!String(texto).startsWith(IV_MARCA)) return [];
+  try {
+    return (JSON.parse(texto.slice(IV_MARCA.length)).pedidos || [])
+      .filter((o) => o.st && !/CANCEL|REJECT|DECLIN|CONCLU|DELIVER|DISPATCH|FINISH|COMPLET|EXPIR/i.test(o.st))
+      .map((o) => ({ n: String(o.n), de: Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(o.dt) ? o.dt : o.dt + "-03:00"), nv: /PEND|PLACED|CREATED|NEW/i.test(o.st) ? 1 : 0 }))
+      .filter((o) => o.de);
+  } catch (_) {
+    return [];
+  }
+}
+// v2027.01.02x: GET /api/pedidos/agora?dia= (qualquer pessoa logada, pedido do Tálisson): só os pedidos abertos, nada de vendas do dia
+async function pedidosAgora(db, url) {
+  const dia = vvDia(url);
+  const [naoPagos, lista, pedido, visto, estado] = await Promise.all([vvNaoPagos(db), ...[IV_CHAVE, "ifoodped_pedido", "ifoodped_visto", "ifoodped_estado"].map((c) => lerMeta(db, c))]);
+  const t = Date.now();
+  const vivo = await ivPedir(db, dia, t, pedido, visto, estado);
+  const l = lista && lista.dia === dia ? lista : null;
+  return { t, naoPagos, ifood: { vivo, em: l ? l.em : null, pend: l ? ivAbertos(l.texto) : [] } };
+}
+// GET /api/vendas/vivo?dia=AAAA-MM-DD&ifood=<última leitura que a tela já tem> (só administrador)
+async function vendasVivo(db, env, url) {
+  const dia = vvDia(url);
+  const [naoPagos, app, ze, lista, pedido, visto, estado] = await Promise.all([vvNaoPagos(db), vvLerApp(db, dia), zvLigado(env) ? umPorVez("vendas", 20000, () => vvLerZe(db, env, dia)) : null, lerMeta(db, IV_CHAVE), lerMeta(db, "ifoodped_pedido"), lerMeta(db, "ifoodped_visto"), lerMeta(db, "ifoodped_estado")]);
+  const t = Date.now();
+  const vivo = await ivPedir(db, dia, t, pedido, visto, estado);
   const l = lista && lista.dia === dia ? lista : null;
   return {
     app,
@@ -10292,6 +10324,7 @@ async function vendasVivo(db, env, url) {
       visto: visto ? msDe(visto.em) : null,
       erro: estado && estado.erro && (!l || msDe(estado.em) > l.em) ? estado.erro : null,
       em: l ? l.em : null,
+      pend: l ? ivAbertos(l.texto) : [],
       texto: l && String(l.em) !== url.searchParams.get("ifood") ? l.texto : undefined,
     },
   };
@@ -10302,7 +10335,7 @@ async function zvPorTras(env) {
     zvFundo = Date.now();
     const h = Number(agora().slice(11, 13));
     if (!env.DB || !zvLigado(env) || (h >= 3 && h < 9)) return;
-    await zvUmaVez(env.DB, env, 55000); // v2027.01.02v: de 1 em 1 min (era 3), para o pedido cancelado avisar logo
+    await zvUmaVez(env.DB, env, 55000); // v2027.01.02z: de 1 em 1 min (era 3), para o pedido cancelado avisar logo
   } catch (_) {}
 }
 
@@ -11251,7 +11284,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     const l = await db.prepare("SELECT id, cliente, fone, forma, recebido, itens, centavos, alterou FROM vendas_montadas WHERE status='esperando' AND envio='' AND recebeu IS NULL AND origem IS NOT NULL AND veio IS NULL ORDER BY id LIMIT 200").all();
     // v2027.01.02e: o que o cliente cancelou na última meia hora, para a loja parar de separar
     const cancelados = ((await db.prepare("SELECT id, cliente, centavos FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em>=? AND mudou_por=? ORDER BY mudou_em DESC LIMIT 20").bind(depoisDe(-1800000), CLI_CANCELOU).all()).results || []);
-    const caiu = await cancelouAgora(db); // v2027.01.02v: todos, de todos os canais ("cancelados" fica para a tela que ainda não atualizou)
+    const caiu = await cancelouAgora(db); // v2027.01.02z: todos, de todos os canais ("cancelados" fica para a tela que ainda não atualizou)
     const levar = await entregasDe(db, (l.results || []).map((x) => x.id));
     const pedidos = (l.results || []).map((x) => { const itens = JSON.parse(x.itens), e = levar[x.id]; return { id: x.id, cliente: x.cliente, fone: x.fone || "", ...(e ? { entrega: e.endereco ? e.endereco.rua + ", " + e.endereco.numero + ", " + e.endereco.bairro : "Endereço no pedido" } : {}), un: itens.reduce((s, i) => s + (ehTaxa(i) ? 0 : i[2]), 0), centavos: x.centavos, forma: x.forma, ...(x.recebido ? { deu: x.recebido } : {}), alterou: x.alterou || 0, ...avisoItens(itens) }; });
     // v2027.01.01n: "Lançar e dar baixa" no próprio aviso, com a mesma regra do Vender (podeJunto)
