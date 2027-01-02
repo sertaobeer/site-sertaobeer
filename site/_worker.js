@@ -5656,6 +5656,7 @@ async function desligadosDados(db, env) {
     gelando,
     ocultos: ocultos || {},
     lojaFora: fora,
+    precoSite: PRECO_SITE,
     lojaSim,
     lojaNunca: PEDIDO_FORA.source,
     ativados,
@@ -10336,10 +10337,92 @@ const PEDIDO_VENCE = 3 * 3600000, PEDIDO_ABERTOS = 200, PEDIDO_POR_REDE = 80, PE
 // fora da página do cliente (30/12): casco vazio e carne por quilo. "Vasilhame incluso" é cerveja e aparece.
 // Cigarro aparece por decisão do Tálisson (30/12), avisado de que a RDC Anvisa 840/2023 proíbe oferecer pela internet. Para tirar: chavinha Loja de cada um, ou "cigarros?" de volta aqui
 const PEDIDO_FORA = /^(vasilhame|casco|caucao|carne|picanha|fraldinha|maminha)\b|\b(teste|taxa|frete|entrega)\b/;
-// mesma conta de "sugestao" no vender.js: real cheio, senão ,50, senão a dezena, sempre para cima e no máximo 30 centavos
-function pedidoPreco(reais) {
-  const p = Math.round(reais * 100);
-  return p % 50 === 0 ? p : [100, 50, 10].map((n) => Math.ceil(p / n) * n).find((c) => c - p <= 30) || p;
+// v2027.01.02l (Tálisson, 02/01): a loja fica pelo menos 5% acima do Zé. Preço do site em centavos = preço do Zé sem promoção (lido em 02/01/2027) + 5%, arredondado.
+// Só entra quem estava abaixo disso. O Linx não muda: a diferença vai para lá como acréscimo no item. Se o preço do Linx passar do que está aqui, vale o do Linx. Chave = código sem zeros na frente (lojaCod)
+const PRECO_SITE = {
+  "7891991297547": 960, // Spaten 600ml (só o líquido): Zé 9.09
+  "7891991014779": 700, // Budweiser 330ml: Zé 6.39
+  "7896045504831": 420, // Amstel 350ml: Zé 3.99
+  "7898904771606": 360, // Devassa 350ml: Zé 3.39
+  "7891991308243": 550, // Skol Zero Zero 330ml: Zé 4.99
+  "7891149200405": 800, // Skol 600ml (só o líquido): Zé 7.49
+  "7891991016230": 620, // Stella Artois 350ml: Zé 5.89
+  "7893218003986": 850, // Smirnoff Ice Green Apple 269ml: Zé 7.99
+  "9002490100193": 1160, // Red Bull 250ml: Zé 10.99
+  "9002490247386": 1160, // Red Bull Melancia 250ml: Zé 10.99
+  "9002490225094": 1160, // Red Bull Sugarfree 250ml: Zé 10.99
+  "7897146105408": 1050, // Suco de Uva O Gaúcho 300ml: Zé 9.89
+  "7897146101172": 3250, // Suco de Uva O Gaúcho 1L: Zé 30.89
+  "7894321722016": 350, // Toddynho 200ml: Zé 3.09
+  "7896445412903": 210, // Água sem gás Indaiá 330ml: Zé 1.99
+  "7896445490598": 250, // Água com gás Indaiá 330ml: Zé 2.29
+  "7898043425019": 900, // Gelo em cubos 2kg: Zé 8.29
+  "3590579994": 1320, // Gelo em cubos 3kg: Zé 12.49
+  "5000291023462": 15150, // Gin Tanqueray Sevilla 700ml: Zé 144.19
+  "7893218000343": 9800, // Whisky White Horse 1L: Zé 93.09
+  "5000265101042": 6650, // Whisky White Horse 500ml: Zé 63.19
+  "50196081": 8750, // Whisky Black & White 1L: Zé 83.29
+  "50196135": 7120, // Whisky Black & White 700ml: Zé 67.79
+  "5000267105161": 12650, // Whisky Red Label 1L: Zé 120.29
+  "5000267014005": 9800, // Whisky Red Label 750ml: Zé 93.19
+  "7896685200193": 2550, // Vodka Kriskof Tradicional: Zé 24.19
+  "7896685200711": 2550, // Vodka Kriskof Blue: Zé 24.19
+  "7896685200643": 2550, // Vodka Kriskof Red Fruit: Zé 24.19
+  "7896685200681": 2550, // Vodka Kriskof Purple Fruits: Zé 24.19
+  "7898012860537": 2020, // Vodka Slova: Zé 19.19
+  "7893218003634": 8750, // Vodka Smirnoff 1,75L: Zé 83.09
+  "7893218002576": 3950, // Vodka Smirnoff 600ml: Zé 37.59
+  "7893218000473": 5000, // Vodka Smirnoff 998ml: Zé 47.59
+  "7896383730374": 3300, // Cachaça Ypióca Limão: Zé 31.29
+  "7896002110921": 1910, // Cachaça 51 Ouro 965ml: Zé 18.19
+  "7896002100014": 1750, // Cachaça 51 965ml: Zé 16.39
+  "7897916119567": 3410, // Cachaça Mangueira Ouro 960ml: Zé 32.39
+  "7897916119642": 1900, // Cachaça Mangueira Pet 480ml: Zé 17.99
+  "7896383730107": 7400, // Cachaça Ypióca 150 anos 700ml: Zé 70.19
+  "7896383730510": 11800, // Cachaça Ypióca 5 Chaves 700ml: Zé 112.19
+  "7896383700704": 5300, // Cachaça Ypióca Ouro com palha: Zé 50.39
+  "7896383730152": 2020, // Cachaça Ypióca Prata 965ml: Zé 19.19
+  "7891136051027": 8850, // Campari 998ml: Zé 84.29
+  "7896010002133": 3360, // Conhaque Dreher 900ml: Zé 31.99
+  "7891050004307": 3600, // Rum Montilla Carta Branca 1L: Zé 34.09
+  "7891050000702": 3600, // Rum Montilla Carta Ouro 1L: Zé 34.09
+  "7891121031003": 8750, // Seagers Negroni 980ml: Zé 83.09
+  "5601096200319": 9900, // Casal Garcia Branco Sweet 750ml: Zé 94.29
+  "5601096328303": 9900, // Casal Garcia Rosé 750ml: Zé 94.29
+  "7804320116921": 5060, // Reservado Concha y Toro Carménère 750ml: Zé 48.19
+  "7804320116846": 5060, // Reservado Concha y Toro Cabernet 750ml: Zé 48.19
+  "7804320747835": 5060, // Reservado Concha y Toro Sweet Red 750ml: Zé 48.19
+  "7804320302171": 8210, // Casillero del Diablo Cabernet 750ml: Zé 78.19
+  "7896855901417": 4150, // Pérgola Tinto Suave 1L: Zé 39.49
+  "7804300003234": 5760, // Santa Helena Reservado Cabernet 750ml: Zé 54.79
+  "7897146100496": 2410, // O Gaúcho Tinto Seco: Zé 22.89
+  "7896023081514": 2550, // Chalise Tinto Suave 750ml: Zé 24.19
+  "7896023083938": 6510, // Salton Brut Rosé 750ml: Zé 61.99
+  "7892840822804": 1120, // Cebolitos 91g: Zé 10.59
+  "7892840825126": 600, // Cebolitos 35g: Zé 5.49
+  "7892840816254": 550, // Cheetos Onda Requeijão 45g: Zé 4.99
+  "7892840823467": 1200, // Cheetos Onda Requeijão 105g: Zé 11.39
+  "7892840824648": 610, // Ruffles Cebola e Salsa 33g: Zé 5.79
+  "7892840824693": 610, // Ruffles Original 33g: Zé 5.79
+  "7892840823009": 610, // Ruffles Churrasco 33g: Zé 5.79
+  "7892840817091": 550, // Torcida Cebola 100g: Zé 5.19
+  "7622210575975": 1100, // Bis ao Leite 100,8g: Zé 10.19
+  "7622210575999": 1100, // Bis Branco 100,8g: Zé 10.19
+  "7622210674432": 1400, // Lacta Amaro 80g: Zé 13.29
+  "70330662575": 910, // Isqueiro Bic pequeno: Zé 8.59
+  "7897639100033": 2020, // Carvão 3kg: Zé 19.19
+  "7891991308762": 1350, // Stella Pure Gold 600ml (com vasilhame): Zé 12.69
+  "7897395099329": 410, // Petra Puro Malte 350ml: Zé 3.89
+  "7891149100378": 850, // Sukita 2L: Zé 8.09
+  "7890261005776": 1120, // Smirnoff Ice 275ml long neck: Zé 10.59
+  "7893218004099": 850, // Smirnoff Ice Raspberry 269ml: Zé 7.99
+  "7893218000145": 1120, // Smirnoff Ice Raspberry 275ml: Zé 10.59
+  "7798085640152": 8350, // Cava Negra Cabernet 750ml: Zé 79.49
+};
+// mesma conta de "sugestao" no vender.js: real cheio, senão ,50, senão a dezena, sempre para cima e no máximo 30 centavos; nunca abaixo do preço do site
+function pedidoPreco(reais, cod) {
+  const p = Math.round(reais * 100), c = p % 50 === 0 ? p : [100, 50, 10].map((n) => Math.ceil(p / n) * n).find((c) => c - p <= 30) || p;
+  return Math.max(c, PRECO_SITE[lojaCod(cod)] || 0);
 }
 let pedidoLista = { em: 0, l: [] };
 async function pedidoProdutos(db) {
@@ -10444,7 +10527,7 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
     if (!v || !v.pode) trava = pedidoTravado(v);
   }
   const [fora, sim, todosP] = await Promise.all([lojaFora(db), lojaFora(db, "on"), pedidoProdutos(db)]), naLoja = todosP.filter((x) => !fora[lojaCod(x[0])] && (x[2] > 0 || sim[lojaCod(x[0])]));
-  if (metodo === "GET") return { aberto: true, loja: !fechada, produtos: naLoja.map((x) => { const c = cascoDe(x[0], x[1]); return [x[0], x[1], pedidoPreco(x[3]), ...(c ? [c] : [])]; }), entrega: entregaPublica(await entregaCfg(db)), ...(trava ? { trava } : {}) };
+  if (metodo === "GET") return { aberto: true, loja: !fechada, produtos: naLoja.map((x) => { const c = cascoDe(x[0], x[1]); return [x[0], x[1], pedidoPreco(x[3], x[0]), ...(c ? [c] : [])]; }), entrega: entregaPublica(await entregaCfg(db)), ...(trava ? { trava } : {}) };
   if (Number(req.headers.get("content-length") || 0) > 20000) throw new Erro(413, "pedido grande demais");
   const d = await corpo(), chave = String(d.chave || "");
   const troca = d.troca ? String(d.troca) : "";
@@ -10469,7 +10552,7 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
     if (!x) throw new Erro(409, "um produto do seu pedido acabou de sair da lista, confira o pedido");
     if (vistos.has(cod) || !Number.isInteger(q) || q < 1 || q > 99) throw new Erro(400, "confira a quantidade dos produtos");
     vistos.add(cod);
-    const p = pedidoPreco(x[3]);
+    const p = pedidoPreco(x[3], cod);
     centavos += p * q;
     itens.push([cod, x[1], q, x[3], p - Math.round(x[3] * 100)]);
   }
@@ -11245,7 +11328,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     const entregas = await entregasDe(db, (l.results || []).map((x) => x.id));
     if (so) return { pc, lote, entregas, t: Date.now(), versaoPc: (await lerMeta(db, "vender_versao")) || 0, caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, esperando: (l.results || []).map(ler) };
     const cfgE = await entregaCfg(db), semLinx = cfgE.produto === TAXA_FORA;
-    return { pc, lote, entregas, t: Date.now(), entrega: !!entregaPublica(cfgE), caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, qr: !qrOff, temPc: !!temPc, versaoPc: versaoPc || 0, papel: imps && imps.l.length ? { l: imps.l, usa: impQuer === "nao" ? "nao" : papelImpressora(imps, impQuer), ent: papelImpressoraEnt(imps, impEnt, impQuer) } : null, quando: (e && e.quando) || null, fora: Object.keys(fora), produtos: [...((e && e.itens) || []), ...(semLinx ? [TAXA_FORA_ITEM] : [])].map((x) => [x[0], x[1], x[2], x[3] || null]), esperando: (l.results || []).map(ler) };
+    return { pc, lote, entregas, t: Date.now(), entrega: !!entregaPublica(cfgE), caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, qr: !qrOff, temPc: !!temPc, versaoPc: versaoPc || 0, papel: imps && imps.l.length ? { l: imps.l, usa: impQuer === "nao" ? "nao" : papelImpressora(imps, impQuer), ent: papelImpressoraEnt(imps, impEnt, impQuer) } : null, quando: (e && e.quando) || null, fora: Object.keys(fora), produtos: [...((e && e.itens) || []), ...(semLinx ? [TAXA_FORA_ITEM] : [])].map((x) => [x[0], x[1], x[2], x[3] || null, ...(x[3] > 0 && PRECO_SITE[lojaCod(x[0])] > Math.round(x[3] * 100) ? [PRECO_SITE[lojaCod(x[0])]] : [])]), esperando: (l.results || []).map(ler) };
   }
   if (metodo === "POST" && caminho === "/api/vender") {
     const d = await corpo();
@@ -11269,7 +11352,8 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
       if (!x || vistos.has(cod)) throw new Erro(400, "um produto não está mais na lista do Linx, abra a tela de novo");
       if (!Number.isInteger(q) || q < 1 || q > 999) throw new Erro(400, `quantidade inválida: ${x[1]}`);
       if (!(x[3] > 0)) throw new Erro(400, `sem preço no Linx: ${x[1]}`);
-      if (!Number.isInteger(aj) || Math.abs(aj) > VENDER_AJUSTE || Math.round(x[3] * 100) + aj < 1) throw new Erro(400, `o preço só pode mudar até 70 centavos: ${x[1]}`);
+      const sobe = d.tipo === "balcao" ? Math.max(0, (PRECO_SITE[lojaCod(cod)] || 0) - Math.round(x[3] * 100)) : 0; // o preço do site conta como ponto de partida dos 70 centavos
+      if (!Number.isInteger(aj) || aj < -VENDER_AJUSTE || aj > sobe + VENDER_AJUSTE || Math.round(x[3] * 100) + aj < 1) throw new Erro(400, `o preço só pode mudar até 70 centavos: ${x[1]}`);
       vistos.add(cod);
       centavos += (Math.round(x[3] * 100) + aj) * q;
       itens.push([cod, x[1], q, x[3], aj]);
