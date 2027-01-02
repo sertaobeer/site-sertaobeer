@@ -481,6 +481,10 @@ html.abre body { background: #f3f4f6; }
 .pd-v small { font-size: 10px; }
 .pd-v.r { background: radial-gradient(closest-side, var(--surface) 84%, transparent 86%), conic-gradient(var(--bad) calc(var(--p) * 1%), color-mix(in srgb, var(--ink) 10%, var(--surface)) 0); }
 .pd-v.r b, .pd-v.r small { color: var(--bad); }
+.pd-l.nv { background: color-mix(in srgb, #ffcc00 20%, var(--surface)); }
+.pd-l.nv .pd-v { background: radial-gradient(closest-side, var(--surface) 84%, transparent 86%), conic-gradient(var(--bad) calc(var(--p) * 1%), color-mix(in srgb, var(--ink) 10%, var(--surface)) 0); }
+.pd-l em { padding: 0 5px; border-radius: 5px; background: #ffcc00; color: #0e0e10; font-style: normal; font-weight: 700; }
+.pd .pd-av { padding-block: 6px 7px; font-size: 12.5px; }
 .pd-m { width: 100%; min-height: 38px; border: 0; border-top: 1px solid var(--l); background: none; color: var(--ink); font-size: 14px; font-weight: 600; }
 @media (max-width: 1000px) {
   .pd-g { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
