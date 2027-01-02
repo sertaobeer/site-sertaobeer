@@ -577,7 +577,7 @@
   }
   // guardou: só o aviso com o resumo, e em 2 segundos volta sozinho para o Vender. Lançar no Linx fica na lista de lá
   function htmlOk() {
-    return '<div class="vd-ok" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M7 12.5l3.5 3.5L17 9"/></svg><h4>Pedido guardado com sucesso</h4>' + (feita.cliente ? '<p class="vd-vai">Encaminhe <b>' + esc(feita.cliente) + "</b> ao caixa para efetuar o pagamento.</p>" : "") + '<p class="vd-sub">' + (feita.tipo === "ifood" ? "iFood " + esc(feita.pedido) : "Venda " + feita.id) + "</p></div>" +
+    return '<div class="vd-ok" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M7 12.5l3.5 3.5L17 9"/></svg><h4>Pedido guardado com sucesso</h4>' + (feita.cliente ? '<p class="vd-vai">Encaminhe <b>' + esc(feita.cliente) + "</b> ao caixa para efetuar o pagamento.</p>" : "") + '<p class="vd-sub">' + (feita.tipo === "ifood" ? "iFood " + esc(feita.pedido) : "Venda " + feita.id) + "</p>" + (d && d.pc && d.papel && noPapel(feita) ? '<p class="vd-sub"><b>O papel está saindo na impressora.</b></p>' : "") + "</div>" +
       '<div class="vd-okr">' + resumo + '<div class="vd-rt vd-okt"><b>Total</b><b>' + brl(feita.centavos) + "</b></div></div>";
   }
   function guardou(x, va, chave) {
@@ -636,7 +636,7 @@
         '<button class="vd-link" type="button" data-vd-certeza="' + feita.id + '">Cancelar pedido</button>' + (feita.envio === "registrada" && podeJa() && !sumiu() ? '<button class="vd-link" type="button" data-vd-fim="lancada" data-id="' + feita.id + '">Já dei baixa no Linx</button>' : "") + htmlTeste(feita)) + "</div>") + '</section><section class="vd-b">' + (mao && htmlFalta() || htmlMudou()) +
       (mao && !d.pc ? codigos : (htmlEntrega(feita) || (feita.fone ? "<h4>Celular do cliente</h4>" + htmlFone(feita.fone) : "")) + (feita.cascos ? '<p class="vd-casco"><b>Receber ' + esc(cascos(feita)) + "</b></p>" : "") + "<h4>Produtos</h4>" + itens + (feita.por ? '<p class="vd-sub">Lançada por ' + esc(feita.por) + (feita.criado_em ? " às " + esc(feita.criado_em.slice(11, 16)) : "") + ".</p>" : "") + (mao ? '<details class="vd-quem"><summary>Lançar à mão</summary>' + codigos + "</details>" : "")) + "</section></div>";
   }
-  // v2027.01.01k: papel do pedido na impressora do caixa (o do QR Code sai sozinho)
+  // v2027.01.01k: papel do pedido na impressora do caixa (sai sozinho ao guardar e quando o cliente pede)
   function noPapel(x) { return x.papel === "fila" || x.papel === "indo"; }
   function nomePapel() { return noPapel(feita) ? "Imprimindo" : feita.papel === "ok" ? "Imprimir de novo" : feita.papel === "erro" ? "Tentar imprimir" : "Imprimir pedido"; }
   function verPapel(id) {

@@ -10654,7 +10654,7 @@ function papelNome(x, nomes) {
 // v2027.01.01zt (Tálisson): papel do delivery pela metade. K = QR Code de 17 mm com o código ao lado, só a versão 11.3 desenha
 function papelEntrega(v, nomes, e, qr, meio) {
   const itens = JSON.parse(v.itens), pagos = v.pagos ? JSON.parse(v.pagos) : [[v.forma, v.centavos]], rs = (c) => "R$ " + venderReais(c), un = itens.reduce((a, x) => a + (ehTaxa(x) ? 0 : x[2]), 0);
-  const a = e.endereco || {}, f = e.fone || v.fone || "", rua = String(a.rua || "").trim(), num = String(a.numero || "").trim(), mudou = v.alterou || v.mudou_loja;
+  const a = e.endereco || {}, f = e.fone || v.fone || "", rua = String(a.rua || "").trim(), num = String(a.numero || "").trim(), mudou = v.alterou || v.mudou_loja || v.veio;
   const l = [["T", (mudou ? "ALTERADO " : "ENTREGA ") + v.id, String(v.criado_em || "").replace(/^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d).*$/, "$2/$1 $3")], ["G", v.cliente || "Venda " + v.id, ""]];
   if (mudou) l.push(["N", "Jogue fora o papel anterior", ""]);
   // quem repete o número no fim da rua não sai com ele duas vezes
@@ -10681,7 +10681,7 @@ function papelEntrega(v, nomes, e, qr, meio) {
 function papelLinhas(v, nomes, e, qr, meio) {
   if (e) return papelEntrega(v, nomes, e, qr, meio);
   const itens = JSON.parse(v.itens), pagos = v.pagos ? JSON.parse(v.pagos) : [[v.forma, v.centavos]], rs = (c) => "R$ " + venderReais(c), un = itens.reduce((a, x) => a + (ehTaxa(x) ? 0 : x[2]), 0);
-  const l = [["T", v.alterou || v.mudou_loja ? "PEDIDO ALTERADO" : v.origem ? "PEDIDO DO QR CODE" : v.tipo === "ifood" ? "PEDIDO DO IFOOD" : "PEDIDO DO BALCÃO", String(v.criado_em || "").replace(/^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d).*$/, "$2/$1 $3")], ["C", v.tipo === "ifood" ? "iFood " + v.pedido : v.cliente || "Venda " + v.id, ""], ...(v.origem ? [["N", "Pedido " + v.id, ""]] : []), ...(v.fone ? [["N", `Celular: (${v.fone.slice(0, 2)}) ${v.fone.slice(2, 7)}-${v.fone.slice(7)}`, ""]] : []), ...(v.alterou || v.mudou_loja ? [["N", "Jogue fora o papel anterior", ""]] : []), ["H", "", ""]];
+  const l = [["T", v.alterou || v.mudou_loja || v.veio ? "PEDIDO ALTERADO" : v.origem ? "PEDIDO DO QR CODE" : v.tipo === "ifood" ? "PEDIDO DO IFOOD" : "PEDIDO DO BALCÃO", String(v.criado_em || "").replace(/^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d).*$/, "$2/$1 $3")], ["C", v.tipo === "ifood" ? "iFood " + v.pedido : v.cliente || "Venda " + v.id, ""], ...(v.origem ? [["N", "Pedido " + v.id, ""]] : []), ...(v.fone ? [["N", `Celular: (${v.fone.slice(0, 2)}) ${v.fone.slice(2, 7)}-${v.fone.slice(7)}`, ""]] : []), ...(v.alterou || v.mudou_loja || v.veio ? [["N", "Jogue fora o papel anterior", ""]] : []), ["H", "", ""]];
   for (const x of itens) l.push(["I", `${x[2]}x ${papelNome(x, nomes)}`, rs((Math.round(x[3] * 100) + (x[4] || 0)) * x[2])]);
   l.push(["H", "", ""], ["G", "Total", rs(v.centavos)], ["N", un + (un === 1 ? " unidade" : " unidades"), ""]);
   for (const p of pagos) l.push(["P", "Pagamento: " + p[0], pagos.length > 1 ? rs(p[1]) : ""]);
@@ -11054,13 +11054,15 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     if (centavos !== Number(d.centavos)) throw new Erro(409, "o preço mudou no Linx, confira o total de novo");
     // v2026.12.29zj: quanto o cliente deu em dinheiro (0 = não informado)
     const recebido = venderRecebido(d, pagos, forma, centavos);
+    // v2027.01.02c (Tálisson, 01/01): o pedido que a equipe guarda também imprime sozinho, e o alterado sai de novo. Mesma chave do pedido do cliente em Ajustes
+    const papel = (await lerMeta(db, "vender_impressora")) !== "nao" ? "fila" : null, papelMs = papel ? Date.now() : 0;
     // v2026.12.30y: continua no nome de quem fez a venda; quem alterou fica em mudou_por da antiga
     // v2026.12.30t: alterar uma venda que ainda não entrou no Linx = grava a nova e cancela a antiga, juntas. Número novo, para o programinha não confundir com a antiga
     if (d.troca) {
       const velha = Number(d.troca), pode = "id=? AND status='esperando' AND envio IN ('','erro') AND NOT " + NA_RUA, eraEntrega = await db.prepare("SELECT id FROM pedido_entrega WHERE id=?").bind(velha).first(), era = await db.prepare("SELECT por, quem, itens, mudou_loja FROM vendas_montadas WHERE id=?").bind(velha).first(), doCliente = !!era && era.por === "QR Code";
       if (eraEntrega && !itens.some(ehTaxa)) throw new Erro(400, "é um pedido de entrega, deixe a taxa de entrega na venda");
       const [n] = await db.batch([
-        db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, pedido, forma, itens, centavos, recebido, pagos, cliente, mudou_loja, veio, quem, fone, recebeu) SELECT ?,?,por,?,?,?,?,?,?,?,?,?,id,quem,fone,recebeu FROM vendas_montadas WHERE " + pode + " RETURNING *").bind(chave, agora(), d.tipo, pedido || null, forma, JSON.stringify(itens), centavos, recebido, pagos ? JSON.stringify(pagos) : null, cliente || null, doCliente ? lojaMudou(era, itens) : null, velha),
+        db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, pedido, forma, itens, centavos, recebido, pagos, cliente, mudou_loja, papel, papel_ms, veio, quem, fone, recebeu) SELECT ?,?,por,?,?,?,?,?,?,?,?,?,?,?,id,quem,fone,recebeu FROM vendas_montadas WHERE " + pode + " RETURNING *").bind(chave, agora(), d.tipo, pedido || null, forma, JSON.stringify(itens), centavos, recebido, pagos ? JSON.stringify(pagos) : null, cliente || null, doCliente ? lojaMudou(era, itens) : null, papel, papelMs, velha),
         db.prepare("UPDATE vendas_montadas SET status='cancelada', mudou_em=?, mudou_por=? WHERE " + pode).bind(agora(), sessao.nome + " (alterou)", velha),
         // o endereço e o código de entrega passam para o número novo: o papel que já saiu continua valendo para o motoqueiro
         db.prepare("UPDATE pedido_entrega SET id=(SELECT id FROM vendas_montadas WHERE chave=?), troco=CASE WHEN ?='Dinheiro' THEN ? ELSE 0 END WHERE id=? AND EXISTS (SELECT 1 FROM vendas_montadas WHERE chave=?)").bind(chave, forma, recebido, velha, chave),
@@ -11071,8 +11073,8 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
       return { ok: true, venda: ler(v), ...(doCliente && v.mudou_loja ? { _mudou: v.id } : {}) };
     }
     const v = await db
-      .prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, pedido, forma, itens, centavos, recebido, pagos, cliente) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(chave) DO UPDATE SET chave=excluded.chave RETURNING *")
-      .bind(chave, agora(), sessao.nome, d.tipo, pedido || null, forma, JSON.stringify(itens), centavos, recebido, pagos ? JSON.stringify(pagos) : null, cliente || null)
+      .prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, pedido, forma, itens, centavos, recebido, pagos, cliente, papel, papel_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(chave) DO UPDATE SET chave=excluded.chave RETURNING *")
+      .bind(chave, agora(), sessao.nome, d.tipo, pedido || null, forma, JSON.stringify(itens), centavos, recebido, pagos ? JSON.stringify(pagos) : null, cliente || null, papel, papelMs)
       .first();
     return { ok: true, venda: ler(v) };
   }
