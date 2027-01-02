@@ -494,6 +494,32 @@ html.abre body { background: #f3f4f6; }
 .pd-l > img { flex: none; width: 30px; height: 30px; border-radius: 9px; }
 .pd-l em { padding: 0 5px; border-radius: 5px; background: #ffcc00; color: #0e0e10; font-style: normal; font-weight: 700; }
 .pl-ifood em { background: #ea1d2c; color: #fff; }
+.pd-l > .pd-q, .pd h3 .pd-bq { display: none; }
+@media (min-width: 701px) and (max-width: 1250px) {
+  .pd h3 { gap: 6px; }
+  .pd h3 .pd-at u { display: none; }
+  .pd h3 > span { overflow: hidden; text-overflow: ellipsis; }
+}
+@media (min-width: 1001px) {
+  .pd { container-type: inline-size; }
+  .pd:not(.sq) .pd-l > span:not(.pd-v):not(.pd-q) { flex: 0 0 34%; }
+  .pd:not(.sq) .pd-l > span.pd-q:not(.pd-v) { display: block; flex: 1; min-width: 0; padding-left: 12px; border-left: 1px solid var(--l); font-size: 14px; line-height: 1.45; }
+  .pd-l > span.pd-q:not(.pd-v) > span { display: flex; overflow: visible; white-space: normal; }
+  .pd-q b { flex: none; width: 34px; font-variant-numeric: tabular-nums; }
+  .pd h3 .pd-bq { display: inline-flex; align-items: center; gap: 5px; height: 30px; margin: -3px 0 -3px auto; padding: 0 10px; border: 1px solid var(--l); border-radius: 8px; background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 600; }
+  .pd h3 > span + .pd-bq { margin-left: 4px; }
+  .pd h3 .pd-bq + .pd-at { margin-left: 0; }
+  .pd-bq svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  @container (max-width: 540px) {
+    .pd h3 .pd-bq { width: 32px; padding: 0; justify-content: center; }
+    .pd h3 .pd-bq u { display: none; }
+  }
+  @container (max-width: 400px) {
+    .pd:not(.sq) .pd-l { flex-wrap: wrap; }
+    .pd:not(.sq) .pd-l > span:not(.pd-v):not(.pd-q) { flex: 1; }
+    .pd:not(.sq) .pd-l > span.pd-q:not(.pd-v) { order: 9; flex: 0 0 100%; padding: 5px 0 0; border-left: 0; }
+  }
+}
 .pd .pd-av { padding-block: 6px 7px; font-size: 12.5px; }
 .pd-m { width: 100%; min-height: 38px; border: 0; border-top: 1px solid var(--l); background: none; color: var(--ink); font-size: 14px; font-weight: 600; }
 @media (max-width: 1000px) {

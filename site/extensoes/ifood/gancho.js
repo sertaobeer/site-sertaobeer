@@ -4,6 +4,17 @@
   if (window.__sbGancho) return;
   window.__sbGancho = true;
   const guardadas = [];
+  // v4.6: produtos do pedido que a extensão abriu na lista: só quantidade e nome (nada do cliente)
+  const itens = {};
+  const ehPedido = (corpo) => typeof corpo === "string" && /query\s+OrderByIdV2\b/.test(corpo);
+  const guardarItens = (texto) => {
+    try {
+      const o = JSON.parse(texto).data.order;
+      if (!o || !o.id || !o.bagDetail || !Array.isArray(o.bagDetail.items)) return;
+      itens[o.id] = o.bagDetail.items.filter((i) => !i.isCancelled).map((i) => [Number(i.quantity) || 1, String(i.name || "").slice(0, 90)]);
+      document.dispatchEvent(new CustomEvent("sb-ifood-itens", { detail: JSON.stringify({ [o.id]: itens[o.id] }) }));
+    } catch (_) {}
+  };
   const ehLista = (corpo) => typeof corpo === "string" && /query\s+Orders\b/.test(corpo);
   const guardar = (corpo, texto) => {
     try {
@@ -29,16 +40,19 @@
     } catch (_) {}
   };
   // quem lê (pedidos.js) chega depois da 1ª resposta: pede as que já passaram
+  document.addEventListener("sb-ifood-pede-itens", () => document.dispatchEvent(new CustomEvent("sb-ifood-itens", { detail: JSON.stringify(itens) })));
   document.addEventListener("sb-ifood-pede", () => document.dispatchEvent(new CustomEvent("sb-ifood-listas", { detail: JSON.stringify(guardadas) })));
   const envia = XMLHttpRequest.prototype.send;
   XMLHttpRequest.prototype.send = function (corpo) {
     if (ehLista(corpo)) this.addEventListener("load", () => { try { guardar(corpo, this.responseType === "json" ? JSON.stringify(this.response) : this.responseText); } catch (_) {} });
+    if (ehPedido(corpo)) this.addEventListener("load", () => { try { guardarItens(this.responseType === "json" ? JSON.stringify(this.response) : this.responseText); } catch (_) {} });
     return envia.apply(this, arguments);
   };
   const busca = window.fetch;
   window.fetch = function (alvo, op) {
     const r = busca.apply(this, arguments);
     if (op && ehLista(op.body)) r.then((x) => x.clone().text()).then((t) => guardar(op.body, t)).catch(() => {});
+    if (op && ehPedido(op.body)) r.then((x) => x.clone().text()).then(guardarItens).catch(() => {});
     return r;
   };
 })();
