@@ -9040,7 +9040,10 @@
     }
     const patch = { status: "fechado", fechadoEm: new Date().toISOString(), fechadoPor: S.usuario ? S.usuario.nome : null };
     S.turnos[id] = Object.assign({}, t, patch);
-    write(id, () => api("PATCH", "/api/turnos/" + id, patch));
+    // v2027.01.02f: os números para o aviso do caixa (Tálisson, Keoma e Moacir) vão junto: o servidor manda no mesmo instante
+    const v = vendasDia(c);
+    const aviso = { vendas: v.total, semBalcao: !v.temLinx, doisDias: !!linxDiaProblemas(t, c).length, dif: difsDoDia(t, c, true).map((d) => ({ k: d.k, v: d.v, mot: d.inf && d.inf.mot !== "Não sei" ? d.inf.mot : "" })) };
+    write(id, () => api("PATCH", "/api/turnos/" + id, { ...patch, aviso }));
     cxwFechouTurno(id);
     releLinxDaDiferenca(id);
     return true;
@@ -12140,6 +12143,18 @@
     if (!daHistoria && history.state && history.state.aj) history.back();
     return true;
   }
+  // v2027.01.02f: tocar no aviso do caixa abre o turno fechado, ou a tela inicial na abertura. false = os turnos ainda não chegaram
+  window.irDoAviso = (dia) => {
+    if (!S.usuario || !S.online || !Object.keys(S.turnos).length) return false;
+    irInicio();
+    if (dia && S.turnos["t-" + dia]) {
+      S.view = "turno";
+      S.sel = "t-" + dia;
+      render();
+      window.scrollTo({ top: 0 });
+    }
+    return true;
+  };
   // logo e "Voltar ao caixa": volta para a tela inicial (turno mais recente, aba Resumo)
   function irInicio() {
     fecharModal();
