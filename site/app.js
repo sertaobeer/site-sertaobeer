@@ -2217,6 +2217,46 @@
         if (S.sessao === quem) pbPintar();
       });
   }
+  // v2027.01.02y: botão Atualizar do quadro de pedidos (pedido do Tálisson). O Zé e os nossos voltam na hora; o iFood depende do
+  // computador da loja, que pergunta ao site a cada 15 ou 30 s: a tela espera até 75 s e troca sozinha quando a lista chega
+  const PG_PX = { on: false, msg: "" };
+  async function pdPuxar() {
+    const quem = S.sessao, id = turnoAgora(), vale = () => S.sessao === quem && turnoAgora() === id;
+    if (PG_PX.on || !S.usuario) return;
+    const poe = (r) => {
+      PG_ADM.rel = r.t - Date.now();
+      if (r.ze) Object.assign(PG_ADM, { vivo: r.ze, em: Date.now(), quem });
+      // o administrador só troca os pedidos: as vendas do dia dele continuam as que já estavam na tela
+      if (PG_VD.r && PG_VD.id === id) PG_VD.r = { ...PG_VD.r, t: r.t, naoPagos: r.naoPagos, ifood: { ...PG_VD.r.ifood, ...r.ifood } };
+      else if (!S.usuario.admin) Object.assign(PG_VD, { ...PG_VD_ZERO, quem, id, r });
+      pbPintar();
+    };
+    Object.assign(PG_PX, { on: true, msg: "Atualizando" });
+    pbPintar();
+    try {
+      let r = await api("POST", `/api/pedidos/atualizar?dia=${id.slice(2)}`);
+      if (!vale()) return;
+      const antes = r.ifood.em, ate = Date.now() + 75000;
+      PG_PX.msg = r.ifood.espera ? "Buscando o iFood" : "";
+      poe(r);
+      while (r.ifood.espera && r.ifood.em === antes && Date.now() < ate) {
+        await new Promise((ok) => setTimeout(ok, 4000));
+        if (!vale()) return;
+        r = await api("GET", `/api/pedidos/agora?dia=${id.slice(2)}`).catch(() => r);
+        if (!vale()) return;
+        poe(r);
+      }
+      PG_PX.msg = r.ifood.espera && r.ifood.em === antes ? "O iFood está demorando. Ele entra sozinho quando chegar" : "";
+      if (S.usuario.admin) (PG_VD.pedidoEm = 0), pgBuscarVendas(quem);
+    } catch (_) {
+      PG_PX.msg = "Não consegui atualizar agora";
+    } finally {
+      PG_PX.on = false;
+      if (S.sessao !== quem) PG_PX.msg = "";
+      else if (PG_PX.msg) setTimeout(() => PG_PX.on || ((PG_PX.msg = ""), pbPintar()), 20000);
+      pbPintar();
+    }
+  }
   function pgBuscarVendas(quem) {
     if (PG_VD.quem !== quem) Object.assign(PG_VD, { ...PG_VD_ZERO, quem });
     if (PG_VD.buscando || document.hidden || !S.online || Date.now() - PG_VD.pedidoEm < 58000) return;
@@ -4209,9 +4249,9 @@
   const pdVolta = (m, parte, ruim, fala) => { const [n, u] = pdTempo(m); return `<span class="pd-v${ruim ? " r" : ""}" style="--p:${Math.round(Math.max(0, Math.min(1, parte)) * 100)}" role="img" aria-label="${fala}"><b>${n}</b><small>${u}</small></span>`; };
   const pdDez = (de, t) => { const m = pdMin(t - de); return pdVolta(m, (t - de) / 600000, m >= 10, `há ${pdTempo(m).join(" ")}`); };
   const pdExpira = (ate, t, total = 59) => { const m = Math.max(0, Math.ceil((ate - t) / 60000)); return pdVolta(m, (ate - t) / (total * 60000), m <= 10, m ? `expira em ${m} min` : "expirou"); };
-  function pdQuadro(k, tit, n, dir, linhas, vazio, avisos = []) {
+  function pdQuadro(k, tit, n, dir, linhas, vazio, avisos = [], at = "") {
     const tudo = PG_ADM.pdTudo === k, sobra = linhas.length - PD_MAX;
-    return `<section class="pd pd-${k}"><h3>${tit}${n == null ? "" : ` <i>${n}</i>`}${dir ? `<span>${dir}</span>` : ""}</h3>${linhas.length ? (tudo ? linhas : linhas.slice(0, PD_MAX)).join("") : `<p>${vazio}</p>`}${sobra > 0 ? `<button class="pd-m" type="button" data-pd-tudo="${k}">${tudo ? "Ver menos" : `Ver mais ${sobra}`}</button>` : ""}${avisos.map((a) => `<p class="pd-av">${a}</p>`).join("")}</section>`;
+    return `<section class="pd pd-${k}"><h3>${tit}${n == null ? "" : ` <i>${n}</i>`}${dir ? `<span>${dir}</span>` : ""}${at}</h3>${linhas.length ? (tudo ? linhas : linhas.slice(0, PD_MAX)).join("") : `<p>${vazio}</p>`}${sobra > 0 ? `<button class="pd-m" type="button" data-pd-tudo="${k}">${tudo ? "Ver menos" : `Ver mais ${sobra}`}</button>` : ""}${avisos.map((a) => `<p class="pd-av">${a}</p>`).join("")}</section>`;
   }
   // v2027.01.02u: no mesmo quadro, os novos (esperando aceitar) em cima e o iFood junto do Zé (pedido do Tálisson, 02/01)
   // v2027.01.02w: ícone amarelo do Zé e vermelho do iFood em cada pedido (opção 2, escolhida por ele)
@@ -4227,12 +4267,13 @@
       .sort((a, b) => (b.nv || 0) - (a.nv || 0) || a.resta - b.resta);
     const novos = l.filter((x) => x.nv).length;
     const dir = [novos ? `<b>${novos} ${novos === 1 ? "novo" : "novos"}</b>` : "", p && p.rua ? `${p.rua} a caminho` : ""].filter(Boolean).join(", ");
-    const avisos = [
+    const avisos = PG_PX.msg ? [PG_PX.msg] : [
       p ? "" : !v ? "Lendo o Zé" : v.ligado === false ? "Falta o login do Seu Zé" : "Não consegui ler o Zé agora",
       ifOk ? `iFood lido às ${hhmm(new Date(i.em).toISOString())}` : !r ? (PG_VD.falhou ? "Não consegui ler o iFood agora" : "Lendo o iFood") : r.ifood.vivo ? "iFood sem leitura nova" : "iFood sem sinal do computador da loja",
     ].filter(Boolean);
+    const at = `<button class="pd-at${PG_PX.on ? " on" : ""}" type="button" data-pd-at aria-label="Atualizar os pedidos"${PG_PX.on ? " disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg><u>Atualizar</u></button>`;
     return pdQuadro("ze", "Zé e iFood", p || ifOk ? l.length : null, dir, l.map((x) => `<div class="pd-l pl-${x.pl}${x.nv ? " nv" : ""}"><img src="/marcas/${x.pl}-icone.png" alt="${x.pl === "ze" ? "Zé" : "iFood"}" width="30" height="30"><span><b>${esc(x.tit)}</b><small>${x.nv ? `<em>Novo</em>${x.sub ? " " + x.sub : ""}` : x.sub}</small>${x.rod ? `<small>${esc(x.rod)}</small>` : ""}</span>${x.ate ? pdExpira(x.ate, t, x.nv ? 3 : 59) : x.de ? pdDez(x.de, t) : ""}</div>`),
-      p && ifOk ? "Nenhum pedido agora" : p ? "Nenhum do Zé agora" : ifOk ? "Nenhum do iFood agora" : "Sem leitura agora", avisos);
+      p && ifOk ? "Nenhum pedido agora" : p ? "Nenhum do Zé agora" : ifOk ? "Nenhum do iFood agora" : "Sem leitura agora", avisos, at);
   }
   function htmlPdNossos() {
     const t = Date.now() + (PG_ADM.rel || 0), l = PG_VD.r && PG_VD.r.naoPagos;
@@ -4242,8 +4283,9 @@
       l ? "Tudo pago" : PG_VD.r || PG_VD.falhou ? "Não consegui ler agora" : "Lendo os pedidos");
   }
   document.addEventListener("click", (ev) => {
-    const b = ev.target.closest && ev.target.closest("[data-pd-tudo], [data-pd-abre]");
+    const b = ev.target.closest && ev.target.closest("[data-pd-tudo], [data-pd-abre], [data-pd-at]");
     if (!b) return;
+    if ("pdAt" in b.dataset) return void pdPuxar();
     if (b.dataset.pdAbre) return void (window.venderAbrePedido && window.venderAbrePedido(Number(b.dataset.pdAbre)));
     PG_ADM.pdTudo = PG_ADM.pdTudo === b.dataset.pdTudo ? "" : b.dataset.pdTudo;
     pbPintar();

@@ -468,6 +468,13 @@ html.abre body { background: #f3f4f6; }
 .pd-np h3 i { background: var(--ink); color: var(--surface); }
 .pd h3 > span { margin-left: auto; color: var(--m); font-size: 13.5px; font-weight: 400; }
 .pd h3 > span b { color: var(--ink); font-size: 15px; font-weight: 650; }
+.pd h3 .pd-at { display: inline-flex; align-items: center; gap: 6px; height: 30px; margin: -3px -6px -3px 4px; padding: 0 10px; border: 0; border-radius: 8px; background: #ffcc00; color: #0e0e10; font-size: 13px; font-weight: 650; }
+.pd h3 > .pd-at:nth-child(2), .pd h3 > i + .pd-at { margin-left: auto; }
+.pd-at svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.pd-at.on { opacity: 1; cursor: default; }
+.pd-at.on svg { animation: pd-gira 0.9s linear infinite; }
+@keyframes pd-gira { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .pd-at.on svg { animation-duration: 3s; } }
 .pd p { margin: 0; padding: 8px 14px 11px; border-top: 1px solid var(--l); color: var(--m); font-size: 14px; }
 .pd-l { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 14px; border: 0; border-top: 1px solid var(--l); background: none; color: inherit; font-size: 15px; line-height: 1.3; text-align: left; }
 .pd-l > span:not(.pd-v) { flex: 1; min-width: 0; }
@@ -500,6 +507,9 @@ html.abre body { background: #f3f4f6; }
   .pd h3 u { display: none; }
   .pd h3 u.c { display: inline; }
   .pd h3 i { min-width: 20px; height: 20px; padding: 0 5px; }
+  .pd h3 .pd-at { order: 1; width: 34px; height: 30px; margin: -3px -3px -3px auto; padding: 0; justify-content: center; }
+  .pd h3 .pd-at u { display: none; }
+  .pd h3 > span { order: 2; }
   .pd h3 > span { flex: 0 0 100%; margin: 2px 0 0; font-size: 12.5px; }
   .pd h3 > span b { font-size: 13.5px; }
   .pd p { padding: 7px 10px 9px; font-size: 13px; }
@@ -531,6 +541,8 @@ html.abre body { background: #f3f4f6; }
   .pd-ze .pd-l small { white-space: normal !important; }
 }
 @media (max-width: 370px) {
+  .pd-ze h3 { gap: 0 5px; }
+  .pd h3 .pd-at { width: 28px; margin-right: -6px; }
   .pd-ze .pd-l { gap: 5px; padding-inline: 6px; }
   .pd-l > img { width: 24px; height: 24px; border-radius: 7px; }
   .pd-ze .pd-v { width: 34px; height: 34px; }
