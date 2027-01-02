@@ -10337,8 +10337,7 @@ async function venderVencer(db) {
     db.prepare("UPDATE vendas_montadas SET envio='erro', envio_det='O programinha não respondeu. Veja na aba Delivery do Linx se o pedido já está lá antes de enviar de novo.' WHERE envio='montando' AND envio_ms<?").bind(t - VENDER_MONTA),
     db.prepare("UPDATE vendas_montadas SET envio='registrada', envio_det='O computador do caixa não pegou a baixa em 5 minutos.' WHERE envio='bfila' AND envio_ms<?").bind(t - VENDER_VENCE),
     db.prepare("UPDATE vendas_montadas SET envio='registrada', envio_det='O programinha não respondeu. Veja no Linx se a baixa foi feita.' WHERE envio='bmontando' AND envio_ms<?").bind(t - VENDER_MONTA),
-    // v2026.12.31b: pedido do QR Code que ninguém foi pagar sai sozinho da lista
-    db.prepare("UPDATE vendas_montadas SET status='cancelada', mudou_em=?, mudou_por='venceu sozinho' WHERE status='esperando' AND origem IS NOT NULL AND envio='' AND recebeu IS NULL AND envio_ms<? AND NOT " + NA_RUA).bind(agora(), t - PEDIDO_VENCE),
+    // v2027.01.02t: o pedido do QR Code não cancela mais sozinho depois de 3 horas (Tálisson, 02/01). Fica na lista até receber ou cancelar
   ]);
   return venderLote(db);
 }
@@ -10372,7 +10371,8 @@ async function venderLote(db, parar) {
 // v2026.12.31b: pedido que o próprio cliente monta pelo QR Code da loja (página /pedido, sem login; Tálisson, 30/12).
 // A resposta pública leva só código, nome e o preço sugerido: nunca o estoque, o preço da loja nem outra venda. O pedido entra na lista do Vender com o nome do cliente
 // e nada vai para o Linx sozinho. origem = resumo do endereço de internet, só para o limite (nunca sai do servidor); envio_ms = hora do pedido.
-const PEDIDO_VENCE = 3 * 3600000, PEDIDO_ABERTOS = 200, PEDIDO_POR_REDE = 80, PEDIDO_POR_FONE = 5, PEDIDO_JANELA = 10 * 60000;
+// PEDIDO_CONTA: para os limites de pedidos abertos só contam os das últimas 3 horas, senão pedido esquecido na lista barraria os novos
+const PEDIDO_CONTA = 3 * 3600000, PEDIDO_ABERTOS = 200, PEDIDO_POR_REDE = 80, PEDIDO_POR_FONE = 5, PEDIDO_JANELA = 10 * 60000;
 // fora da página do cliente (30/12): casco vazio e carne por quilo. "Vasilhame incluso" é cerveja e aparece.
 // Cigarro aparece por decisão do Tálisson (30/12), avisado de que a RDC Anvisa 840/2023 proíbe oferecer pela internet. Para tirar: chavinha Loja de cada um, ou "cigarros?" de volta aqui
 // v2027.01.02n (Tálisson, 02/01): "no site deixe apenas o gelo de 3kg". Os outros sacos de gelo não aparecem para o cliente nem no Vender
@@ -10586,8 +10586,8 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
     if (ja) { if (!ja.origem) throw new Erro(400, "pedido inválido, abra a página de novo"); return { ok: true, numero: ja.id, nome: ja.cliente, centavos: ja.centavos, ...(ja.codigo ? { codigo: ja.codigo, confirma: ja.confirma } : {}) }; }
     const velho = troca ? await db.prepare(`SELECT id, cliente, status, (${PEDIDO_TROCA}) AS pode FROM vendas_montadas WHERE chave=?`).bind(troca).first() : null, id0 = velho ? velho.id : 0;
     if (troca && !(velho && velho.pode)) throw new Erro(409, pedidoTravado(velho));
-    const desde = Date.now() - PEDIDO_JANELA;
-    const n = await db.prepare("SELECT (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND origem IS NOT NULL) AS abertos, (SELECT COUNT(*) FROM vendas_montadas WHERE origem=? AND envio_ms>?) AS rede, (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND fone=? AND id<>?) AS fone").bind(origem, desde, fone, id0).first();
+    const desde = Date.now() - PEDIDO_JANELA, conta = Date.now() - PEDIDO_CONTA;
+    const n = await db.prepare("SELECT (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND origem IS NOT NULL AND envio_ms>" + conta + ") AS abertos, (SELECT COUNT(*) FROM vendas_montadas WHERE origem=? AND envio_ms>?) AS rede, (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND fone=? AND id<>? AND (origem IS NULL OR envio_ms>" + conta + ")) AS fone").bind(origem, desde, fone, id0).first();
     // teste de carga de 01/01: 25 abertos e 20 por internet barravam o movimento de um dia forte. Agora quem segura o exagero é o limite por celular
     if (n.fone >= PEDIDO_POR_FONE) throw new Erro(429, "você já tem " + PEDIDO_POR_FONE + " pedidos abertos, fale com a loja");
     if (n.abertos - (velho ? 1 : 0) >= PEDIDO_ABERTOS || n.rede >= PEDIDO_POR_REDE) throw new Erro(429, "tem muitos pedidos agora, tente de novo em alguns minutos ou fale com a loja");
@@ -10596,7 +10596,7 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
     let cliente = velho && igual(String(velho.cliente).replace(/ \d+$/, "")) === igual(nome) ? velho.cliente : nome;
     // muita gente com o mesmo nome no mesmo segundo: depois de 3 tentativas pula para um número livre qualquer
     for (let k = vez > 2 ? 2 + Math.floor(Math.random() * vez * 8) : 2; usados.has(igual(cliente)); k++) cliente = nome + " " + k;
-    const grava = db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, forma, pagos, itens, centavos, cliente, origem, envio_ms, alterou, quem, recebido, fone) SELECT ?,?,'QR Code','balcao',?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM vendas_montadas WHERE status='esperando' AND cliente=? AND id<>?) AND (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND origem IS NOT NULL)<? AND (SELECT COUNT(*) FROM vendas_montadas WHERE origem=? AND envio_ms>?)<?" + (velho ? ` AND EXISTS (SELECT 1 FROM vendas_montadas WHERE id=${id0} AND ${PEDIDO_TROCA})` : "") + " ON CONFLICT(chave) DO NOTHING RETURNING id, cliente, centavos")
+    const grava = db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, forma, pagos, itens, centavos, cliente, origem, envio_ms, alterou, quem, recebido, fone) SELECT ?,?,'QR Code','balcao',?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM vendas_montadas WHERE status='esperando' AND cliente=? AND id<>?) AND (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND origem IS NOT NULL AND envio_ms>" + conta + ")<? AND (SELECT COUNT(*) FROM vendas_montadas WHERE origem=? AND envio_ms>?)<?" + (velho ? ` AND EXISTS (SELECT 1 FROM vendas_montadas WHERE id=${id0} AND ${PEDIDO_TROCA})` : "") + " ON CONFLICT(chave) DO NOTHING RETURNING id, cliente, centavos")
       .bind(chave, agora(), forma, null, JSON.stringify(itens), centavos, cliente, origem, Date.now(), velho ? id0 : null, eu ? eu.id : null, ent ? ent.troco : 0, fone, cliente, id0, PEDIDO_ABERTOS + (velho ? 1 : 0), origem, desde, PEDIDO_POR_REDE);
     // o antigo só sai se o novo entrou: as duas coisas valem juntas ou nenhuma vale
     // entrega: endereço e código entram na mesma gravação do pedido
