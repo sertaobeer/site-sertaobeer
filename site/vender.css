@@ -648,3 +648,16 @@ h4.vd-gr span { display: inline-grid; place-items: center; min-width: 24px; heig
 .vd-pgs b { font-weight: 700; font-variant-numeric: tabular-nums; }
 .vd-pgs .t b { font-weight: 800; }
 .vd-kc.pago .vd-pgs { background: #fff; }
+/* v2027.01.02p: conta do pedido, produto por produto */
+.modal .vd ul.vd-conta li { align-items: flex-start; padding: 10px 0; }
+.vd .vd-conta li > span.foto { flex: none; width: 44px; height: 52px; display: grid; place-items: center; }
+.vd .vd-conta li > span.foto + span { flex: 1; min-width: 0; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
+.vd .vd-conta li > b { font-size: 16px; white-space: nowrap; }
+.vd .vd-conta small, .vd .vd-conta li > b, .vd-soma dd { font-variant-numeric: tabular-nums; }
+.vd .vd-conta small { margin-top: 2px; }
+.modal .vd .vd-soma { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0; padding: 12px 14px; border-radius: 10px; background: #f3f3f5; font-size: 14px; }
+.vd-soma div { display: flex; justify-content: space-between; gap: 12px; }
+.vd-soma dt, .vd-soma dd { margin: 0; }
+.vd-soma dd { white-space: nowrap; }
+.vd-soma .t { padding-top: 8px; border-top: 1px solid #d9d9de; font-size: 17px; font-weight: 800; }
+.vd-soma .t:first-child { padding-top: 0; border-top: 0; }
