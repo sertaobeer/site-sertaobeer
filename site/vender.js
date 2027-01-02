@@ -316,10 +316,13 @@
   // cada unidade pode sair até 70 centavos mais barata ou mais cara que no Linx; i.aj guarda a diferença em centavos
   var LIMITE = 70;
   function preco(i) { var p = porCod[i.cod][3]; return p ? cent(p) + (i.aj || 0) : 0; }
-  function faixa(i) { var p = cent(porCod[i.cod][3]); return [Math.max(1, p - LIMITE), p + LIMITE]; }
+  function faixa(i) { var p = cent(porCod[i.cod][3]); var s = doSite(i.cod) || p; return [Math.max(1, Math.min(p, s) - LIMITE), Math.max(p, s) + LIMITE]; }
+  // v2027.01.02l: preço do site, 10% ou 15% acima do Zé (vem do servidor). Só no balcão
+  function doSite(cod) { return v.tipo === "balcao" ? porCod[cod][4] || 0 : 0; }
   // sugestão de preço fechado na venda de balcão: sempre para cima, no máximo 30 centavos. Tenta o real cheio, depois ,50, depois a dezena de centavos. 0 = já está bom
   function sugestao(i) {
-    var p = cent(porCod[i.cod][3] || 0);
+    var p = cent(porCod[i.cod][3] || 0), site = doSite(i.cod);
+    if (p && site) return site === p ? 0 : site;
     if (v.tipo !== "balcao" || !p || p % 50 === 0) return 0;
     return [100, 50, 10].map(function (n) { return Math.ceil(p / n) * n; }).find(function (c) { return c > p && c - p <= 30; }) || 0;
   }
