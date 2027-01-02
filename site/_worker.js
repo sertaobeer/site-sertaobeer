@@ -8763,6 +8763,7 @@ async function api(req, env, url) {
   // v2026.12.14p: botão "Buscar pedidos agora" (qualquer pessoa logada; só lê)
   if (metodo === "GET" && caminho === "/api/ze/vivo") return zeVivo(db, env); // v2026.12.24c; v2026.12.29p: a equipe também vê (só motoqueiros e metas, sem vendas)
   if (metodo === "GET" && caminho === "/api/vendas/app") { exigirAdmin(sessao); return vendasAppDias(db, sessao, url); } // v2027.01.02g
+  if (metodo === "POST" && caminho === "/api/pedidos/atualizar") return pedidosPuxar(db, env, url); // v2027.01.02y
   if (metodo === "GET" && caminho === "/api/pedidos/agora") return pedidosAgora(db, url); // v2027.01.02x: a equipe também vê
   if (metodo === "GET" && caminho === "/api/vendas/vivo") { exigirAdmin(sessao); return vendasVivo(db, env, url); } // v2026.12.24e
   if (metodo === "POST" && caminho === "/api/ze/buscar") return zeBuscarPedidos(env, (await corpo()).dia);
@@ -10050,9 +10051,9 @@ function zvUmaVez(db, env, idadeMs) {
   return umPorVez("vivo", 15000, () => zvAtualizar(db, env, idadeMs));
 }
 // GET /api/ze/vivo (qualquer pessoa logada: não tem valor de venda)
-async function zeVivo(db, env) {
+async function zeVivo(db, env, idadeMs = 55000) {
   if (!zvLigado(env)) return { ligado: false };
-  const lido = await zvUmaVez(db, env, 55000);
+  const lido = await zvUmaVez(db, env, idadeMs);
   const t = Date.now();
   const d = await entNoVivo(db, lido, t);
   const velho = !d.em || t - d.em > 5 * 60000;
@@ -10092,6 +10093,7 @@ async function zeVivo(db, env) {
 const VV_CHAVE = "vendas_vivo";
 const IV_CHAVE = "ifood_vivo";
 const IV_CADA = 5 * 60000;
+const IV_JA = 15000; // v2027.01.02y: botão Atualizar do quadro; quem toca várias vezes seguidas não enche o iFood de leitura
 const IV_LOGO = 2 * 60000; // v2027.01.02u: se a leitura anterior já voltou, pede outra em 2 min (pedidos novos no painel)
 const VV_ANDAMENTO = ["POC_ACCEPTED", "POC_PICKED_UP", "DM_ACCEPTED", "DM_PICKED_UP", "DM_EN_ROUTE", "PENDING"].map((k) => ZE_SITUACAO[k]);
 const VV_CANC = /cancel|rejeit|expirad|desconsiderad/i; // v2027.01.02i: os que não viraram venda, para a linha Cancelados
@@ -10189,14 +10191,16 @@ async function vendasAppDias(db, sessao, url) {
   return { dias, nomes };
 }
 // pede à extensão da loja uma leitura nova da lista do iFood, se já está na hora. Devolve se a extensão está viva
-async function ivPedir(db, dia, t, pedido, visto, estado) {
+// ja = alguém tocou em Atualizar: não espera os 2 minutos. espera = a resposta da extensão ainda vai chegar
+async function ivPedir(db, dia, t, pedido, visto, estado, ja) {
   const vivo = !!visto && t - msDe(visto.em) < 7 * 60000;
   // v2026.12.29i: pedido de botão que ainda está sendo atendido não é trocado (antes, depois de 5 min o painel apagava o pedido da equipe)
   const doBotao = pedido && !pedido.auto && !pedido.cancelado && !(estado && estado.pedidoEm === pedido.em) && t - msDe(pedido.em) < 15 * 60000;
   // só encurta quando a anterior já respondeu: trocar o pedido no meio da leitura faria a resposta entrar como se fosse a do botão
-  const voltou = !!pedido && !!estado && estado.pedidoEm === pedido.em && !estado.erro;
-  if (vivo && !doBotao && (!pedido || t - msDe(pedido.em) >= (voltou ? IV_LOGO : IV_CADA))) await sqlMeta(db, "ifoodped_pedido", { em: agora(), por: "painel", dia, auto: true }).run();
-  return vivo;
+  const respondeu = !!pedido && !!estado && estado.pedidoEm === pedido.em, voltou = respondeu && !estado.erro;
+  const pede = vivo && !doBotao && (!pedido || t - msDe(pedido.em) >= (ja && (respondeu || pedido.cancelado) ? IV_JA : voltou ? IV_LOGO : IV_CADA));
+  if (pede) await sqlMeta(db, "ifoodped_pedido", { em: agora(), por: "painel", dia, auto: true }).run();
+  return { vivo, espera: pede || (vivo && !!pedido && !!pedido.auto && !respondeu && t - msDe(pedido.em) < IV_CADA) };
 }
 function vvDia(url) {
   const dia = String(url.searchParams.get("dia") || "");
@@ -10218,20 +10222,25 @@ function ivAbertos(texto) {
   }
 }
 // v2027.01.02x: GET /api/pedidos/agora?dia= (qualquer pessoa logada, pedido do Tálisson): só os pedidos abertos, nada de vendas do dia
-async function pedidosAgora(db, url) {
+async function pedidosAgora(db, url, ja) {
   const dia = vvDia(url);
   const [naoPagos, lista, pedido, visto, estado] = await Promise.all([vvNaoPagos(db), ...[IV_CHAVE, "ifoodped_pedido", "ifoodped_visto", "ifoodped_estado"].map((c) => lerMeta(db, c))]);
   const t = Date.now();
-  const vivo = await ivPedir(db, dia, t, pedido, visto, estado);
+  const { vivo, espera } = await ivPedir(db, dia, t, pedido, visto, estado, ja);
   const l = lista && lista.dia === dia ? lista : null;
-  return { t, naoPagos, ifood: { vivo, em: l ? l.em : null, pend: l ? ivAbertos(l.texto) : [] } };
+  return { t, naoPagos, ifood: { vivo, espera, em: l ? l.em : null, pend: l ? ivAbertos(l.texto) : [] } };
+}
+// v2027.01.02y: POST /api/pedidos/atualizar?dia= (botão Atualizar do quadro): lê o Zé na hora e pede o iFood à extensão da loja
+async function pedidosPuxar(db, env, url) {
+  const [ped, ze] = await Promise.all([pedidosAgora(db, url, true), zeVivo(db, env, 5000)]);
+  return { ...ped, ze };
 }
 // GET /api/vendas/vivo?dia=AAAA-MM-DD&ifood=<última leitura que a tela já tem> (só administrador)
 async function vendasVivo(db, env, url) {
   const dia = vvDia(url);
   const [naoPagos, app, ze, lista, pedido, visto, estado] = await Promise.all([vvNaoPagos(db), vvLerApp(db, dia), zvLigado(env) ? umPorVez("vendas", 20000, () => vvLerZe(db, env, dia)) : null, lerMeta(db, IV_CHAVE), lerMeta(db, "ifoodped_pedido"), lerMeta(db, "ifoodped_visto"), lerMeta(db, "ifoodped_estado")]);
   const t = Date.now();
-  const vivo = await ivPedir(db, dia, t, pedido, visto, estado);
+  const { vivo } = await ivPedir(db, dia, t, pedido, visto, estado);
   const l = lista && lista.dia === dia ? lista : null;
   return {
     app,
