@@ -1773,7 +1773,7 @@
     const g = contaFeita.get(t);
     if (g && g.cfg === S.cfg && g.st === t.status && g.dia === hojeISO()) return g;
     const c = calc(t);
-    const n = { cfg: S.cfg, st: t.status, dia: hojeISO(), sit: sitTurno(t, c), v: Object.freeze(vendasDia(c)), n: c.tot.n, ze: c.tot.total, ret: (t.pedidos || []).filter((p) => entregue(p) && (p.en ? /retirada/i.test(p.en) : !p.e)).length, ifd: c.iT.total };
+    const n = { cfg: S.cfg, st: t.status, dia: hojeISO(), sit: sitTurno(t, c), v: Object.freeze(vendasDia(c)), n: c.tot.n, ze: c.tot.total, ret: (t.pedidos || []).filter((p) => entregue(p) && (p.en ? /retirada/i.test(p.en) : !p.e)).length, ifd: c.iT.total, zeC: pgZeCanc(t.pedidos), ifC: pgIfCanc(t.ifoodPedidos) };
     contaFeita.set(t, n);
     return n;
   }
@@ -2231,8 +2231,8 @@
     S.ifDia = isoLocal(new Date(em)).slice(0, 10);
     const todos = lerIfood(texto);
     [S.ifDia, S.ifPortal] = antes;
-    const l = todos.filter((p) => !p.cancel && p.dt && turnoDe(p.dt) === id);
-    return { em, leu: todos.length > 0, n: l.length, total: r2(l.reduce((s, p) => s + p.v, 0)) };
+    const doDia = todos.filter((p) => p.dt && turnoDe(p.dt) === id), l = doDia.filter((p) => !p.cancel);
+    return { em, leu: todos.length > 0, canc: pgIfCanc(doDia), n: l.length, total: r2(l.reduce((s, p) => s + p.v, 0)) };
   }
   // v2027.01.02g: filtro do quadro de vendas (Hoje, Ontem, Semana, Mês, Mês passado), pedido do Tálisson. Sempre pelo calendário;
   // de manhã, antes de abrir, o quadro começa em Ontem. As vendas do nosso app nos dias que já passaram vêm de uma leitura só, de hora em hora.
@@ -2273,13 +2273,12 @@
     const dia = id.slice(2);
     if (PG_AP.quem !== S.sessao || !PG_AP.dias || dia < PG_AP.de || dia > PG_AP.ate) return null;
     const x = PG_AP.dias[dia] || {}, zero = { n: 0, total: 0 };
-    return { em: PG_AP.em, ret: x.ret || zero, del: x.del || zero, nCanc: (x.canc || zero).n, taxas: 0, abertos: zero, cancelados: null };
+    return { em: PG_AP.em, ret: x.ret || zero, del: x.del || zero, taxas: 0, abertos: zero, cancelados: x.canc || [] };
   }
-  const pgNCanc = (a) => (!a ? 0 : a.cancelados ? a.cancelados.length : a.nCanc || 0);
   // soma dos dias do filtro, cada dia com a mesma conta do quadro de um dia só
   function pgSoma(k) {
     const [de, ate] = pgFaixaDias(k);
-    const r = { de, ate, ze: { n: 0, ret: 0, total: 0 }, ifd: { n: 0, total: 0 }, ret: { n: 0, total: 0 }, del: { n: 0, total: 0 }, loja: 0, temLinx: false, semLinx: 0, canc: 0, dias: 0, total: 0, temZe: false, temIf: false, temApp: false };
+    const r = { de, ate, ze: { n: 0, ret: 0, total: 0 }, ifd: { n: 0, total: 0 }, ret: { n: 0, total: 0 }, del: { n: 0, total: 0 }, loja: 0, temLinx: false, semLinx: 0, canc: [], dias: 0, total: 0, temZe: false, temIf: false, temApp: false };
     const mais = (a, b) => ((a.n += b.n), (a.total = r2(a.total + b.total)));
     const ids = new Set(Object.keys(S.turnos));
     if (PG_VD.id) ids.add(PG_VD.id);
@@ -2289,7 +2288,8 @@
       if (!id.startsWith("t-") || dia < de || dia > ate) continue;
       const q = pgVendas(id);
       mais(r.ze, q.ze), (r.ze.ret += q.ze.ret || 0), mais(r.ifd, q.ifd);
-      if (q.app) mais(r.ret, q.app.ret), mais(r.del, q.app.del), (r.temApp = true), (r.canc += pgNCanc(q.app));
+      if (q.app) mais(r.ret, q.app.ret), mais(r.del, q.app.del), (r.temApp = true), r.canc.push(...pgAppCanc(q.app.cancelados));
+      r.canc.push(...q.ze.canc, ...q.ifd.canc);
       if (q.ze.em || q.ze.n) r.temZe = true;
       if (q.ifd.em || q.ifd.n) r.temIf = true;
       if (q.temLinx) (r.temLinx = true), (r.loja = r2(r.loja + (q.balcao || 0)));
@@ -2299,6 +2299,7 @@
     }
     if (PG_AP.quem === S.sessao && PG_AP.dias && !(de === ate && "t-" + de === turnoAgora())) r.temApp = true;
     r.n = r.ze.n + r.ifd.n + r.ret.n + r.del.n;
+    r.canc.sort((a, b) => (a.em < b.em ? 1 : -1));
     return r;
   }
   // tocar nos canais com Semana, Mês ou Mês passado: entregues e retirados do Zé e o valor médio de cada canal
@@ -2315,13 +2316,13 @@
     const v = c ? c.v : { balcao: null, temLinx: false };
     const e = (t && t.entradas) || {};
     const ms = (x) => (x ? Date.parse(x) || 0 : 0);
-    const ze = { n: c ? c.n : 0, ret: c ? c.ret : 0, total: c ? c.ze : 0, em: ms(t && t.importadoEm) };
-    const ifd = { n: t ? (t.ifoodPedidos || []).filter((p) => !p.cancel).length : 0, total: c ? c.ifd : 0, em: ms(e.ifood && e.ifood.recebidoEm) };
+    const ze = { n: c ? c.n : 0, ret: c ? c.ret : 0, total: c ? c.ze : 0, em: ms(t && t.importadoEm), canc: c ? c.zeC : [] };
+    const ifd = { n: t ? (t.ifoodPedidos || []).filter((p) => !p.cancel).length : 0, total: c ? c.ifd : 0, em: ms(e.ifood && e.ifood.recebidoEm), canc: c ? c.ifC : [] };
     if (PG_VD.id === id && !(t && t.status === "fechado")) {
       const z = PG_VD.r && PG_VD.r.ze;
       const i = PG_VD.ifood;
-      if (z && z.em > ze.em) Object.assign(ze, { n: z.n, ret: z.ret, total: z.total, em: z.em, andamento: z.andamento });
-      if (i && i.leu && i.em > ifd.em) Object.assign(ifd, { n: i.n, total: i.total, em: i.em });
+      if (z && z.em > ze.em) Object.assign(ze, { n: z.n, ret: z.ret, total: z.total, em: z.em, andamento: z.andamento, canc: z.canc ? pgZeCanc(z.canc) : ze.canc });
+      if (i && i.leu && i.em > ifd.em) Object.assign(ifd, { n: i.n, total: i.total, em: i.em, canc: i.canc });
     }
     // v2026.12.29l: caixa ainda aberto no Linx = venda da loja pela metade (chegava a dar negativo); só vale depois do fechamento
     // v2027.01.02h: isso é só do turno de agora. Dia que já passou vale o que está no fechamento, igual ao Histórico (a 02g tirava esses dias da soma do mês)
@@ -2519,26 +2520,18 @@
     const html = `<section class="pg-card pg-mes">${lin(cap(nomes[m - 1]), "até agora", brl(r2(mes.total)))}${lin(cap(nAnt), !bt.dias ? "sem registro" : bt.dias < noMes ? `${bt.dias} de ${noMes} dias` : "mês inteiro", bt.dias ? brl(r2(bt.total)) : "—")}${comp}${mes.semLinx || bt.semLinx ? `<p class="pg-nota">Dias sem as vendas do balcão: ${[mes.semLinx ? `${mes.semLinx} em ${nomes[m - 1]}` : "", bt.semLinx ? `${bt.semLinx} em ${nAnt}` : ""].filter(Boolean).join(", ")}.</p>` : ""}</section>`;
     return { html, nome: cap(nomes[m - 1]), total: r2(mes.total), curta, ant: cap(nAnt), antSub: !bt.dias ? "sem registro" : bt.dias < noMes ? `${bt.dias} de ${noMes} dias` : "mês inteiro", antTotal: bt.dias ? r2(bt.total) : null };
   }
-  // v2027.01.01zm: pedidos cancelados do nosso app, retirada e delivery, separados das vendas. Hoje vem com as vendas; os 30 dias, só quando alguém toca
-  const PG_CA = { quem: "", l: null, aberto: false, falhou: false };
-  function pgVerCancelados() {
-    const quem = S.sessao;
-    Object.assign(PG_CA, { quem, l: null, falhou: false, aberto: !(PG_CA.aberto && PG_CA.quem === quem) });
-    pbPintar();
-    if (!PG_CA.aberto) return;
-    api("GET", "/api/vendas/cancelados")
-      .then((r) => S.sessao === quem && (PG_CA.l = r.l))
-      .catch(() => S.sessao === quem && (PG_CA.falhou = true))
-      .finally(pbPintar);
-  }
-  function htmlPgCancelados(app) {
-    const todos = PG_CA.aberto && PG_CA.quem === S.sessao;
-    const l = todos ? PG_CA.l : app && app.cancelados;
-    const quando = (x) => `${todos ? `${x.em.slice(8, 10)}/${x.em.slice(5, 7)} ` : ""}${x.em.slice(11, 16)}`;
-    const lin = (x) => `<div class="pg-li pg-canc"><span>${x.ent ? "Delivery" : "Retirada"}${x.cliente ? `, ${esc(x.cliente)}` : ""} <small>${quando(x)} · pedido ${x.id}</small><small class="pg-pq">${esc(x.porque)}</small><small>${x.itens.map(([n, nome]) => `${n} ${esc(nome)}`).join(", ")}</small></span><b>${brl(x.total)}</b></div>`;
-    const n = l ? l.length : !todos && app ? pgNCanc(app) : null;
-    const vazio = !l ? (!todos && n != null ? (n ? "A lista está nos últimos 30 dias." : "Nenhum.") : todos ? (PG_CA.falhou ? "Não consegui ler agora." : "Lendo.") : PG_VD.r || PG_VD.falhou ? "Não consegui ler agora." : "Lendo.") : todos ? "Nenhum nos últimos 30 dias." : "Nenhum.";
-    return `<section class="pg-card"><div class="pg-li pg-li-g"><h3>Cancelados do nosso app, ${todos ? "30 dias" : "no dia"}</h3><b>${n ?? "—"}</b></div>${l && l.length ? l.map(lin).join("") : `<p class="pg-nota">${vazio}</p>`}<button class="btn small" type="button" data-pg-canc>${todos ? "Ver só o dia" : "Ver os últimos 30 dias"}</button></section>`;
+  // v2027.01.02i: cancelados de todos os canais no período do filtro, com valor e lista (pedido do Tálisson). Tocar em Cancelados abre; mostra de 30 em 30
+  const PG_CA = { mais: 30 };
+  const pgZeCanc = (l) => (l || []).filter((p) => NAO_CONTA.test(p.st || "")).map((p) => ({ canal: "Zé", tipo: /retirada/i.test(p.en || "") ? "Zé, retirada" : "Zé", em: p.dt, n: p.n, cliente: p.cl || "", total: p.t, porque: p.st }));
+  const pgIfCanc = (l) => (l || []).filter((p) => p.cancel).map((p) => ({ canal: "iFood", tipo: "iFood", em: p.dt || "", n: p.n, cliente: "", total: p.pg || p.v || 0, porque: "Cancelado no iFood" }));
+  const pgAppCanc = (l) => (l || []).map((x) => ({ canal: x.ent ? "Delivery" : "Retirada", tipo: x.ent ? "Delivery" : "Retirada", em: x.em, n: x.id, cliente: x.cliente, total: x.total, porque: x.porque, itens: x.itens }));
+  const pgTot = (l) => r2(l.reduce((a, x) => a + x.total, 0));
+  function htmlPgCancelados(s) {
+    const l = s.canc, ped = (n) => `${n} ${n === 1 ? "pedido" : "pedidos"}`;
+    const br = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+    const lin = (x) => `<div class="pg-li pg-canc"><span>${x.tipo}${x.cliente ? `, ${esc(x.cliente)}` : ""} <small>${[x.em ? `${s.de === s.ate ? "" : br(x.em) + " "}${x.em.slice(11, 16)}` : "", `pedido ${esc(String(x.n))}`].filter(Boolean).join(" · ")}</small><small class="pg-pq">${esc(x.porque)}</small>${x.itens && x.itens.length ? `<small>${x.itens.map(([n, nome]) => `${n} ${esc(nome)}`).join(", ")}</small>` : ""}</span><b>${brl(x.total)}</b></div>`;
+    const canais = ["Zé", "iFood", "Retirada", "Delivery"].map((c) => [c, l.filter((x) => x.canal === c)]).filter(([, x]) => x.length);
+    return `<section class="pg-card"><div class="pg-li pg-li-g"><h3>Cancelados, ${s.de === s.ate ? br(s.de) : `${br(s.de)} a ${br(s.ate)}`}</h3><b>${brl(pgTot(l))}</b></div>${canais.length > 1 ? canais.map(([c, x]) => `<div class="pg-li"><span>${c} <small>${ped(x.length)}</small></span><b>${brl(pgTot(x))}</b></div>`).join("") + '<p class="pg-nota pg-sep">Cada pedido</p>' : ""}${l.slice(0, PG_CA.mais).map(lin).join("") || '<p class="pg-nota">Nenhum.</p>'}${l.length > PG_CA.mais ? `<button class="btn small" type="button" data-pg-canc>Ver mais ${Math.min(30, l.length - PG_CA.mais)}</button>` : ""}</section>`;
   }
   function htmlPgHoje(id) {
     const v = pgVendas(id);
@@ -2578,7 +2571,7 @@
       ${v.total > 0 ? `<div class="pg-split" aria-hidden="true">${[["ze", v.ze.total], ["if", v.ifd.total], ["ar", a ? a.ret.total : 0], ["ad", a ? a.del.total : 0], ["ba", v.balcao]].map(([k, x]) => (x > 0 ? `<i class="${k}" style="flex-grow:${x}"></i>` : "")).join("")}</div>` : ""}
       <ul class="pg-leg">${canal("ze", "Zé", v.ze, PG_VD.r || PG_VD.falhou ? "sem leitura" : "lendo")}${tipos}${canal("if", "iFood", v.ifd, r.ifood && r.ifood.vivo ? "lendo" : "sem leitura")}${doApp("ar", "App, retirada", (a || {}).ret)}${doApp("ad", "App, delivery", (a || {}).del)}${lin("ba", "Loja", v.temLinx ? (v.doApp ? "fechamento do Linx, sem o nosso app" : "fechamento do Linx") : "entra no fechamento", v.temLinx ? brl(v.balcao) : "—")}</ul>
       ${avisos.map((x) => `<p class="pg-nota">${x}</p>`).join("")}
-      ${chegou ? "" : `<button class="btn small" type="button" data-act="receber">Receber pedidos</button>`}</section>${htmlPgCancelados(a)}`;
+      ${chegou ? "" : `<button class="btn small" type="button" data-act="receber">Receber pedidos</button>`}</section>`;
   }
   function htmlPgDias(dias) {
     const max = Math.max(...dias.map((d) => d.v.total), 1);
@@ -4053,7 +4046,7 @@
   // v2027.01.01zq: faixa preta do dia (layout 2, escolhido pelo Tálisson em 01/01). Canal = [nome, valor, embaixo, classe]
   const pnCanal = ([n, v, s, c, x]) => `<span class="pn-cn${c ? " " + c : ""}"><span>${n}</span><b>${v}</b><small>${s || ""}</small>${x ? `<small class="pn-cx">${x}</small>` : ""}</span>`;
   const pnFls = (on) => `<div class="pn-fl" role="group" aria-label="Período das vendas">${pgFls().map(([k, t]) => `<button type="button" data-pn-fl="${k}" aria-pressed="${k === on}"${on ? "" : " disabled"}>${t}</button>`).join("")}</div>`;
-  const pnFaixa = (attr, tit, val, sub, mes, attrCanais, canais, ruim, fls) => `<section class="pn-vf"><div class="pn-vt">${fls || ""}<button class="pn-tt" type="button" ${attr}><span>${tit}</span><b>${val}</b>${sub ? `<small${ruim ? ' class="ruim"' : ""}>${sub}</small>` : ""}</button>${mes}</div>${canais.length ? `<button class="pn-cs" type="button" ${attrCanais}>${canais.map(pnCanal).join("")}</button>` : ""}</section>`;
+  const pnFaixa = (attr, tit, val, sub, mes, attrCanais, canais, ruim, fls, canc) => `<section class="pn-vf"><div class="pn-vt">${fls || ""}<button class="pn-tt" type="button" ${attr}><span>${tit}</span><b>${val}</b>${sub ? `<small${ruim ? ' class="ruim"' : ""}>${sub}</small>` : ""}</button>${mes}</div>${canais.length ? `<div class="pn-cg" style="--n:${canais.length}"><button class="pn-cs" type="button" ${attrCanais}>${canais.map(pnCanal).join("")}</button>${canc ? `<button class="pn-cs pn-cc" type="button" ${pnAb("canc")}>${pnCanal(canc)}</button>` : ""}</div>` : ""}</section>`;
   // v2026.12.30zo: o aplicativo já abre na tela principal; os números entram quando chegam (pedido do Tálisson).
   // Nunca mostra número guardado: no lugar dele fica um traço cinza. O index.html repete esta mesma tela antes de o app.js chegar.
   function htmlAbrindo(adm) {
@@ -4086,7 +4079,7 @@
     const appFalta = PG_VD.falhou || PG_AP.falhou ? "não consegui ler" : "lendo";
     const zeTipos = q.temZe && q.ze.n ? `${mil(q.ze.n - q.ze.ret)} ${q.ze.n - q.ze.ret === 1 ? "entregue" : "entregues"}, ${mil(q.ze.ret)} ${q.ze.ret === 1 ? "retirada" : "retiradas"}` : ""; // v2027.01.02h, pedido do Tálisson
     const canal = [[...linhaC("Zé", q.temZe, q.ze, "sem pedidos"), "", zeTipos], linhaC("iFood", q.temIf, q.ifd, "sem pedidos"), linhaC("Retirada", q.temApp, q.ret, appFalta), linhaC("Delivery", q.temApp, q.del, appFalta), ...(q.temLinx ? [["Loja", num(q.loja), !umDia && q.semLinx ? `falta${q.semLinx > 1 ? "m" : ""} ${q.semLinx} ${q.semLinx > 1 ? "dias" : "dia"}` : ""]] : [])];
-    if (q.canc) canal.push(["Cancelados", q.canc, `<i>${q.canc} </i>${ped(q.canc)}`, "ruim"]);
+    const canc = q.canc.length ? ["Cancelados", num(pgTot(q.canc)), `${mil(q.canc.length)} ${ped(q.canc.length)}`, "ruim"] : null;
     const c = pgCaixaD(id);
     const n = c.sem.length;
     const ruimDif = c.dif != null && Math.abs(c.dif) > (S.cfg.tol || 0);
@@ -4095,8 +4088,8 @@
     const m = semMes() ? null : pgMesD(turnoHojeCal()), doMes = fl === "mes" || fl === "passado";
     const mes = !m || doMes ? "" : `<button class="pn-mes" type="button" ${pnAb("mes")}>${m.nome} <b>${num(m.total)}</b>, ${m.ant} ${m.antTotal == null ? "—" : num(m.antTotal)}</button>`;
     const tit = fl === "hoje" ? "Vendas de hoje" : fl === "ontem" ? `Vendas de ontem, ${dia("t-" + q.de)}` : fl === "semana" ? `Vendas da semana, desde ${dia("t-" + q.de)}` : `Vendas de ${PG_MESES[+q.de.slice(5, 7) - 1].toLowerCase()}`;
-    const faixa = pnFaixa(pnAb(doMes ? "mes" : "vendas"), tit, chegou ? brl(q.total) : "—", chegou ? `${mil(q.n)} ${ped(q.n)}` : "ainda sem pedidos", mes, pnAb("vendas"), canal, false, pnFls(fl));
-    return `${topo}${faixa}${det("vendas", () => (umDia ? htmlPgHoje("t-" + q.de) : htmlPgPeriodo(fl, q)))}${m ? det("mes", () => m.html) : ""}<div class="pn-tr">${caixa}${pnMoto(v)}${escalaHoje(pnAb("escala"))}</div>${det("caixa", () => htmlPgCaixa(id))}${det("vivo", htmlPgVivo)}${det("escala", escalaDetalhe)}
+    const faixa = pnFaixa(pnAb(doMes ? "mes" : "vendas"), tit, chegou ? brl(q.total) : "—", chegou ? `${mil(q.n)} ${ped(q.n)}` : "ainda sem pedidos", mes, pnAb("vendas"), canal, false, pnFls(fl), canc);
+    return `${topo}${faixa}${det("vendas", () => (umDia ? htmlPgHoje("t-" + q.de) : htmlPgPeriodo(fl, q)))}${det("canc", () => htmlPgCancelados(q))}${m ? det("mes", () => m.html) : ""}<div class="pn-tr">${caixa}${pnMoto(v)}${escalaHoje(pnAb("escala"))}</div>${det("caixa", () => htmlPgCaixa(id))}${det("vivo", htmlPgVivo)}${det("escala", escalaDetalhe)}
       <div class="pn-d">${pnMetas(v)}${pnDinheiro(id, htmlPbValor())}</div>${det("saidas", () => pnSaidas(id))}`;
   }
   // só troca o que está na tela quando mudou, e devolve o foco ao mesmo bloco
@@ -4187,10 +4180,11 @@
     }).join("")}<button class="pg-gb" type="button" data-pn-turnos><i>${sv('<rect x="4" y="5" width="16" height="15" rx="2" /><path d="M8 3v4M16 3v4M4 10h16" />')}</i><span>Turnos</span></button>${!(S.usuario && S.usuario.admin) ? "" : `<button class="pg-gb" type="button" data-pg-hist aria-expanded="${!!PG_ADM.hist}"><i>${sv('<path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4M12 8v4.5l3 1.8" />')}</i><span>Histórico</span></button>`}<div class="pn-pe"><button class="pg-gb" type="button" data-app-cliente><i>${sv('<path d="M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2" />')}</i><span>App do cliente</span></button><button class="pg-gb" type="button" data-pg-g="conta" aria-expanded="${conta}"><i>${sv('<circle cx="12" cy="8" r="3.5" /><path d="M5 20c.6-4 3.3-6 7-6s6.4 2 7 6" />')}</i><span>${esc((S.usuario && S.usuario.nome) || "")}</span></button>${conta ? `<div class="pg-gl">${mi("btn-minha-senha", "Trocar minha senha")}${mi("btn-instalar", "Instalar aplicativo")}${mi("btn-sair", "Trocar usuário")}<small>${esc(($("#menu .versao") || {}).textContent || "")}</small></div>` : ""}</div></nav>`;
   }
   document.addEventListener("click", (ev) => {
-    if (ev.target.closest && ev.target.closest("[data-pg-canc]")) return pgVerCancelados();
+    if (ev.target.closest && ev.target.closest("[data-pg-canc]")) return (PG_CA.mais += 30), pbPintar();
     const fl = ev.target.closest && ev.target.closest("[data-pn-fl]");
     if (fl) {
       Object.assign(PG_FL, { k: fl.dataset.pnFl, em: turnoAgora() });
+      PG_CA.mais = 30;
       return pbPintar();
     }
     if (ev.target.closest && ev.target.closest("[data-pg-hist]")) {
