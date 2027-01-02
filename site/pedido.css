@@ -309,3 +309,4 @@ a { color: inherit; font-weight: 600; text-underline-offset: 3px; }
 .cancela button { flex: 1; min-height: 44px; border: 1px solid var(--ink); border-radius: 10px; background: #fff; font-size: 14px; font-weight: 700; }
 .cancela .p { background: var(--ink); color: #fff; }
 .vai.canc { background: #f1f1f3; }
+.mudou.cancela { background: #f1f1f3; }
