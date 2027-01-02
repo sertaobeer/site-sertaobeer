@@ -10077,7 +10077,8 @@ async function vvLerZe(db, env, dia) {
       em: t,
       ...soma(pedidos.filter((p) => p.st === ZE_SITUACAO.DELIVERED)),
       andamento: soma(pedidos.filter((p) => VV_ANDAMENTO.includes(p.st))),
-      canc: pedidos.filter((p) => VV_CANC.test(p.st)).map((p) => ({ n: p.n, dt: p.dt, t: p.t, st: p.st, en: p.en, cl: p.cl })),
+      canc: pedidos.filter((p) => VV_CANC.test(p.st)).map((p) => ({ n: p.n, dt: p.dt, t: p.t, st: p.st, en: p.en, cl: p.cl, e: p.e })),
+      ents: pedidos.filter((p) => p.st === ZE_SITUACAO.DELIVERED && p.e).reduce((m, p) => ((m[p.e] = m[p.e] || [0, 0]), m[p.e][0]++, (m[p.e][1] = r2(m[p.e][1] + p.t)), m), {}), // v2027.01.02j
       erro: null,
       esperarAte: 0,
     });
@@ -10098,7 +10099,8 @@ const VV_CAIU = "((v.status='cancelada' AND COALESCE(v.mudou_por,'')<>'o cliente
 function vvCaiu(v) {
   const volta = v.estado === "voltou" ? "O motoqueiro voltou" + (v.motivo ? ": " + v.motivo : "") : "";
   const canc = v.status !== "cancelada" ? "" : v.mudou_por === "venceu sozinho" ? "Venceu, ninguém lançou em 3 horas" : v.mudou_por === CLI_CANCELOU ? "O cliente cancelou pelo aplicativo" : "Cancelado por " + (v.mudou_por || "alguém da loja");
-  return { id: v.id, em: v.mudou_em, cliente: v.cliente || "", ent: !!v.ent, total: r2(v.centavos / 100), porque: [volta, canc].filter(Boolean).join(". "), itens: JSON.parse(v.itens).filter((x) => !ehTaxa(x)).map((x) => [x[2], x[1]]) };
+  const quem = volta ? "voltou" : v.mudou_por === "venceu sozinho" ? "tempo" : v.mudou_por === CLI_CANCELOU ? "cliente" : "loja"; // v2027.01.02j
+  return { id: v.id, em: v.mudou_em, quem, cliente: v.cliente || "", ent: !!v.ent, total: r2(v.centavos / 100), porque: [volta, canc].filter(Boolean).join(". "), itens: JSON.parse(v.itens).filter((x) => !ehTaxa(x)).map((x) => [x[2], x[1]]) };
 }
 async function vvLerApp(db, dia) {
   try {
@@ -10138,7 +10140,9 @@ async function vendasAppDias(db, sessao, url) {
     const d = new Date(Date.parse(v.mudou_em.slice(0, 19) + "Z") - corte * 3600000).toISOString().slice(0, 10), x = (dias[d] = dias[d] || {});
     (x.canc = x.canc || []).push(vvCaiu(v));
   }
-  return { dias };
+  const nomes = {}; // só o nome cadastrado nas Entregas Motoboy; a chave Pix não sai daqui
+  for (const [q, x] of Object.entries((await lerMeta(db, MB_PIX)) || {})) if (x && String(x.nome || "").trim()) nomes[q] = String(x.nome).trim();
+  return { dias, nomes };
 }
 // GET /api/vendas/vivo?dia=AAAA-MM-DD&ifood=<última leitura que a tela já tem> (só administrador)
 async function vendasVivo(db, env, url) {
@@ -10154,7 +10158,7 @@ async function vendasVivo(db, env, url) {
   const l = lista && lista.dia === dia ? lista : null;
   return {
     app,
-    ze: ze && ze.dia === dia ? { em: ze.em || null, n: ze.n, ret: ze.ret, total: ze.total, andamento: ze.andamento, canc: ze.canc, erro: ze.erro || null } : null,
+    ze: ze && ze.dia === dia ? { em: ze.em || null, n: ze.n, ret: ze.ret, total: ze.total, andamento: ze.andamento, canc: ze.canc, ents: ze.ents, erro: ze.erro || null } : null,
     ifood: {
       vivo,
       visto: visto ? msDe(visto.em) : null,

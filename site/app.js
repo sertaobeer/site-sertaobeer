@@ -1773,7 +1773,7 @@
     const g = contaFeita.get(t);
     if (g && g.cfg === S.cfg && g.st === t.status && g.dia === hojeISO()) return g;
     const c = calc(t);
-    const n = { cfg: S.cfg, st: t.status, dia: hojeISO(), sit: sitTurno(t, c), v: Object.freeze(vendasDia(c)), n: c.tot.n, ze: c.tot.total, ret: (t.pedidos || []).filter((p) => entregue(p) && (p.en ? /retirada/i.test(p.en) : !p.e)).length, ifd: c.iT.total, zeC: pgZeCanc(t.pedidos), ifC: pgIfCanc(t.ifoodPedidos) };
+    const n = { cfg: S.cfg, st: t.status, dia: hojeISO(), sit: sitTurno(t, c), v: Object.freeze(vendasDia(c)), n: c.tot.n, ze: c.tot.total, ret: (t.pedidos || []).filter((p) => entregue(p) && (p.en ? /retirada/i.test(p.en) : !p.e)).length, ifd: c.iT.total, zeC: pgZeCanc(t.pedidos), zeE: pgZeEnts(t.pedidos), ifC: pgIfCanc(t.ifoodPedidos) };
     contaFeita.set(t, n);
     return n;
   }
@@ -2262,7 +2262,7 @@
     if (chave === PG_AP.chave && Date.now() - PG_AP.em < (PG_AP.falhou ? 58000 : 3600000)) return;
     Object.assign(PG_AP, { buscando: true, chave, em: Date.now() });
     api("GET", `/api/vendas/app?de=${de}&ate=${ate}`)
-      .then((r) => S.sessao === quem && Object.assign(PG_AP, { dias: r.dias, de, ate, falhou: false }))
+      .then((r) => S.sessao === quem && Object.assign(PG_AP, { dias: r.dias, nomes: r.nomes || {}, de, ate, falhou: false }))
       .catch(() => S.sessao === quem && (PG_AP.falhou = true))
       .finally(() => {
         PG_AP.buscando = false;
@@ -2278,7 +2278,7 @@
   // soma dos dias do filtro, cada dia com a mesma conta do quadro de um dia só
   function pgSoma(k) {
     const [de, ate] = pgFaixaDias(k);
-    const r = { de, ate, ze: { n: 0, ret: 0, total: 0 }, ifd: { n: 0, total: 0 }, ret: { n: 0, total: 0 }, del: { n: 0, total: 0 }, loja: 0, temLinx: false, semLinx: 0, canc: [], dias: 0, total: 0, temZe: false, temIf: false, temApp: false };
+    const r = { de, ate, ze: { n: 0, ret: 0, total: 0 }, ifd: { n: 0, total: 0 }, ret: { n: 0, total: 0 }, del: { n: 0, total: 0 }, loja: 0, temLinx: false, semLinx: 0, canc: [], ents: {}, dias: 0, total: 0, temZe: false, temIf: false, temApp: false };
     const mais = (a, b) => ((a.n += b.n), (a.total = r2(a.total + b.total)));
     const ids = new Set(Object.keys(S.turnos));
     if (PG_VD.id) ids.add(PG_VD.id);
@@ -2290,6 +2290,7 @@
       mais(r.ze, q.ze), (r.ze.ret += q.ze.ret || 0), mais(r.ifd, q.ifd);
       if (q.app) mais(r.ret, q.app.ret), mais(r.del, q.app.del), (r.temApp = true), r.canc.push(...pgAppCanc(q.app.cancelados));
       r.canc.push(...q.ze.canc, ...q.ifd.canc);
+      for (const [e, [n, v]] of Object.entries(q.ze.ents)) (r.ents[e] = r.ents[e] || [0, 0]), (r.ents[e][0] += n), (r.ents[e][1] = r2(r.ents[e][1] + v));
       if (q.ze.em || q.ze.n) r.temZe = true;
       if (q.ifd.em || q.ifd.n) r.temIf = true;
       if (q.temLinx) (r.temLinx = true), (r.loja = r2(r.loja + (q.balcao || 0)));
@@ -2316,12 +2317,12 @@
     const v = c ? c.v : { balcao: null, temLinx: false };
     const e = (t && t.entradas) || {};
     const ms = (x) => (x ? Date.parse(x) || 0 : 0);
-    const ze = { n: c ? c.n : 0, ret: c ? c.ret : 0, total: c ? c.ze : 0, em: ms(t && t.importadoEm), canc: c ? c.zeC : [] };
+    const ze = { n: c ? c.n : 0, ret: c ? c.ret : 0, total: c ? c.ze : 0, em: ms(t && t.importadoEm), canc: c ? c.zeC : [], ents: c ? c.zeE : {} };
     const ifd = { n: t ? (t.ifoodPedidos || []).filter((p) => !p.cancel).length : 0, total: c ? c.ifd : 0, em: ms(e.ifood && e.ifood.recebidoEm), canc: c ? c.ifC : [] };
     if (PG_VD.id === id && !(t && t.status === "fechado")) {
       const z = PG_VD.r && PG_VD.r.ze;
       const i = PG_VD.ifood;
-      if (z && z.em > ze.em) Object.assign(ze, { n: z.n, ret: z.ret, total: z.total, em: z.em, andamento: z.andamento, canc: z.canc ? pgZeCanc(z.canc) : ze.canc });
+      if (z && z.em > ze.em) Object.assign(ze, { n: z.n, ret: z.ret, total: z.total, em: z.em, andamento: z.andamento, canc: z.canc ? pgZeCanc(z.canc) : ze.canc, ents: z.ents || ze.ents });
       if (i && i.leu && i.em > ifd.em) Object.assign(ifd, { n: i.n, total: i.total, em: i.em, canc: i.canc });
     }
     // v2026.12.29l: caixa ainda aberto no Linx = venda da loja pela metade (chegava a dar negativo); só vale depois do fechamento
@@ -2521,17 +2522,47 @@
     return { html, nome: cap(nomes[m - 1]), total: r2(mes.total), curta, ant: cap(nAnt), antSub: !bt.dias ? "sem registro" : bt.dias < noMes ? `${bt.dias} de ${noMes} dias` : "mês inteiro", antTotal: bt.dias ? r2(bt.total) : null };
   }
   // v2027.01.02i: cancelados de todos os canais no período do filtro, com valor e lista (pedido do Tálisson). Tocar em Cancelados abre; mostra de 30 em 30
-  const PG_CA = { mais: 30 };
-  const pgZeCanc = (l) => (l || []).filter((p) => NAO_CONTA.test(p.st || "")).map((p) => ({ canal: "Zé", tipo: /retirada/i.test(p.en || "") ? "Zé, retirada" : "Zé", em: p.dt, n: p.n, cliente: p.cl || "", total: p.t, porque: p.st }));
-  const pgIfCanc = (l) => (l || []).filter((p) => p.cancel).map((p) => ({ canal: "iFood", tipo: "iFood", em: p.dt || "", n: p.n, cliente: "", total: p.pg || p.v || 0, porque: "Cancelado no iFood" }));
-  const pgAppCanc = (l) => (l || []).map((x) => ({ canal: x.ent ? "Delivery" : "Retirada", tipo: x.ent ? "Delivery" : "Retirada", em: x.em, n: x.id, cliente: x.cliente, total: x.total, porque: x.porque, itens: x.itens }));
+  // v2027.01.02j: resumo de quem cancelou, por entregador e por cliente (pedido do Tálisson). Tocar numa linha do resumo filtra a lista
+  const PG_CA_0 = { mais: 30, f: "", ents: false };
+  const PG_CA = { ...PG_CA_0 };
+  const PG_QUEM = [["cliente", "Clientes"], ["entregador", "Entregadores"], ["loja", "Loja"], ["voltou", "Entregas que voltaram"], ["rejeitado", "Rejeitados, loja ou entregador"], ["tempo", "Ninguém aceitou a tempo"], ["ze", "Desconsiderados pelo Zé"], ["", "Sem informar quem"]];
+  // o Zé só manda a situação do pedido; "Rejeitado" pode ser da loja ou do entregador, e "Cancelado" sozinho não diz quem foi
+  const pgZeQuem = (st) => (/usu[áa]rio|cliente/i.test(st) ? "cliente" : /entregador/i.test(st) ? "entregador" : /pdv|loja/i.test(st) ? "loja" : /rejeit|recus/i.test(st) ? "rejeitado" : /expirad/i.test(st) ? "tempo" : /desconsiderad/i.test(st) ? "ze" : "");
+  const pgZeCanc = (l) => (l || []).filter((p) => NAO_CONTA.test(p.st || "")).map((p) => ({ canal: "Zé", tipo: /retirada/i.test(p.en || "") ? "Zé, retirada" : "Zé", em: p.dt, n: p.n, cliente: p.cl || "", total: p.t, porque: p.st, quem: pgZeQuem(p.st), e: p.e || "" }));
+  const pgIfCanc = (l) => (l || []).filter((p) => p.cancel).map((p) => ({ canal: "iFood", tipo: "iFood", em: p.dt || "", n: p.n, cliente: "", total: p.pg || p.v || 0, porque: "Cancelado no iFood", quem: "", e: "" }));
+  const pgAppCanc = (l) => (l || []).map((x) => ({ canal: x.ent ? "Delivery" : "Retirada", tipo: x.ent ? "Delivery" : "Retirada", em: x.em, n: x.id, cliente: x.cliente, total: x.total, porque: x.porque, itens: x.itens, quem: x.quem || "", e: "" }));
   const pgTot = (l) => r2(l.reduce((a, x) => a + x.total, 0));
+  // pedidos do Zé entregues por cada entregador: { login: [quantos, valor] }
+  const pgZeEnts = (l) => (l || []).reduce((m, p) => (entregue(p) && p.e && ((m[p.e] = m[p.e] || [0, 0]), m[p.e][0]++, (m[p.e][1] = r2(m[p.e][1] + p.t))), m), {});
+  const pgNomeEnt = (e) => { const n = (PG_AP.quem === S.sessao && PG_AP.nomes) || {}; return n[e] || n[e.split("@")[0]] || nomeEnt(e); };
+  const pgNomeCli = (n) => String(n || "").trim().replace(/\s+/g, " ").toLowerCase();
   function htmlPgCancelados(s) {
-    const l = s.canc, ped = (n) => `${n} ${n === 1 ? "pedido" : "pedidos"}`;
+    const l = s.canc, ped = (n) => `${n.toLocaleString("pt-BR")} ${n === 1 ? "pedido" : "pedidos"}`;
+    if (!l.length) return '<section class="pg-card"><p class="pg-nota">Nenhum cancelado neste período.</p></section>';
     const br = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
-    const lin = (x) => `<div class="pg-li pg-canc"><span>${x.tipo}${x.cliente ? `, ${esc(x.cliente)}` : ""} <small>${[x.em ? `${s.de === s.ate ? "" : br(x.em) + " "}${x.em.slice(11, 16)}` : "", `pedido ${esc(String(x.n))}`].filter(Boolean).join(" · ")}</small><small class="pg-pq">${esc(x.porque)}</small>${x.itens && x.itens.length ? `<small>${x.itens.map(([n, nome]) => `${n} ${esc(nome)}`).join(", ")}</small>` : ""}</span><b>${brl(x.total)}</b></div>`;
-    const canais = ["Zé", "iFood", "Retirada", "Delivery"].map((c) => [c, l.filter((x) => x.canal === c)]).filter(([, x]) => x.length);
-    return `<section class="pg-card"><div class="pg-li pg-li-g"><h3>Cancelados, ${s.de === s.ate ? br(s.de) : `${br(s.de)} a ${br(s.ate)}`}</h3><b>${brl(pgTot(l))}</b></div>${canais.length > 1 ? canais.map(([c, x]) => `<div class="pg-li"><span>${c} <small>${ped(x.length)}</small></span><b>${brl(pgTot(x))}</b></div>`).join("") + '<p class="pg-nota pg-sep">Cada pedido</p>' : ""}${l.slice(0, PG_CA.mais).map(lin).join("") || '<p class="pg-nota">Nenhum.</p>'}${l.length > PG_CA.mais ? `<button class="btn small" type="button" data-pg-canc>Ver mais ${Math.min(30, l.length - PG_CA.mais)}</button>` : ""}</section>`;
+    const ordem = (a, b) => b.l.length - a.l.length || pgTot(b.l) - pgTot(a.l);
+    const junta = (x, k) => { const m = new Map(); for (const p of x) m.set(k(p), [...(m.get(k(p)) || []), p]); return [...m].map(([id, l]) => ({ id, l })).sort(ordem); };
+    const res = (k, nome, sub, x) => `<button class="pg-li cc-b" type="button" data-cc="${esc(k)}" aria-pressed="${PG_CA.f === k}"><span>${nome}${sub ? `<small>${sub}</small>` : ""}</span><span class="cc-v"><b>${x.length}</b><small>${brl(pgTot(x))}</small></span></button>`;
+    const quem = PG_QUEM.map(([k, nome]) => ({ k: "q:" + k, nome, l: l.filter((x) => x.quem === k) })).filter((g) => g.l.length);
+    const canais = junta(l, (x) => x.canal);
+    // entregadores: quantos cada um cancelou, quantos caíram com ele por outro motivo e quantos entregou
+    const ents = [...new Set([...Object.keys(s.ents), ...l.filter((x) => x.e).map((x) => x.e)])]
+      .map((e) => ({ e, nome: esc(pgNomeEnt(e)), l: l.filter((x) => x.e === e && x.quem === "entregador"), fora: l.filter((x) => x.e === e && x.quem !== "entregador").length, fez: s.ents[e] || [0, 0] }))
+      .sort((a, b) => ordem(a, b) || b.fez[0] - a.fez[0]);
+    const semNome = l.filter((x) => x.quem === "entregador" && !x.e);
+    const lider = ents[0] && ents[0].l.length ? ents.filter((x) => x.l.length === ents[0].l.length) : [];
+    const vEnts = PG_CA.ents ? ents : ents.slice(0, 6);
+    const cli = junta(l.filter((x) => x.quem === "cliente" && pgNomeCli(x.cliente)), (x) => pgNomeCli(x.cliente)).filter((g) => g.l.length > 1).slice(0, 10);
+    const bloco = (t, h) => `<section><h4>${t}</h4>${h}</section>`;
+    const f = PG_CA.f, [ft, fk] = [f.slice(0, 2), f.slice(2)];
+    const lista = !f ? l : l.filter((x) => (ft === "q:" ? x.quem === fk : ft === "k:" ? x.canal === fk : ft === "e:" ? x.e === fk && x.quem === "entregador" : x.quem === "cliente" && pgNomeCli(x.cliente) === fk));
+    const fNome = !f ? "" : ft === "q:" ? (PG_QUEM.find(([k]) => k === fk) || [])[1] : ft === "e:" ? pgNomeEnt(fk) : ft === "c:" ? (lista[0] || {}).cliente || "" : fk;
+    const lin = (x) => `<div class="pg-li pg-canc"><span>${x.tipo}${x.cliente ? `, ${esc(x.cliente)}` : ""} <small>${[x.em ? `${s.de === s.ate ? "" : br(x.em) + " "}${x.em.slice(11, 16)}` : "", `pedido ${esc(String(x.n))}`, x.e ? `entregador ${esc(pgNomeEnt(x.e))}` : ""].filter(Boolean).join(" · ")}</small><small class="pg-pq">${esc(x.porque)}</small>${x.itens && x.itens.length ? `<small>${x.itens.map(([n, nome]) => `${n} ${esc(nome)}`).join(", ")}</small>` : ""}</span><b>${brl(x.total)}</b></div>`;
+    return `<section class="pg-card cc"><div class="pg-li pg-li-g"><h3>Cancelados, ${s.de === s.ate ? br(s.de) : `${br(s.de)} a ${br(s.ate)}`}<small>${ped(l.length)}</small></h3><b>${brl(pgTot(l))}</b></div><div class="cc-g">${bloco("Quem cancelou", quem.map((g) => res(g.k, g.nome, "", g.l)).join(""))}${
+      ents.length || semNome.length
+        ? bloco("Entregadores do Zé", `<p class="pg-nota">${lider.length ? `Quem mais cancelou: <b>${lider.slice(0, 3).map((x) => x.nome).join(", ")}</b>, ${ped(lider[0].l.length)}${lider.length > 1 ? " cada" : ""}` : "Nenhum entregador com nome cancelou"}</p>${vEnts.map((x) => res("e:" + x.e, x.nome, `entregou ${x.fez[0].toLocaleString("pt-BR")}, ${brl(x.fez[1])}${x.fora ? `<br>${x.fora} com ele, ${x.fora === 1 ? "cancelado" : "cancelados"} por outro motivo` : ""}`, x.l)).join("")}${semNome.length ? `<p class="pg-nota">${ped(semNome.length)} de entregador sem o nome no Zé, ${brl(pgTot(semNome))}</p>` : ""}${ents.length > 6 ? `<button class="link" type="button" data-cc-ents>${PG_CA.ents ? "Ver menos" : `Ver os ${ents.length} entregadores`}</button>` : ""}`)
+        : ""
+    }${cli.length ? bloco("Clientes que cancelaram mais de uma vez", cli.map((g) => res("c:" + g.id, esc(g.l[0].cliente), "", g.l)).join("")) : ""}${canais.length > 1 ? bloco("Por canal", canais.map((g) => res("k:" + g.id, g.id, "", g.l)).join("")) : ""}</div><h4 class="cc-l">${f ? `${esc(fNome)}, ${ped(lista.length)}<button class="link" type="button" data-cc="">Ver todos</button>` : "Cada pedido"}</h4>${lista.slice(0, PG_CA.mais).map(lin).join("") || '<p class="pg-nota">Nenhum.</p>'}${lista.length > PG_CA.mais ? `<button class="btn small" type="button" data-pg-canc>Ver mais ${Math.min(30, lista.length - PG_CA.mais)}</button>` : ""}</section>`;
   }
   function htmlPgHoje(id) {
     const v = pgVendas(id);
@@ -4181,10 +4212,19 @@
   }
   document.addEventListener("click", (ev) => {
     if (ev.target.closest && ev.target.closest("[data-pg-canc]")) return (PG_CA.mais += 30), pbPintar();
+    const cc = ev.target.closest && ev.target.closest("[data-cc], [data-cc-ents]");
+    if (cc) {
+      if (cc.hasAttribute("data-cc-ents")) PG_CA.ents = !PG_CA.ents;
+      else Object.assign(PG_CA, { f: PG_CA.f === cc.dataset.cc ? "" : cc.dataset.cc, mais: 30 });
+      pbPintar();
+      const t = PG_CA.f && cc.dataset.cc && $(".cc-l");
+      if (t) t.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      return;
+    }
     const fl = ev.target.closest && ev.target.closest("[data-pn-fl]");
     if (fl) {
       Object.assign(PG_FL, { k: fl.dataset.pnFl, em: turnoAgora() });
-      PG_CA.mais = 30;
+      Object.assign(PG_CA, PG_CA_0);
       return pbPintar();
     }
     if (ev.target.closest && ev.target.closest("[data-pg-hist]")) {
