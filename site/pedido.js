@@ -295,8 +295,12 @@
   function htmlCartao(p) {
     return "<li>" + abreGrande(p) + '<span class="nome" data-abre="' + esc(p.cod) + '">' + esc(p.nome) + gelada(p) + retorna(p) + "</span><span class=\"pe\"><b>" + brl(p.preco) + '</b><span class="qtd" data-q="' + esc(p.cod) + '">' + htmlQtd(p) + "</span></span></li>";
   }
-  // lista de produtos (layout 2, escolhido pelo Tálisson em 01/01): uma linha por produto, foto grande e nítida
-  function htmlItem(p) { var h = htmlCartao(p); return p.grande ? h.replace("/pedido-fotos/", "/pedido-fotos/g/") : h; }
+  // v2027.01.02r: lista em dupla (2A, escolhida pelo Tálisson em 02/01): foto à esquerda, nome em destaque e o tamanho na linha de baixo
+  function htmlItem(p) {
+    var h = abreGrande(p), t = /^(.*\S)\s+(\d[\d.,]*)\s?(ml|l|kg|g)$/i.exec(p.nome);
+    return "<li>" + (p.grande ? h.replace("/pedido-fotos/", "/pedido-fotos/g/") : h) + '<span class="nome" data-abre="' + esc(p.cod) + '"><span class="n">' + esc(t ? t[1] : p.nome) + "</span>" + (t ? '<span class="ml"> ' + t[2] + " " + t[3] + "</span>" : "") + gelada(p).replace("Cerveja gelada", "Gelada") + retorna(p) +
+      '</span><span class="pe"><b>' + brl(p.preco) + '</b><span class="qtd" data-q="' + esc(p.cod) + '">' + htmlQtd(p) + "</span></span></li>";
+  }
   function htmlLinha(p) {
     return "<li>" + abreGrande(p) + '<span class="nome" data-abre="' + esc(p.cod) + '">' + esc(p.nome) + gelada(p) + retorna(p) + "<b>" + brl(p.preco) + '</b></span><span class="qtd" data-q="' + esc(p.cod) + '">' + htmlQtd(p) + "</span></li>";
   }
@@ -317,7 +321,7 @@
     }).join("") + '<p class="lei">Bebida alcoólica e cigarro: venda proibida para menores de 18 anos.</p>';
   }
   function htmlTipos() {
-    return [["", "Todos"]].concat(TIPOS.filter(function (t) { return produtos.some(function (p) { return p.tipo === t[0]; }); })).map(function (t) { return '<button type="button" data-tipo="' + t[0] + '" aria-pressed="' + (!busca.trim() && tipo === t[0]) + '">' + t[1] + "</button>"; }).join("");
+    return [["", "Todos"]].concat(TIPOS.filter(function (t) { return produtos.some(function (p) { return p.tipo === t[0]; }); })).map(function (t) { return '<button type="button" data-tipo="' + t[0] + '" aria-pressed="' + (!busca.trim() && tipo === t[0]) + '"><img src="/pedido-fotos/cat/' + (t[0] || "todos") + '.webp" alt="" width="150" height="120"><span>' + t[1] + "</span></button>"; }).join("");
   }
   function pintaBarra() {
     var n = unidades();
@@ -333,13 +337,13 @@
     var lj = document.getElementById("loja"); lj.hidden = false; lj.textContent = loja ? "Loja aberta" : "Loja fechada"; lj.className = loja ? "" : "f";
     // telas sem o menu de baixo ganham a seta de voltar no alto, sempre à vista
     var so = /^(pedido|endereco|nome|excluir)$/.test(vista) || vista === "conta" && !conta && !!depois;
-    document.getElementById("volta").hidden = !so; document.body.classList.toggle("so", so);
+    document.getElementById("volta").hidden = !so; document.body.classList.toggle("so", so); document.body.classList.toggle("vitrine", vista === "lista");
     var fe = loja ? "" : '<p class="fechada"><b>A loja está fechada agora.</b> ' + (vista === "pedido" ? "A sacola fica guardada por 3 horas neste celular." : "Você pode olhar os produtos e os preços.") + "</p>";
     document.getElementById("sub").textContent = vista === "feito" ? (feito.mudou ? "pedido alterado" : "pedido enviado") : rascunho.antes ? "alterando o pedido" : vista === "pedido" ? "sua sacola" : conta ? "olá, " + conta.nome.split(" ")[0] : "faça seu pedido";
     var e = erro ? '<p class="erro" role="alert">' + esc(erro) + "</p>" : "";
     // alterando: o pedido já enviado continua valendo até tocar em Enviar de novo
     var m = rascunho.antes && vista !== "feito" ? '<div class="altera"><p>' + (aviso ? "<b>" + esc(aviso) + "</b> " : "") + 'O pedido que você já enviou vale até você tocar em Enviar de novo.</p><button type="button" data-desiste>Não quero mais alterar</button></div>' : "";
-    if (vista === "lista") tela.innerHTML = m + e + fe + '<div class="acha"><div><input id="busca" type="search" autocomplete="off" enterkeyhint="search" aria-label="Procurar produto" placeholder="Procurar produto" value="' + esc(busca) + '"></div><div class="tipos">' + htmlTipos() + '</div></div><div id="produtos">' + htmlProdutos() + "</div>";
+    if (vista === "lista") tela.innerHTML = '<div class="acha"><div><span class="selo" role="img" aria-label="Sertão Beer"></span><input id="busca" type="search" autocomplete="off" enterkeyhint="search" aria-label="Procurar produto" placeholder="Procurar produto" value="' + esc(busca) + '"><i class="lj' + (loja ? "" : " f") + '">' + (loja ? "Loja aberta" : "Loja fechada") + '</i></div><div class="tipos">' + htmlTipos() + "</div></div>" + m + e + fe + '<div id="produtos">' + htmlProdutos() + "</div>";
     else if (vista === "pedido") tela.innerHTML = '<h1>' + (rascunho.antes ? "Altere seu pedido" : "Sua sacola") + "</h1>" + fe + m + '<ul class="lista">' + noPedido().map(function (x) { return htmlLinha(x[0]); }).join("") + "</ul>" + '<button class="maisum" type="button" data-volta>' + svg("mais") + 'Colocar outro produto</button>' + htmlMais() + htmlCascos() + htmlReceber() + (conta || levar() ? "" : '<label class="campo">Seu nome<input id="nome" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" maxlength="24" placeholder="Ex.: João" value="' + esc(rascunho.nome) + '"></label><label class="campo">Seu celular com DDD<input id="fone" ' + FONE + ' enterkeyhint="done" value="' + esc(rascunho.fone) + '"><small>A loja só usa para falar com você sobre o pedido.</small></label><button class="apaga" type="button" data-conta="criar">Criar cadastro e salvar os meus dados</button>') + htmlPagar() + htmlObs() + htmlTotal() + e + '<p class="lei">Venda proibida para menores de 18 anos. Apresente um documento com foto na ' + (levar() ? "entrega" : "retirada") + '.</p><p class="lei">A loja só recebe o seu pedido depois que você tocar em Enviar ' + (rascunho.antes ? "de novo" : "pedido") + ".</p>";
     else if (vista === "conta") tela.innerHTML = htmlConta();
     else if (vista === "endereco") tela.innerHTML = htmlEndereco();
@@ -469,7 +473,7 @@
     if (x.mais === "1" && porCod[x.cod].casco && !cascos()) return perguntaCasco(porCod[x.cod], function () { soma(x); });
     if (x.mais) return soma(x);
     if (x.tipo !== undefined) {
-      tipo = x.tipo; marca = ""; busca = ""; var s = document.querySelector(".tipos").scrollLeft, y = Math.min(scrollY, document.querySelector(".topo").offsetHeight);
+      tipo = x.tipo; marca = ""; busca = ""; var s = document.querySelector(".tipos").scrollLeft, y = Math.min(scrollY, tela.offsetTop);
       pinta(); document.querySelector(".tipos").scrollLeft = s; scrollTo(0, y);
     } else if (x.marca !== undefined) {
       marca = marca === x.marca ? "" : x.marca;
@@ -509,7 +513,7 @@
   document.addEventListener("input", function (ev) {
     if (ev.target.name === "fone") { var n = ev.target.value.replace(/\D/g, "").slice(0, 11); if (ev.inputType !== "deleteContentBackward") ev.target.value = n.length > 7 ? "(" + n.slice(0, 2) + ") " + n.slice(2, 7) + "-" + n.slice(7) : n.length > 2 ? "(" + n.slice(0, 2) + ") " + n.slice(2) : n; }
     if (ev.target.id === "obs" || ev.target.id === "troco") { rascunho[ev.target.id] = ev.target.value; poe("pedido-rascunho", rascunho); }
-    if (ev.target.id === "busca") { busca = ev.target.value; document.getElementById("produtos").innerHTML = htmlProdutos(); document.querySelector(".tipos").innerHTML = htmlTipos(); if (scrollY > 60) scrollTo(0, document.querySelector(".topo").offsetHeight); }
+    if (ev.target.id === "busca") { busca = ev.target.value; document.getElementById("produtos").innerHTML = htmlProdutos(); document.querySelector(".tipos").innerHTML = htmlTipos(); if (scrollY > 60) scrollTo(0, tela.offsetTop); }
     if (ev.target.id === "nome" || ev.target.id === "fone") { rascunho[ev.target.id] = ev.target.value; poe("pedido-rascunho", rascunho); }
   });
   document.addEventListener("keydown", function (ev) { if (ev.key === "Enter" && (ev.target.id === "nome" || ev.target.id === "busca")) ev.target.blur(); });

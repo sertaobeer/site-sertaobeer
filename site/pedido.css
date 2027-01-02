@@ -283,23 +283,50 @@ a { color: inherit; font-weight: 600; text-underline-offset: 3px; }
 .faixa-painel a { display: flex; align-items: center; min-height: 40px; color: var(--y); font-weight: 700; text-decoration: none; }
 .faixa-painel a:focus-visible { outline: 2px solid var(--y); outline-offset: 2px; }
 .do-painel .topo { padding-top: 8px; }
-/* lista de produtos: uma linha por produto, foto grande à esquerda (v2027.01.01zo) */
-.grade.linhas { display: block; margin-top: 2px; }
-.linhas li { display: grid; grid-template-columns: 116px minmax(0, 1fr); grid-template-rows: 1fr auto; gap: 6px 14px; padding: 12px 0; border: 0; border-bottom: 1px solid var(--linha); border-radius: 0; }
-.linhas li:last-child { border-bottom: 0; }
-.linhas .foto { grid-row: 1 / 3; width: 116px; height: 128px; margin: 0; border-radius: 12px; background: #f4f4f5; }
-.linhas .foto img { inset: 8px; width: calc(100% - 16px); height: calc(100% - 16px); mix-blend-mode: multiply; }
-.linhas .nome { align-self: start; padding-top: 4px; font-size: 16px; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; }
-.linhas .nome .gelo { display: flex; margin-top: 5px; font-size: 12px; }
-.linhas .nome .volta { margin-top: 6px; }
-.linhas .pe { min-height: 38px; }
-.linhas .pe > b { font-size: 19px; }
-.linhas .pe .qtd { height: 36px; }
-.linhas .pe .qtd button { width: 36px; height: 36px; }
-.linhas .pe .qtd button::after { inset: -4px; }
-.linhas .pe .qtd button svg { width: 17px; height: 17px; }
-.linhas .pe .qtd output { min-width: 26px; font-size: 16px; }
-@media (max-width: 345px) { .linhas li { grid-template-columns: 96px minmax(0, 1fr); } .linhas .foto { width: 96px; } .linhas .pe > b { font-size: 17px; } }
+/* v2027.01.02r: topo preto, categorias com as bebidas e lista em dupla, 6 produtos na tela (2A, Tálisson, 02/01) */
+.topo { background: #000; color: #fff; }
+.topo b::before { width: 42px; height: 42px; }
+#loja, .lj { display: flex; align-items: center; gap: 6px; padding: 0; background: none; color: #fff; font-size: 12px; font-weight: 600; font-style: normal; line-height: 1.15; }
+#loja::before, .lj::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #35c26b; }
+#loja.f, .lj.f { background: none; color: #ffb4ad; }
+#loja.f::before, .lj.f::before { background: #ff5a4d; }
+.topo :focus-visible, .acha > div:first-child :focus-visible { outline-color: var(--y); }
+.vitrine .topo { display: none; }
+.acha { border: 0; }
+.acha > div:first-child { display: flex; align-items: center; gap: 10px; padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 10px; background: #000; }
+.do-painel .acha > div:first-child { padding-top: 8px; }
+.selo { flex: none; width: 42px; height: 42px; background: url("/icones/selo.svg") center / contain no-repeat; }
+.acha input { flex: 1; min-width: 0; width: auto; border: 0; border-radius: 12px; }
+.lj { flex: none; width: 60px; }
+.tipos { gap: 8px; padding: 10px 16px 6px; overscroll-behavior-x: contain; }
+.tipos button { display: block; width: 92px; height: auto; padding: 0; border: 0; border-radius: 16px; background: none; font-size: 12px; font-weight: 600; line-height: 1.15; }
+.tipos button::after { display: none; }
+.tipos img { display: block; width: 92px; height: 74px; border-radius: 16px; background: #f1f1f3; object-fit: cover; object-position: bottom; }
+.tipos span { display: block; margin-top: 5px; text-align: center; }
+.tipos button[aria-pressed="true"] { background: none; color: var(--ink); font-weight: 800; }
+.tipos button[aria-pressed="true"] img { background: var(--y); }
+.vitrine #produtos h2 { margin: 8px 0 6px; font-weight: 800; letter-spacing: -.02em; }
+.grade.linhas { gap: 8px; margin: 0; }
+.linhas li { display: grid; grid-template-columns: 68px minmax(0, 1fr); grid-template-rows: 1fr auto; gap: 0 8px; min-height: 146px; padding: 8px; border: 0; border-radius: 14px; background: #f4f4f5; }
+.linhas .foto { width: 68px; height: 96px; margin: 0; }
+.linhas .foto img { mix-blend-mode: multiply; }
+.linhas .nome { align-self: start; padding-top: 3px; font-size: 14px; line-height: 1.18; }
+.linhas .n { display: block; font-weight: 700; }
+.linhas .ml { display: block; margin-top: 1px; color: var(--cinza); font-size: 13px; }
+.linhas .nome .gelo { margin-top: 5px; }
+.linhas .nome .volta { display: flex; gap: 3px; margin-top: 3px; padding: 0; background: none; }
+.linhas .pe { grid-column: 1 / 3; flex-wrap: nowrap; min-height: 34px; padding-left: 3px; }
+.linhas .pe > b { font-size: 18px; }
+.linhas .pe .qtd, .linhas .pe .qtd button { height: 34px; }
+.linhas .pe .qtd button { width: 32px; }
+.grade .qtd .poe { background: var(--y); color: var(--ink); }
+.linhas .pe .qtd .poe { width: 34px; }
+.linhas .pe .qtd button::after { inset: -5px -2px; }
+.linhas .pe .qtd output { min-width: 20px; }
+.linhas .pe:has(output) > b { font-size: 16px; }
+.linhas .pe:has(output) .qtd button { width: 28px; }
+@media (max-width: 389px) { .linhas li { grid-template-columns: 58px minmax(0, 1fr); gap: 0 6px; } .linhas .foto { width: 58px; } .linhas .nome { font-size: 13px; } .linhas .pe { padding-left: 0; } .linhas .pe:has(output) > b { font-size: 15px; } .linhas .pe:has(output) .qtd button { width: 27px; } .linhas .pe:has(output) .qtd .poe { width: 28px; } .linhas .pe .qtd output { min-width: 16px; } }
+@media (max-width: 330px) { .tipos button, .tipos img { width: 84px; } }
 /* v2027.01.01zu: pagamento confirmado pela loja */
 .pago { display: flex; align-items: center; gap: 10px; margin: 12px 0; padding: 12px 14px; border-radius: 10px; background: #e3f4e8; color: #0f5c2e; font-size: 16px; }
 .pago svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
