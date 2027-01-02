@@ -8757,6 +8757,7 @@ async function api(req, env, url) {
   // v2026.12.14p: botão "Buscar pedidos agora" (qualquer pessoa logada; só lê)
   if (metodo === "GET" && caminho === "/api/ze/vivo") return zeVivo(db, env); // v2026.12.24c; v2026.12.29p: a equipe também vê (só motoqueiros e metas, sem vendas)
   if (metodo === "GET" && caminho === "/api/vendas/cancelados") { exigirAdmin(sessao); return vendasCancelados(db); } // v2027.01.01zm
+  if (metodo === "GET" && caminho === "/api/vendas/app") { exigirAdmin(sessao); return vendasAppDias(db, sessao, url); } // v2027.01.02g
   if (metodo === "GET" && caminho === "/api/vendas/vivo") { exigirAdmin(sessao); return vendasVivo(db, env, url); } // v2026.12.24e
   if (metodo === "POST" && caminho === "/api/ze/buscar") return zeBuscarPedidos(env, (await corpo()).dia);
   if (metodo === "POST" && caminho === "/api/ifood/buscar") return ifoodPedidosPedir(db, usuario, await corpo());
@@ -10122,6 +10123,21 @@ async function vvLerApp(db, dia) {
     console.log("vendas do app no painel:", String((e && e.message) || e).slice(0, 200));
     return null; // o painel continua com o Zé e o iFood
   }
+}
+// v2027.01.02g: GET /api/vendas/app?de=&ate= (só administrador): vendas do nosso app somadas por dia, para o filtro do painel. Mesmas regras de vvLerApp.
+async function vendasAppDias(db, sessao, url) {
+  const de = String(url.searchParams.get("de") || ""), ate = String(url.searchParams.get("ate") || "");
+  const n = (Date.parse(ate + "T12:00:00Z") - Date.parse(de + "T12:00:00Z")) / 86400000;
+  if (![de, ate].every((x) => /^\d{4}-\d{2}-\d{2}$/.test(x)) || !(n >= 0 && n <= 62)) throw new Erro(400, "período inválido");
+  if (n > 7 && (await semMesQuem(db)).includes(sessao.id)) throw new Erro(403, "seu acesso não mostra o faturamento do mês");
+  await venderTabela(db);
+  const cr = await db.prepare("SELECT valor FROM config WHERE chave='corte'").first(), corte = cr ? Number(JSON.parse(cr.valor)) || 0 : 6;
+  const vira = (d) => d + "T" + String(corte).padStart(2, "0") + ":00:00", fim = new Date(Date.parse(ate + "T12:00:00Z") + 86400000).toISOString().slice(0, 10);
+  const feito = "(v.status='lancada' AND COALESCE(r.estado,'')<>'voltou')";
+  const l = await db.prepare(`SELECT date(v.mudou_em,'-${corte} hours') AS dia, CASE WHEN NOT ${feito} THEN 'canc' WHEN e.id IS NULL THEN 'ret' ELSE 'del' END AS tipo, COUNT(*) AS n, SUM(v.centavos) AS c FROM vendas_montadas v INDEXED BY vendas_mudou${VV_JUNTA}WHERE v.mudou_em>=? AND v.mudou_em<? AND v.por='QR Code' AND (${feito} OR ${VV_CAIU}) GROUP BY 1, 2`).bind(vira(de), vira(fim)).all();
+  const dias = {};
+  for (const x of l.results || []) (dias[x.dia] = dias[x.dia] || {})[x.tipo] = { n: x.n, total: r2(x.c / 100) };
+  return { dias };
 }
 // GET /api/vendas/vivo?dia=AAAA-MM-DD&ifood=<última leitura que a tela já tem> (só administrador)
 async function vendasVivo(db, env, url) {
