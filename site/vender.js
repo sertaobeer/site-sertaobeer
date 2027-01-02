@@ -609,9 +609,21 @@
   function htmlTeste(x) { return adm() && x.por === "QR Code" ? '<button class="vd-link" type="button" data-vd-teste="' + x.id + '">Era teste, apagar pedido</button>' : ""; }
   function podeFalta(x) { return x.por === "QR Code" && !x.pagos && !/^(pegou|rota|entregue)$/.test((ent(x) || {}).estado || ""); }
   function pede(x) { return x.envio === "registrada" && x.tipo === "balcao"; }
+  // v2027.01.02q (Tálisson, 02/01): a conta do pedido. Cada produto com foto, quantidade x preço do site e subtotal; embaixo, o total.
+  // O preço do Linx não aparece aqui ("o do Linx a gente vê apenas no Linx"); a diferença fica só em Lançar à mão, para quem vai digitar
+  function htmlConta(x) {
+    var un = 0, soma = 0, taxa = 0;
+    var l = x.itens.map(function (i) {
+      var p = cent(i[3]) + (i[4] || 0), t = p * i[2];
+      if (ehTaxa(i)) { taxa += t; return ""; }
+      un += i[2]; soma += t;
+      return "<li>" + F.html(i[0], F.ficha(i[0], i[1])) + "<span><b>" + esc(bonito(i)) + "</b><small>" + i[2] + " x " + brl(p) + "</small></span><b>" + brl(t) + "</b></li>";
+    }).join(""), q = " (" + un + (un === 1 ? " unidade)" : " unidades)"), lin = function (n, c, t) { return "<div" + (t ? ' class="t"' : "") + "><dt>" + n + "</dt><dd>" + brl(c) + "</dd></div>"; };
+    return '<ul class="vd-conta">' + l + '</ul><dl class="vd-soma">' + (taxa ? lin("Produtos" + q, soma) + lin("Taxa de entrega", taxa) : "") + lin("Total" + (taxa ? "" : q), x.centavos, 1) + "</dl>";
+  }
   function htmlFeita() {
     var mao = !indo(feita) && feita.envio !== "registrada" && feita.envio !== "baixada";
-    var itens = "<ul>" + feita.itens.map(function (i) { return "<li><span>" + esc(i[1]) + (i[4] ? "<small>" + ajuste(i).slice(2) + "</small>" : "") + "</span><b>" + i[2] + "</b></li>"; }).join("") + "</ul>", codigos = "<h4>Lance no Linx como " + (feita.tipo === "ifood" ? "DELIVERY" : "BALCAO") + '</h4><p class="vd-sub">Toque no código para copiar.</p><ul class="vd-dig">' + feita.itens.filter(function (i) { return i[0] !== "TAXA"; }).map(function (i) {
+    var itens = htmlConta(feita), codigos = "<h4>Lance no Linx como " + (feita.tipo === "ifood" ? "DELIVERY" : "BALCAO") + '</h4><p class="vd-sub">Toque no código para copiar.</p><ul class="vd-dig">' + feita.itens.filter(function (i) { return i[0] !== "TAXA"; }).map(function (i) {
         return '<li><button type="button" data-vd-copia="' + esc(i[0]) + '" aria-label="Copiar o código ' + esc(i[0]) + '">' + esc(i[0]) + "</button><b>" + i[2] + " un.</b><span>" + esc(i[1]) + (i[4] ? "<small><b>" + ajuste(i).slice(2) + "</b></small>" : "") + "</span></li>";
       }).join("") + "</ul>" + (feita.itens.some(function (i) { return i[0] === "TAXA"; }) ? '<p class="vd-teste"><b>Falta a taxa de entrega.</b> Em um dos produtos, escreva <b>-7,00</b> no campo Desconto $ do Linx. Com o menos na frente, ele soma os R$ 7,00.</p>' : "") + '<button class="btn primary g" type="button" data-vd-fim="lancada" data-id="' + feita.id + '">Já lancei no caixa</button>';
     return '<div class="vd-cols"><section class="vd-a">' + (feita.envio ? htmlEnvio() : "") + (feita.envio && feita.envio !== "baixada" ? velho() : "") + htmlTot() + (feita.pagos && !pagou(feita) ? '<ul class="vd-cobra">' + feita.pagos.map(function (p) { return "<li><span>Cobrar em " + esc(p[0]) + "</span><b>" + brl(p[1]) + "</b></li>"; }).join("") + "</ul>" : "") + (feita.recebido && !pagou(feita) ? '<div class="vd-troco"><span>Deu ' + brl(feita.recebido) + ", troco</span><b>" + brl(troco(feita)) + "</b></div>" : "") + htmlReceber() +
