@@ -9910,6 +9910,21 @@ async function zvEntregas(env, antes, t) {
   return { out, faltou };
 }
 const ZV_ABERTOS = "query sellerActiveOrders { activeOrders { number status delivery { courier { email } } } }";
+// v2027.01.02s: pedidos em separação no painel. Mesmos campos da tela Pedidos Pendentes do Seu Zé (elapsedTime = segundos desde que o pedido entrou)
+const ZV_ABERTOS2 = "query sellerActiveOrders { activeOrders { number status date elapsedTime customer { name } delivery { type courier { email } } } }";
+const ZV_EXPIRA = 59 * 60000; // retirada aceita: o Seu Zé mostra "até" 59 minutos depois do pedido
+// só espelho: aceitos que ainda não saíram da loja (é assim que o Seu Zé monta a coluna "Em separação")
+function zvSeparacao(abertos, t) {
+  const sep = [];
+  for (const o of abertos) {
+    if (!["POC_ACCEPTED", "DM_ACCEPTED"].includes(o.status)) continue;
+    const dt = zeHoraLocal(o.date), pedido = dt ? msDe(dt) : null, tipo = (o.delivery && o.delivery.type) || "";
+    const de = o.elapsedTime != null && Number.isFinite(Number(o.elapsedTime)) ? t - Number(o.elapsedTime) * 1000 : pedido;
+    sep.push({ n: String(o.number || ""), cl: String((o.customer && o.customer.name) || "").trim().split(/\s+/)[0].slice(0, 20), tipo: ZE_ENTREGA[tipo] || "", de, ...(tipo === "PICKUP" && pedido ? { ate: pedido + ZV_EXPIRA } : {}) });
+  }
+  const conta = (...l) => abertos.filter((o) => l.includes(o.status)).length;
+  return { sep: sep.slice(0, 60), novos: conta("PENDING", "TRANSFERED"), rua: conta("DM_PICKED_UP", "DM_EN_ROUTE") };
+}
 const ZV_METAS = {
   tenMinutesDeliveryReleaseRate: "Liberação em 10 minutos",
   idealPortfolioRate: "Portfólio ideal",
@@ -10043,7 +10058,10 @@ async function zvAtualizar(db, env, idadeMs) {
   const t = Date.now();
   if (t - (d.em || 0) < idadeMs || t < (d.esperarAte || 0)) return d;
   try {
-    const abertos = (await zvChamar(env, ZV_ABERTOS, {})).activeOrders || [];
+    // se o Zé recusar os campos novos, o quadro dos motoqueiros continua com a pergunta antiga
+    let completo = true;
+    const abertos = (await zvChamar(env, ZV_ABERTOS2, {}).catch(() => ((completo = false), zvChamar(env, ZV_ABERTOS, {})))).activeOrders || [];
+    d.pend = completo ? zvSeparacao(abertos, t) : null;
     const rota = {};
     for (const o of abertos) {
       const q = String((o.delivery && o.delivery.courier && o.delivery.courier.email) || "").trim().toLowerCase();
@@ -10130,6 +10148,8 @@ async function zeVivo(db, env) {
     ligado: true,
     em: d.em || null,
     velho,
+    t,
+    pend: velho ? null : d.pend || null, // v2027.01.02s: em separação agora (sem valor de venda)
     erro: d.erro || null,
     agora: velho ? [] : Object.keys(d.rota || {}),
     loja: velho ? [] : loja.map((q) => ({ q, nome: nomeDe(q), ...zvOnde(d, q, t) })),
@@ -10208,6 +10228,20 @@ async function vvLerApp(db, dia) {
     return null; // o painel continua com o Zé e o iFood
   }
 }
+// v2027.01.02s: pedidos da nossa plataforma (QR Code e Vender) ainda não marcados como pagos. Fica de fora o que já está recebendo a baixa no caixa.
+async function vvNaoPagos(db) {
+  try {
+    await venderTabela(db);
+    const l = (await db.prepare("SELECT v.id, v.cliente, v.centavos, v.recebeu, v.criado_em, e.id AS ent FROM vendas_montadas v LEFT JOIN pedido_entrega e ON e.id=v.id WHERE v.status='esperando' AND v.tipo='balcao' AND v.envio NOT IN ('bfila','bmontando') AND NOT (v.junto IS NOT NULL AND v.envio IN ('fila','montando')) ORDER BY v.id LIMIT 200").all()).results || [];
+    return l.map((v) => {
+      const ja = v.recebeu ? JSON.parse(v.recebeu).reduce((a, p) => a + p[1], 0) : 0;
+      return { id: v.id, cl: String(v.cliente || "").slice(0, 40), ent: !!v.ent, falta: (v.centavos - ja) / 100, ja: ja / 100, de: msDe(v.criado_em) };
+    }).filter((v) => v.falta > 0);
+  } catch (e) {
+    console.log("não pagos no painel:", String((e && e.message) || e).slice(0, 200));
+    return null;
+  }
+}
 // v2027.01.02g: GET /api/vendas/app?de=&ate= (só administrador): vendas do nosso app somadas por dia, para o filtro do painel. Mesmas regras de vvLerApp.
 async function vendasAppDias(db, sessao, url) {
   const de = String(url.searchParams.get("de") || ""), ate = String(url.searchParams.get("ate") || "");
@@ -10236,7 +10270,7 @@ async function vendasVivo(db, env, url) {
   const dia = String(url.searchParams.get("dia") || "");
   const dif = (msDe(agora().slice(0, 10) + "T12:00:00") - msDe(dia + "T12:00:00")) / 86400000;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || !(dif >= 0 && dif <= 1)) throw new Erro(400, "dia inválido");
-  const [app, ze, lista, pedido, visto, estado] = await Promise.all([vvLerApp(db, dia), zvLigado(env) ? umPorVez("vendas", 20000, () => vvLerZe(db, env, dia)) : null, lerMeta(db, IV_CHAVE), lerMeta(db, "ifoodped_pedido"), lerMeta(db, "ifoodped_visto"), lerMeta(db, "ifoodped_estado")]);
+  const [naoPagos, app, ze, lista, pedido, visto, estado] = await Promise.all([vvNaoPagos(db), vvLerApp(db, dia), zvLigado(env) ? umPorVez("vendas", 20000, () => vvLerZe(db, env, dia)) : null, lerMeta(db, IV_CHAVE), lerMeta(db, "ifoodped_pedido"), lerMeta(db, "ifoodped_visto"), lerMeta(db, "ifoodped_estado")]);
   const t = Date.now();
   const vivo = !!visto && t - msDe(visto.em) < 7 * 60000;
   // v2026.12.29i: pedido de botão que ainda está sendo atendido não é trocado (antes, depois de 5 min o painel apagava o pedido da equipe)
@@ -10245,6 +10279,8 @@ async function vendasVivo(db, env, url) {
   const l = lista && lista.dia === dia ? lista : null;
   return {
     app,
+    naoPagos,
+    t,
     ze: ze && ze.dia === dia ? { em: ze.em || null, n: ze.n, ret: ze.ret, total: ze.total, andamento: ze.andamento, canc: ze.canc, ents: ze.ents, erro: ze.erro || null } : null,
     ifood: {
       vivo,
@@ -10382,8 +10418,7 @@ async function venderVencer(db) {
     db.prepare("UPDATE vendas_montadas SET envio='erro', envio_det='O programinha não respondeu. Veja na aba Delivery do Linx se o pedido já está lá antes de enviar de novo.' WHERE envio='montando' AND envio_ms<?").bind(t - VENDER_MONTA),
     db.prepare("UPDATE vendas_montadas SET envio='registrada', envio_det='O computador do caixa não pegou a baixa em 5 minutos.' WHERE envio='bfila' AND envio_ms<?").bind(t - VENDER_VENCE),
     db.prepare("UPDATE vendas_montadas SET envio='registrada', envio_det='O programinha não respondeu. Veja no Linx se a baixa foi feita.' WHERE envio='bmontando' AND envio_ms<?").bind(t - VENDER_MONTA),
-    // v2026.12.31b: pedido do QR Code que ninguém foi pagar sai sozinho da lista
-    db.prepare("UPDATE vendas_montadas SET status='cancelada', mudou_em=?, mudou_por='venceu sozinho' WHERE status='esperando' AND origem IS NOT NULL AND envio='' AND recebeu IS NULL AND envio_ms<? AND NOT " + NA_RUA).bind(agora(), t - PEDIDO_VENCE),
+    // v2027.01.02t: o pedido do QR Code não cancela mais sozinho depois de 3 horas (Tálisson, 02/01). Fica na lista até receber ou cancelar
   ]);
   return venderLote(db);
 }
@@ -10417,7 +10452,8 @@ async function venderLote(db, parar) {
 // v2026.12.31b: pedido que o próprio cliente monta pelo QR Code da loja (página /pedido, sem login; Tálisson, 30/12).
 // A resposta pública leva só código, nome e o preço sugerido: nunca o estoque, o preço da loja nem outra venda. O pedido entra na lista do Vender com o nome do cliente
 // e nada vai para o Linx sozinho. origem = resumo do endereço de internet, só para o limite (nunca sai do servidor); envio_ms = hora do pedido.
-const PEDIDO_VENCE = 3 * 3600000, PEDIDO_ABERTOS = 200, PEDIDO_POR_REDE = 80, PEDIDO_POR_FONE = 5, PEDIDO_JANELA = 10 * 60000;
+// PEDIDO_CONTA: para os limites de pedidos abertos só contam os das últimas 3 horas, senão pedido esquecido na lista barraria os novos
+const PEDIDO_CONTA = 3 * 3600000, PEDIDO_ABERTOS = 200, PEDIDO_POR_REDE = 80, PEDIDO_POR_FONE = 5, PEDIDO_JANELA = 10 * 60000;
 // fora da página do cliente (30/12): casco vazio e carne por quilo. "Vasilhame incluso" é cerveja e aparece.
 // Cigarro aparece por decisão do Tálisson (30/12), avisado de que a RDC Anvisa 840/2023 proíbe oferecer pela internet. Para tirar: chavinha Loja de cada um, ou "cigarros?" de volta aqui
 // v2027.01.02n (Tálisson, 02/01): "no site deixe apenas o gelo de 3kg". Os outros sacos de gelo não aparecem para o cliente nem no Vender
@@ -10641,8 +10677,8 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
     if (ja) { if (!ja.origem) throw new Erro(400, "pedido inválido, abra a página de novo"); return { ok: true, numero: ja.id, nome: ja.cliente, centavos: ja.centavos, ...(ja.codigo ? { codigo: ja.codigo, confirma: ja.confirma } : {}) }; }
     const velho = troca ? await db.prepare(`SELECT id, cliente, status, (${PEDIDO_TROCA}) AS pode FROM vendas_montadas WHERE chave=?`).bind(troca).first() : null, id0 = velho ? velho.id : 0;
     if (troca && !(velho && velho.pode)) throw new Erro(409, pedidoTravado(velho));
-    const desde = Date.now() - PEDIDO_JANELA;
-    const n = await db.prepare("SELECT (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND origem IS NOT NULL) AS abertos, (SELECT COUNT(*) FROM vendas_montadas WHERE origem=? AND envio_ms>?) AS rede, (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND fone=? AND id<>?) AS fone").bind(origem, desde, fone, id0).first();
+    const desde = Date.now() - PEDIDO_JANELA, conta = Date.now() - PEDIDO_CONTA;
+    const n = await db.prepare("SELECT (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND origem IS NOT NULL AND envio_ms>" + conta + ") AS abertos, (SELECT COUNT(*) FROM vendas_montadas WHERE origem=? AND envio_ms>?) AS rede, (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND fone=? AND id<>? AND (origem IS NULL OR envio_ms>" + conta + ")) AS fone").bind(origem, desde, fone, id0).first();
     // teste de carga de 01/01: 25 abertos e 20 por internet barravam o movimento de um dia forte. Agora quem segura o exagero é o limite por celular
     if (n.fone >= PEDIDO_POR_FONE) throw new Erro(429, "você já tem " + PEDIDO_POR_FONE + " pedidos abertos, fale com a loja");
     if (n.abertos - (velho ? 1 : 0) >= PEDIDO_ABERTOS || n.rede >= PEDIDO_POR_REDE) throw new Erro(429, "tem muitos pedidos agora, tente de novo em alguns minutos ou fale com a loja");
@@ -10651,7 +10687,7 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
     let cliente = velho && igual(String(velho.cliente).replace(/ \d+$/, "")) === igual(nome) ? velho.cliente : nome;
     // muita gente com o mesmo nome no mesmo segundo: depois de 3 tentativas pula para um número livre qualquer
     for (let k = vez > 2 ? 2 + Math.floor(Math.random() * vez * 8) : 2; usados.has(igual(cliente)); k++) cliente = nome + " " + k;
-    const grava = db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, forma, pagos, itens, centavos, cliente, origem, envio_ms, alterou, quem, recebido, fone) SELECT ?,?,'QR Code','balcao',?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM vendas_montadas WHERE status='esperando' AND cliente=? AND id<>?) AND (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND origem IS NOT NULL)<? AND (SELECT COUNT(*) FROM vendas_montadas WHERE origem=? AND envio_ms>?)<?" + (velho ? ` AND EXISTS (SELECT 1 FROM vendas_montadas WHERE id=${id0} AND ${PEDIDO_TROCA})` : "") + " ON CONFLICT(chave) DO NOTHING RETURNING id, cliente, centavos")
+    const grava = db.prepare("INSERT INTO vendas_montadas (chave, criado_em, por, tipo, forma, pagos, itens, centavos, cliente, origem, envio_ms, alterou, quem, recebido, fone) SELECT ?,?,'QR Code','balcao',?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM vendas_montadas WHERE status='esperando' AND cliente=? AND id<>?) AND (SELECT COUNT(*) FROM vendas_montadas WHERE status='esperando' AND origem IS NOT NULL AND envio_ms>" + conta + ")<? AND (SELECT COUNT(*) FROM vendas_montadas WHERE origem=? AND envio_ms>?)<?" + (velho ? ` AND EXISTS (SELECT 1 FROM vendas_montadas WHERE id=${id0} AND ${PEDIDO_TROCA})` : "") + " ON CONFLICT(chave) DO NOTHING RETURNING id, cliente, centavos")
       .bind(chave, agora(), forma, null, JSON.stringify(itens), centavos, cliente, origem, Date.now(), velho ? id0 : null, eu ? eu.id : null, ent ? ent.troco : 0, fone, cliente, id0, PEDIDO_ABERTOS + (velho ? 1 : 0), origem, desde, PEDIDO_POR_REDE);
     // o antigo só sai se o novo entrou: as duas coisas valem juntas ou nenhuma vale
     // entrega: endereço e código entram na mesma gravação do pedido

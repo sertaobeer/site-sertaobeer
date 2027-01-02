@@ -112,6 +112,7 @@
     if (Date.now() - simEm < 500) return;
     b.disabled = true;
     api("POST", "/api/vender/" + id + "/receber", { tudo: true, n: 0 }).then(function (r) {
+      document.dispatchEvent(new Event("vender-recebeu"));
       sim = 0; d.esperando = d.esperando.map(function (y) { return y.id === id ? r.venda : y; });
       if (vista === "inicio" && $("#vd-corpo")) pinta();
     }, function (e) { sim = 0; if (vista === "inicio" && $("#vd-corpo")) falha(frase(e)); });
@@ -163,6 +164,7 @@
   function recebe(corpo, b) {
     b.disabled = true; corpo.n = (feita.recebeu || []).length; var id = feita.id;
     api("POST", "/api/vender/" + id + "/receber", corpo).then(function (r) {
+      document.dispatchEvent(new Event("vender-recebeu"));
       rc = null; tirar = -1; faltaOk = 0; erro = "";
       if (d) d.esperando = d.esperando.map(function (y) { return y.id === id ? r.venda : y; });
       if (vista === "feita" && feita && feita.id === id) { feita = r.venda; pinta(); }

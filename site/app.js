@@ -2167,7 +2167,7 @@
     PG_ADM.em = Date.now();
     api("GET", "/api/ze/vivo")
       .then((r) => {
-        if (S.sessao === quem) PG_ADM.vivo = r;
+        if (S.sessao === quem) PG_ADM.vivo = r, r.t && (PG_ADM.rel = r.t - Date.now());
       })
       .catch((e) => {
         if (S.sessao === quem) PG_ADM.vivo = { ligado: true, velho: true, erro: e.message, metas: (PG_ADM.vivo || {}).metas };
@@ -2213,6 +2213,7 @@
         if (S.sessao !== quem) return;
         if (r.ifood.texto) PG_VD.ifood = pgLerIfood(id, r.ifood.texto, r.ifood.em);
         PG_VD.r = r;
+        PG_ADM.rel = r.t - Date.now();
         PG_VD.falhou = false;
       })
       .catch(() => (PG_VD.falhou = true))
@@ -2335,7 +2336,9 @@
     const balcao = meio || v.balcao == null ? null : passou ? r2(v.balcao - doApp) : Math.max(0, r2(v.balcao - doApp));
     return { ze, ifd, app, doApp, balcao, temLinx: v.temLinx && !meio, total: r2(ze.total + ifd.total + doApp + (balcao || 0)) };
   }
-  setInterval(() => $("#pb") && S.usuario && (pgBuscarVivo(), pgBuscarEst(), pgBuscarValor()), 15000);
+  setInterval(() => $("#pb") && S.usuario && (pgBuscarVivo(), pgBuscarEst(), pgBuscarValor(), document.hidden || pbPintar()), 15000); // pbPintar: os minutos dos pedidos andam
+  // marcou "Já pagou" no Vender: o quadro "Não pagos" lê de novo na hora
+  document.addEventListener("vender-recebeu", () => { PG_VD.pedidoEm = 0; if ($("#pb") && S.usuario && S.usuario.admin) pgBuscarVendas(S.sessao); });
   document.addEventListener("visibilitychange", () => !document.hidden && $("#pb") && pgBuscarVivo());
   // primeiro nome de quem está cadastrado nas Entregas Motoboy; sem cadastro, o começo do login. Nome repetido ganha o segundo nome.
   const pgPessoas = (v) => {
@@ -4165,7 +4168,7 @@
   const pnTopo = (L) => `<div class="pn-h"><span class="pn-logo">sertão beer</span><h2>${{ dom: "Domingo", seg: "Segunda", ter: "Terça", qua: "Quarta", qui: "Quinta", sex: "Sexta", sáb: "Sábado" }[L.wd]}, ${L.curto}</h2>${pbConta(ldAtual())}<button class="pg-at" type="button" data-recarrega aria-label="Atualizar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg></button></div><div class="pn-ac">${htmlPbMudar()}<button class="pn-vender" type="button" data-vender><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2" /></svg>Vender</button></div>`;
   // v2027.01.01zq: faixa preta do dia (layout 2, escolhido pelo Tálisson em 01/01). Canal = [nome, valor, embaixo, classe]
   const pnCanal = ([n, v, s, c, x]) => `<span class="pn-cn${c ? " " + c : ""}"><span>${n}</span><b>${v}</b><small>${s || ""}</small>${x ? `<small class="pn-cx">${x}</small>` : ""}</span>`;
-  const pnFls = (on) => `<div class="pn-fl" role="group" aria-label="Período das vendas">${pgFls().map(([k, t]) => `<button type="button" data-pn-fl="${k}" aria-pressed="${k === on}"${on ? "" : " disabled"}>${t}</button>`).join("")}</div>`;
+  const pnFls = (on) => `<div class="pn-fl" role="group" aria-label="Período das vendas">${pgFls().map(([k, t]) => `<button type="button" data-pn-fl="${k}" aria-pressed="${k === on}"${on ? "" : " disabled"}>${t}</button>`).join("")}</div>${on ? `<label class="pn-fs"><span>${(pgFls().find((x) => x[0] === on) || ["", ""])[1]}</span><select data-pn-fs aria-label="Período das vendas">${pgFls().map(([k, t]) => `<option value="${k}"${k === on ? " selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}`; // no celular o período é uma lista (2027.01.02s)
   const pnFaixa = (attr, tit, val, sub, mes, attrCanais, canais, ruim, fls, canc) => `<section class="pn-vf"><div class="pn-vt">${fls || ""}<button class="pn-tt" type="button" ${attr}><span>${tit}</span><b>${val}</b>${sub ? `<small${ruim ? ' class="ruim"' : ""}>${sub}</small>` : ""}</button>${mes}</div>${canais.length ? `<div class="pn-cg" style="--n:${canais.length}"><button class="pn-cs" type="button" ${attrCanais}>${canais.map(pnCanal).join("")}</button>${canc ? `<button class="pn-cs pn-cc" type="button" ${pnAb("canc")}>${pnCanal(canc)}</button>` : ""}</div>` : ""}</section>`;
   // v2026.12.30zo: o aplicativo já abre na tela principal; os números entram quando chegam (pedido do Tálisson).
   // Nunca mostra número guardado: no lugar dele fica um traço cinza. O index.html repete esta mesma tela antes de o app.js chegar.
@@ -4182,6 +4185,47 @@
     } catch (_) {}
     return h;
   }
+  // v2027.01.02s: pedidos na frente do painel (layout 2, escolhido pelo Tálisson em 02/01): Zé em separação (só espelho) e os nossos ainda não pagos.
+  // Entrega do Zé e pedido nosso: minutos desde que entrou, a volta fecha em 10. Retirada do Zé: quanto falta para expirar. O nosso não expira.
+  const PD_MAX = 6;
+  const pdMin = (ms) => Math.max(0, Math.floor(ms / 60000));
+  const pdTempo = (m) => (m < 100 ? [m, "min"] : m < 2880 ? [Math.floor(m / 60), "h"] : [Math.floor(m / 1440), "dias"]);
+  const pdVolta = (m, parte, ruim, fala) => { const [n, u] = pdTempo(m); return `<span class="pd-v${ruim ? " r" : ""}" style="--p:${Math.round(Math.max(0, Math.min(1, parte)) * 100)}" role="img" aria-label="${fala}"><b>${n}</b><small>${u}</small></span>`; };
+  const pdDez = (de, t) => { const m = pdMin(t - de); return pdVolta(m, (t - de) / 600000, m >= 10, `há ${pdTempo(m).join(" ")}`); };
+  const pdExpira = (ate, t) => { const m = Math.max(0, Math.ceil((ate - t) / 60000)); return pdVolta(m, (ate - t) / (59 * 60000), m <= 10, m ? `expira em ${m} min` : "expirou"); };
+  function pdQuadro(k, tit, n, dir, linhas, vazio) {
+    const tudo = PG_ADM.pdTudo === k, sobra = linhas.length - PD_MAX;
+    return `<section class="pd pd-${k}"><h3>${tit}${n == null ? "" : ` <i>${n}</i>`}${dir ? `<span>${dir}</span>` : ""}</h3>${linhas.length ? (tudo ? linhas : linhas.slice(0, PD_MAX)).join("") : `<p>${vazio}</p>`}${sobra > 0 ? `<button class="pd-m" type="button" data-pd-tudo="${k}">${tudo ? "Ver menos" : `Ver mais ${sobra}`}</button>` : ""}</section>`;
+  }
+  function htmlPdZe(v) {
+    const t = Date.now() + (PG_ADM.rel || 0), p = v && v.pend;
+    const l = p ? p.sep.map((x) => ({ ...x, resta: (x.ate || (x.de || t) + 600000) - t })).sort((a, b) => a.resta - b.resta) : [];
+    const num = (n) => String(n).replace(/(\d{3})(?=\d)/g, "$1 ");
+    const outros = p ? [p.novos ? `${p.novos} ${p.novos === 1 ? "novo" : "novos"}` : "", p.rua ? `${p.rua} a caminho` : ""].filter(Boolean).join(", ") : "";
+    return pdQuadro("ze", '<u>Zé em separação</u><u class="c">Zé separando</u>', p ? l.length : null, outros, l.map((x) => `<div class="pd-l"><span><b>${esc(x.cl || "Cliente")}</b><small>${x.ate ? `Retirada até ${hhmm(new Date(x.ate).toISOString())}` : esc(x.tipo)}</small><small>${num(esc(x.n))}</small></span>${x.ate ? pdExpira(x.ate, t) : x.de ? pdDez(x.de, t) : ""}</div>`),
+      p ? "Nenhum pedido agora" : !v ? "Lendo o Zé" : v.ligado === false ? "Falta o login do Seu Zé" : "Não consegui ler o Zé agora");
+  }
+  function htmlPdNossos() {
+    const t = Date.now() + (PG_ADM.rel || 0), l = PG_VD.r && PG_VD.r.naoPagos;
+    const num = (x) => brl(x).replace(/^R\$\s*/, "");
+    return pdQuadro("np", "Não pagos", l ? l.length : null, l && l.length ? `a receber <b>${num(l.reduce((a, x) => a + x.falta, 0))}</b>` : "", (l || []).map((x) => `<button class="pd-l" type="button" data-pd-abre="${x.id}"><span><b>${esc(x.cl || `Venda ${x.id}`)}</b><small><b>${num(x.falta)}</b> ${x.ent ? "delivery" : "retirada"}</small>${x.ja ? `<small>já pagou ${num(x.ja)}</small>` : ""}</span>${pdDez(x.de, t)}</button>`),
+      l ? "Tudo pago" : PG_VD.r || PG_VD.falhou ? "Não consegui ler agora" : "Lendo os pedidos");
+  }
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest && ev.target.closest("[data-pd-tudo], [data-pd-abre]");
+    if (!b) return;
+    if (b.dataset.pdAbre) return void (window.venderAbrePedido && window.venderAbrePedido(Number(b.dataset.pdAbre)));
+    PG_ADM.pdTudo = PG_ADM.pdTudo === b.dataset.pdTudo ? "" : b.dataset.pdTudo;
+    pbPintar();
+  });
+  document.addEventListener("focusin", (ev) => ev.target.matches && ev.target.matches("[data-pn-fs]") && (PG_ADM.fs = Date.now()));
+  document.addEventListener("change", (ev) => {
+    if (!ev.target.matches || !ev.target.matches("[data-pn-fs]")) return;
+    ev.target.blur();
+    Object.assign(PG_FL, { k: ev.target.value, em: turnoAgora() });
+    Object.assign(PG_CA, PG_CA_0);
+    pbPintar();
+  });
   function htmlPb() {
     fhBuscar(false); // conta os produtos que não mudaram, avisados na pesquisa (o quadro "Para resolver" saiu, pedido do Tálisson, 01/01)
     const id = turnoAgora();
@@ -4209,13 +4253,14 @@
     const mes = !m || doMes ? "" : `<button class="pn-mes" type="button" ${pnAb("mes")}>${m.nome} <b>${num(m.total)}</b>, ${m.ant} ${m.antTotal == null ? "—" : num(m.antTotal)}</button>`;
     const tit = fl === "hoje" ? "Vendas de hoje" : fl === "ontem" ? `Vendas de ontem, ${dia("t-" + q.de)}` : fl === "semana" ? `Vendas da semana, desde ${dia("t-" + q.de)}` : `Vendas de ${PG_MESES[+q.de.slice(5, 7) - 1].toLowerCase()}`;
     const faixa = pnFaixa(pnAb(doMes ? "mes" : "vendas"), tit, chegou ? brl(q.total) : "—", chegou ? `${mil(q.n)} ${ped(q.n)}` : "ainda sem pedidos", mes, pnAb("vendas"), canal, false, pnFls(fl), canc);
-    return `${topo}${faixa}${det("vendas", () => (umDia ? htmlPgHoje("t-" + q.de) : htmlPgPeriodo(fl, q)))}${det("canc", () => htmlPgCancelados(q))}${m ? det("mes", () => m.html) : ""}<div class="pn-tr">${caixa}${pnMoto(v)}${escalaHoje(pnAb("escala"))}</div>${det("caixa", () => htmlPgCaixa(id))}${det("vivo", htmlPgVivo)}${det("escala", escalaDetalhe)}
+    return `${topo}${faixa}${det("vendas", () => (umDia ? htmlPgHoje("t-" + q.de) : htmlPgPeriodo(fl, q)))}${det("canc", () => htmlPgCancelados(q))}${m ? det("mes", () => m.html) : ""}<div class="pd-g">${htmlPdZe(v)}${htmlPdNossos()}<div class="pn-tr">${caixa}${pnMoto(v)}${escalaHoje(pnAb("escala"))}</div></div>${det("caixa", () => htmlPgCaixa(id))}${det("vivo", htmlPgVivo)}${det("escala", escalaDetalhe)}
       <div class="pn-d">${pnMetas(v)}${pnDinheiro(id, htmlPbValor())}</div>${det("saidas", () => pnSaidas(id))}`;
   }
   // só troca o que está na tela quando mudou, e devolve o foco ao mesmo bloco
   function pbPintar() {
     const el = $("#pb");
     if (!el) return;
+    if (document.activeElement && document.activeElement.matches("[data-pn-fs]") && Date.now() - PG_ADM.fs < 20000) return; // lista do período aberta no celular: redesenhar fecharia
     const novo = htmlPb();
     if (novo === PG_VD.topo) return;
     const f = document.activeElement;
