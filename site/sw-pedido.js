@@ -55,7 +55,7 @@ async function avisa(titulo, p, m, som, data) {
 const foi = new Set();
 async function mostra(p, som) {
   if (p.cancelou) {
-    // v2027.01.02t: Zé, iFood e a nossa plataforma. Chega pelo Google e pela página: só o primeiro mostra
+    // v2027.01.02u: Zé, iFood e a nossa plataforma. Chega pelo Google e pela página: só o primeiro mostra
     if (foi.has("c" + p.pedido)) return;
     foi.add("c" + p.pedido);
     const l = await self.registration.getNotifications();

@@ -8295,7 +8295,7 @@ async function zeBuscarPedidos(env, dia, vivo, comForma) {
   return { dia, lidos, exemploData, periodo: period, cookies: cookies.length, diag, diagPag, tipos, desconhecidos, pedidos, total: pedidos.length, entregues: pedidos.filter((p) => p.st === "Entregue").length, buscadoEm: agora() };
 }
 
-// ------------------------------------------------------------ v2027.01.02t (Tálisson, 02/01): todo pedido cancelado avisa no site (Zé, iFood e a nossa plataforma)
+// ------------------------------------------------------------ v2027.01.02u (Tálisson, 02/01): todo pedido cancelado avisa no site (Zé, iFood e a nossa plataforma)
 // O nosso já fica em vendas_montadas. Os do Zé e do iFood entram aqui quando uma leitura encontra, e a chave (z ou i + número) garante um aviso só por pedido.
 // Sem cliente nem produtos do iFood: a extensão não lê dado de cliente.
 let siteOrigem = "", cancTabelaOk = false;
@@ -8436,7 +8436,7 @@ async function roboIfoodPedidosReceber(db, env, req, dados) {
   if (pedido && pedido.em === pedidoEm && pedido.cancelado) return { ok: true, cancelado: true };
   const texto = String(dados.texto || "");
   if (texto.length < 20 || texto.length > 3000000) throw new Erro(400, "texto dos pedidos do iFood inválido");
-  await cancIfood(db, texto); // v2027.01.02t
+  await cancIfood(db, texto); // v2027.01.02u
   // v2026.12.24e: leitura pedida pelo painel: guarda só a última lista, não lança nada nos turnos
   if (pedido && pedido.em === pedidoEm && pedido.auto) {
     await db.batch([
@@ -8645,7 +8645,7 @@ async function dcPorTras(env) {
     const e = est && est.dia === dia ? est : {};
     const t = Date.now();
     const passou = (x) => !x || !x.tentou || t - msDe(x.tentou) >= DC_CADA;
-    // v2027.01.02t: o iFood de 5 em 5 min enquanto a leitura dá certo, para o cancelado avisar logo; com erro, volta aos 15.
+    // v2027.01.02u: o iFood de 5 em 5 min enquanto a leitura dá certo, para o cancelado avisar logo; com erro, volta aos 15.
     // iFood: deixa o pedido; a extensão pega na próxima pergunta. Nunca passa na frente de quem apertou o botão.
     const ped = pedidoCru ? JSON.parse(pedidoCru.valor) : null;
     // v2026.12.29zs: a última leitura dos pedidos falhou e, depois disso, a extensão leu os produtos: o iFood voltou, não espera os 15 min
@@ -9878,7 +9878,7 @@ async function zvEntregas(env, antes, t) {
     for (const o of lote) achados.set(String(o.number), o);
     if (!lote.length || achados.size === n) break;
   }
-  await cancZe(env.DB, [...achados.values()]); // v2027.01.02t
+  await cancZe(env.DB, [...achados.values()]); // v2027.01.02u
   const out = {};
   const novos = [];
   for (const [num, o] of achados) {
@@ -10261,7 +10261,7 @@ async function zvPorTras(env) {
     zvFundo = Date.now();
     const h = Number(agora().slice(11, 13));
     if (!env.DB || !zvLigado(env) || (h >= 3 && h < 9)) return;
-    await zvUmaVez(env.DB, env, 55000); // v2027.01.02t: de 1 em 1 min (era 3), para o pedido cancelado avisar logo
+    await zvUmaVez(env.DB, env, 55000); // v2027.01.02u: de 1 em 1 min (era 3), para o pedido cancelado avisar logo
   } catch (_) {}
 }
 
@@ -11210,7 +11210,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     const l = await db.prepare("SELECT id, cliente, fone, forma, recebido, itens, centavos, alterou FROM vendas_montadas WHERE status='esperando' AND envio='' AND recebeu IS NULL AND origem IS NOT NULL AND veio IS NULL ORDER BY id LIMIT 200").all();
     // v2027.01.02e: o que o cliente cancelou na última meia hora, para a loja parar de separar
     const cancelados = ((await db.prepare("SELECT id, cliente, centavos FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em>=? AND mudou_por=? ORDER BY mudou_em DESC LIMIT 20").bind(depoisDe(-1800000), CLI_CANCELOU).all()).results || []);
-    const caiu = await cancelouAgora(db); // v2027.01.02t: todos, de todos os canais ("cancelados" fica para a tela que ainda não atualizou)
+    const caiu = await cancelouAgora(db); // v2027.01.02u: todos, de todos os canais ("cancelados" fica para a tela que ainda não atualizou)
     const levar = await entregasDe(db, (l.results || []).map((x) => x.id));
     const pedidos = (l.results || []).map((x) => { const itens = JSON.parse(x.itens), e = levar[x.id]; return { id: x.id, cliente: x.cliente, fone: x.fone || "", ...(e ? { entrega: e.endereco ? e.endereco.rua + ", " + e.endereco.numero + ", " + e.endereco.bairro : "Endereço no pedido" } : {}), un: itens.reduce((s, i) => s + (ehTaxa(i) ? 0 : i[2]), 0), centavos: x.centavos, forma: x.forma, ...(x.recebido ? { deu: x.recebido } : {}), alterou: x.alterou || 0, ...avisoItens(itens) }; });
     // v2027.01.01n: "Lançar e dar baixa" no próprio aviso, com a mesma regra do Vender (podeJunto)
