@@ -470,8 +470,8 @@ html.abre body { background: #f3f4f6; }
 .pd h3 > span b { color: var(--ink); font-size: 15px; font-weight: 650; }
 .pd p { margin: 0; padding: 8px 14px 11px; border-top: 1px solid var(--l); color: var(--m); font-size: 14px; }
 .pd-l { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 14px; border: 0; border-top: 1px solid var(--l); background: none; color: inherit; font-size: 15px; line-height: 1.3; text-align: left; }
-.pd-l > span:first-child { flex: 1; min-width: 0; }
-.pd-l > span:first-child > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-l > span:not(.pd-v) { flex: 1; min-width: 0; }
+.pd-l > span:not(.pd-v) > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-l b { font-weight: 650; }
 .pd-l small { color: var(--m); font-size: 13px; }
 .pd-l small b { color: var(--ink); }
@@ -483,7 +483,10 @@ html.abre body { background: #f3f4f6; }
 .pd-v.r b, .pd-v.r small { color: var(--bad); }
 .pd-l.nv { background: color-mix(in srgb, #ffcc00 20%, var(--surface)); }
 .pd-l.nv .pd-v { background: radial-gradient(closest-side, var(--surface) 84%, transparent 86%), conic-gradient(var(--bad) calc(var(--p) * 1%), color-mix(in srgb, var(--ink) 10%, var(--surface)) 0); }
+.pd-l.pl-ifood.nv { background: color-mix(in srgb, #ea1d2c 9%, var(--surface)); }
+.pd-l > img { flex: none; width: 30px; height: 30px; border-radius: 9px; }
 .pd-l em { padding: 0 5px; border-radius: 5px; background: #ffcc00; color: #0e0e10; font-style: normal; font-weight: 700; }
+.pl-ifood em { background: #ea1d2c; color: #fff; }
 .pd .pd-av { padding-block: 6px 7px; font-size: 12.5px; }
 .pd-m { width: 100%; min-height: 38px; border: 0; border-top: 1px solid var(--l); background: none; color: var(--ink); font-size: 14px; font-weight: 600; }
 @media (max-width: 1000px) {
@@ -502,6 +505,8 @@ html.abre body { background: #f3f4f6; }
   .pd p { padding: 7px 10px 9px; font-size: 13px; }
   .pd-l { gap: 6px; padding: 6px 8px 6px 10px; font-size: 14px; }
   .pn .pd-l small { font-size: 12px; }
+  .pd-ze .pd-l { gap: 7px; padding-left: 8px; }
+  .pd-ze .pd-l small span { display: none; }
   .pd-v { width: 38px; height: 38px; }
   .pn .pd-v small { font-size: 9.5px; }
   /* quadro de vendas enxuto: período em lista e canais lado a lado */
@@ -524,4 +529,9 @@ html.abre body { background: #f3f4f6; }
   .pn-vf:has(.pn-fs) .pn-cs:not(.pn-cc):has(.pn-cn:nth-child(5)) { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .pn-vf:has(.pn-fs) .pn-cs:not(.pn-cc) .pn-cn:nth-child(4):not(:last-child) { border-left: 0; }
   .pd-ze .pd-l small { white-space: normal !important; }
+}
+@media (max-width: 370px) {
+  .pd-ze .pd-l { gap: 5px; padding-inline: 6px; }
+  .pd-l > img { width: 24px; height: 24px; border-radius: 7px; }
+  .pd-ze .pd-v { width: 34px; height: 34px; }
 }
