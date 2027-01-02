@@ -9,12 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Marcar os arquivos com o código desta publicação (o navegador guarda até a próxima)
-        run: |
-          V="${GITHUB_SHA:0:10}"
-          sed -i -E "s/\?v=2026[0-9a-z.]*\"/?v=$V\"/g" site/index.html site/pedido.html
-          sed -i "s/const SITE_VERSAO = \"sem-versao\"/const SITE_VERSAO = \"$V\"/" site/_worker.js
-          grep -q "SITE_VERSAO = \"$V\"" site/_worker.js && grep -q "app.js?v=$V" site/index.html
+      - name: Marcar cada arquivo com o código do conteúdo (o navegador guarda até o arquivo mudar)
+        run: node .github/versoes.mjs site
       - name: Enviar a pasta site para o Pages "sertaobeer"
         uses: cloudflare/wrangler-action@v3
         with:

@@ -518,11 +518,11 @@
         ids
           .map((id) => {
             const t = S.turnos[id];
-            const c = calc(t);
+            const c = contaDe(t);
             const L = dLabel(id);
-            const [pc, pl] = PILL[sitTurno(t, c)];
-            const vd = vendasDia(c);
-            const nApps = c.tot.n + ((S.turnos[id].ifoodPedidos || []).filter((p) => !p.cancel).length);
+            const [pc, pl] = PILL[c.sit];
+            const vd = c.v;
+            const nApps = c.n + ((S.turnos[id].ifoodPedidos || []).filter((p) => !p.cancel).length);
             return `<button class="tbtn${id === S.sel && trocou ? " agora" : ""}" type="button" data-t="${id}" aria-current="${!painel && id === S.sel}"><span class="d">${L.wd} ${L.curto}</span><span class="pill ${pc}">${pl}</span><span class="s"${adm ? ` title="${vd.temLinx ? "Vendas do dia: Zé + iFood + balcão" : "Zé + iFood. O balcão entra quando o fechamento do Linx for lançado."}"` : ""}>${nApps} pedidos ${adm ? ` · ${brl(vd.total)}${vd.temLinx ? "" : " · sem balcão"}` : ""}</span></button>`;
           })
           .join("")
@@ -967,7 +967,32 @@
       if (S.sessao) localStorage.setItem("conf-sessao", JSON.stringify({ t: S.sessao, u: S.usuario }));
       else localStorage.removeItem("conf-sessao");
     } catch (_) {}
+    if (!S.sessao) gtApaga();
   }
+  /* v2027.01.02a: os turnos que já vieram ficam guardados no aparelho, e ao abrir o site pede só os que mudaram (o mesmo pedido que a aba
+     aberta já faz). Uma vez por dia baixa tudo de novo. Sair da conta apaga. Qualquer falha aqui = baixa tudo, como sempre foi */
+  const gtBanco = (fazer) => new Promise((ok) => {
+    const fim = setTimeout(() => ok(null), 700); // navegador que trava aqui não segura a abertura
+    const r = (v) => { clearTimeout(fim); ok(v); };
+    try {
+      const a = indexedDB.open("conf-turnos", 1);
+      a.onupgradeneeded = () => a.result.createObjectStore("t");
+      a.onerror = a.onblocked = () => r(null);
+      a.onsuccess = () => {
+        try {
+          const tx = a.result.transaction("t", "readwrite"), q = fazer(tx.objectStore("t"));
+          tx.oncomplete = () => { a.result.close(); r(q ? q.result : true); };
+          tx.onerror = tx.onabort = () => { a.result.close(); r(null); };
+        } catch (_) { a.result.close(); r(null); }
+      };
+    } catch (_) { r(null); }
+  });
+  const gtApaga = () => gtBanco((l) => void l.clear());
+  async function gtLer() {
+    const g = await gtBanco((l) => l.get("tudo"));
+    return g && g.marca && g.dia === hojeISO() && g.turnos ? g : null;
+  }
+  const gtGuarda = (turnos, marca, dia) => marca && gtBanco((l) => void (S.sessao && l.put({ turnos, marca, dia }, "tudo")));
   async function entrar(url, dados) {
     const bt = document.querySelector("#l-corpo .btn.primary");
     if (bt) bt.disabled = true;
@@ -1741,6 +1766,17 @@
   }
 
   /* ---------- tela do caixa (equipe) e visão geral (administradores) ---------- */
+  // v2027.01.02a: a conta de cada turno era refeita a cada desenho da tela (várias vezes por minuto, em todos os dias). Quem muda um turno
+  // troca o turno inteiro (S.turnos[id] = outro), então o resumo vale enquanto for o mesmo turno e os mesmos ajustes
+  const contaFeita = new WeakMap();
+  function contaDe(t) {
+    const g = contaFeita.get(t);
+    if (g && g.cfg === S.cfg && g.st === t.status && g.dia === hojeISO()) return g;
+    const c = calc(t);
+    const n = { cfg: S.cfg, st: t.status, dia: hojeISO(), sit: sitTurno(t, c), v: Object.freeze(vendasDia(c)), n: c.tot.n };
+    contaFeita.set(t, n);
+    return n;
+  }
   function vendasDia(c) {
     const temLinx = c.bT.n > 0 || !!c.loja;
     const balcao = c.loja ? c.loja.total : temLinx ? r2(c.bT.total - c.tot.entrega - c.ifDin - c.ifMaq) : null;
@@ -1752,7 +1788,7 @@
     for (const k of Object.keys(S.turnos)) {
       const dia = k.slice(2);
       if (dia < de || dia > ate) continue;
-      const v = vendasDia(calc(S.turnos[k]));
+      const v = contaDe(S.turnos[k]).v;
       if (!v.total) continue;
       r.total = r2(r.total + v.total);
       r.dias++;
@@ -2371,7 +2407,7 @@
       const r = { total: 0, apps: 0, dias: 0, semLinx: 0 };
       for (const k of Object.keys(S.turnos)) {
         if (!k.startsWith(p) || +k.slice(-2) > ate) continue;
-        const v = vendasDia(calc(S.turnos[k]));
+        const v = contaDe(S.turnos[k]).v;
         if (!v.total) continue;
         r.total += v.total;
         r.apps += v.total - (v.balcao || 0);
@@ -2381,7 +2417,7 @@
       return r;
     };
     const mes = soma(atual, d);
-    mes.total += pgVendas(id).total - (S.turnos[id] ? vendasDia(calc(S.turnos[id])).total : 0);
+    mes.total += pgVendas(id).total - (S.turnos[id] ? contaDe(S.turnos[id]).v.total : 0);
     const a = soma(atual, d - 1);
     const b = soma(antes, d - 1);
     const nomes = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
@@ -4169,7 +4205,7 @@
         : barra("Pago no app", "Zé e iFood", online, totP) + barra("Pago na entrega", "Zé: cartão, Pix ou dinheiro", c.tot.entrega, totP) + '<p class="foot">Cartão, Pix e dinheiro do balcão aparecem depois do cupom do Linx.</p>';
     }
     const ids = Object.keys(S.turnos).sort().reverse().slice(0, 7).reverse();
-    const vals = ids.map((d) => ({ d, v: vendasDia(calc(S.turnos[d])).total }));
+    const vals = ids.map((d) => ({ d, v: contaDe(S.turnos[d]).v.total }));
     const max = Math.max(...vals.map((x) => x.v), 1);
     const semana = vals.length
       ? `<div class="cx-semana">${vals
@@ -13277,16 +13313,20 @@
       return;
     }
     try {
+      const guardado = S.carregado ? null : await gtLer();
       const usarMarca = parcial && S.turnosMarca && S.online;
-      const e = await api("GET", "/api/estado" + (usarMarca ? "?desde=" + encodeURIComponent(S.turnosMarca) : ""));
+      const desde = guardado ? guardado.marca : usarMarca ? S.turnosMarca : "";
+      const e = await api("GET", "/api/estado" + (desde ? "?desde=" + encodeURIComponent(desde) : ""));
       if (S.usuario && e.eu && ["admin", "motoboys", "semMes"].some((k) => !!S.usuario[k] !== !!e.eu[k])) {
         for (const k of ["admin", "motoboys", "semMes"]) S.usuario[k] = !!e.eu[k]; // liberado ou retirado em Equipe: o menu muda sem precisar entrar de novo
         guardarSessao();
         mostrarUsuario();
       }
       if (!parcial && e.eu && e.eu.semSenha) return telaCriarSenha(e.eu.id, e.eu.nome); // v2026.12.29a
-      if (usarMarca && e.parcial) S.turnos = Object.assign({}, S.turnos, e.turnos || {});
+      if (desde && e.parcial) S.turnos = Object.assign({}, guardado ? guardado.turnos : S.turnos, e.turnos || {});
       else S.turnos = e.turnos || {};
+      // só o que veio do servidor: depois daqui a pessoa pode mexer num turno e o salvar falhar
+      if (!S.carregado && (!guardado || !e.parcial || Object.keys(e.turnos || {}).length)) setTimeout(gtGuarda, 4000, Object.assign({}, S.turnos), e.marca, hojeISO()); // depois de a tela montar
       S.turnosMarca = e.marca || null;
       S.cfg = e.config || S.cfg;
       S.roboStone = e.roboStone || null;
