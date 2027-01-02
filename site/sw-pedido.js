@@ -55,8 +55,17 @@ async function avisa(titulo, p, m, som, data) {
 const foi = new Set();
 async function mostra(p, som) {
   if (p.cancelou) {
-    (await self.registration.getNotifications()).forEach((n) => { if ((n.data || {}).id === p.pedido) n.close(); });
-    return avisa("Pedido cancelado pelo cliente: " + p.cliente, p, { ...(await modo()), quadro: false }, som, { cancelado: p.pedido });
+    // v2027.01.02z: Zé, iFood e a nossa plataforma. Chega pelo Google e pela página: só o primeiro mostra
+    if (foi.has("c" + p.pedido)) return;
+    foi.add("c" + p.pedido);
+    const l = await self.registration.getNotifications();
+    l.forEach((n) => { if ((n.data || {}).id === p.pedido) n.close(); });
+    if (l.some((n) => (n.data || {}).cancelado === p.pedido)) return;
+    const m = await modo();
+    return self.registration.showNotification("Pedido cancelado, " + (p.canal || "nosso app"), {
+      body: (p.cliente ? p.cliente + ", pedido " : "Pedido ") + (p.n || p.pedido) + ", " + brl(p.centavos) + "\n" + (p.quem || "O cliente cancelou"),
+      icon: "/icones/icone-192.png", data: { cancelado: p.pedido }, ...(m.mudo && som ? { silent: true } : {}), ...(m.fixo ? { requireInteraction: true } : {}),
+    });
   }
   if (foi.has(p.pedido)) return;
   foi.add(p.pedido);
