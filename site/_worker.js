@@ -5544,10 +5544,10 @@ async function roboZeStatus(db, env, req, dados) {
 const ZE_LE_CADA = 15 * 60000;
 const ZE_LE_PAGINAS = 12; // o Cloudflare deixa 50 chamadas por vez
 const ZE_LE_Q = `query sellerProductInventory($filters: ProductInventoryFiltersInput! $pagination: PaginationInput!) {
-  productInventory(filters: $filters, pagination: $pagination) { items { productVariantId isAvailable } paginationInfo { page perPage total } } }`;
+  productInventory(filters: $filters, pagination: $pagination) { items { productVariantId isAvailable pricing { basePrice } } paginationInfo { page perPage total } } }`;
 let zeLeChecado = 0;
 async function zeLerAtivos(env, antes) {
-  const on = new Set();
+  const on = new Set(), precos = new Map(); // v2027.01.02l: preço sem promoção, em centavos
   let total = 0;
   for (let page = 1; page <= ZE_LE_PAGINAS; page++) {
     const r = (await zvChamar(env, ZE_LE_Q, { filters: { isAvailable: true }, pagination: { page, perPage: 50 } })).productInventory || {};
@@ -5556,6 +5556,7 @@ async function zeLerAtivos(env, antes) {
       if (!x || x.productVariantId == null) continue;
       if (x.isAvailable !== true) throw new Error("o Zé misturou produto desativado na lista dos ativos");
       on.add(String(x.productVariantId));
+      precos.set(String(x.productVariantId), Math.round(Number(x.pricing && x.pricing.basePrice) * 100) || 0);
     }
     total = Number(r.paginationInfo && r.paginationInfo.total) || 0;
     if (on.size === n || on.size >= total) break;
@@ -5563,7 +5564,7 @@ async function zeLerAtivos(env, antes) {
   // lista pela metade mostraria como desativado o que está ativo: na dúvida fica a leitura anterior
   if (!on.size || !total || on.size < total) throw new Error(`a lista dos ativos do Zé veio com ${on.size} de ${total}`);
   if (antes.ligados >= 40 && on.size < antes.ligados / 2) throw new Error(`o Zé mostrou só ${on.size} ativos (antes eram ${antes.ligados})`);
-  return on;
+  return { on, precos };
 }
 async function zeLerPorTras(env) {
   try {
@@ -5580,15 +5581,16 @@ async function zeLerPorTras(env) {
       ? await db.prepare("UPDATE meta SET valor=? WHERE chave='ze_leitura' AND valor=?").bind(minha, JSON.stringify(vez)).run()
       : await db.prepare("INSERT OR IGNORE INTO meta (chave, valor) VALUES ('ze_leitura', ?)").bind(minha).run();
     if (!(r && r.meta && r.meta.changes)) return;
-    let on;
+    let on, precos;
     try {
-      on = await zeLerAtivos(env, info);
+      ({ on, precos } = await zeLerAtivos(env, info));
     } catch (e) {
       // recusou: espera cada vez mais (10 min até 2 h), porque repetir login errado pode travar a conta
       const falhas = ((vez && vez.falhas) || 0) + 1;
       await sqlMeta(db, "ze_leitura", { t, falhas, erro: String((e && (e.texto || e.message)) || e).slice(0, 200), esperarAte: Date.now() + Math.min(120, 10 * 2 ** (falhas - 1)) * 60000 }).run();
       return;
     }
+    await zePrecoGravar(db, precos);
     const quando = new Date(t).toISOString(); // hora em que COMEÇOU a ler
     const cmds = [], sit = { 1: [], 0: [] };
     // se o robô mandou a lista completa enquanto isto lia, vale a dele
@@ -5623,7 +5625,7 @@ async function desligadosDados(db, env) {
   // vendas dos últimos 30 turnos, somadas por produto dentro do próprio banco (sem abrir cada turno aqui)
   const d = new Date(Date.now() - 3 * 3600000 - 30 * 86400000).toISOString().slice(0, 10);
   // v2026.12.31e: tudo ao mesmo tempo. Uma leitura depois da outra deixava a tela esperando
-  const [ze, todos, ativos, v, dias, estoque, gelando, ocultos, fora, ativados, pares, nomes, desativados, mudar, igualar, mapaH, lojaSim] = await Promise.all([
+  const [ze, todos, ativos, v, dias, estoque, gelando, ocultos, fora, ativados, pares, nomes, desativados, mudar, igualar, mapaH, lojaSim, precoSite] = await Promise.all([
     lerZe(),
     lerIfood(db, "todos"),
     lerIfood(db, "ativos"),
@@ -5646,6 +5648,7 @@ async function desligadosDados(db, env) {
     Promise.all([lerMeta(db, "igualar"), lerMeta(db, "igualar_auto")]),
     db.prepare("SELECT json_extract(valor,'$.h') AS h FROM meta WHERE chave='produtos_mapa'").first(),
     lojaFora(db, "on"),
+    precosSite(db),
   ]);
   return {
     estoque,
@@ -5656,7 +5659,7 @@ async function desligadosDados(db, env) {
     gelando,
     ocultos: ocultos || {},
     lojaFora: fora,
-    precoSite: PRECO_SITE,
+    precoSite,
     lojaSim,
     lojaNunca: PEDIDO_FORA.source,
     ativados,
@@ -10337,93 +10340,65 @@ const PEDIDO_VENCE = 3 * 3600000, PEDIDO_ABERTOS = 200, PEDIDO_POR_REDE = 80, PE
 // fora da página do cliente (30/12): casco vazio e carne por quilo. "Vasilhame incluso" é cerveja e aparece.
 // Cigarro aparece por decisão do Tálisson (30/12), avisado de que a RDC Anvisa 840/2023 proíbe oferecer pela internet. Para tirar: chavinha Loja de cada um, ou "cigarros?" de volta aqui
 const PEDIDO_FORA = /^(vasilhame|casco|caucao|carne|picanha|fraldinha|maminha)\b|\b(teste|taxa|frete|entrega)\b/;
-// v2027.01.02l (Tálisson, 02/01): a loja fica pelo menos 5% acima do Zé. Preço do site em centavos = preço do Zé sem promoção (lido em 02/01/2027) + 5%, arredondado.
-// Só entra quem estava abaixo disso. O Linx não muda: a diferença vai para lá como acréscimo no item. Se o preço do Linx passar do que está aqui, vale o do Linx. Chave = código sem zeros na frente (lojaCod)
-const PRECO_SITE = {
-  "7891991297547": 960, // Spaten 600ml (só o líquido): Zé 9.09
-  "7891991014779": 700, // Budweiser 330ml: Zé 6.39
-  "7896045504831": 420, // Amstel 350ml: Zé 3.99
-  "7898904771606": 360, // Devassa 350ml: Zé 3.39
-  "7891991308243": 550, // Skol Zero Zero 330ml: Zé 4.99
-  "7891149200405": 800, // Skol 600ml (só o líquido): Zé 7.49
-  "7891991016230": 620, // Stella Artois 350ml: Zé 5.89
-  "7893218003986": 850, // Smirnoff Ice Green Apple 269ml: Zé 7.99
-  "9002490100193": 1160, // Red Bull 250ml: Zé 10.99
-  "9002490247386": 1160, // Red Bull Melancia 250ml: Zé 10.99
-  "9002490225094": 1160, // Red Bull Sugarfree 250ml: Zé 10.99
-  "7897146105408": 1050, // Suco de Uva O Gaúcho 300ml: Zé 9.89
-  "7897146101172": 3250, // Suco de Uva O Gaúcho 1L: Zé 30.89
-  "7894321722016": 350, // Toddynho 200ml: Zé 3.09
-  "7896445412903": 210, // Água sem gás Indaiá 330ml: Zé 1.99
-  "7896445490598": 250, // Água com gás Indaiá 330ml: Zé 2.29
-  "7898043425019": 900, // Gelo em cubos 2kg: Zé 8.29
-  "3590579994": 1320, // Gelo em cubos 3kg: Zé 12.49
-  "5000291023462": 15150, // Gin Tanqueray Sevilla 700ml: Zé 144.19
-  "7893218000343": 9800, // Whisky White Horse 1L: Zé 93.09
-  "5000265101042": 6650, // Whisky White Horse 500ml: Zé 63.19
-  "50196081": 8750, // Whisky Black & White 1L: Zé 83.29
-  "50196135": 7120, // Whisky Black & White 700ml: Zé 67.79
-  "5000267105161": 12650, // Whisky Red Label 1L: Zé 120.29
-  "5000267014005": 9800, // Whisky Red Label 750ml: Zé 93.19
-  "7896685200193": 2550, // Vodka Kriskof Tradicional: Zé 24.19
-  "7896685200711": 2550, // Vodka Kriskof Blue: Zé 24.19
-  "7896685200643": 2550, // Vodka Kriskof Red Fruit: Zé 24.19
-  "7896685200681": 2550, // Vodka Kriskof Purple Fruits: Zé 24.19
-  "7898012860537": 2020, // Vodka Slova: Zé 19.19
-  "7893218003634": 8750, // Vodka Smirnoff 1,75L: Zé 83.09
-  "7893218002576": 3950, // Vodka Smirnoff 600ml: Zé 37.59
-  "7893218000473": 5000, // Vodka Smirnoff 998ml: Zé 47.59
-  "7896383730374": 3300, // Cachaça Ypióca Limão: Zé 31.29
-  "7896002110921": 1910, // Cachaça 51 Ouro 965ml: Zé 18.19
-  "7896002100014": 1750, // Cachaça 51 965ml: Zé 16.39
-  "7897916119567": 3410, // Cachaça Mangueira Ouro 960ml: Zé 32.39
-  "7897916119642": 1900, // Cachaça Mangueira Pet 480ml: Zé 17.99
-  "7896383730107": 7400, // Cachaça Ypióca 150 anos 700ml: Zé 70.19
-  "7896383730510": 11800, // Cachaça Ypióca 5 Chaves 700ml: Zé 112.19
-  "7896383700704": 5300, // Cachaça Ypióca Ouro com palha: Zé 50.39
-  "7896383730152": 2020, // Cachaça Ypióca Prata 965ml: Zé 19.19
-  "7891136051027": 8850, // Campari 998ml: Zé 84.29
-  "7896010002133": 3360, // Conhaque Dreher 900ml: Zé 31.99
-  "7891050004307": 3600, // Rum Montilla Carta Branca 1L: Zé 34.09
-  "7891050000702": 3600, // Rum Montilla Carta Ouro 1L: Zé 34.09
-  "7891121031003": 8750, // Seagers Negroni 980ml: Zé 83.09
-  "5601096200319": 9900, // Casal Garcia Branco Sweet 750ml: Zé 94.29
-  "5601096328303": 9900, // Casal Garcia Rosé 750ml: Zé 94.29
-  "7804320116921": 5060, // Reservado Concha y Toro Carménère 750ml: Zé 48.19
-  "7804320116846": 5060, // Reservado Concha y Toro Cabernet 750ml: Zé 48.19
-  "7804320747835": 5060, // Reservado Concha y Toro Sweet Red 750ml: Zé 48.19
-  "7804320302171": 8210, // Casillero del Diablo Cabernet 750ml: Zé 78.19
-  "7896855901417": 4150, // Pérgola Tinto Suave 1L: Zé 39.49
-  "7804300003234": 5760, // Santa Helena Reservado Cabernet 750ml: Zé 54.79
-  "7897146100496": 2410, // O Gaúcho Tinto Seco: Zé 22.89
-  "7896023081514": 2550, // Chalise Tinto Suave 750ml: Zé 24.19
-  "7896023083938": 6510, // Salton Brut Rosé 750ml: Zé 61.99
-  "7892840822804": 1120, // Cebolitos 91g: Zé 10.59
-  "7892840825126": 600, // Cebolitos 35g: Zé 5.49
-  "7892840816254": 550, // Cheetos Onda Requeijão 45g: Zé 4.99
-  "7892840823467": 1200, // Cheetos Onda Requeijão 105g: Zé 11.39
-  "7892840824648": 610, // Ruffles Cebola e Salsa 33g: Zé 5.79
-  "7892840824693": 610, // Ruffles Original 33g: Zé 5.79
-  "7892840823009": 610, // Ruffles Churrasco 33g: Zé 5.79
-  "7892840817091": 550, // Torcida Cebola 100g: Zé 5.19
-  "7622210575975": 1100, // Bis ao Leite 100,8g: Zé 10.19
-  "7622210575999": 1100, // Bis Branco 100,8g: Zé 10.19
-  "7622210674432": 1400, // Lacta Amaro 80g: Zé 13.29
-  "70330662575": 910, // Isqueiro Bic pequeno: Zé 8.59
-  "7897639100033": 2020, // Carvão 3kg: Zé 19.19
-  "7891991308762": 1350, // Stella Pure Gold 600ml (com vasilhame): Zé 12.69
-  "7897395099329": 410, // Petra Puro Malte 350ml: Zé 3.89
-  "7891149100378": 850, // Sukita 2L: Zé 8.09
-  "7890261005776": 1120, // Smirnoff Ice 275ml long neck: Zé 10.59
-  "7893218004099": 850, // Smirnoff Ice Raspberry 269ml: Zé 7.99
-  "7893218000145": 1120, // Smirnoff Ice Raspberry 275ml: Zé 10.59
-  "7798085640152": 8350, // Cava Negra Cabernet 750ml: Zé 79.49
-};
-// mesma conta de "sugestao" no vender.js: real cheio, senão ,50, senão a dezena, sempre para cima e no máximo 30 centavos; nunca abaixo do preço do site
-function pedidoPreco(reais, cod) {
-  const p = Math.round(reais * 100), c = p % 50 === 0 ? p : [100, 50, 10].map((n) => Math.ceil(p / n) * n).find((c) => c - p <= 30) || p;
-  return Math.max(c, PRECO_SITE[lojaCod(cod)] || 0);
+// mesma conta de "sugestao" no vender.js: real cheio, senão ,50, senão a dezena, sempre para cima e no máximo 30 centavos
+function precoCheio(p) {
+  return p % 50 === 0 ? p : [100, 50, 10].map((n) => Math.ceil(p / n) * n).find((c) => c - p <= 30) || p;
 }
+// v2027.01.02l (Tálisson, 02/01): "o valor do Zé é a nossa base, subindo ou baixando; 10% a mais em cima dele". Vale o preço do Zé SEM a promoção, que é paga pelo Zé.
+// O Linx não muda: a diferença vai para lá no campo Desconto $ do item (menos na frente = acréscimo). iFood e produto sem par no Zé continuam no preço do Linx.
+// Código do Linx sem zeros na frente (lojaCod): [código no Zé, preço em centavos lido em 02/01/2027]. Pares conferidos um a um. O preço novo entra sozinho, na leitura
+// dos ativos do Zé de 15 em 15 min (meta ze_preco); o da tabela só vale até a primeira leitura
+const PRECO_ZE = 10; // % acima do Zé
+const PRECO_PAR = {
+  "2800046895107":[9193,8489], "3000051108745":[9993,649], "3000053571103":[19154,799], "5000196001107":[9752,19809], "5000265101042":[9663,6319], "5000267014005":[9145,9319],
+  "5000267023601":[9146,20139], "5000267105161":[9144,12029], "5000281004020":[9434,17029], "5000291023462":[15692,14419], "500329002537":[9277,13159], "5010106111956":[9249,9669],
+  "50196081":[9540,8329], "50196135":[24057,6779], "5601096011915":[13783,9429], "5601096200319":[13782,9429], "5601096201309":[13785,9429], "5601096328303":[13781,9429],
+  "5601096351301":[13784,9429], "70330662575":[9036,859], "7312040017034":[9156,13429], "7622210575630":[15872,1329], "7622210575975":[22656,1019], "7622210575999":[22657,1019],
+  "7622210596413":[15792,2279], "7622210673831":[9702,1329], "7622210674432":[9701,1329], "7622210812636":[8428,149], "7622210833389":[9510,909], "7622210857255":[8430,149],
+  "7622210857293":[8425,149], "7622210933461":[15852,289], "7798081667481":[13767,5479], "7798085640152":[12712,7949], "7798123970197":[12724,11739], "7804300003234":[9175,5479],
+  "7804300123512":[9174,5479], "7804320116846":[9892,4819], "7804320116921":[9893,4819], "7804320302171":[9553,7819], "7804320747835":[22531,4819], "7804413000922":[12739,8439],
+  "7890261005776":[10802,1059], "7891050000702":[9437,3409], "7891050000903":[9487,3589], "7891050004307":[9838,3409], "7891121031003":[18363,8309], "7891136051027":[24994,8429],
+  "7891149000012":[10308,359], "7891149100019":[8513,409], "7891149100378":[8886,809], "7891149101689":[8504,409], "7891149102785":[8853,309], "7891149103119":[8502,359],
+  "7891149103287":[8511,329], "7891149105151":[8729,299], "7891149105571":[8599,649], "7891149108732":[9870,799], "7891149200405":[8738,749], "7891149440603":[8851,309],
+  "7891149441204":[10893,449], "7891991000833":[8855,309], "7891991001380":[8893,829], "7891991002141":[8522,409], "7891991002189":[8847,329], "7891991002240":[8857,379],
+  "7891991002288":[8865,329], "7891991002479":[8890,979], "7891991002608":[15592,459], "7891991002974":[10597,529], "7891991003148":[8884,979], "7891991006125":[8610,449],
+  "7891991008648":[10197,1009], "7891991012409":[9673,299], "7891991014779":[9303,639], "7891991015462":[9876,739], "7891991015493":[9746,519], "7891991016230":[9902,589],
+  "7891991294942":[10266,459], "7891991295062":[17540,629], "7891991295192":[18084,309], "7891991296342":[8579,469], "7891991297431":[12884,529], "7891991297493":[12883,649],
+  "7891991297547":[16652,909], "7891991297554":[13089,1009], "7891991298414":[16696,469], "7891991299619":[16570,709], "7891991302395":[15441,829], "7891991302418":[15440,829],
+  "7891991306492":[27551,649], "7891991306577":[38645,1249], "7891991307185":[28878,649], "7891991307246":[28879,829], "7891991307512":[38282,629], "7891991308014":[98060,829],
+  "7891991308243":[105143,499], "7891991308762":[110090,1269], "7891991308854":[111274,829], "7892840142124":[9676,429], "7892840800079":[8849,309], "7892840800246":[8885,919],
+  "7892840800475":[10593,539], "7892840802691":[10592,949], "7892840802714":[8895,919], "7892840802745":[8863,309], "7892840808037":[8957,609], "7892840808051":[8952,609],
+  "7892840808174":[8958,609], "7892840808471":[8955,609], "7892840808495":[8956,609], "7892840812447":[8959,479], "7892840812850":[8963,479], "7892840813444":[8891,919],
+  "7892840813512":[8867,309], "7892840814724":[10170,909], "7892840814748":[12144,879], "7892840816254":[17138,499], "7892840817091":[13891,519], "7892840817107":[13889,519],
+  "7892840819330":[18589,199], "7892840821043":[21654,469], "7892840822408":[25977,469], "7892840822446":[25903,1529], "7892840822590":[26001,309], "7892840822637":[26004,309],
+  "7892840822644":[26005,309], "7892840822804":[25972,1059], "7892840823009":[106324,579], "7892840823467":[25902,1139], "7892840824648":[106325,579], "7892840824693":[106323,579],
+  "7892840825126":[106288,549], "7893218000145":[105002,1059], "7893218000343":[9256,9309], "7893218000473":[9152,4759], "7893218002576":[9153,3759], "7893218003634":[15711,8309],
+  "7893218003955":[15705,3279], "7893218003986":[53391,799], "7893218004099":[105003,799], "7893590579994":[8974,1249], "78939301":[9691,159], "7894321722016":[9389,309],
+  "7895800201503":[9245,239], "7895800303313":[8424,149], "7895800304211":[9243,239], "7895800308721":[8429,149], "7895800309780":[9242,239], "7895800400142":[9240,239],
+  "7896002100014":[9390,1639], "7896002110921":[9391,1819], "7896002111416":[11437,3919], "7896010002133":[9250,3199], "7896019602105":[9692,159], "7896023081514":[9257,2419],
+  "7896023082634":[9519,6199], "7896023082993":[9311,6199], "7896023083938":[9202,6199], "7896037913146":[19924,2079], "7896045504831":[27292,399], "7896062800015":[10347,259],
+  "7896383700704":[9583,5039], "7896383730107":[15780,7019], "7896383730114":[15781,8529], "7896383730152":[15706,1919], "7896383730374":[38363,3129], "7896383730510":[17748,11219],
+  "7896445412903":[10528,199], "7896445472174":[10531,509], "7896445490086":[9570,219], "7896445490116":[10374,429], "7896445490550":[10533,239], "7896445490598":[10532,229],
+  "7896607100174":[9526,2079], "7896685200193":[9426,2419], "7896685200643":[9422,2419], "7896685200681":[9427,2419], "7896685200711":[9425,2419], "7896756802660":[26379,3569],
+  "7896756804923":[15330,3569], "7896828000017":[10589,539], "7896855901417":[9251,3949], "7896855903022":[9748,3129], "7897146100045":[22759,1999], "7897146100496":[22761,2289],
+  "7897146100502":[22762,1579], "7897146101172":[22768,3089], "7897146105408":[22769,989], "7897395020101":[14717,319], "7897395099329":[27296,389], "7897639100033":[17739,1919],
+  "7897916119567":[23596,3239], "7897916119642":[23597,1799], "7898012860537":[9544,1919], "7898043425019":[8973,829], "7898251890357":[25589,999], "7898904771606":[14997,339],
+  "80686006398":[14324,12229], "9002490100193":[9995,1099], "9002490225094":[9996,1099], "9002490247386":[12306,1099],
+};
+async function precosSite(db) {
+  const lido = (await lerMeta(db, "ze_preco")) || {};
+  return Object.fromEntries(Object.entries(PRECO_PAR).map(([cod, [ze, ini]]) => [cod, precoCheio(Math.round(((lido[ze] || ini) * (100 + PRECO_ZE)) / 100))]));
+}
+async function zePrecoGravar(db, lidos) {
+  const antes = (await lerMeta(db, "ze_preco")) || {}, novo = { ...antes };
+  for (const [ze, ini] of Object.values(PRECO_PAR)) {
+    const c = lidos.get(String(ze)), era = antes[ze] || ini;
+    // mais que o dobro ou menos que a metade de uma vez só é erro de leitura ou troca de embalagem: fica o que já valia
+    if (c > 0 && c <= era * 2 && c >= era / 2) novo[ze] = c;
+  }
+  if (JSON.stringify(novo) !== JSON.stringify(antes)) await sqlMeta(db, "ze_preco", novo).run();
+}
+const pedidoPreco = (x, site) => site[lojaCod(x[0])] || precoCheio(Math.round(x[3] * 100));
 let pedidoLista = { em: 0, l: [] };
 async function pedidoProdutos(db) {
   if (Date.now() - pedidoLista.em < 30000) return pedidoLista.l;
@@ -10526,8 +10501,8 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
     const v = await db.prepare(`SELECT status, (${PEDIDO_TROCA}) AS pode FROM vendas_montadas WHERE chave=?`).bind(qual).first();
     if (!v || !v.pode) trava = pedidoTravado(v);
   }
-  const [fora, sim, todosP] = await Promise.all([lojaFora(db), lojaFora(db, "on"), pedidoProdutos(db)]), naLoja = todosP.filter((x) => !fora[lojaCod(x[0])] && (x[2] > 0 || sim[lojaCod(x[0])]));
-  if (metodo === "GET") return { aberto: true, loja: !fechada, produtos: naLoja.map((x) => { const c = cascoDe(x[0], x[1]); return [x[0], x[1], pedidoPreco(x[3], x[0]), ...(c ? [c] : [])]; }), entrega: entregaPublica(await entregaCfg(db)), ...(trava ? { trava } : {}) };
+  const [fora, sim, todosP, site] = await Promise.all([lojaFora(db), lojaFora(db, "on"), pedidoProdutos(db), precosSite(db)]), naLoja = todosP.filter((x) => !fora[lojaCod(x[0])] && (x[2] > 0 || sim[lojaCod(x[0])]));
+  if (metodo === "GET") return { aberto: true, loja: !fechada, produtos: naLoja.map((x) => { const c = cascoDe(x[0], x[1]); return [x[0], x[1], pedidoPreco(x, site), ...(c ? [c] : [])]; }), entrega: entregaPublica(await entregaCfg(db)), ...(trava ? { trava } : {}) };
   if (Number(req.headers.get("content-length") || 0) > 20000) throw new Erro(413, "pedido grande demais");
   const d = await corpo(), chave = String(d.chave || "");
   const troca = d.troca ? String(d.troca) : "";
@@ -10552,7 +10527,7 @@ async function pedidoCliente(db, env, req, metodo, corpo) {
     if (!x) throw new Erro(409, "um produto do seu pedido acabou de sair da lista, confira o pedido");
     if (vistos.has(cod) || !Number.isInteger(q) || q < 1 || q > 99) throw new Erro(400, "confira a quantidade dos produtos");
     vistos.add(cod);
-    const p = pedidoPreco(x[3], cod);
+    const p = pedidoPreco(x, site);
     centavos += p * q;
     itens.push([cod, x[1], q, x[3], p - Math.round(x[3] * 100)]);
   }
@@ -11322,13 +11297,13 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     const so = caminho !== "/api/vender";
     const lote = await venderVencer(db);
     const caixa = pcLigado().then(async (pc) => ({ pc, cx: await venderCaixa(db, sessao, pc) }));
-    const outros = so ? [] : Promise.all([lerMeta(db, "estoque_linx"), lerMeta(db, "pedido_qr_off"), lerMeta(db, "vender_pc"), lerMeta(db, "vender_versao"), lojaFora(db), lerMeta(db, "vender_impressoras"), lerMeta(db, "vender_impressora"), lerMeta(db, "vender_impressora_ent")]);
+    const outros = so ? [] : Promise.all([lerMeta(db, "estoque_linx"), lerMeta(db, "pedido_qr_off"), lerMeta(db, "vender_pc"), lerMeta(db, "vender_versao"), lojaFora(db), lerMeta(db, "vender_impressoras"), lerMeta(db, "vender_impressora"), lerMeta(db, "vender_impressora_ent"), precosSite(db)]);
     const lista = db.prepare("SELECT id, criado_em, por, tipo, pedido, cliente, fone, forma, pagos, itens, centavos, recebido, envio, envio_det, papel, papel_ms, papel_det, alterou, lote, recebeu FROM vendas_montadas WHERE status='esperando' ORDER BY id DESC LIMIT 250").all();
-    const [l, { pc, cx }, [e, qrOff, temPc, versaoPc, fora, imps, impQuer, impEnt]] = await Promise.all([lista, caixa, outros]);
+    const [l, { pc, cx }, [e, qrOff, temPc, versaoPc, fora, imps, impQuer, impEnt, site]] = await Promise.all([lista, caixa, outros]);
     const entregas = await entregasDe(db, (l.results || []).map((x) => x.id));
     if (so) return { pc, lote, entregas, t: Date.now(), versaoPc: (await lerMeta(db, "vender_versao")) || 0, caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, esperando: (l.results || []).map(ler) };
     const cfgE = await entregaCfg(db), semLinx = cfgE.produto === TAXA_FORA;
-    return { pc, lote, entregas, t: Date.now(), entrega: !!entregaPublica(cfgE), caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, qr: !qrOff, temPc: !!temPc, versaoPc: versaoPc || 0, papel: imps && imps.l.length ? { l: imps.l, usa: impQuer === "nao" ? "nao" : papelImpressora(imps, impQuer), ent: papelImpressoraEnt(imps, impEnt, impQuer) } : null, quando: (e && e.quando) || null, fora: Object.keys(fora), produtos: [...((e && e.itens) || []), ...(semLinx ? [TAXA_FORA_ITEM] : [])].map((x) => [x[0], x[1], x[2], x[3] || null, ...(x[3] > 0 && PRECO_SITE[lojaCod(x[0])] > Math.round(x[3] * 100) ? [PRECO_SITE[lojaCod(x[0])]] : [])]), esperando: (l.results || []).map(ler) };
+    return { pc, lote, entregas, t: Date.now(), entrega: !!entregaPublica(cfgE), caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, qr: !qrOff, temPc: !!temPc, versaoPc: versaoPc || 0, papel: imps && imps.l.length ? { l: imps.l, usa: impQuer === "nao" ? "nao" : papelImpressora(imps, impQuer), ent: papelImpressoraEnt(imps, impEnt, impQuer) } : null, quando: (e && e.quando) || null, fora: Object.keys(fora), produtos: [...((e && e.itens) || []), ...(semLinx ? [TAXA_FORA_ITEM] : [])].map((x) => [x[0], x[1], x[2], x[3] || null, ...(x[3] > 0 && site[lojaCod(x[0])] ? [site[lojaCod(x[0])]] : [])]), esperando: (l.results || []).map(ler) };
   }
   if (metodo === "POST" && caminho === "/api/vender") {
     const d = await corpo();
@@ -11345,15 +11320,15 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     const pede = Array.isArray(d.itens) ? d.itens : [];
     if (!pede.length || pede.length > 100) throw new Erro(400, "coloque pelo menos um produto");
     const lista = new Map([TAXA_FORA_ITEM, ...(((await lerMeta(db, "estoque_linx")) || {}).itens || [])].map((x) => [x[0], x]));
-    const itens = [], vistos = new Set();
+    const itens = [], vistos = new Set(), site = d.tipo === "balcao" ? await precosSite(db) : {};
     let centavos = 0;
     for (const i of pede) {
       const cod = String((i && i[0]) || ""), q = Number(i && i[1]), aj = Number((i && i[2]) || 0), x = lista.get(cod);
       if (!x || vistos.has(cod)) throw new Erro(400, "um produto não está mais na lista do Linx, abra a tela de novo");
       if (!Number.isInteger(q) || q < 1 || q > 999) throw new Erro(400, `quantidade inválida: ${x[1]}`);
       if (!(x[3] > 0)) throw new Erro(400, `sem preço no Linx: ${x[1]}`);
-      const sobe = d.tipo === "balcao" ? Math.max(0, (PRECO_SITE[lojaCod(cod)] || 0) - Math.round(x[3] * 100)) : 0; // o preço do site conta como ponto de partida dos 70 centavos
-      if (!Number.isInteger(aj) || aj < -VENDER_AJUSTE || aj > sobe + VENDER_AJUSTE || Math.round(x[3] * 100) + aj < 1) throw new Erro(400, `o preço só pode mudar até 70 centavos: ${x[1]}`);
+      const dif = site[lojaCod(cod)] ? site[lojaCod(cod)] - Math.round(x[3] * 100) : 0; // os 70 centavos contam a partir do preço do Linx ou do preço do site
+      if (!Number.isInteger(aj) || aj < Math.min(0, dif) - VENDER_AJUSTE || aj > Math.max(0, dif) + VENDER_AJUSTE || Math.round(x[3] * 100) + aj < 1) throw new Erro(400, `o preço só pode mudar até 70 centavos: ${x[1]}`);
       vistos.add(cod);
       centavos += (Math.round(x[3] * 100) + aj) * q;
       itens.push([cod, x[1], q, x[3], aj]);
