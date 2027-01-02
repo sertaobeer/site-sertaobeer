@@ -317,7 +317,7 @@
   var LIMITE = 70;
   function preco(i) { var p = porCod[i.cod][3]; return p ? cent(p) + (i.aj || 0) : 0; }
   function faixa(i) { var p = cent(porCod[i.cod][3]); var s = doSite(i.cod) || p; return [Math.max(1, Math.min(p, s) - LIMITE), Math.max(p, s) + LIMITE]; }
-  // v2027.01.02l: preço do site, 10% ou 15% acima do Zé (vem do servidor). Só no balcão
+  // v2027.01.02l: preço do site, 10% acima do Zé (vem do servidor). Só no balcão
   function doSite(cod) { return v.tipo === "balcao" ? porCod[cod][4] || 0 : 0; }
   // sugestão de preço fechado na venda de balcão: sempre para cima, no máximo 30 centavos. Tenta o real cheio, depois ,50, depois a dezena de centavos. 0 = já está bom
   function sugestao(i) {
