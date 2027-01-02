@@ -2233,7 +2233,19 @@
     const todos = lerIfood(texto);
     [S.ifDia, S.ifPortal] = antes;
     const doDia = todos.filter((p) => p.dt && turnoDe(p.dt) === id), l = doDia.filter((p) => !p.cancel);
-    return { em, leu: todos.length > 0, canc: pgIfCanc(doDia), n: l.length, total: r2(l.reduce((s, p) => s + p.v, 0)) };
+    return { em, leu: todos.length > 0, pend: pgIfAbertos(texto), canc: pgIfCanc(doDia), n: l.length, total: r2(l.reduce((s, p) => s + p.v, 0)) };
+  }
+  // v2027.01.02u: pedidos do iFood ainda abertos. A lista do portal só diz Pendente, Confirmado, Concluído ou Cancelado, sem o nome do cliente
+  function pgIfAbertos(texto) {
+    if (!String(texto).startsWith(IF_MARCA)) return [];
+    try {
+      return (JSON.parse(texto.slice(IF_MARCA.length)).pedidos || [])
+        .filter((o) => o.st && !/CANCEL|REJECT|DECLIN|CONCLU|DELIVER|DISPATCH|FINISH|COMPLET|EXPIR/i.test(o.st))
+        .map((o) => ({ n: String(o.n), de: Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(o.dt) ? o.dt : o.dt + "-03:00"), nv: /PEND|PLACED|CREATED|NEW/i.test(o.st) ? 1 : 0 }))
+        .filter((o) => o.de);
+    } catch (_) {
+      return [];
+    }
   }
   // v2027.01.02g: filtro do quadro de vendas (Hoje, Ontem, Semana, Mês, Mês passado), pedido do Tálisson. Sempre pelo calendário;
   // de manhã, antes de abrir, o quadro começa em Ontem. As vendas do nosso app nos dias que já passaram vêm de uma leitura só, de hora em hora.
@@ -4192,18 +4204,31 @@
   const pdTempo = (m) => (m < 100 ? [m, "min"] : m < 2880 ? [Math.floor(m / 60), "h"] : [Math.floor(m / 1440), "dias"]);
   const pdVolta = (m, parte, ruim, fala) => { const [n, u] = pdTempo(m); return `<span class="pd-v${ruim ? " r" : ""}" style="--p:${Math.round(Math.max(0, Math.min(1, parte)) * 100)}" role="img" aria-label="${fala}"><b>${n}</b><small>${u}</small></span>`; };
   const pdDez = (de, t) => { const m = pdMin(t - de); return pdVolta(m, (t - de) / 600000, m >= 10, `há ${pdTempo(m).join(" ")}`); };
-  const pdExpira = (ate, t) => { const m = Math.max(0, Math.ceil((ate - t) / 60000)); return pdVolta(m, (ate - t) / (59 * 60000), m <= 10, m ? `expira em ${m} min` : "expirou"); };
-  function pdQuadro(k, tit, n, dir, linhas, vazio) {
+  const pdExpira = (ate, t, total = 59) => { const m = Math.max(0, Math.ceil((ate - t) / 60000)); return pdVolta(m, (ate - t) / (total * 60000), m <= 10, m ? `expira em ${m} min` : "expirou"); };
+  function pdQuadro(k, tit, n, dir, linhas, vazio, avisos = []) {
     const tudo = PG_ADM.pdTudo === k, sobra = linhas.length - PD_MAX;
-    return `<section class="pd pd-${k}"><h3>${tit}${n == null ? "" : ` <i>${n}</i>`}${dir ? `<span>${dir}</span>` : ""}</h3>${linhas.length ? (tudo ? linhas : linhas.slice(0, PD_MAX)).join("") : `<p>${vazio}</p>`}${sobra > 0 ? `<button class="pd-m" type="button" data-pd-tudo="${k}">${tudo ? "Ver menos" : `Ver mais ${sobra}`}</button>` : ""}</section>`;
+    return `<section class="pd pd-${k}"><h3>${tit}${n == null ? "" : ` <i>${n}</i>`}${dir ? `<span>${dir}</span>` : ""}</h3>${linhas.length ? (tudo ? linhas : linhas.slice(0, PD_MAX)).join("") : `<p>${vazio}</p>`}${sobra > 0 ? `<button class="pd-m" type="button" data-pd-tudo="${k}">${tudo ? "Ver menos" : `Ver mais ${sobra}`}</button>` : ""}${avisos.map((a) => `<p class="pd-av">${a}</p>`).join("")}</section>`;
   }
+  // v2027.01.02u: no mesmo quadro, os novos (esperando aceitar) em cima e o iFood junto do Zé (pedido do Tálisson, 02/01)
+  const PD_IF_VELHO = 15 * 60000;
   function htmlPdZe(v) {
-    const t = Date.now() + (PG_ADM.rel || 0), p = v && v.pend;
-    const l = p ? p.sep.map((x) => ({ ...x, resta: (x.ate || (x.de || t) + 600000) - t })).sort((a, b) => a.resta - b.resta) : [];
+    const t = Date.now() + (PG_ADM.rel || 0), p = v && v.pend, i = PG_VD.ifood, r = PG_VD.r;
+    const ifOk = !!i && t - i.em < PD_IF_VELHO;
     const num = (n) => String(n).replace(/(\d{3})(?=\d)/g, "$1 ");
-    const outros = p ? [p.novos ? `${p.novos} ${p.novos === 1 ? "novo" : "novos"}` : "", p.rua ? `${p.rua} a caminho` : ""].filter(Boolean).join(", ") : "";
-    return pdQuadro("ze", '<u>Zé em separação</u><u class="c">Zé separando</u>', p ? l.length : null, outros, l.map((x) => `<div class="pd-l"><span><b>${esc(x.cl || "Cliente")}</b><small>${x.ate ? `Retirada até ${hhmm(new Date(x.ate).toISOString())}` : esc(x.tipo)}</small><small>${num(esc(x.n))}</small></span>${x.ate ? pdExpira(x.ate, t) : x.de ? pdDez(x.de, t) : ""}</div>`),
-      p ? "Nenhum pedido agora" : !v ? "Lendo o Zé" : v.ligado === false ? "Falta o login do Seu Zé" : "Não consegui ler o Zé agora");
+    const l = [
+      ...(p ? p.sep : []).map((x) => ({ ...x, tit: x.cl || "Cliente", sub: x.nv ? x.tipo : x.ate ? `Retirada até ${hhmm(new Date(x.ate).toISOString())}` : x.tipo, rod: `Zé ${num(x.n)}` })),
+      ...(ifOk ? i.pend : []).map((x) => ({ ...x, tit: `iFood ${x.n}`, sub: `${x.nv ? "" : "Confirmado "}${hhmm(new Date(x.de).toISOString())}`, rod: "" })),
+    ]
+      .map((x) => ({ ...x, resta: (x.ate || (x.de || t) + 600000) - t }))
+      .sort((a, b) => (b.nv || 0) - (a.nv || 0) || a.resta - b.resta);
+    const novos = l.filter((x) => x.nv).length;
+    const dir = [novos ? `<b>${novos} ${novos === 1 ? "novo" : "novos"}</b>` : "", p && p.rua ? `${p.rua} a caminho` : ""].filter(Boolean).join(", ");
+    const avisos = [
+      p ? "" : !v ? "Lendo o Zé" : v.ligado === false ? "Falta o login do Seu Zé" : "Não consegui ler o Zé agora",
+      ifOk ? `iFood lido às ${hhmm(new Date(i.em).toISOString())}` : !r ? (PG_VD.falhou ? "Não consegui ler o iFood agora" : "Lendo o iFood") : r.ifood.vivo ? "iFood sem leitura nova" : "iFood sem sinal do computador da loja",
+    ].filter(Boolean);
+    return pdQuadro("ze", "Zé e iFood", p || ifOk ? l.length : null, dir, l.map((x) => `<div class="pd-l${x.nv ? " nv" : ""}"><span><b>${esc(x.tit)}</b><small>${x.nv ? `<em>Novo</em>${x.sub ? " " + esc(x.sub) : ""}` : esc(x.sub)}</small>${x.rod ? `<small>${esc(x.rod)}</small>` : ""}</span>${x.ate ? pdExpira(x.ate, t, x.nv ? 3 : 59) : x.de ? pdDez(x.de, t) : ""}</div>`),
+      p && ifOk ? "Nenhum pedido agora" : p ? "Nenhum do Zé agora" : ifOk ? "Nenhum do iFood agora" : "Sem leitura agora", avisos);
   }
   function htmlPdNossos() {
     const t = Date.now() + (PG_ADM.rel || 0), l = PG_VD.r && PG_VD.r.naoPagos;

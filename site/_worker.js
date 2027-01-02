@@ -9913,14 +9913,16 @@ const ZV_ABERTOS = "query sellerActiveOrders { activeOrders { number status deli
 // v2027.01.02s: pedidos em separação no painel. Mesmos campos da tela Pedidos Pendentes do Seu Zé (elapsedTime = segundos desde que o pedido entrou)
 const ZV_ABERTOS2 = "query sellerActiveOrders { activeOrders { number status date elapsedTime customer { name } delivery { type courier { email } } } }";
 const ZV_EXPIRA = 59 * 60000; // retirada aceita: o Seu Zé mostra "até" 59 minutos depois do pedido
-// só espelho: aceitos que ainda não saíram da loja (é assim que o Seu Zé monta a coluna "Em separação")
+const ZV_NOVO = 3 * 60000; // pedido novo sem aceitar expira em 3 minutos
+// só espelho: os novos, esperando aceitar, e os aceitos que ainda não saíram da loja (colunas "Novos" e "Em separação" do Seu Zé)
 function zvSeparacao(abertos, t) {
   const sep = [];
   for (const o of abertos) {
-    if (!["POC_ACCEPTED", "DM_ACCEPTED"].includes(o.status)) continue;
+    const nv = ["PENDING", "TRANSFERED"].includes(o.status);
+    if (!nv && !["POC_ACCEPTED", "DM_ACCEPTED"].includes(o.status)) continue;
     const dt = zeHoraLocal(o.date), pedido = dt ? msDe(dt) : null, tipo = (o.delivery && o.delivery.type) || "";
     const de = o.elapsedTime != null && Number.isFinite(Number(o.elapsedTime)) ? t - Number(o.elapsedTime) * 1000 : pedido;
-    sep.push({ n: String(o.number || ""), cl: String((o.customer && o.customer.name) || "").trim().split(/\s+/)[0].slice(0, 20), tipo: ZE_ENTREGA[tipo] || "", de, ...(tipo === "PICKUP" && pedido ? { ate: pedido + ZV_EXPIRA } : {}) });
+    sep.push({ n: String(o.number || ""), cl: String((o.customer && o.customer.name) || "").trim().split(/\s+/)[0].slice(0, 20), tipo: ZE_ENTREGA[tipo] || "", de, ...(nv ? { nv: 1, ...(o.status === "PENDING" && pedido ? { ate: pedido + ZV_NOVO } : {}) } : tipo === "PICKUP" && pedido ? { ate: pedido + ZV_EXPIRA } : {}) });
   }
   const conta = (...l) => abertos.filter((o) => l.includes(o.status)).length;
   return { sep: sep.slice(0, 60), novos: conta("PENDING", "TRANSFERED"), rua: conta("DM_PICKED_UP", "DM_EN_ROUTE") };
@@ -10170,6 +10172,7 @@ async function zeVivo(db, env) {
 const VV_CHAVE = "vendas_vivo";
 const IV_CHAVE = "ifood_vivo";
 const IV_CADA = 5 * 60000;
+const IV_LOGO = 2 * 60000; // v2027.01.02u: se a leitura anterior já voltou, pede outra em 2 min (pedidos novos no painel)
 const VV_ANDAMENTO = ["POC_ACCEPTED", "POC_PICKED_UP", "DM_ACCEPTED", "DM_PICKED_UP", "DM_EN_ROUTE", "PENDING"].map((k) => ZE_SITUACAO[k]);
 const VV_CANC = /cancel|rejeit|expirad|desconsiderad/i; // v2027.01.02i: os que não viraram venda, para a linha Cancelados
 async function vvLerZe(db, env, dia) {
@@ -10275,7 +10278,9 @@ async function vendasVivo(db, env, url) {
   const vivo = !!visto && t - msDe(visto.em) < 7 * 60000;
   // v2026.12.29i: pedido de botão que ainda está sendo atendido não é trocado (antes, depois de 5 min o painel apagava o pedido da equipe)
   const doBotao = pedido && !pedido.auto && !pedido.cancelado && !(estado && estado.pedidoEm === pedido.em) && t - msDe(pedido.em) < 15 * 60000;
-  if (vivo && !doBotao && (!pedido || t - msDe(pedido.em) >= IV_CADA)) await sqlMeta(db, "ifoodped_pedido", { em: agora(), por: "painel", dia, auto: true }).run();
+  // só encurta quando a anterior já respondeu: trocar o pedido no meio da leitura faria a resposta entrar como se fosse a do botão
+  const voltou = !!pedido && !!estado && estado.pedidoEm === pedido.em && !estado.erro;
+  if (vivo && !doBotao && (!pedido || t - msDe(pedido.em) >= (voltou ? IV_LOGO : IV_CADA))) await sqlMeta(db, "ifoodped_pedido", { em: agora(), por: "painel", dia, auto: true }).run();
   const l = lista && lista.dia === dia ? lista : null;
   return {
     app,
