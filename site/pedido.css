@@ -305,3 +305,8 @@ a { color: inherit; font-weight: 600; text-underline-offset: 3px; }
 .pago svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .pago.p { background: #fff3c4; color: var(--ink); }
 .pago.p b { display: block; }
+.cancela > div { display: flex; gap: 8px; margin-top: 10px; }
+.cancela button { flex: 1; min-height: 44px; border: 1px solid var(--ink); border-radius: 10px; background: #fff; font-size: 14px; font-weight: 700; }
+.cancela .p { background: var(--ink); color: #fff; }
+.vai.canc { background: #f1f1f3; }
+.mudou.cancela { background: #f1f1f3; }

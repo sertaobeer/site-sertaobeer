@@ -55,6 +55,20 @@
         return '<li class="' + (ab ? "ab" : "") + '"><button type="button" data-qa-foco="' + p.id + '" aria-expanded="' + ab + '"><b>' + esc(p.cliente) + "</b><span>" + (p.alterou ? "Alterado, " : p.entrega ? "Entrega, " : "") + brl(p.centavos) + '</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>' + (ab ? htmlMeio(p) : "") + "</li>";
       }).join("") + "</ol>" + (l.length > ve.length ? '<p class="qa-n2 m">Mais ' + (l.length - ve.length) + " esperando no Vender</p>" : "") + "</div>";
   }
+  // v2027.01.02e: o cliente cancelou pelo aplicativo. Fechado neste computador fica guardado com o número negativo
+  var cancelados = [];
+  function htmlCanc(p) {
+    return '<div class="qa-c qa-i r"><div><b>' + esc(p.cliente) + ", " + brl(p.centavos) + "</b><span>O cliente cancelou o pedido " + p.id + "</span><span>Jogue fora o papel e guarde os produtos.</span></div>" + fecha(-p.id, p.cliente) + "</div>";
+  }
+  function chegaCanc(l) {
+    var g = le();
+    if (!g) return false;
+    var novo = l.filter(function (p) { return (g.canc || []).indexOf(p.id) < 0; });
+    if (!novo.length) return false;
+    g.canc = (g.canc || []).concat(novo.map(function (p) { return p.id; })).slice(-60); grava(g);
+    if (window.venderNovo) window.venderNovo();
+    return true;
+  }
   function ruimDe(p) { return p.envio === "erro" || (p.envio === "registrada" && p.bx); }
   function htmlIndo(p) {
     if (p.so && !ruimDe(p)) return ""; // lançado pelo Vender: só aparece se der problema
@@ -109,7 +123,8 @@
       h = (l.length > 1 ? htmlLista(l) : htmlPedido(l[0])) +
         (aviso ? '<p class="qa-m">' + aviso + "</p>" : mudo ? '<p class="qa-m">O navegador segurou o som. Clique em qualquer lugar da página para ligar.</p>' : "");
     }
-    h = indo.map(htmlIndo).join("") + h;
+    var cl = cancelados.filter(function (p) { return g.vistos.indexOf(-p.id) < 0; }).slice(0, 3);
+    h = cl.map(htmlCanc).join("") + indo.map(htmlIndo).join("") + h;
     if (!h && permissao() === "default" && document.body.classList.contains("vd-pode") && !jaDisseNao())
       h = '<div class="qa-c qa-p"><button type="button" class="qa-a" data-qa-liga><b>Avisar pedido novo no Windows</b><span>Aparece mesmo com você em outra página.</span><em>Ligar o aviso</em></button><button type="button" class="qa-x" data-qa-nao aria-label="Agora não"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>';
     if (!h && permissao() === "granted" && document.body.classList.contains("vd-pode") && !teste && !jaTestou())
@@ -121,7 +136,7 @@
       // o aviso de conta paga usa o mesmo canto e fica em cima deste (pix.css)
       if (window.ResizeObserver) new ResizeObserver(function () { document.documentElement.style.setProperty("--qa-h", caixa.offsetHeight ? caixa.offsetHeight + 10 + "px" : "0px"); }).observe(caixa); }
     // só entra deslizando quando chega pedido; abrir, fechar ou confirmar troca o quadro no lugar
-    var ids = l.concat(indo).map(function (p) { return p.id; });
+    var ids = l.concat(indo).map(function (p) { return p.id; }).concat(cl.map(function (p) { return -p.id; }));
     caixa.classList.toggle("qa-ja", ids.length > 0 && ids.every(function (i) { return mostrados.indexOf(i) >= 0; }));
     mostrados = ids;
     caixa.innerHTML = h;
@@ -244,6 +259,12 @@
   function chegou(p) {
     var s = sessao(), g = le();
     if (!s || !g || !document.body.classList.contains("vd-pode")) return Promise.resolve(false);
+    if (p.cancelou) {
+      lista = lista.filter(function (y) { return y.id !== p.pedido; });
+      if (!cancelados.some(function (y) { return y.id === p.pedido; })) cancelados = cancelados.concat([{ id: p.pedido, cliente: p.cliente, centavos: p.centavos }]);
+      var soa = chegaCanc(cancelados); pinta();
+      return soa ? toca().then(function () { pinta(); return !mudo; }) : Promise.resolve(!mudo);
+    }
     var x = { id: p.pedido, cliente: p.cliente, un: p.un, centavos: p.centavos, forma: p.forma, alterou: p.alterou, itens: p.itens, tipos: p.tipos };
     if (x.alterou) lista = lista.filter(function (y) { return y.id !== x.alterou; }); // o antigo sai na hora
     if (!lista.some(function (y) { return y.id === x.id; })) lista = lista.concat([x]);
@@ -255,7 +276,7 @@
   var max = null, pausa = 0;
   function confere() {
     var s = sessao();
-    if (!s || !document.body.classList.contains("vd-pode")) { lista = []; junto = false; porque = ""; sim = 0; return pinta(); }
+    if (!s || !document.body.classList.contains("vd-pode")) { lista = []; cancelados = []; junto = false; porque = ""; sim = 0; return pinta(); }
     if (ocupado || Date.now() < pausa) return;
     ocupado = true; pausa = Date.now() + 1000;
     inscreve();
@@ -267,12 +288,13 @@
       max = typeof r.max === "number" ? r.max : null;
       // o recado de erro de um pedido fica até a próxima tentativa
       lista = r.pedidos.map(function (p) { var a = lista.find(function (x) { return x.id === p.id; }); if (a && a.erro) p.erro = a.erro; return p; });
-      junto = !!r.junto; porque = r.porque || "";
+      junto = !!r.junto; porque = r.porque || ""; cancelados = r.cancelados || [];
       var g = le(), maior = lista.reduce(function (m, p) { return Math.max(m, p.id); }, 0);
       // primeira vez neste computador: o que já estava esperando não é novidade
-      if (!g) { grava({ ate: maior, vistos: lista.map(function (p) { return p.id; }) }); return pinta(); }
+      if (!g) { grava({ ate: maior, vistos: lista.map(function (p) { return p.id; }).concat(cancelados.map(function (p) { return -p.id; })), canc: cancelados.map(function (p) { return p.id; }) }); return pinta(); }
+      if (chegaCanc(cancelados)) toca().then(function () { pinta(); });
       var novos = lista.filter(function (p) { return p.id > g.ate; });
-      if (novos.length) { g.ate = maior; grava(g); toca().then(function () { pinta(); }); novos.forEach(foraDoSite); if (window.venderNovo) window.venderNovo(); }
+      if (novos.length) { g = le() || g; g.ate = maior; grava(g); toca().then(function () { pinta(); }); novos.forEach(foraDoSite); if (window.venderNovo) window.venderNovo(); }
       if (!lista.length) aviso = "";
       pinta(); limpa();
       if (abrirAoChegar) { var q = abrirAoChegar; abrirAoChegar = 0; abre(q); }
