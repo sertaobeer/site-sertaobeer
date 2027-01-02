@@ -196,3 +196,5 @@
   .pb-tela .cxw-faixa .cxw-ic { width: 26px; height: 26px; border-radius: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { .turnos, .turnos.aberto { transition: none; } }
+/* 02k: "não achei" cabe na coluna da chavinha */
+@media (min-width: 601px) { .ld-cs .ch-na small { font-size: 11px; white-space: normal; line-height: 1.1; text-align: center; } }

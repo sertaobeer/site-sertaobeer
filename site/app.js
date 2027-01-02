@@ -2791,6 +2791,47 @@
   const ldReligDe = (p) => p.acao === "desligar" && ((LD.r && LD.r.religados) || []).some((x) => x.app === p.app && p.alvos.some((y) => String(y.id) === String(x.id)));
   const ldRuim = (p) => p.status === "erro" || (p.status === "feito" && p.conferido === "nao" && !ldReligDe(p));
   // junta os dois catálogos com o que foi mudado depois da última leitura
+  // v2027.01.02k: cadastros que vendem no Zé ou no iFood com código de barras ou nome diferente do Linx, conferidos um a um em 02/01/2027.
+  // código de barras (ou nome, quando o Zé não tem código) no app → código no Linx. O que a loja ensina na tela vale mais que isto
+  const LD_PAR_LINX = { 7891991301114: "7891991302395", 7891991307208: "7891991307246", 7891149105564: "7891149105571", 7891991301138: "7891991302418", 201070431: "78939301", 7892840816803: "7892840824976", 78938854: "7895800308721", 7804300128838: "7804300122805", 7896023081538: "7896023081514", 4017959001022: "7891991297554", 201056376: "7891991297547", 751320178626: "7893590579994", 201072063: "7893590579994", 7892840822965: "7892840823009", 7892840255046: "7892840823009", 7892840820480: "7892840823467", 78938816: "7895800303313", 2800002924827: "7896607100174", 7898149108718: "7891149108732", 7898441300833: "7894900060010", 7312040014040: "7312040017034", 201072000: "7898074180024", 5601096208308: "5601096201309", 7896371002094: "78909045", 7777716458267: "7894900530032", 7891991010481: "7891991296342", 7895800304228: "7895800400142", 7891991303347: "7891991303354", 7890000039673: "78934115", 17894900681106: "7894900681000", 7894900701517: "7894900709926", 5010106119563: "5010106111956", "cachaca 51 mel 740ml": "7896002111416", "cachaca ypioca 5 chaves 700ml": "7896383730510", "vinho tinto carmenere casillero del diablo 750ml": "7804320087016", "saco de gelo em cubos - 3kg": "7893590579994", "gatorade morango maracuja 500ml": "7892840808174", "isotonico de morango e maracuja gatorade 500ml": "7892840808174", "whisky buchanan's deluxe 750ml": "50196388", "whisky 12 anos deluxe buchanan's 750ml": "50196388", 5019638800000: "50196388",
+    // cadastro repetido no Linx, sem preço: vale o outro, que é o que a loja usa
+    7891991016223: "7891991016230", 78939318: "7896019602105", 78949000398490: "7894900030013", 7891991008655: "7891991008648", 5000196001640: "50196081", 7894900027013: "7894900019926", 7891991307505: "7891991307512", 792840823467: "7892840823467", 406460037233: "7896002100014", 7804320303178: "7804320302171" };
+  const ldParFixo = (ean, nome) => LD_PAR_LINX[ldNorm(nome).trim()] || LD_PAR_LINX[semZero(ean)] || "";
+  const LD_EMB = (s) => { const n = ldNorm(s); return /\b(ln|long ?neck)\b/.test(n) ? "ln" : /\b(lt|lata|latao)\b/.test(n) ? "lata" : ""; };
+  const LD_TIPO = (s) => ((ldNorm(s).match(/\b(vodka|gin|whisky|cachaca|aguardente|rum|licor|conhaque|tequila|vinho|espumante|aperitivo)\b/) || [])[1] || "").replace("aguardente", "cachaca");
+  // o cadastro do Linx de qualquer linha da tela, mesmo sem estoque: o que a loja ensinou, o código de barras, os pares fixos e, por último, o nome
+  function ldLinx(x) {
+    if (!LD.linx) return null;
+    if (x.est) return LD.linx.get(semZero(x.cod) || x.nome) || null;
+    LD.ljC = LD.ljC || new Map();
+    if (LD.ljC.has(x.k)) return LD.ljC.get(x.k);
+    const ps = [...x.ze, ...x.ifood];
+    let l = null;
+    for (const p of ps) if ((l = LD.linx.get(LD.ensId.get(p.app + p.id)))) break;
+    for (const p of l ? [] : ps) if ((l = LD.linx.get(ldParFixo(p.ean, p.nome)) || (semZero(p.ean) && LD.linx.get(semZero(p.ean))))) break;
+    for (const p of l ? [] : ps) {
+      LD.lxL = LD.lxL || [...LD.linx.values()].map((y) => [y.cod, dceNomeLinx(y.nome), y]);
+      LD.lxP = LD.lxP || LD.lxL.filter((y) => y[2].preco);
+      let c = (ligaPorNome(p.nome, LD.lxL) || [])[2];
+      // cadastro repetido no Linx: fica o que tem preço, se a embalagem for a mesma
+      if (!c) { c = (ligaPorNome(p.nome, LD.lxP) || [])[2]; if (c && LD_EMB(c.nome) !== LD_EMB(p.nome)) c = null; }
+      if (!c || c.qtd >= 1) continue; // com estoque, a tela já comparou os nomes e não aceitou
+      const a = LD_EMB(c.nome), b = LD_EMB(p.nome), t = LD_TIPO(c.nome), u = LD_TIPO(p.nome);
+      if ((a && b && a !== b) || (t && u && t !== u)) continue;
+      l = c;
+      break;
+    }
+    LD.ljC.set(x.k, l || null);
+    return l || null;
+  }
+  const ldNaoTem = (x, app) => (x.est ? !!x.nao[app] : !!(((LD.D && LD.D.nomes) || {})[semZero((ldLinx(x) || {}).cod)] || {})[app]?.nao);
+  // qual dos três falta: não achei no app, sem cadastro ou sem preço no Linx. Casco, carne por quilo e o que a loja marcou "não tem" não contam
+  function ldFalta3(x) {
+    if (x.oculto) return [];
+    const l = ldLinx(x), f = ["ze", "ifood"].filter((app) => !x[app].length && !ldNaoTem(x, app));
+    if (!l || (!l.preco && !ldNunca(l.nome))) f.push("loja");
+    return f;
+  }
   function ldMontar(D) {
     const todos = (D.ifoodTodos && D.ifoodTodos.itens) || [];
     const at = D.ifoodAtivos;
@@ -2805,14 +2846,27 @@
     for (const [app, m] of [["ze", ze], ["ifood", ifood]]) for (const p of m.values()) { p.n = ldNorm(p.nome); marca(app, p); }
     const porEan = new Map();
     for (const p of ifood.values()) { const e = semZero(p.ean); if (e.length >= 7 && !porEan.has(e)) porEan.set(e, p); }
+    for (const p of ifood.values()) { const c = ldParFixo(p.ean, p.nome); if (c && (!porEan.has(c) || (p.ativo && !porEan.get(c).ativo))) porEan.set(c, p); } // 02k: pelo código do Linx
     const M = { ze, ifood, dono: new Map(), lista: { ze: [...ze.values()].map((p) => [p.id, p.nome, p]), ifood: [...ifood.values()].map((p) => [p.id, p.nome, p]) } };
     const lei = atLeituras(D);
     M.leitura = lei;
+    // o que a loja ensinou por código do Linx também liga o Zé ao iFood quando o produto está sem estoque
+    LD.ensId = new Map();
+    const ensPar = new Map(), doCod = (m, cod) => [...m.values()].filter((p) => semZero(p.ean) === cod || ldParFixo(p.ean, p.nome) === cod);
+    for (const [cod, n] of Object.entries(D.nomes || {})) {
+      const pega = (app, m) => (n[app] && n[app].ids ? n[app].ids.map((i) => m.get(String(i))).filter(Boolean) : null);
+      const zs = pega("ze", ze), fs = pega("ifood", ifood);
+      for (const p of [...(zs || []), ...(fs || [])]) LD.ensId.set(p.app + p.id, cod);
+      if (!zs && !fs) continue;
+      const a = zs || doCod(ze, cod), b = fs || doCod(ifood, cod);
+      if (b.length) for (const z of a) ensPar.set(z.id, b);
+    }
     for (const z of ze.values()) {
       const mao = ((D.pares || {})[z.id] || []).map((i) => ifood.get(String(i))).filter(Boolean);
       const rob = z.par.map((i) => ifood.get(String(i))).filter(Boolean);
-      const e = porEan.get(semZero(z.ean));
-      if (mao.length) Object.assign(z, { ifs: mao, como: "mao", talvez: [] });
+      const c = ldParFixo(z.ean, z.nome), e = (c && porEan.get(c)) || porEan.get(semZero(z.ean));
+      const ens = ensPar.get(z.id);
+      if (mao.length || ens) Object.assign(z, { ifs: ens || mao, como: "mao", talvez: [] });
       else if (rob.length) Object.assign(z, { ifs: [rob[0]], como: "robo", talvez: rob.slice(1) });
       else if (e) Object.assign(z, { ifs: [e], como: "ean", talvez: [] });
       else Object.assign(z, { ifs: null, como: "", talvez: [] }); // pelo nome só na hora de mostrar (é conta demorada)
@@ -2875,6 +2929,7 @@
     LD.D = D;
     if (!LD.r || String(D.agora) > String(LD.r.agora)) LD.r = { pedidos: D.pedidos || [], religados: D.religados || [], loja: D.loja, agora: D.agora };
     LD.M = ldMontar(D);
+    LD.ljC = LD.lxL = LD.lxP = null;
     LD.des = new Map((D.desativados || []).map((x) => [x.app + x.id, x.em]));
     const ids = (l) => (l && l.ids && l.ids.length ? new Set(l.ids.map(String)) : null);
     LD.port = { ze: ids(D.portfolioZe), ifood: ids(D.portfolioIfood) };
@@ -2925,7 +2980,7 @@
   // produto do portfólio ideal do Zé e do portfólio do iFood (bolinha amarela e vermelha ao lado do nome)
   const ldPort = (x, app) => { const s = LD.port && LD.port[app]; return !!s && x[app].some((p) => s.has(p.id)); };
   // situação (LD.f, as abas), portfólio (LD.po) e categoria (LD.cat) somam. "Erro de cadastro" é marca, não situação
-  const ldNoFiltro = (x, c) => (!LD.po || ldPort(x, LD.po)) && (!LD.f || (LD.f === "erro" ? !!x.erro : LD.f === "loja" ? !!x.est && ldNaLoja(x) === false : LD.f === "lj" ? !!x.est && !!ldNaLoja(x) && ldClasse(x) === "off" : (c || ldClasse(x)) === LD.f));
+  const ldNoFiltro = (x, c) => (!LD.po || ldPort(x, LD.po)) && (!LD.f || (LD.f === "erro" ? !!x.erro : LD.f === "loja" ? !!x.est && ldNaLoja(x) === false : LD.f === "falta" ? ldFalta3(x).length > 0 : LD.f === "lj" ? !!x.est && !!ldNaLoja(x) && ldClasse(x) === "off" : (c || ldClasse(x)) === LD.f));
   // os do portfólio que não têm estoque no Linx: não estão na lista da loja, mas contam no Seu Zé
   function ldPortFora(app) {
     const s = LD.port && LD.port[app];
@@ -3024,15 +3079,24 @@
   const SETA = '<svg class="ld-seta" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
   // o Linx manda tudo em maiúsculas: "CERV HEINEKEN LN 330ML" vira "Cerv Heineken LN 330ml"
   const ldBonito = (t) => (/[a-z]/.test(t) ? t : t.toLowerCase().replace(/[a-zà-ÿ]+/g, (w, i, o) => (/^(ln|lt|pet|ow|kg)$/.test(w) && !/\d/.test(o[i - 1] || "") ? w.toUpperCase() : /\d/.test(o[i - 1] || "") ? (w === "l" ? "L" : w) : /^(de|da|do|das|dos|e|com)$/.test(w) && i ? w : w[0].toUpperCase() + w.slice(1))));
-  // true/false = aparece ou não para o cliente do QR Code; null = produto que nunca aparece lá
-  const ldNaLoja = (x) => (!LD.D || !LD.D.lojaNunca || new RegExp(LD.D.lojaNunca).test(String(x.nome).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()) ? null : !(LD.D.lojaFora || {})[semZero(x.cod) || x.cod]);
+  // casco vazio, carne por quilo, taxa: nunca aparecem para o cliente
+  const ldNunca = (nome) => !LD.D || !LD.D.lojaNunca || new RegExp(LD.D.lojaNunca).test(String(nome).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase());
+  // true/false = aparece ou não para o cliente do QR Code; null = não dá para vender lá (sem cadastro ou sem preço no Linx, ou nunca aparece).
+  // v2027.01.02k: sem estoque nasce desativado; quem ativar faz aparecer assim mesmo, até o estoque chegar e voltar à regra normal
+  function ldNaLoja(x) {
+    const l = ldLinx(x);
+    if (!l || !l.preco || ldNunca(l.nome)) return null;
+    const k = semZero(l.cod) || l.cod;
+    return !(LD.D.lojaFora || {})[k] && (l.qtd > 0 || !!(LD.D.lojaSim || {})[k]);
+  }
   async function ldLoja(x, ativo) {
     LD.lojaIndo = LD.lojaIndo || new Set();
     if (LD.lojaIndo.has(x.k)) return;
     const nt = { st: "indo" };
     ntLado(x.k, ldNome(x), ativo ? "ligar" : "desligar", "loja", nt);
     LD.lojaIndo.add(x.k); LD.erro = LD.erroK = ""; ldPintar();
-    try { LD.D.lojaFora = (await api("POST", "/api/loja/produto", { cod: x.cod, nome: x.nome, ativo })).lojaFora; nt.st = "ok"; } catch (e) { nt.st = "erro"; nt.por = e.message; LD.erro = `Não consegui mudar na Loja: ${e.message}`; LD.erroK = x.k; }
+    const l = ldLinx(x);
+    try { const r = await api("POST", "/api/loja/produto", { cod: l.cod, nome: l.nome, ativo }); LD.D.lojaFora = r.lojaFora; LD.D.lojaSim = r.lojaSim || {}; nt.st = "ok"; } catch (e) { nt.st = "erro"; nt.por = e.message; LD.erro = `Não consegui mudar na Loja: ${e.message}`; LD.erroK = x.k; }
     LD.lojaIndo.delete(x.k); ldPintar();
   }
   function ldHtmlLinha(x) {
@@ -3046,9 +3110,9 @@
     const anda = !!vai || apps.some((app) => ps[app]);
     const gel = ldGel(x), falta = ldFalta(x, "ligar");
     const c = LD.conf && LD.conf.k === x.k;
-    const cel = LD_CEL.matches;
+    const cel = LD_CEL.matches, lx = ldLinx(x);
     // uma chavinha para cada app, sempre na mesma coluna. Fora do estoque e sem par, a chavinha também procura no outro app
-    const ch = (app) => (x[app].length || ps[app] ? chave(on(app), `${nome} no ${LG_NOME[app]}`, `data-ld-faz="${on(app) ? "desligar" : "ligar"}" data-ld-k="${esc(x.k)}"${!x.est && apps.length < 2 ? "" : ` data-ld-so="${app}"`}`, LG_NOME[app], !!ps[app] || indo(app)).replace('class="ch', `class="ch ch-${app}${guarda(app) ? " guarda" : ""}`) : x.est ? `<button class="ch-na" type="button" data-ld-ens="${app}" data-ld-k="${esc(x.k)}" aria-label="${esc(nome)}: dizer qual é no ${LG_NOME[app]}"><span>${LG_NOME[app]}</span><small>${x.nao[app] ? "não tem" : "não achei"}</small></button>` : `<span class="ch-na"><span>${LG_NOME[app]}</span><small>não achei</small></span>`);
+    const ch = (app) => (x[app].length || ps[app] ? chave(on(app), `${nome} no ${LG_NOME[app]}`, `data-ld-faz="${on(app) ? "desligar" : "ligar"}" data-ld-k="${esc(x.k)}"${!x.est && apps.length < 2 ? "" : ` data-ld-so="${app}"`}`, LG_NOME[app], !!ps[app] || indo(app)).replace('class="ch', `class="ch ch-${app}${guarda(app) ? " guarda" : ""}`) : x.est ? `<button class="ch-na" type="button" data-ld-ens="${app}" data-ld-k="${esc(x.k)}" aria-label="${esc(nome)}: dizer qual é no ${LG_NOME[app]}"><span>${LG_NOME[app]}</span><small>${x.nao[app] ? "não tem" : "não achei"}</small></button>` : lx ? `<button class="ch-na" type="button" data-ld-ens="${app}" data-ld-k="${esc(x.k)}" aria-label="${esc(nome)}: dizer qual é no ${LG_NOME[app]}"><span>${LG_NOME[app]}</span><small>${ldNaoTem(x, app) ? "não tem" : "não achei"}</small></button>` : `<span class="ch-na"><span>${LG_NOME[app]}</span><small>não achei</small></span>`);
     const floco = gel ? `<span class="floco on" role="img" aria-label="Gelando: ${ldGelou(gel)}% do tempo" title="Gelando: ${ldGelou(gel)}% do tempo" style="--gel:${ldGelou(gel)}%">${FLOCO}${FLOCO}</span>` : falta.length && !anda ? `<button class="floco" type="button" data-gel-k="${esc(x.k)}" aria-pressed="${!!(c && LD.conf.tipo === "gel")}" aria-label="Gelando: ${esc(nome)}" title="Gelando: ativar sozinho daqui a algumas horas">${FLOCO}</button>` : '<span class="floco-na"></span>';
     const marca = [...x.ze, ...x.ifood].filter((p) => p.marcado && ldAtivo(p)).map((p) => ((LD.D && LD.D.ativados) || []).find((m) => m.app === p.app && String(m.id) === p.id)).filter((m) => m && m.como !== "site");
     const link = (attr, tx) => `<button class="ld-lk" type="button" ${attr}>${tx}</button>`;
@@ -3060,7 +3124,7 @@
     const precoNum = (s) => { let t = String(s).replace(/[^\d.,]/g, ""); if (/,\d{1,2}$/.test(t)) t = t.replace(/\./g, "").replace(",", "."); return parseFloat(t) || 0; };
     const precoApp = (app) => { const p = (x[app] || []).find((q) => q.preco); const n = p ? precoNum(p.preco) : 0; return n ? brl(n) : ""; };
     const precoLinxEan = () => { if (!LD.precoLinx) return 0; for (const e of [x.cod, ...(x.ze || []).map((p) => p.ean), ...(x.ifood || []).map((p) => p.ean)]) { const v = e && LD.precoLinx.get(semZero(e)); if (v) return v; } return 0; };
-    const precoLojaN = x.preco || precoLinxEan();
+    const precoLojaN = (lx && lx.preco) || precoLinxEan();
     // v2026.12.31i: o selo da Loja mostra o preço sugerido, sem centavo quebrado (Tálisson, 30/12). Mesma conta do Vender: real cheio, senão ,50, senão a dezena, para cima e no máximo 30 centavos
     const precoCheio = (reais) => { const p = Math.round(reais * 100); return (p % 50 === 0 ? p : [100, 50, 10].map((n) => Math.ceil(p / n) * n).find((c) => c - p <= 30) || p) / 100; };
     const precoLoja = precoLojaN ? brl(precoCheio(precoLojaN)) : "";
@@ -3085,8 +3149,11 @@
     const saiuPeloSite = (p) => !ldAtivo(p) && ((LD.des && LD.des.has(p.app + p.id)) || ((LD.r && LD.r.pedidos) || []).some((u) => u.app === p.app && u.status === "feito" && u.acao === "desligar" && u.alvos.some((y) => String(y.id) === p.id)));
     const parte = anda ? "" : apps.map((app) => { const l = x[app].filter(ldAtivo); return l.length && x[app].some(saiuPeloSite) ? `<span class="lg-s ld-lf">O ${LG_NOME[app]} tem outro cadastro deste produto ainda ativado: ${l.map((p) => esc(ldBonito(p.nome))).join(", ")}</span>` : ""; }).join("");
     const pt = ["ze", "ifood"].filter((app) => ldPort(x, app)).map((app) => `<i class="ld-pi ${app}" role="img" aria-label="Portfólio do ${LG_NOME[app]}" title="Portfólio do ${LG_NOME[app]}"></i>`).join("");
-    // v2026.12.31d: a Loja (página do cliente, QR Code) muda na hora, sem robô. Só existe para o que tem estoque; o que nunca aparece para o cliente (cigarro, vasilhame) fica sem chavinha
-    const lo = x.est && ldNaLoja(x), loCh = lo === false || lo === true ? chave(lo, `${nome} na Loja`, `data-ld-loja="${lo ? "0" : "1"}" data-ld-k="${esc(x.k)}"`, "Loja", !!LD.lojaIndo && LD.lojaIndo.has(x.k)).replace('class="ch', 'class="ch ch-loja') : '<span class="ch-vz"></span>';
+    // v2026.12.31d: a Loja (página do cliente, QR Code) muda na hora, sem robô. v2027.01.02k: toda linha tem a Loja, com ou sem estoque; quando não dá, diz por quê
+    const lo = ldNaLoja(x);
+    const loCh = lo !== null ? chave(lo, `${nome} na Loja`, `data-ld-loja="${lo ? "0" : "1"}" data-ld-k="${esc(x.k)}"`, "Loja", !!LD.lojaIndo && LD.lojaIndo.has(x.k)).replace('class="ch', 'class="ch ch-loja')
+      : !lx ? `<button class="ch-na" type="button" data-ld-ens="loja" data-ld-k="${esc(x.k)}" aria-label="${esc(nome)}: dizer qual é no Linx"><span>Loja</span><small>não achei</small></button>`
+      : `<span class="ch-na" title="${ldNunca(lx.nome) ? "Não aparece para o cliente" : "Falta o preço de venda no Linx"}"><span>Loja</span><small>${ldNunca(lx.nome) ? (/carne|picanha|fraldinha|maminha/i.test(lx.nome) ? "por quilo" : "casco") : "sem preço"}</small></span>`;
     // v2026.12.31e: muda tudo de uma vez e diz onde. Só aparece o que ainda falta: tudo desativado mostra Ativar, tudo ativado mostra Desativar
     const alvos = [...apps, ...(lo === true || lo === false ? ["loja"] : [])], ligado = (a) => (a === "loja" ? lo : !!on(a));
     const onde = `nos ${alvos.length}`, quais = alvos.map((a) => (a === "loja" ? "na Loja" : `no ${LG_NOME[a]}`)).join(", ").replace(/, ([^,]+)$/, " e $1");
@@ -3099,7 +3166,7 @@
     const esq = cel
       ? `<button class="lg-n ld-ab" type="button" data-ld-pts="${esc(x.k)}" aria-expanded="${aberto}">${nm}${no2}<small class="ld-sb">${est}${pt}${SETA}</small>${precoTx}</button>`
       : `<span class="lg-n">${nm}${pt}${no2}<span class="ld-lks"><small>${est}</small>${info}${lks}${ens}</span>${precoTx}</span>`;
-    return `<li class="ld-li${aberto ? " aberto" : ""}"><div class="ld-l">${esq}<span class="ld-dr"><span class="ld-cs">${floco}${ch("ze")}${ch("ifood")}${loCh}</span>${n3}</span></div>${lo === false ? '<span class="lg-s ld-lf">Desativado na Loja, o cliente não vê</span>' : ""}${parte}${LD.erro && LD.erroK === x.k ? `<span class="lg-s lg-ruim" role="alert">${esc(LD.erro)}</span>` : ""}${mais}${gel ? ldHtmlGel(x, gel) : ""}${volta ? atAviso(volta.volta) : ""}${x.erro && !(c && LD.conf.tipo === "erro") ? `<span class="lg-s ld-err">Erro de cadastro no Linx${x.erro.obs ? `: ${esc(x.erro.obs)}` : ""}. <small>${esc(x.erro.por || "")}</small></span>` : ""}${sit}${LD.busca && LD.busca.k === x.k ? ldHtmlProcurar() : ""}${c ? (LD.conf.tipo === "gel" ? ldHtmlGelar(x) : LD.conf.tipo === "erro" ? ldHtmlErro(x) : LD.conf.tipo === "at" ? ldHtmlJa() : ldHtmlConf(x)) : ""}</li>`;
+    return `<li class="ld-li${aberto ? " aberto" : ""}"><div class="ld-l">${esq}<span class="ld-dr"><span class="ld-cs">${floco}${ch("ze")}${ch("ifood")}${loCh}</span>${n3}</span></div>${lo === false && x.est ? '<span class="lg-s ld-lf">Desativado na Loja, o cliente não vê</span>' : lo && lx.qtd <= 0 ? '<span class="lg-s ld-lf">Ativado na Loja mesmo sem estoque no Linx</span>' : ""}${parte}${LD.erro && LD.erroK === x.k ? `<span class="lg-s lg-ruim" role="alert">${esc(LD.erro)}</span>` : ""}${mais}${gel ? ldHtmlGel(x, gel) : ""}${volta ? atAviso(volta.volta) : ""}${x.erro && !(c && LD.conf.tipo === "erro") ? `<span class="lg-s ld-err">Erro de cadastro no Linx${x.erro.obs ? `: ${esc(x.erro.obs)}` : ""}. <small>${esc(x.erro.por || "")}</small></span>` : ""}${sit}${LD.busca && LD.busca.k === x.k ? ldHtmlProcurar() : ""}${c ? (LD.conf.tipo === "gel" ? ldHtmlGelar(x) : LD.conf.tipo === "erro" ? ldHtmlErro(x) : LD.conf.tipo === "at" ? ldHtmlJa() : ldHtmlConf(x)) : ""}</li>`;
   }
   function ldHtmlGel(x, g) {
     const s = g.mao ? gelHora(g.liga_em) : g.liga_em;
@@ -3146,7 +3213,7 @@
     return `<section class="ld-var" aria-label="Varredura de 30 em 30 minutos"><div><b>Varredura de 30 em 30 min</b><small>${v.t ? `Última ${atHora(v.t)}. ` : ""}Ativo no Zé ou no iFood, ativo na Loja${v.auto ? ". Zé e iFood também se igualam" : ""}.</small>${fez}</div>${adm ? `<span class="ld-vb">${bt}<label>${chave(v.auto, "Igualar o Zé e o iFood sozinho", 'data-ld-auto="1"')}Zé e iFood sozinhos</label></span>` : ""}</section>`;
   }
   const LD_ABAS = [["", "Todos"], ["off", "Desativados"], ["um", "Em um só"], ["on", "Ativos"]];
-  const LD_OUTROS = [["lj", "Ativados só na Loja"], ["loja", "Desativados na Loja"], ["sem", "Ativos sem estoque"], ["gel", "Gelando"], ["erro", "Erro de cadastro"], ["na", "Fora dos apps"]];
+  const LD_OUTROS = [["falta", "Falta Zé, iFood ou Loja"], ["lj", "Ativados só na Loja"], ["loja", "Desativados na Loja"], ["sem", "Ativos sem estoque"], ["gel", "Gelando"], ["erro", "Erro de cadastro"], ["na", "Fora dos apps"]];
   // os produtos da tela antes da aba: estoque da loja (ou o resultado da pesquisa) e, no filtro do portfólio, também os sem estoque, para a conta bater com a do app
   function ldBase(l) {
     const casa = l ? l.casa : [...ldOrdem().values()].flat();
@@ -3366,8 +3433,9 @@
   // não achei o par: a pessoa mostra qual é, e da próxima vez o site já sabe
   function ldHtmlProcurar() {
     const { app, q, id, cod, k } = LD.busca, onde = LG_NOME[app];
+    if (app === "loja") return `<div class="lg-conf ld-ens"><label class="ld-rot" for="ld-q2">Qual é este produto no Linx?</label><input id="ld-q2" class="ld-q" type="search" value="${esc(q)}" placeholder="Nome ou código no Linx" autocomplete="off"><div id="ld-r2">${ldHtmlR2()}</div><div class="lg-bts"><button class="btn" type="button" data-ld-nao>Fechar</button></div></div>`;
     const x = k && (LD.S || []).find((y) => y.k === k);
-    return `<div class="lg-conf ld-ens"><label class="ld-rot" for="ld-q2">${id ? `<b>Não encontrei no ${onde}.</b> ` : ""}Procure no ${onde}, copie o nome e cole aqui:</label><input id="ld-q2" class="ld-q" type="search" value="${esc(q)}" placeholder="Nome que está no ${onde}" autocomplete="off"><div id="ld-r2">${ldHtmlR2()}</div><div class="lg-bts">${cod && !(x && x.nao[app]) ? `<button class="btn" type="button" data-ld-naotem>Não tem no ${onde}</button>` : ""}${x && (x.nao[app] || x.ens.includes(app)) ? '<button class="btn" type="button" data-ld-desens>Esquecer o que ensinei</button>' : ""}<button class="btn" type="button" data-ld-nao>Fechar</button></div></div>`;
+    return `<div class="lg-conf ld-ens"><label class="ld-rot" for="ld-q2">${id ? `<b>Não encontrei no ${onde}.</b> ` : ""}Procure no ${onde}, copie o nome e cole aqui:</label><input id="ld-q2" class="ld-q" type="search" value="${esc(q)}" placeholder="Nome que está no ${onde}" autocomplete="off"><div id="ld-r2">${ldHtmlR2()}</div><div class="lg-bts">${cod && !(x ? x.nao[app] : (((LD.D.nomes || {})[semZero(cod)] || {})[app] || {}).nao) ? `<button class="btn" type="button" data-ld-naotem>Não tem no ${onde}</button>` : ""}${(x ? x.nao[app] || x.ens.includes(app) : ((LD.D.nomes || {})[semZero(cod)] || {})[app]) ? '<button class="btn" type="button" data-ld-desens>Esquecer o que ensinei</button>' : ""}<button class="btn" type="button" data-ld-nao>Fechar</button></div></div>`;
   }
   const ldIguais = (q, app) => { const n = ldNorm(q).trim(); return LD.M && n ? [...LD.M[app].values()].filter((p) => p.n.trim() === n) : []; };
   // achados na última leitura do app; se o nome colado não está lá, dá para mandar procurar direto no app
@@ -3390,8 +3458,21 @@
     }
     return out.sort((m, n) => n[0] - m[0] || ldAtivo(n[1]) - ldAtivo(m[1])).slice(0, 4).map((m) => m[1]);
   }
+  // produtos do Linx para a pessoa dizer qual é: sem nada escrito, os mais parecidos pelo nome
+  function ldHtmlLinx() {
+    const q = LD.busca.q.trim(), pal = ldNorm(q).split(/\s+/).filter(Boolean), cod = /^\d{7,}$/.test(q) ? semZero(q) : "";
+    let l = [...LD.linx.values()].filter((y) => !ldNunca(y.nome));
+    if (q) l = l.filter((y) => (cod ? semZero(y.cod) === cod : pal.every((w) => ldNorm(y.nome + " " + dceNomeLinx(y.nome)).includes(w)))).sort((a, b) => !!b.preco - !!a.preco || b.qtd - a.qtd);
+    else {
+      const a = chaveNome(LD.busca.nome), nota = (y) => { const b = chaveNome(dceNomeLinx(y.nome)); if (a.vol && b.vol && a.vol !== b.vol) return 0; let n = 0; for (const w of b.pal) if (a.pal.has(w)) n++; return n ? n / (a.pal.size + b.pal.size - n) + (a.vol && a.vol === b.vol ? 0.2 : 0) : 0; };
+      l = l.map((y) => [nota(y), y]).filter((m) => m[0] >= 0.35).sort((m, n) => n[0] - m[0] || !!n[1].preco - !!m[1].preco).slice(0, 4).map((m) => m[1]);
+      if (!l.length) return '<p class="foot">Não achei nenhum parecido. Escreva uma parte do nome. Se não existe no Linx, precisa cadastrar lá primeiro.</p>';
+    }
+    return `${q ? "" : '<p class="ld-parec">Parecidos no Linx. É um destes?</p>'}${l.length ? `<ul class="lg-ul">${l.slice(0, 12).map((y) => `<li><div class="lg-l"><span class="lg-n">${esc(ldBonito(y.nome))}<small>${y.preco ? brl(y.preco) : "sem preço"}, ${y.qtd > 0 ? `${ldNum(y.qtd)} un.` : "sem estoque"}</small></span><button class="lg-b" type="button" data-ld-este="${esc(y.cod)}" aria-label="É este: ${esc(y.nome)}">É este</button></div></li>`).join("")}</ul>` : '<p class="foot">Nada com esse nome no Linx. Tente só uma palavra.</p>'}`;
+  }
   function ldHtmlR2() {
-    const xp = !LD.busca.q.trim() && LD.busca.k && (LD.S || []).find((y) => y.k === LD.busca.k), par = xp ? ldParecidos(xp, LD.busca.app) : [];
+    if (LD.busca.app === "loja") return ldHtmlLinx();
+    const xp = !LD.busca.q.trim() && LD.busca.k && ((LD.S || []).find((y) => y.k === LD.busca.k) || (LD.busca.cod && { nome: LD.busca.nome })), par = xp ? ldParecidos(xp, LD.busca.app) : [];
     if (par.length) return `<p class="ld-parec">Parecidos no ${LG_NOME[LD.busca.app]}. É um destes?</p>${ldHtmlAchados(par)}`;
     const { app, q } = LD.busca, l = LD.M && ldAchar(q, app), v = LD.busca.acao === "desligar" ? "desativar" : "ativar";
     if (!l) return '<p class="foot">Pode colar o nome todo ou escrever uma parte dele.</p>';
@@ -3646,9 +3727,16 @@
   function ldAbrirEns(p, app, x) {
     LD.conf = null;
     LD.busca = { k: x ? x.k : "", id: p ? p.id : 0, app, q: "", cod: x ? x.cod : "", nome: x ? ldNome(x) : p.nome, acao: p ? p.acao : "" };
+    if (x && !x.est) Object.assign(LD.busca, { cod: (ldLinx(x) || {}).cod || "", ids: { ze: x.ze.map((y) => y.id), ifood: x.ifood.map((y) => y.id) } });
   }
   // a pessoa disse qual é no app. Se veio de um pedido que falhou, já muda também
   function ldEscolher(este) {
+    if (LD.busca.app === "loja") {
+      // soma ao que este produto do Linx já tem em cada app, para não soltar nenhum cadastro
+      const c = semZero(este), s = (LD.S || []).find((y) => semZero(y.cod) === c), nm = ((LD.D.nomes || {})[c] || {}), b = LD.busca;
+      const ensina = ["ze", "ifood"].filter((app) => b.ids[app].length).map((app) => ({ cod: este, app, ids: [...new Set([...b.ids[app], ...((nm[app] || {}).ids || []).map(String), ...(s ? s[app].map((p) => p.id) : []), ...[...LD.M[app].values()].filter((p) => semZero(p.ean) === c).map((p) => p.id)])].slice(0, 8), nome: b.nome }));
+      return ldMandar({ ensina, nome: b.nome });
+    }
     const { id, app, cod, nome, acao } = LD.busca, o = LD.M[app].get(String(este));
     if (cod) {
       const muda = acao && !(o && ldAtivo(o) === (acao === "ligar"));
@@ -3864,7 +3952,7 @@
       const x = achaX(d.ldK);
       if (!x) return;
       const acao = d.ldFaz, so = d.ldSo || "", liga = acao === "ligar";
-      const lojaMuda = !!d.ldTudo && !!x.est && ldNaLoja(x) === !liga;
+      const lojaMuda = !!d.ldTudo && ldNaLoja(x) === !liga;
       // só pergunta quando há dúvida: par feito pelo nome, ou outro cadastro parecido no iFood na situação contrária
       const muda = (app) => (so && so !== app ? 0 : x[app].filter((p) => ldAtivo(p) !== (acao === "ligar")).length);
       const duvida = x.est ? muda("ze") > 1 || muda("ifood") > 1 : so === "ze" ? false : (x.como === "nome" && ldFalta(x, acao).includes("ifood")) || x.talvez.some((p) => ldAtivo(p) !== (acao === "ligar"));
@@ -7541,6 +7629,7 @@
       linx.set(k, a);
     }
     // preço de venda do Linx por código de barras, de TODOS os cadastros (mesmo sem estoque), para o selo "Loja" aparecer em qualquer produto pesquisado (v2026.12.30zm)
+    LD.linx = linx; // v2027.01.02k: todos os cadastros do Linx, com ou sem estoque, para a Loja aparecer em qualquer produto
     LD.precoLinx = new Map();
     for (const a of linx.values()) if (a.preco) { const k = semZero(a.cod); if (k && !LD.precoLinx.has(k)) LD.precoLinx.set(k, a.preco); }
     const comEst = [...linx.values()].filter((x) => x.qtd >= 1);
@@ -7550,6 +7639,8 @@
     const TIPO = /\b(vodka|gin|whisky|cachaca|aguardente|rum|licor|conhaque|tequila|vinho|espumante|aperitivo)\b/;
     const tipo = (s) => ((String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().match(TIPO) || [])[1] || "").replace("aguardente", "cachaca");
     const acha = (ean, nome) => {
+      const par = ldParFixo(ean, nome);
+      if (par) return porEan.get(par) || null;
       const e = porEan.get(semZero(ean));
       if (e) return e;
       const c = nome ? (ligaPorNome(nome, lista) || [])[2] : null;
@@ -7590,7 +7681,11 @@
     // o que a loja ensinou (v2026.12.29zf) vale mais que o nome parecido: "no iFood ele é este" ou "não tem no iFood"
     for (const [cod, n] of Object.entries(D.nomes || {})) {
       const l = porEan.get(cod);
-      if (!l) continue;
+      if (!l) {
+        // ensinado para um produto que está sem estoque: o cadastro do app não fica pendurado em outro parecido
+        for (const app of ["ze", "ifood"]) { const t = new Set(((n[app] || {}).ids || []).map(String)); if (t.size) for (const x of comEst) x[app] = x[app].filter((p) => !t.has(String(p.id))); }
+        continue;
+      }
       l.nao = {};
       l.ens = [];
       l.erro = n.erro || null;
