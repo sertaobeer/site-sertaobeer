@@ -8207,6 +8207,7 @@ async function zeBuscarPedidos(env, dia, vivo, comForma) {
   const period = { start: `${dia}T06:00:00-03:00`, end: `${diaSeg}T05:59:59.999000-03:00` };
   const POR = 50;
   // lê todas as páginas de um período; se o Zé não mandar nada com datas, tenta com data+hora (como a página do portal)
+  const crus = new Map(); // como o Zé mandou, para o aviso de cancelado
   const lerPeriodo = async (periodo, consulta = ZE_HIST) => {
     const vistos = new Map();
     let lidos = 0, exemploData = null;
@@ -8228,7 +8229,7 @@ async function zeBuscarPedidos(env, dia, vivo, comForma) {
       if (lote[0] && exemploData == null) exemploData = String(lote[0].date).slice(0, 40);
       for (const o of lote) {
         const p = zeParaSite(o);
-        if (p) vistos.set(p.n, p);
+        if (p) vistos.set(p.n, p), crus.set(p.n, o);
       }
       if (!lote.length || vistos.size === antes) break; // para só quando a página vem vazia ou repetida (o Zé pode entregar menos de 50 por página)
     }
@@ -8290,8 +8291,85 @@ async function zeBuscarPedidos(env, dia, vivo, comForma) {
   for (const p of pedidos) tipos[p.pgBruto] = (tipos[p.pgBruto] || 0) + 1;
   const desconhecidos = [...new Set(pedidos.filter((p) => !p.p).map((p) => p.pgBruto))];
   for (const p of pedidos) { delete p.pgBruto; delete p._num; delete p._pg; }
+  await cancZe(env.DB, pedidos.map((p) => crus.get(p.n)));
   return { dia, lidos, exemploData, periodo: period, cookies: cookies.length, diag, diagPag, tipos, desconhecidos, pedidos, total: pedidos.length, entregues: pedidos.filter((p) => p.st === "Entregue").length, buscadoEm: agora() };
 }
+
+// ------------------------------------------------------------ v2027.01.02t (Tálisson, 02/01): todo pedido cancelado avisa no site (Zé, iFood e a nossa plataforma)
+// O nosso já fica em vendas_montadas. Os do Zé e do iFood entram aqui quando uma leitura encontra, e a chave (z ou i + número) garante um aviso só por pedido.
+// Sem cliente nem produtos do iFood: a extensão não lê dado de cliente.
+let siteOrigem = "", cancTabelaOk = false;
+const CANC_VALE = 12 * 3600000, CANC_TELA = 30 * 60000, CANC_ESPERA = 90000;
+const CANC_ZE = {
+  USER_CANCELLED: "O cliente cancelou", POC_ABANDONED: "A loja cancelou", POC_REJECT: "A loja rejeitou", POC_EXPIRED: "Expirou, a loja não aceitou a tempo", CS_CANCELLEDOC: "O Zé não diz quem cancelou",
+  DM_CANCELLATION_REQUEST: "O entregador cancelou", DM_REJECT: "O entregador rejeitou", DM_EXPIRED: "Expirou, nenhum entregador aceitou", SUSPECT: "O Zé desconsiderou o pedido",
+};
+// destes o pedido pode voltar (outro entregador aceita): só avisa se continuar assim na leitura seguinte, um minuto e meio depois
+const CANC_TALVEZ = ["DM_CANCELLATION_REQUEST", "DM_REJECT", "DM_EXPIRED", "SUSPECT"];
+async function cancTabela(db) {
+  if (cancTabelaOk) return;
+  await db.batch([
+    db.prepare("CREATE TABLE IF NOT EXISTS pedidos_cancelados (chave TEXT PRIMARY KEY, canal TEXT NOT NULL, numero TEXT, cliente TEXT, centavos INTEGER NOT NULL, quem TEXT, visto_ms INTEGER NOT NULL, avisou_ms INTEGER)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS canc_visto ON pedidos_cancelados(visto_ms)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS canc_avisou ON pedidos_cancelados(avisou_ms)"),
+    // pedido feito antes de o aviso existir não é novidade
+    db.prepare("INSERT OR IGNORE INTO meta (chave, valor) VALUES ('canc_desde', ?)").bind(JSON.stringify(Date.now())),
+  ]);
+  cancTabelaOk = true;
+}
+// lista = pedidos lidos agora: { chave, canal, numero, cliente, centavos, dt (hora do pedido, ms), quem ('' = não está cancelado), talvez }
+async function cancGuardar(db, lista) {
+  try {
+    await cancTabela(db);
+    const t = Date.now(), sei = new Map(((await db.prepare("SELECT chave, visto_ms, avisou_ms FROM pedidos_cancelados WHERE visto_ms>?").bind(t - 2 * CANC_VALE).all()).results || []).map((x) => [x.chave, x]));
+    const desde = Math.max(Number(await lerMeta(db, "canc_desde")) || 0, t - CANC_VALE), novos = [];
+    for (const p of lista) {
+      const a = sei.get(p.chave);
+      if (a && a.avisou_ms) continue;
+      if (!p.quem) {
+        if (a) await db.prepare("DELETE FROM pedidos_cancelados WHERE chave=? AND avisou_ms IS NULL").bind(p.chave).run();
+        continue;
+      }
+      if (!(p.dt >= desde)) continue;
+      // RETURNING: duas leituras ao mesmo tempo, só uma avisa
+      if (!a) {
+        const r = await db.prepare("INSERT OR IGNORE INTO pedidos_cancelados (chave, canal, numero, cliente, centavos, quem, visto_ms, avisou_ms) VALUES (?,?,?,?,?,?,?,?) RETURNING chave").bind(p.chave, p.canal, p.numero, p.cliente || "", p.centavos, p.quem, t, p.talvez ? null : t).first();
+        if (r && !p.talvez) novos.push(p);
+      } else if (!p.talvez || t - a.visto_ms >= CANC_ESPERA) {
+        if (await db.prepare("UPDATE pedidos_cancelados SET avisou_ms=?, quem=?, centavos=? WHERE chave=? AND avisou_ms IS NULL RETURNING chave").bind(t, p.quem, p.centavos, p.chave).first()) novos.push(p);
+      }
+    }
+    // mais de 5 de uma vez é leitura atrasada: o site mostra todos, o Windows só os 5 últimos
+    for (const p of novos.slice(-5)) await pedidoPush(db, siteOrigem, { pedido: p.chave, cancelou: 1, canal: p.canal, n: p.numero, cliente: p.cliente || "", centavos: p.centavos, quem: p.quem });
+  } catch (e) {
+    console.log("aviso de cancelado:", String((e && e.message) || e).slice(0, 200)); // a leitura dos pedidos segue sem o aviso
+  }
+}
+// pedidos como o Zé manda (orderHistory)
+const cancZe = (db, lista) => cancGuardar(db, lista.flatMap((o) => {
+  const n = String(o.number || "").replace(/\D/g, ""), dt = zeHoraLocal(o.date), st = String(o.status || "");
+  if (!n || !dt) return [];
+  return [{ chave: "z" + n, canal: "Zé Delivery", numero: n, cliente: String((o.customer && o.customer.name) || "").slice(0, 60), centavos: Math.round((Number(o.charging && o.charging.total) || 0) * 100), dt: msDe(dt), quem: CANC_ZE[st] || (/CANCEL|REJECT|EXPIRED|ABANDON/.test(st) ? "O Zé não diz quem cancelou" : ""), talvez: CANC_TALVEZ.includes(st) }];
+}));
+const cancIfood = (db, texto) => {
+  let l = null;
+  try { l = dcLerIfood(texto); } catch { /* lista em outro formato: sem aviso */ }
+  return l && cancGuardar(db, l.map((p) => ({ chave: "i" + p.k, canal: "iFood", numero: p.n, centavos: Math.round((p.pg || p.it || 0) * 100), dt: msDe(p.dt), quem: p.cancel ? "O iFood não diz quem cancelou" : "" })));
+};
+// o que caiu na última meia hora, dos três lados, para o aviso do computador. "alterou" e "teste" não são cancelamento
+async function cancelouAgora(db) {
+  await cancTabela(db);
+  const [nossos, fora] = await db.batch([
+    db.prepare("SELECT id, cliente, centavos, por, mudou_em, mudou_por, papel FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em>=? AND status='cancelada' AND COALESCE(mudou_por,'')<>'o cliente alterou' AND COALESCE(mudou_por,'') NOT LIKE '% (alterou)' AND COALESCE(mudou_por,'') NOT LIKE '% (teste)' ORDER BY mudou_em DESC LIMIT 20").bind(depoisDe(-CANC_TELA)),
+    db.prepare("SELECT chave, canal, numero, cliente, centavos, quem, avisou_ms FROM pedidos_cancelados WHERE avisou_ms>? ORDER BY avisou_ms DESC LIMIT 20").bind(Date.now() - CANC_TELA),
+  ]);
+  return [
+    ...(nossos.results || []).map((v) => ({ em: msDe(v.mudou_em), k: v.id, n: String(v.id), canal: cancCanal(v.por), cliente: v.cliente || "", centavos: v.centavos, quem: cancQuem(v.mudou_por), ...(v.papel ? { papel: 1 } : {}) })),
+    ...(fora.results || []).map((v) => ({ em: v.avisou_ms, k: v.chave, n: v.numero, canal: v.canal, cliente: v.cliente || "", centavos: v.centavos, quem: v.quem })),
+  ].sort((a, b) => b.em - a.em);
+}
+const cancCanal = (por) => (por === "QR Code" ? "nosso app" : "Vender");
+const cancQuem = (por) => (por === CLI_CANCELOU ? "O cliente cancelou" : por === "venceu sozinho" ? "Venceu, ninguém lançou em 3 horas" : "Cancelado por " + (por || "alguém da loja"));
 
 // ---- iFood: pedido para a extensão (mesmo jeito do "Puxar da Stone")
 async function ifoodPedidosPedir(db, usuario, dados) {
@@ -8358,6 +8436,7 @@ async function roboIfoodPedidosReceber(db, env, req, dados) {
   if (pedido && pedido.em === pedidoEm && pedido.cancelado) return { ok: true, cancelado: true };
   const texto = String(dados.texto || "");
   if (texto.length < 20 || texto.length > 3000000) throw new Erro(400, "texto dos pedidos do iFood inválido");
+  await cancIfood(db, texto); // v2027.01.02t
   // v2026.12.24e: leitura pedida pelo painel: guarda só a última lista, não lança nada nos turnos
   if (pedido && pedido.em === pedidoEm && pedido.auto) {
     await db.batch([
@@ -8566,6 +8645,7 @@ async function dcPorTras(env) {
     const e = est && est.dia === dia ? est : {};
     const t = Date.now();
     const passou = (x) => !x || !x.tentou || t - msDe(x.tentou) >= DC_CADA;
+    // v2027.01.02t: o iFood de 5 em 5 min enquanto a leitura dá certo, para o cancelado avisar logo; com erro, volta aos 15.
     // iFood: deixa o pedido; a extensão pega na próxima pergunta. Nunca passa na frente de quem apertou o botão.
     const ped = pedidoCru ? JSON.parse(pedidoCru.valor) : null;
     // v2026.12.29zs: a última leitura dos pedidos falhou e, depois disso, a extensão leu os produtos: o iFood voltou, não espera os 15 min
@@ -8574,7 +8654,7 @@ async function dcPorTras(env) {
     const viva = visto && t - msDe(visto.em) < 7 * 60000 && parseInt(visto.versao, 10) >= 3;
     const estIf = await lerMeta(db, "ifoodped_estado");
     const doBotao = ped && !ped.auto && !ped.cancelado && !(estIf && estIf.pedidoEm === ped.em) && t - msDe(ped.em) < 15 * 60000;
-    if (viva && !doBotao && (voltou || passou(e.ifood)) && !(ped && ped.auto && t - msDe(ped.em) < 5 * 60000)) {
+    if (viva && !doBotao && (voltou || passou(e.ifood) || (e.ifood && !e.ifood.erro && t - msDe(e.ifood.tentou) >= IV_CADA)) && !(ped && ped.auto && t - msDe(ped.em) < 5 * 60000)) {
       const novo = JSON.stringify({ em: a, por: "leitura do dia", dia, auto: true });
       // só troca se ninguém pediu nada nesse meio tempo
       if (pedidoCru) await db.prepare("UPDATE meta SET valor=? WHERE chave='ifoodped_pedido' AND valor=?").bind(novo, pedidoCru.valor).run();
@@ -9777,12 +9857,12 @@ async function motoboys(db, env, sessao, metodo, caminho, corpo, origem) {
 // ------------------------------------------------------------ v2026.12.24c: motoqueiros em rota e metas do Zé, ao vivo no painel
 // Só LÊ, com o mesmo login do "Buscar pedidos agora" (ZE_USUARIO e ZE_SENHA) e as mesmas consultas do portal Seu Zé.
 // v2026.12.28r: "na loja" = quem está em rota agora ou entregou pedido do Zé nos últimos 30 minutos. A hora da entrega vem do
-// detalhe de cada pedido (statusHistories), porque a lista só traz a hora em que o cliente pediu. Lê no máximo 1 vez por minuto com o painel aberto e a cada 3 min no resto do tempo; as metas, a cada 20 min.
+// detalhe de cada pedido (statusHistories), porque a lista só traz a hora em que o cliente pediu. Lê no máximo 1 vez por minuto; as metas, a cada 20 min.
 const ZV_CHAVE = "ze_vivo";
 const ZV_JANELA = 30 * 60000;
 const ZV_PEDIDOS_MS = 2 * 3600000; // olha os pedidos feitos nas últimas 2 horas (a entrega mais demorada vista levou 26 min)
 const ZV_LISTA = `query sellerOrderHistory($pagination: PaginationInput! $period: PeriodInput!) {
-  orderHistory(pagination: $pagination period: $period) { number status courierEmail delivery { type } } }`;
+  orderHistory(pagination: $pagination period: $period) { number date status courierEmail delivery { type } customer { name } charging { total } } }`;
 const zvMs = (x) => {
   const s = String(x || "");
   return Date.parse(/Z$|[+-]\d\d:?\d\d$/.test(s) ? s : s + "Z"); // o Zé manda a hora em UTC, às vezes sem dizer
@@ -9798,6 +9878,7 @@ async function zvEntregas(env, antes, t) {
     for (const o of lote) achados.set(String(o.number), o);
     if (!lote.length || achados.size === n) break;
   }
+  await cancZe(env.DB, [...achados.values()]); // v2027.01.02t
   const out = {};
   const novos = [];
   for (const [num, o] of achados) {
@@ -10180,7 +10261,7 @@ async function zvPorTras(env) {
     zvFundo = Date.now();
     const h = Number(agora().slice(11, 13));
     if (!env.DB || !zvLigado(env) || (h >= 3 && h < 9)) return;
-    await zvUmaVez(env.DB, env, 3 * 60000 - 5000);
+    await zvUmaVez(env.DB, env, 55000); // v2027.01.02t: de 1 em 1 min (era 3), para o pedido cancelado avisar logo
   } catch (_) {}
 }
 
@@ -10438,12 +10519,22 @@ async function lojaProduto(db, sessao, corpo) {
 // v2026.12.31e: notificação do sistema nos computadores de quem pode vender (sw-pedido.js). Vale 30 minutos: depois disso o pedido já não é novidade
 // v2027.01.01n: o aviso leva os 5 primeiros produtos [código, nome, quantidade] e quantos são ao todo
 const avisoItens = (tudo, nome, itens = tudo.filter((x) => !ehTaxa(x))) => ({ itens: itens.slice(0, 5).map((x) => [x[0], String(nome ? nome(x) : x[1]).slice(0, 80), x[2]]), tipos: itens.length });
-async function pedidoAvisar(db, env, origem, p) {
+async function pedidoPushQuem(db) {
   const [quem, l] = await Promise.all([lerMeta(db, "vender_quem"), db.prepare("SELECT p.*, f.id AS id, f.nome AS fnome, f.admin AS admin FROM pedido_push p LEFT JOIN funcionarios f ON f.id=p.func_id WHERE p.func_id=0 OR f.ativo=1").all()]);
-  const vao = (l.results || []).filter((s) => s.func_id === 0 || venderPode(quem, { id: s.id, nome: s.fnome, admin: s.admin }));
+  return (l.results || []).filter((s) => s.func_id === 0 || venderPode(quem, { id: s.id, nome: s.fnome, admin: s.admin }));
+}
+async function pedidoAvisar(db, env, origem, p) {
+  const vao = await pedidoPushQuem(db);
   if (!vao.length) return;
-  const [chaves, nomes] = await Promise.all([pixChavesPush(db), papelNomes(env, origem)]);
-  const aviso = { pedido: p.id, cliente: p.cliente, un: p.un, centavos: p.centavos, forma: p.forma, alterou: p.alterou || 0, ...(p.cancelou ? { cancelou: 1 } : {}), ...(p.entrega ? { entrega: p.entrega } : {}), ...avisoItens(p.itens, (x) => papelNome(x, nomes)) };
+  const nomes = await papelNomes(env, origem);
+  const aviso = { pedido: p.id, cliente: p.cliente, ...(p.canal ? { canal: p.canal, n: String(p.id), quem: p.quem, papel: p.papel } : {}), un: p.un, centavos: p.centavos, forma: p.forma, alterou: p.alterou || 0, ...(p.cancelou ? { cancelou: 1 } : {}), ...(p.entrega ? { entrega: p.entrega } : {}), ...avisoItens(p.itens, (x) => papelNome(x, nomes)) };
+  await pedidoPush(db, origem, aviso, vao);
+}
+async function pedidoPush(db, origem, aviso, vao) {
+  await venderTabela(db);
+  vao = vao || (await pedidoPushQuem(db));
+  if (!vao.length) return;
+  const chaves = await pixChavesPush(db);
   await Promise.allSettled(vao.map(async (s) => {
     const r = await pixPushUm(chaves, origem, s, aviso, 1800);
     if (r.status === 404 || r.status === 410) await db.prepare("DELETE FROM pedido_push WHERE endpoint=?").bind(s.endpoint).run();
@@ -10471,7 +10562,7 @@ async function pedidoCancelar(db, req, corpo) {
     throw new Erro(409, x && x.status === "esperando" ? "a loja já começou a atender o seu pedido, para cancelar fale com a loja no WhatsApp" : "esse pedido já não está aberto na loja");
   }
   const itens = JSON.parse(v.itens);
-  return { ok: true, _aviso: { id: v.id, cliente: v.cliente, un: itens.reduce((a, x) => a + (ehTaxa(x) ? 0 : x[2]), 0), centavos: v.centavos, forma: v.forma, itens, cancelou: 1 } };
+  return { ok: true, _aviso: { id: v.id, cliente: v.cliente, un: itens.reduce((a, x) => a + (ehTaxa(x) ? 0 : x[2]), 0), centavos: v.centavos, forma: v.forma, itens, cancelou: 1, canal: cancCanal(v.por), quem: cancQuem(v.mudou_por), ...(v.papel ? { papel: 1 } : {}) } };
 }
 async function pedidoRede(env, req) {
   const ip = String(req.headers.get("cf-connecting-ip") || "").trim(), rede = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip;
@@ -11119,14 +11210,15 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     const l = await db.prepare("SELECT id, cliente, fone, forma, recebido, itens, centavos, alterou FROM vendas_montadas WHERE status='esperando' AND envio='' AND recebeu IS NULL AND origem IS NOT NULL AND veio IS NULL ORDER BY id LIMIT 200").all();
     // v2027.01.02e: o que o cliente cancelou na última meia hora, para a loja parar de separar
     const cancelados = ((await db.prepare("SELECT id, cliente, centavos FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em>=? AND mudou_por=? ORDER BY mudou_em DESC LIMIT 20").bind(depoisDe(-1800000), CLI_CANCELOU).all()).results || []);
+    const caiu = await cancelouAgora(db); // v2027.01.02t: todos, de todos os canais ("cancelados" fica para a tela que ainda não atualizou)
     const levar = await entregasDe(db, (l.results || []).map((x) => x.id));
     const pedidos = (l.results || []).map((x) => { const itens = JSON.parse(x.itens), e = levar[x.id]; return { id: x.id, cliente: x.cliente, fone: x.fone || "", ...(e ? { entrega: e.endereco ? e.endereco.rua + ", " + e.endereco.numero + ", " + e.endereco.bairro : "Endereço no pedido" } : {}), un: itens.reduce((s, i) => s + (ehTaxa(i) ? 0 : i[2]), 0), centavos: x.centavos, forma: x.forma, ...(x.recebido ? { deu: x.recebido } : {}), alterou: x.alterou || 0, ...avisoItens(itens) }; });
     // v2027.01.01n: "Lançar e dar baixa" no próprio aviso, com a mesma regra do Vender (podeJunto)
-    if (!pedidos.length) return { pedidos, max, cancelados, junto: false };
+    if (!pedidos.length) return { pedidos, max, cancelados, caiu, junto: false };
     // sem o botão, diz o motivo para quem costuma dar baixa (01p)
     const pc = await pcLigado(), cx = await venderCaixa(db, sessao, pc), novo = ((await lerMeta(db, "vender_versao")) || 0) >= VENDER_BAIXA, junto = pc && novo && cx.eu;
     const porque = junto || !(sessao.admin || /^(juliana|tales|talison)$/.test(venderPalavras(sessao.nome)[0] || "")) ? "" : !pc ? "Para dar baixa daqui, abra o programinha do caixa." : !novo ? "Para dar baixa daqui, abra a versão nova do programinha." : !cx.nome ? "Para dar baixa daqui, deixe o Linx em Caixa Livre." : !cx.deles ? "O caixa do Linx está no nome de " + cx.nome + ", por isso não dá baixa daqui." : "Este acesso não dá baixa. Entre como Juliana ou Tallyson.";
-    return { pedidos, max, cancelados, junto, porque };
+    return { pedidos, max, cancelados, caiu, junto, porque };
   }
   // v2026.12.31e: este computador recebe a notificação do sistema quando chega pedido, mesmo com o site fechado
   if (caminho === "/api/vender/avisos") {
@@ -11423,8 +11515,11 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
       const x = await db.prepare("SELECT envio FROM vendas_montadas WHERE id=?").bind(Number(m[1])).first(), cx = x && x.envio === "registrada" ? await venderCaixa(db, sessao, await pcLigado()) : null;
       if (cx && cx.nome && !cx.eu) throw new Erro(403, "só Juliana e Tallyson dão baixa");
     }
-    const r = await db.prepare("UPDATE vendas_montadas SET status=?, mudou_em=?, mudou_por=? WHERE id=? AND status='esperando' AND envio NOT IN ('fila','montando','bfila','bmontando')" + (m[2] === "cancelada" ? " AND NOT " + NA_RUA : "") + " RETURNING id").bind(m[2], agora(), sessao.nome, Number(m[1])).first();
-    if (r && m[2] === "cancelada") return { ok: true, _mudou: r.id };
+    const r = await db.prepare("UPDATE vendas_montadas SET status=?, mudou_em=?, mudou_por=? WHERE id=? AND status='esperando' AND envio NOT IN ('fila','montando','bfila','bmontando')" + (m[2] === "cancelada" ? " AND NOT " + NA_RUA : "") + " RETURNING *").bind(m[2], agora(), sessao.nome, Number(m[1])).first();
+    if (r && m[2] === "cancelada") {
+      const itens = JSON.parse(r.itens);
+      return { ok: true, _mudou: r.id, _aviso: { id: r.id, cliente: r.cliente || "", un: itens.reduce((a, x) => a + (ehTaxa(x) ? 0 : x[2]), 0), centavos: r.centavos, forma: r.forma, itens, cancelou: 1, canal: cancCanal(r.por), quem: cancQuem(sessao.nome), ...(r.papel ? { papel: 1 } : {}) } };
+    }
     if (!r) throw new Erro(409, m[2] === "cancelada" ? "essa venda está indo para o Linx, está com o motoqueiro ou já saiu da lista" : "essa venda está indo para o Linx ou já saiu da lista");
     return { ok: true };
   }
@@ -12191,6 +12286,7 @@ export default {
     try {
       const len = Number(req.headers.get("content-length") || 0);
       if (len > 50 * 1024 * 1024) throw new Erro(413, "arquivo grande demais");
+      siteOrigem = url.origin;
       const r = await api(req, env, url);
       // v2026.12.31e: pedido novo do QR Code avisa os computadores, sem segurar a resposta do cliente
       if (r && r._aviso) {
@@ -12231,7 +12327,7 @@ export default {
       if (ctx && ctx.waitUntil && Date.now() - pixVencChecado >= 5 * 60000) ctx.waitUntil(pixVencendo(env, url.origin)); // v2026.12.31x contas que vencem hoje
       if (ctx && ctx.waitUntil && Date.now() - gelChecado >= 60000) ctx.waitUntil(gelarNaHora(env)); // v2026.12.29u "Gelando" marcado à mão
       if (ctx && ctx.waitUntil && Date.now() - igualChecado >= 60000) ctx.waitUntil(igualarPorTras(env)); // v2027.01.01za varredura: ativo no app, ativo na Loja
-      if (ctx && ctx.waitUntil && url.pathname !== "/api/ze/vivo" && Date.now() - zvFundo >= 3 * 60000) ctx.waitUntil(zvPorTras(env)); // v2026.12.24c
+      if (ctx && ctx.waitUntil && url.pathname !== "/api/ze/vivo" && Date.now() - zvFundo >= 60000) ctx.waitUntil(zvPorTras(env)); // v2026.12.24c
       return new Response(JSON.stringify(r), {
         headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...SEGURANCA, ...(cookie ? { "Set-Cookie": cookie } : {}) },
       });
