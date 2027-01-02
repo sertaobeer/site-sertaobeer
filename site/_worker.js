@@ -10339,7 +10339,10 @@ async function venderLote(db, parar) {
 const PEDIDO_VENCE = 3 * 3600000, PEDIDO_ABERTOS = 200, PEDIDO_POR_REDE = 80, PEDIDO_POR_FONE = 5, PEDIDO_JANELA = 10 * 60000;
 // fora da página do cliente (30/12): casco vazio e carne por quilo. "Vasilhame incluso" é cerveja e aparece.
 // Cigarro aparece por decisão do Tálisson (30/12), avisado de que a RDC Anvisa 840/2023 proíbe oferecer pela internet. Para tirar: chavinha Loja de cada um, ou "cigarros?" de volta aqui
-const PEDIDO_FORA = /^(vasilhame|casco|caucao|carne|picanha|fraldinha|maminha)\b|\b(teste|taxa|frete|entrega)\b/;
+// v2027.01.02n (Tálisson, 02/01): "no site deixe apenas o gelo de 3kg". Os outros sacos de gelo não aparecem para o cliente nem no Vender
+const GELO_FORA = /^(saco (de )?)?gelo\b(?!.*\b3 ?kg)/;
+const semAcentoMin = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const PEDIDO_FORA = /^(vasilhame|casco|caucao|carne|picanha|fraldinha|maminha)\b|\b(teste|taxa|frete|entrega)\b|^(saco (de )?)?gelo\b(?!.*\b3 ?kg)/;
 // mesma conta de "sugestao" no vender.js: real cheio, senão ,50, senão a dezena, sempre para cima e no máximo 30 centavos
 function precoCheio(p) {
   return p % 50 === 0 ? p : [100, 50, 10].map((n) => Math.ceil(p / n) * n).find((c) => c - p <= 30) || p;
@@ -11305,7 +11308,7 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     const entregas = await entregasDe(db, (l.results || []).map((x) => x.id));
     if (so) return { pc, lote, entregas, t: Date.now(), versaoPc: (await lerMeta(db, "vender_versao")) || 0, caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, esperando: (l.results || []).map(ler) };
     const cfgE = await entregaCfg(db), semLinx = cfgE.produto === TAXA_FORA;
-    return { pc, lote, entregas, t: Date.now(), entrega: !!entregaPublica(cfgE), caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, qr: !qrOff, temPc: !!temPc, versaoPc: versaoPc || 0, papel: imps && imps.l.length ? { l: imps.l, usa: impQuer === "nao" ? "nao" : papelImpressora(imps, impQuer), ent: papelImpressoraEnt(imps, impEnt, impQuer) } : null, quando: (e && e.quando) || null, fora: Object.keys(fora), produtos: [...((e && e.itens) || []), ...(semLinx ? [TAXA_FORA_ITEM] : [])].map((x) => [x[0], x[1], x[2], x[3] || null, ...(x[3] > 0 && site[lojaCod(x[0])] ? [site[lojaCod(x[0])]] : [])]), esperando: (l.results || []).map(ler) };
+    return { pc, lote, entregas, t: Date.now(), entrega: !!entregaPublica(cfgE), caixa: { nome: cx.nome, eu: cx.eu, deles: !!cx.deles }, qr: !qrOff, temPc: !!temPc, versaoPc: versaoPc || 0, papel: imps && imps.l.length ? { l: imps.l, usa: impQuer === "nao" ? "nao" : papelImpressora(imps, impQuer), ent: papelImpressoraEnt(imps, impEnt, impQuer) } : null, quando: (e && e.quando) || null, fora: Object.keys(fora), produtos: [...((e && e.itens) || []).filter((x) => !GELO_FORA.test(semAcentoMin(x[1]))), ...(semLinx ? [TAXA_FORA_ITEM] : [])].map((x) => [x[0], x[1], x[2], x[3] || null, ...(x[3] > 0 && site[lojaCod(x[0])] ? [site[lojaCod(x[0])]] : [])]), esperando: (l.results || []).map(ler) };
   }
   if (metodo === "POST" && caminho === "/api/vender") {
     const d = await corpo();
