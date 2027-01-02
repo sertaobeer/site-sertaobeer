@@ -54,6 +54,10 @@ async function avisa(titulo, p, m, som, data) {
 // sai sempre. O pedido chega pelo Google e pela conferência da página: só o primeiro mostra
 const foi = new Set();
 async function mostra(p, som) {
+  if (p.cancelou) {
+    (await self.registration.getNotifications()).forEach((n) => { if ((n.data || {}).id === p.pedido) n.close(); });
+    return avisa("Pedido cancelado pelo cliente: " + p.cliente, p, { ...(await modo()), quadro: false }, som, { cancelado: p.pedido });
+  }
   if (foi.has(p.pedido)) return;
   foi.add(p.pedido);
   if ((await self.registration.getNotifications()).some((n) => (n.data || {}).id === p.pedido)) return;

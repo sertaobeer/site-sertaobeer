@@ -8467,6 +8467,7 @@ async function api(req, env, url) {
   if (caminho === "/api/pedido" && (metodo === "GET" || metodo === "POST")) return pedidoCliente(db, env, req, metodo, corpo); // v2026.12.31b QR Code da loja, sem login
   if (caminho === "/api/pedido/conta" && (metodo === "GET" || metodo === "POST")) return pedidoConta(db, env, req, metodo, corpo); // v2027.01.01zc cadastro do cliente
   if (caminho === "/api/pedido/meus" && metodo === "GET") return pedidoMeus(db, req);
+  if (caminho === "/api/pedido/cancelar" && metodo === "POST") return pedidoCancelar(db, req, corpo);
   if (caminho === "/api/pedido/andamento" && metodo === "GET") return pedidoAndamento(db, url);
   if (caminho.startsWith("/api/entrega/")) return entregaApi(db, env, req, metodo, caminho, corpo, url.origin); // v2027.01.01zb motoqueiros, com login próprio
   if (metodo === "POST" && caminho === "/api/login") return login(db, env, await corpo());
@@ -9943,7 +9944,7 @@ const VV_JUNTA = " LEFT JOIN pedido_entrega e ON e.id=v.id LEFT JOIN entrega_rot
 const VV_CAIU = "((v.status='cancelada' AND COALESCE(v.mudou_por,'')<>'o cliente alterou' AND COALESCE(v.mudou_por,'') NOT LIKE '% (alterou)' AND COALESCE(v.mudou_por,'') NOT LIKE '% (teste)') OR (v.status='lancada' AND r.estado='voltou'))";
 function vvCaiu(v) {
   const volta = v.estado === "voltou" ? "O motoqueiro voltou" + (v.motivo ? ": " + v.motivo : "") : "";
-  const canc = v.status !== "cancelada" ? "" : v.mudou_por === "venceu sozinho" ? "Venceu, ninguém lançou em 3 horas" : "Cancelado por " + (v.mudou_por || "alguém da loja");
+  const canc = v.status !== "cancelada" ? "" : v.mudou_por === "venceu sozinho" ? "Venceu, ninguém lançou em 3 horas" : v.mudou_por === CLI_CANCELOU ? "O cliente cancelou pelo aplicativo" : "Cancelado por " + (v.mudou_por || "alguém da loja");
   return { id: v.id, em: v.mudou_em, cliente: v.cliente || "", ent: !!v.ent, total: r2(v.centavos / 100), porque: [volta, canc].filter(Boolean).join(". "), itens: JSON.parse(v.itens).filter((x) => !ehTaxa(x)).map((x) => [x[2], x[1]]) };
 }
 // GET /api/vendas/cancelados (só administrador): os últimos 30 dias
@@ -10196,7 +10197,7 @@ async function pedidoAvisar(db, env, origem, p) {
   const vao = (l.results || []).filter((s) => s.func_id === 0 || venderPode(quem, { id: s.id, nome: s.fnome, admin: s.admin }));
   if (!vao.length) return;
   const [chaves, nomes] = await Promise.all([pixChavesPush(db), papelNomes(env, origem)]);
-  const aviso = { pedido: p.id, cliente: p.cliente, un: p.un, centavos: p.centavos, forma: p.forma, alterou: p.alterou || 0, ...(p.entrega ? { entrega: p.entrega } : {}), ...avisoItens(p.itens, (x) => papelNome(x, nomes)) };
+  const aviso = { pedido: p.id, cliente: p.cliente, un: p.un, centavos: p.centavos, forma: p.forma, alterou: p.alterou || 0, ...(p.cancelou ? { cancelou: 1 } : {}), ...(p.entrega ? { entrega: p.entrega } : {}), ...avisoItens(p.itens, (x) => papelNome(x, nomes)) };
   await Promise.allSettled(vao.map(async (s) => {
     const r = await pixPushUm(chaves, origem, s, aviso, 1800);
     if (r.status === 404 || r.status === 410) await db.prepare("DELETE FROM pedido_push WHERE endpoint=?").bind(s.endpoint).run();
@@ -10208,6 +10209,24 @@ async function pedidoAvisar(db, env, origem, p) {
 const NA_RUA = "EXISTS (SELECT 1 FROM entrega_rota er WHERE er.id=vendas_montadas.id AND er.estado<>'voltou')";
 const PEDIDO_TROCA = "status='esperando' AND envio='' AND recebeu IS NULL AND origem IS NOT NULL AND NOT " + NA_RUA;
 const pedidoTravado = (v) => (v && v.status === "esperando" ? "o caixa já começou a atender o seu pedido, para mudar fale com o caixa" : "esse pedido já não está na lista do caixa, fale com o caixa ou faça outro pedido");
+// v2027.01.02e (Tálisson, 01/01): o cliente cancela o próprio pedido, na mesma regra de alterar: só enquanto a loja não lançou nem recebeu e o motoqueiro não pegou.
+// Sem cadastro, pela chave que só o aparelho dele tem; com cadastro, pelo número. Se o papel já saiu, sai outro avisando que foi cancelado
+const CLI_CANCELOU = "o cliente cancelou", PAPEL_CANC = 1e9;
+async function pedidoCancelar(db, req, corpo) {
+  const d = await corpo(), chave = /^[0-9a-f]{32}$/.test(String(d.chave || "")) ? d.chave : "";
+  await venderTabela(db);
+  const eu = chave ? null : await cliSessao(db, req);
+  if (!chave && !eu) throw new Erro(401, "entre de novo com o seu celular e senha");
+  const onde = chave ? "chave=?" : "id=? AND quem=" + Number(eu.id), qual = chave || Number(d.numero) || 0, t = Date.now();
+  const v = await db.prepare(`UPDATE vendas_montadas SET status='cancelada', mudou_em=?, mudou_por='${CLI_CANCELOU}', papel_ms=?, papel=CASE WHEN papel IN ('ok','indo') THEN 'fila' ELSE NULL END WHERE ${onde} AND ${PEDIDO_TROCA} RETURNING *`).bind(agora(), t, qual).first();
+  if (!v) {
+    const x = await db.prepare("SELECT status, mudou_por FROM vendas_montadas WHERE " + onde).bind(qual).first();
+    if (x && x.mudou_por === CLI_CANCELOU) return { ok: true }; // toque repetido com a internet ruim
+    throw new Erro(409, x && x.status === "esperando" ? "a loja já começou a atender o seu pedido, para cancelar fale com a loja no WhatsApp" : "esse pedido já não está aberto na loja");
+  }
+  const itens = JSON.parse(v.itens);
+  return { ok: true, _aviso: { id: v.id, cliente: v.cliente, un: itens.reduce((a, x) => a + (ehTaxa(x) ? 0 : x[2]), 0), centavos: v.centavos, forma: v.forma, itens, cancelou: 1 } };
+}
 async function pedidoRede(env, req) {
   const ip = String(req.headers.get("cf-connecting-ip") || "").trim(), rede = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip;
   return "qr" + (await resumoCodigo((env.ROBO_TOKEN || "") + "|" + rede)).slice(0, 24);
@@ -10467,15 +10486,17 @@ async function pedidoMeus(db, req) {
   const eu = await cliSessao(db, req);
   if (!eu) throw new Erro(401, "entre de novo com o seu celular e senha");
   const l = await db.prepare(CLI_PEDIDO + " WHERE v.quem=? AND COALESCE(v.mudou_por,'')<>'o cliente alterou' AND COALESCE(v.mudou_por,'') NOT LIKE '% (alterou)' AND COALESCE(v.mudou_por,'') NOT LIKE '% (teste)' ORDER BY v.id DESC LIMIT 20").bind(eu.id).all();
-  return { pedidos: (l.results || []).map(cliPedido) };
+  const pode = new Set(((await db.prepare("SELECT id FROM vendas_montadas WHERE quem=? AND " + PEDIDO_TROCA).bind(eu.id).all()).results || []).map((x) => x.id));
+  return { pedidos: (l.results || []).map((v) => ({ ...cliPedido(v), ...(pode.has(v.id) ? { pode: true } : {}) })) };
 }
-const CLI_PEDIDO = "SELECT v.id, v.chave, v.criado_em, v.recebeu, v.forma, v.itens, v.centavos, v.status, v.envio, v.mudou_loja, e.taxa, e.confirma, r.estado AS rota, r.nome AS moto, r.saiu_em, r.entregue_em FROM vendas_montadas v LEFT JOIN pedido_entrega e ON e.id=v.id LEFT JOIN entrega_rota r ON r.id=v.id";
+const CLI_PEDIDO = "SELECT v.id, v.chave, v.criado_em, v.recebeu, v.forma, v.itens, v.centavos, v.status, v.envio, v.mudou_por, v.mudou_loja, e.taxa, e.confirma, r.estado AS rota, r.nome AS moto, r.saiu_em, r.entregue_em FROM vendas_montadas v LEFT JOIN pedido_entrega e ON e.id=v.id LEFT JOIN entrega_rota r ON r.id=v.id";
 // o pedido como o cliente vê. Entra aceito sozinho (Tálisson, 01/01). passo: 0 aceito, 1 com o motoqueiro, 2 em rota, 3 entregue; na retirada, 0 aceito e 1 finalizado
 function cliPedido(v) {
   const ent = v.taxa !== null, itens = JSON.parse(v.itens), fim = v.status === "cancelada", cs = !fim && v.status !== "lancada" && v.rota !== "entregue" ? cascosDe(itens) : null;
   return {
     numero: v.id, em: v.criado_em, forma: v.forma, centavos: v.centavos, entrega: ent, taxa: v.taxa || 0,
     estado: fim ? "cancelado" : v.rota === "rota" || v.rota === "entregue" || v.rota === "voltou" ? v.rota : v.status === "lancada" && !ent ? "fim" : "preparo",
+    ...(fim && v.mudou_por === CLI_CANCELOU ? { euCancelei: true } : {}),
     passo: ent ? { pegou: 1, rota: 2, entregue: 3 }[v.rota] || 0 : v.status === "lancada" ? 1 : 0,
     ...(ent && /^(pegou|rota|entregue)$/.test(v.rota || "") ? { moto: String(v.moto || "").trim().split(/\s+/)[0], saiu: v.saiu_em || 0, chegou: v.entregue_em || 0 } : {}),
     ...(fim ? {} : v.status === "lancada" ? { pago: true } : jaRecebeu(v)),
@@ -10679,6 +10700,7 @@ function papelEntrega(v, nomes, e, qr, meio) {
   return l;
 }
 function papelLinhas(v, nomes, e, qr, meio) {
+  if (v.status === "cancelada") return [["T", "PEDIDO CANCELADO", ""], ["C", v.cliente || "Venda " + v.id, ""], ["N", (e ? "Delivery, pedido " : "Retirada, pedido ") + v.id, "R$ " + venderReais(v.centavos)], ["H", "", ""], ["P", "O cliente cancelou", ""], ["N", "Jogue fora o papel deste pedido", ""], ["N", "e guarde os produtos.", ""]];
   if (e) return papelEntrega(v, nomes, e, qr, meio);
   const itens = JSON.parse(v.itens), pagos = v.pagos ? JSON.parse(v.pagos) : [[v.forma, v.centavos]], rs = (c) => "R$ " + venderReais(c), un = itens.reduce((a, x) => a + (ehTaxa(x) ? 0 : x[2]), 0);
   const l = [["T", v.alterou || v.mudou_loja || v.veio ? "PEDIDO ALTERADO" : v.origem ? "PEDIDO DO QR CODE" : v.tipo === "ifood" ? "PEDIDO DO IFOOD" : "PEDIDO DO BALCÃO", String(v.criado_em || "").replace(/^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d).*$/, "$2/$1 $3")], ["C", v.tipo === "ifood" ? "iFood " + v.pedido : v.cliente || "Venda " + v.id, ""], ...(v.origem ? [["N", "Pedido " + v.id, ""]] : []), ...(v.fone ? [["N", `Celular: (${v.fone.slice(0, 2)}) ${v.fone.slice(2, 7)}-${v.fone.slice(7)}`, ""]] : []), ...(v.alterou || v.mudou_loja || v.veio ? [["N", "Jogue fora o papel anterior", ""]] : []), ["H", "", ""]];
@@ -10723,12 +10745,12 @@ async function venderPrograma(db, req, caminho, d, env) {
     // v2026.12.30q: a partir da v9.0 o programinha fica esperando na linha até 8 segundos, então o pedido sai na hora e com menos chamadas no dia
     const esperar = d.espera === true, filas = versao >= VENDER_BAIXA ? "('fila','bfila')" : "('fila')";
     const papeis = versao >= VENDER_PAPEL, vivo = Date.now() - PAPEL_VENCE;
-    for (let i = 0; esperar && i < 14 && !(await db.prepare(`SELECT id FROM vendas_montadas WHERE envio IN ${filas} AND status='esperando' LIMIT 1`).first()) && !(papeis && (await db.prepare("SELECT id FROM vendas_montadas WHERE papel='fila' AND papel_ms>? AND status<>'cancelada' LIMIT 1").bind(vivo).first())); i++) await new Promise((ok) => setTimeout(ok, 600));
+    for (let i = 0; esperar && i < 14 && !(await db.prepare(`SELECT id FROM vendas_montadas WHERE envio IN ${filas} AND status='esperando' LIMIT 1`).first()) && !(papeis && (await db.prepare("SELECT id FROM vendas_montadas WHERE papel='fila' AND papel_ms>? AND (status<>'cancelada' OR mudou_por='o cliente cancelou') LIMIT 1").bind(vivo).first())); i++) await new Promise((ok) => setTimeout(ok, 600));
     // o papel vai antes: leva um segundo e a equipe confere os produtos enquanto o pedido é lançado
-    const pp = papeis ? await db.prepare("UPDATE vendas_montadas SET papel='indo', papel_ms=?, papel_det=NULL WHERE papel='fila' AND id=(SELECT id FROM vendas_montadas WHERE papel='fila' AND papel_ms>? AND status<>'cancelada' ORDER BY papel_ms LIMIT 1) RETURNING *").bind(Date.now(), vivo).first() : null;
+    const pp = papeis ? await db.prepare("UPDATE vendas_montadas SET papel='indo', papel_ms=?, papel_det=NULL WHERE papel='fila' AND id=(SELECT id FROM vendas_montadas WHERE papel='fila' AND papel_ms>? AND (status<>'cancelada' OR mudou_por='o cliente cancelou') ORDER BY papel_ms LIMIT 1) RETURNING *").bind(Date.now(), vivo).first() : null;
     if (pp) {
       const [i, quer, querEnt, nomes] = await Promise.all([lerMeta(db, "vender_impressoras"), lerMeta(db, "vender_impressora"), lerMeta(db, "vender_impressora_ent"), papelNomes(env, new URL(req.url).origin)]), e = (await entregasDe(db, [pp.id]))[pp.id];
-      return { venda: null, esperou: true, papel: { id: pp.id, impressora: e ? papelImpressoraEnt(i, querEnt, quer) : papelImpressora(i, quer), linhas: papelLinhas(pp, nomes, e, e && versao >= VENDER_QR ? entregaQr(new URL(req.url).origin, e.codigo) : null, versao >= VENDER_MEIO).map((x) => ({ e: x[0], a: x[1], b: x[2] })) } };
+      return { venda: null, esperou: true, papel: { id: pp.id + (pp.status === "cancelada" ? PAPEL_CANC : 0), impressora: e ? papelImpressoraEnt(i, querEnt, quer) : papelImpressora(i, quer), linhas: papelLinhas(pp, nomes, e, e && versao >= VENDER_QR ? entregaQr(new URL(req.url).origin, e.codigo) : null, versao >= VENDER_MEIO).map((x) => ({ e: x[0], a: x[1], b: x[2] })) } };
     }
     const v0 = await db.prepare(`UPDATE vendas_montadas SET envio=CASE envio WHEN 'bfila' THEN 'bmontando' ELSE 'montando' END, envio_ms=?, envio_det=NULL, envio_pct=10, envio_passo=NULL WHERE id=(SELECT id FROM vendas_montadas WHERE envio IN ${filas} AND status='esperando' ORDER BY envio='bfila' DESC, envio_ms, id LIMIT 1) AND envio IN ${filas} RETURNING *`).bind(Date.now()).first();
     if (!v0) return { venda: null, esperou: esperar };
@@ -10747,7 +10769,7 @@ async function venderPrograma(db, req, caminho, d, env) {
     return { venda: { id: numLinx(v), tipo: v.tipo, obs: puro(`${aj.acrescimo ? "ACRESCIMO " + venderReais(aj.acrescimo) + " NA BAIXA - " : ""}${v.tipo === "ifood" ? "iFood " + v.pedido : "Balcao"}${taxa ? " - ENTREGA " + venderReais(taxa) : ""} - ${paga} - site ${numLinx(v)}`), nome: v.tipo === "ifood" ? "IFOOD " + v.pedido : "BALCAO", centavos: v.centavos - aj.acrescimo, itens: itens.map((x, i) => ({ cod: x[0], nome: puro(x[1]), q: x[2], linx: Math.round((x[3] || 0) * 100), desc: sabe ? -(x[4] || 0) : Math.max(0, -(x[4] || 0)), ...(i === leva ? { taxa } : {}) })) } };
   }
   if (caminho === "/api/robo/vender/papel") {
-    const r = await db.prepare("UPDATE vendas_montadas SET papel=?, papel_det=?, papel_ms=? WHERE id=? AND papel='indo' RETURNING id").bind(d.ok === true ? "ok" : "erro", d.ok === true ? null : String(d.det || "A impressora não respondeu.").slice(0, 200), Date.now(), Number(d.id)).first();
+    const r = await db.prepare("UPDATE vendas_montadas SET papel=?, papel_det=?, papel_ms=? WHERE id=? AND papel='indo' RETURNING id").bind(d.ok === true ? "ok" : "erro", d.ok === true ? null : String(d.det || "A impressora não respondeu.").slice(0, 200), Date.now(), Number(d.id) % PAPEL_CANC).first();
     return { ok: !!r };
   }
   // v2026.12.29zl: barrinha do Vender. Só anda para a frente, porque os avisos podem chegar fora de ordem
@@ -10833,14 +10855,16 @@ async function venderApi(db, sessao, metodo, caminho, corpo, origemSite) {
     let max = await ultimo();
     for (let i = 0; mN[1] && i < 8 && max === Number(mN[1]); i++) { await new Promise((ok) => setTimeout(ok, 1000)); max = await ultimo(); }
     const l = await db.prepare("SELECT id, cliente, fone, forma, recebido, itens, centavos, alterou FROM vendas_montadas WHERE status='esperando' AND envio='' AND recebeu IS NULL AND origem IS NOT NULL AND veio IS NULL ORDER BY id LIMIT 200").all();
+    // v2027.01.02e: o que o cliente cancelou na última meia hora, para a loja parar de separar
+    const cancelados = ((await db.prepare("SELECT id, cliente, centavos FROM vendas_montadas INDEXED BY vendas_mudou WHERE mudou_em>=? AND mudou_por=? ORDER BY mudou_em DESC LIMIT 20").bind(depoisDe(-1800000), CLI_CANCELOU).all()).results || []);
     const levar = await entregasDe(db, (l.results || []).map((x) => x.id));
     const pedidos = (l.results || []).map((x) => { const itens = JSON.parse(x.itens), e = levar[x.id]; return { id: x.id, cliente: x.cliente, fone: x.fone || "", ...(e ? { entrega: e.endereco ? e.endereco.rua + ", " + e.endereco.numero + ", " + e.endereco.bairro : "Endereço no pedido" } : {}), un: itens.reduce((s, i) => s + (ehTaxa(i) ? 0 : i[2]), 0), centavos: x.centavos, forma: x.forma, ...(x.recebido ? { deu: x.recebido } : {}), alterou: x.alterou || 0, ...avisoItens(itens) }; });
     // v2027.01.01n: "Lançar e dar baixa" no próprio aviso, com a mesma regra do Vender (podeJunto)
-    if (!pedidos.length) return { pedidos, max, junto: false };
+    if (!pedidos.length) return { pedidos, max, cancelados, junto: false };
     // sem o botão, diz o motivo para quem costuma dar baixa (01p)
     const pc = await pcLigado(), cx = await venderCaixa(db, sessao, pc), novo = ((await lerMeta(db, "vender_versao")) || 0) >= VENDER_BAIXA, junto = pc && novo && cx.eu;
     const porque = junto || !(sessao.admin || /^(juliana|tales|talison)$/.test(venderPalavras(sessao.nome)[0] || "")) ? "" : !pc ? "Para dar baixa daqui, abra o programinha do caixa." : !novo ? "Para dar baixa daqui, abra a versão nova do programinha." : !cx.nome ? "Para dar baixa daqui, deixe o Linx em Caixa Livre." : !cx.deles ? "O caixa do Linx está no nome de " + cx.nome + ", por isso não dá baixa daqui." : "Este acesso não dá baixa. Entre como Juliana ou Tallyson.";
-    return { pedidos, max, junto, porque };
+    return { pedidos, max, cancelados, junto, porque };
   }
   // v2026.12.31e: este computador recebe a notificação do sistema quando chega pedido, mesmo com o site fechado
   if (caminho === "/api/vender/avisos") {
