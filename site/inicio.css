@@ -364,6 +364,17 @@ html.abre body { background: #f3f4f6; }
 
 /* v2027.01.01zq (Tálisson, 01/01): layout 2 da tela inicial. Pesquisa e Vender, faixa preta com as vendas de cada canal,
    caixa, motoqueiros e escala, e embaixo metas e dinheiro. As marcas aparecem ao tocar na pesquisa. */
+/* v2027.01.02j: resumo dos cancelados */
+.cc h3 small { display: inline; margin-left: 8px; font-weight: 400; }
+.cc h4 { margin: 0; padding: 12px 0 3px; font-size: 14px; font-weight: 650; }
+.cc-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 0 32px; align-items: start; }
+.cc .cc-b { width: 100%; padding-inline: 0; border-width: 1px 0 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cc .cc-b > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.cc .cc-b small { display: block; white-space: normal; }
+.cc .pg-canc small { white-space: normal; }
+.cc .cc-v { flex: none; text-align: right; }
+.cc .cc-b[aria-pressed="true"] { box-shadow: inset 3px 0 0 #ffcc00; padding-left: 10px; }
+.cc .cc-l { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; border-top: 2px solid var(--ink); scroll-margin-top: 12px; }
 /* v2027.01.02g: saiu o preto (pedido do Tálisson, 02/01). Quadro branco com um fio amarelo em cima (opção 3, escolhida por ele) */
 .pn-vf { --h: var(--surface); --ht: var(--ink); --hm: var(--m); --b: var(--surface); --bt: var(--ink); --bm: var(--m); --bl: var(--l); --bo: var(--l); --fa: #ffcc00; --ft: #0e0e10; --fb: color-mix(in srgb, var(--ink) 6%, var(--surface)); --rv: var(--bad); display: grid; grid-template-columns: minmax(372px, auto) minmax(0, 1fr); align-items: stretch; border: 1px solid var(--bo); border-top: 4px solid #ffcc00; border-radius: 14px; background: var(--b); color: var(--bt); }
 .pn-vf button { border: 0; border-radius: 8px; background: none; color: inherit; text-align: left; }
